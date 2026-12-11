@@ -41,6 +41,8 @@ func _ready() -> void:
 	sim.setup(world)
 	sim.time_scale = 2.0
 	sim.rain_soak = 0.2   # open ground drinks a little of the rain; ponds soak away after it
+	sim.sump_rate = 0.3   # tunnel water only soaks away slowly, at the lowest point of each pool
+	sim.open_seep_rate = 0.5   # a lake on the valley floor sinks into the ground slowly, level and flat
 	weather = FluidWeather.new()
 	weather.name = "Weather"
 	add_child(weather)
@@ -67,6 +69,7 @@ func _ready() -> void:
 	tools = FluidTools.new()
 	add_child(tools)
 	tools.setup(world, sim, weather)
+	tools.status_rect = Rect2(14, 124, 460, 70)
 	_mod = CanvasModulate.new()
 	add_child(_mod)
 	move_child(cam, -1)
@@ -120,6 +123,9 @@ func _shape_world(wd: WorldData) -> void:
 ## First solid row of the demo's surface at column x.
 static func ground_row(x: int) -> int:
 	var d := absf(x - 29.5)
+	# ridges just inside the view's edges hold the valley's lake on screen
+	if d >= 19.0 and d <= 22.0:
+		return 6 if d >= 20.0 else 7
 	return clampi(15 - int((d - 1.5) / 3.0), 8, 15)
 
 func _box(wd: WorldData, x0: int, y0: int, x1: int, y1: int) -> void:
@@ -188,13 +194,22 @@ func _physics_process(_d: float) -> void:
 			_tap(tools.button_center("drain"))
 		394:
 			_tap_world(SURFACE_TAP)    # a miss: drains are for tunnel floors, not open ground
-		406:
+		# (each drain: the first tap shows the ghost grate, the second builds it)
+		404:
 			_tap_world(SUMP_FLOOR)
-		416:
+		412:
+			_tap_world(SUMP_FLOOR)
+		422:
 			_tap_world(TUNNEL_DRAIN)
-		426:
+		430:
+			_tap_world(TUNNEL_DRAIN)
+		440:
 			_tap_world(POCKET_FLOOR)
-		436:
+		448:
+			_tap_world(POCKET_FLOOR)
+		458:
+			_tap_world(CISTERN_FLOOR)
+		466:
 			_tap_world(CISTERN_FLOOR)
 		600:
 			Capture.shot("fluids_draining")
@@ -226,7 +241,8 @@ func _dam_script() -> void:
 				weather.stop_storm()
 		510:
 			tools.tool = "seal"
-			tools.apply_tool(BOTTOM_SEAL)
+			tools.apply_tool(BOTTOM_SEAL)   # marks the seal for removal
+			tools.apply_tool(BOTTOM_SEAL)   # confirms
 			tools.tool = ""
 	if _frame >= 500 and _frame <= 700 and _frame % 10 == 0:
 		print("dam f%d under %.1f gallery %.1f midtunnel %.1f shaft %.1f" % [_frame, sim.mass_underground(), _region(16, 21, 28, 23), _region(31, 27, 47, 31), _region(29, 15, 30, 38)])

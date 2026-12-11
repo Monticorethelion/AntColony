@@ -48,8 +48,9 @@ func _arrive(a: ColonyAnt) -> void:
 			var k := props.take_food(a.errand_cell)
 			if k != "":
 				a.carrying = k
-				a.work_t = 0.45
-				a.dwell = randf_range(0.35, 0.8)
+				# bite a piece loose: a short tug at the pile (a visible clump while foragers load up)
+				a.work_t = 0.7
+				a.dwell = randf_range(0.7, 1.3)
 				colony.emit_signal("ant_event", a, "pickup")
 		"store":
 			if a.carrying != "":

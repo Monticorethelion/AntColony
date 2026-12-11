@@ -47,6 +47,11 @@ func setup(sys: JobsSystem, s: FluidSim, wx: FluidWeather, r: JobsRaider) -> voi
 	sim = s
 	weather = wx
 	raider = r
+	# Seeping flood water doesn't stop the beetle (it wades through a flooded hall, slowly): only a
+	# torrent let into its own tunnel by cutting the sill turns it back. So failing the water half of
+	# the night never solves the raider half for free.
+	raider.swims = true
+	raider.fear_zone = JobsStormLevel.EAST_TUNNEL
 	_ants_total = js.ants.size()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8
@@ -94,6 +99,7 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 				cut = false
 		if cut:
 			moat = true
+			raider.swims = false
 			js.toast.emit("Sill cut! Hall water will spill into the beetle's hollow.", 2)
 			Game.emit_event("drain_open", {"cell": c})
 	if drained:
@@ -170,6 +176,14 @@ func crack_flowing() -> bool:
 ## Ants the player has put on jobs right now (idle ants don't count).
 func crew() -> int:
 	return js.ants.size() - js.count(JobsDef.IDLE)
+
+## Brood actually losing health right now (deep enough water to hurt it).
+func brood_drowning() -> int:
+	var n := 0
+	for b in brood:
+		if not b.lost and b.carrier == null and js.water_at(b.cell) > 0.45:
+			n += 1
+	return n
 
 func brood_wet() -> int:
 	var n := 0
@@ -248,6 +262,7 @@ static func flood_words(rows: int) -> String:
 ## dry, what is left in the store. Any plan that gets there counts (wall, drain, haul the brood up,
 ## flood the raider out, more guards or fewer).
 func _finish() -> void:
+	js.alerts_off = true   # the cards and banners stop alarming behind the result card
 	var ants_now := js.ants.size()
 	var brood_now := brood_alive()
 	var sugar_now := Game.get_res("sugar")

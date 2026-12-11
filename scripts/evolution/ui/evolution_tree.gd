@@ -167,7 +167,7 @@ func _refresh_button() -> void:
 			var miss := Castes.shortfall(Castes.cost(selected))
 			var parts: Array[String] = []
 			for k in miss:
-				parts.append("%d %s" % [miss[k], ResIcons.label(k).to_lower()])
+				parts.append("%d more %s" % [miss[k], ResIcons.label(k).to_lower()])
 			evolve_button.text = "Need %s" % ", ".join(parts)
 			evolve_button.enabled = false
 		_:
@@ -184,6 +184,10 @@ func _on_evolve() -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
+	_pin_t -= dt
+	if _pin_t <= 0.0:
+		_pin_t = 0.5
+		_pin_next_costs()
 	_deny_t += dt
 	_sel_t = minf(1.0, _sel_t + dt * 4.0)
 	_branch_t = minf(1.0, _branch_t + dt * 3.5)
@@ -549,3 +553,17 @@ func _detail() -> void:
 			x = 430
 			y += 52
 		x += UiKit.cost_chip(self, Vector2(x, y), res, cost[res], Game.get_res(res)) + 8
+
+var _pin_t := 0.0
+
+## Keep what the next evolution costs on the main resource bar (even at 0), so fungus / iron / amber
+## are visible before the tree is ever opened. Soldier first, then its Shield Head.
+func _pin_next_costs() -> void:
+	var want: Array[String] = []
+	for id in ["soldier", "shield_head"]:
+		if not Castes.is_unlocked(id):
+			for k in Castes.cost(id):
+				want.append(k)
+			break
+	if want != EconHud.pinned:
+		EconHud.pinned = want

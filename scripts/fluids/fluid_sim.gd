@@ -48,6 +48,7 @@ const SEEP_RATE := 2.5      ## mass per sim-second an open-air pond loses into t
 const LEVEL_RATE := 0.6      ## share of the gap to its run's mean a surface cell closes per step
 const FRONT_FRAC := 0.3      ## run-end cells under this share of the mean are a spreading front
 const UNSUPPORTED := 0.2     ## share of an unsupported neighbour's mass that resists sideways inflow
+const SUMP_EVERY := 20       ## steps between re-finding each body of tunnel water's lowest point
 
 const K_NONE := 0
 const K_GUTTER_R := 1
@@ -74,6 +75,15 @@ var vflow := PackedFloat32Array()   ## mass each cell dropped into the cell belo
 var total_drained := 0.0
 var total_absorbed := 0.0
 var total_rained := 0.0
+## Natural sumps: each body of tunnel water slowly soaks into the ground at its LOWEST point only
+## (where it rests on natural earth; never through a built seal or bedrock), so water that gets in
+## stays until it has run down to a low point, and even there leaves slowly. Mass per sim-second
+## per body (0 = off). A deep body pushes a little harder (pressure), a puddle trickles.
+var sump_rate := 0.0
+## Mass per sim-second an open-air pond loses into the ground once the rain has stopped.
+var open_seep_rate := SEEP_RATE
+var sumps := {}                   ## idx -> current seep at that low point (mass / sim-second)
+var total_seeped := 0.0
 var steps := 0
 var frame_usec := 0               ## sim CPU time spent in the last physics frame (profiling)
 
@@ -189,8 +199,8 @@ func mass_below(y0: int) -> float:
 ## once the rain stops, tapering in as the rain eases, never less than rain_soak.
 func _open_seep() -> float:
 	if rain_rate < 0.05:
-		return SEEP_RATE
-	return maxf(rain_soak, SEEP_RATE * clampf(1.0 - rain_rate / 0.35, 0.0, 1.0))
+		return open_seep_rate
+	return maxf(rain_soak, open_seep_rate * clampf(1.0 - rain_rate / 0.35, 0.0, 1.0))
 
 ## Fill of a drain's soak tank, 0..1.
 func drain_fill(c: Vector2i) -> float:
@@ -474,6 +484,19 @@ func step(dt: float) -> void:
 		drain_store[i] = store + total
 		drain_flow[i] = lerpf(drain_flow[i], total / dt, 0.08)
 
+	# natural sumps: the lowest cell of each body of tunnel water seeps into the ground
+	if sump_rate > 0.0:
+		if steps % SUMP_EVERY == 0:
+			_find_sumps(nw)
+		for i in sumps:
+			var take := minf(nw[i], sumps[i] * dt)
+			if take > 0.0:
+				nw[i] -= take
+				total_seeped += take
+				touched.append(i)
+	elif not sumps.is_empty():
+		sumps.clear()
+
 	# rain
 	if rain_rate > 0.0:
 		for x in w:
@@ -522,6 +545,103 @@ func step(dt: float) -> void:
 	_hflow = hfn
 	vflow = vfn
 	world.water = nw
+
+## Finds the low point of every connected body of tunnel water (4-neighbour flood fill over
+## wet underground cells) and sets its seep: the deepest wet cell resting on natural ground,
+## the one nearest the middle of that bottom row. Bodies resting only on built walls, bedrock
+## or a structure keep their water.
+func _find_sumps(nw: PackedFloat32Array) -> void:
+	sumps.clear()
+	var w := _w
+	var t := world.tiles
+	var seen := _lmark
+	_stamp += 1
+	var st := _stamp
+	var stack := PackedInt32Array()
+	for x in range(1, w - 1):
+		for y in range(maxi(_under[x], world.surface_y), _h - 1):
+			var i0 := y * w + x
+			if seen[i0] == st or nw[i0] < 0.02 or t[i0] != Tiles.AIR:
+				continue
+			seen[i0] = st
+			stack.append(i0)
+			var low := -1
+			var lows := PackedInt32Array()
+			var mass := 0.0
+			while not stack.is_empty():
+				var i := stack[stack.size() - 1]
+				stack.resize(stack.size() - 1)
+				mass += nw[i]
+				var cy := i / w
+				var b := i + w
+				var ft := t[b]
+				if ft != Tiles.AIR and ft != Tiles.BUILT_WALL and ft != Tiles.BEDROCK and _kind[i] == K_NONE:
+					if cy > low:
+						low = cy
+						lows.clear()
+					if cy == low:
+						lows.append(i)
+				for j in [i - 1, i + 1, i - w, b]:
+					if j < w or j >= w * (_h - 1) or seen[j] == st or t[j] != Tiles.AIR or nw[j] < 0.02:
+						continue
+					var jx: int = j % w
+					if jx <= 0 or jx >= w - 1 or not is_underground(jx, j / w):
+						continue
+					seen[j] = st
+					stack.append(j)
+			if lows.is_empty():
+				continue
+			# a body whose bottom is still being reached by falling water has no settled low
+			# point yet: its low point is wherever it lands, still the deepest row
+			# the most absorbent floor along that bottom row (loam before clay), middle-most
+			var best := -1.0
+			var cand := PackedInt32Array()
+			for li in lows:
+				var sf := soak_factor(t[li + w])
+				if sf > best + 0.001:
+					best = sf
+					cand.clear()
+				if absf(sf - best) <= 0.001:
+					cand.append(li)
+			var pick := cand[cand.size() / 2]
+			var floor_t := t[pick + w]
+			sumps[pick] = sump_rate * soak_factor(floor_t) * clampf(0.35 + mass / 40.0, 0.35, 1.6)
+	_lmark = seen
+
+## How readily a floor of tile type t lets standing water soak away (loam 1, clay holds water).
+static func soak_factor(t: int) -> float:
+	match t:
+		Tiles.SOIL, Tiles.ROOT, Tiles.FUNGUS:
+			return 1.0
+		Tiles.CLAY:
+			return 0.35
+		Tiles.GRANITE:
+			return 0.25
+	return 0.5
+
+## Total natural seep right now (mass / sim-second), for HUDs.
+func sump_flow() -> float:
+	var s := 0.0
+	for i in sumps:
+		s += sumps[i]
+	return s
+
+## Room left in all drains' soak tanks (mass).
+## With working_only, only drains that are swallowing water right now count.
+func drain_room(working_only := false) -> float:
+	var s := 0.0
+	for i in drain_store:
+		if working_only and drain_flow.get(i, 0.0) < 0.1:
+			continue
+		s += DRAIN_CAP - drain_store[i]
+	return s
+
+## Total drain intake right now (smoothed, mass / sim-second), for HUDs.
+func drain_flow_total() -> float:
+	var s := 0.0
+	for i in drain_flow:
+		s += drain_flow[i]
+	return s
 
 ## Pressure levelling: in a real pool the free surface is flat because pressure
 ## evens it out far faster than cell-to-cell flow can carry water across.

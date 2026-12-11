@@ -61,7 +61,7 @@ const DATA := {
 ## glyph: icon drawn on the tree node. side: -1 left / +1 right branch of the fork.
 const TRAITS := {
 	"shield_head": {"name": "Shield Head", "caste": "soldier", "parent": "soldier", "tier": 2, "glyph": "shield",
-		"role": "A flat armoured face plugs a tunnel like a door. Raiders bounce off.",
+		"role": "Tap the soldier, then a tunnel: its armoured face plugs it like a door. Raiders pile up outside.",
 		"add": {"fight": 0.6}, "cost": {"iron": 8, "clay": 4}},
 	"shear_jaws": {"name": "Shear Jaws", "caste": "soldier", "parent": "shield_head", "tier": 3, "glyph": "jaws", "side": -1,
 		"role": "Serrated jaws shear through root and rival alike. Soldiers also cut tunnels.",

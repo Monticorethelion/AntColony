@@ -84,7 +84,7 @@ func play(origin: Vector2, summary: Dictionary, tier: int) -> void:
 	_push_zoom = clampf(maxf(_home_zoom * 1.35, 3.0), 1.0, 4.0)
 	_wide_pos = _push_pos
 	_wide_zoom = _home_zoom
-	if int(summary.get("cells", 0)) > 0:
+	if _framed(summary):
 		# frame the band and the first ~30 rows of the new ground under it
 		var r: Rect2i = summary.rect
 		var ts := float(Tiles.TILE_SIZE)
@@ -96,9 +96,14 @@ func play(origin: Vector2, summary: Dictionary, tier: int) -> void:
 		_wide_zoom = clampf(z, zmin, 3.0)
 		# leave room for the HUD + reveal card at the top of the screen
 		_wide_pos = Vector2(origin.x, (top + bot) * 0.5 - 150.0 / _wide_zoom)
-	if end_on_new_ground and int(summary.get("cells", 0)) > 0:
+	if end_on_new_ground and _framed(summary):
 		_settle(origin, summary.rect)
 	_set_drag(false)
+
+## Something to frame and name: newly opened ground, or (a tier that opens nothing sealed) the tiles
+## it lets the colony bite.
+static func _framed(summary: Dictionary) -> bool:
+	return int(summary.get("cells", 0)) > 0 or (summary.get("unlocked", false) and (summary.get("rect", Rect2i()) as Rect2i).size.x > 0)
 
 ## Where control is handed back: the break near the top of the usable screen, the opened ground below
 ## it and the next locked layer (the next goal) just above the bottom buttons.
@@ -181,7 +186,7 @@ func _process(delta: float) -> void:
 			frontier.play(_veil_origin)
 	if not _carded and _t >= PULL_T + 0.35:
 		_carded = true
-		if card != null and int(_summary.get("cells", 0)) > 0:
+		if card != null and _framed(_summary):
 			card.present(_summary, _tier)
 	if _back_t0 < 0.0 and _t >= HOLD_END:
 		_begin_back()

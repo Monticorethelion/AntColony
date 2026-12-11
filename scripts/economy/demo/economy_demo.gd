@@ -25,6 +25,7 @@ var _mark := 0
 var _bt_frame := -1
 var _post := -1 ## frames since the staging handed the camera back (autoplay)
 var _follow: Node2D
+var _amber_t := -1
 ## Test harness (`-- --hand-sim`, no --autoplay): buys Mandibles I through the UPGRADES button like a
 ## player and keeps hammering UPGRADES / the world during the reveal, to check the input lock and the
 ## framing a hand player is left with.
@@ -41,9 +42,11 @@ func _ready() -> void:
 	var wd := EconDemoWorld.build()
 	Game.setup_world(wd)
 	Game.nest_cell = EconDemoWorld.NEST
-	# the colony has been hauling for a while: most of the Mandibles I cost is already banked
-	Game.add_res("dirt", 17)
-	Game.add_res("clay", 5)
+	# the colony has been hauling for a while: Bigger Loads I is affordable now, Mandibles I nearly -
+	# buying Loads first is a real choice (it pushes the rock band back ~10 s)
+	Game.add_res("dirt", 12)
+	Game.add_res("clay", 3)
+	EconRevealCard.layer_names = {1: "Ochre Clayrun", 2: "Amber Grotto", 3: "Slatebone Deeps"}
 
 	terrain = TerrainView.new()
 	add_child(terrain)
@@ -103,7 +106,6 @@ func _spawn_colony() -> void:
 	# the steady income: three tunnelers starting their side galleries off the shaft
 	colony.spawn(Vector2i(30, 22), "tunnel")
 	colony.spawn(Vector2i(31, 25), "tunnel")
-	colony.spawn(Vector2i(30, 26), "tunnel")
 	for c in [Vector2i(29, 15), Vector2i(31, 15), Vector2i(27, 15), Vector2i(33, 15), Vector2i(26, 16), Vector2i(35, 16), Vector2i(31, 18), Vector2i(28, 16), Vector2i(32, 16), Vector2i(31, 27)]:
 		colony.spawn(c, "haul")
 	# and a gallery crew that keeps the tunnelers' spoil moving whatever the deep finds are
@@ -118,7 +120,8 @@ func _on_event(kind: String, data: Dictionary) -> void:
 			for i in int(data.get("count", 1)):
 				colony.spawn(Vector2i(28 + i * 2, 15), "haul")
 		"breakthrough":
-			colony.unleash()
+			var sm: Dictionary = data.get("summary", {})
+			colony.unleash(int(data.get("tier", 1)), sm.get("gate", Vector2i(-1, -1)))
 			_bt_frame = _frame
 
 # ---------------- autoplay scenario ----------------
@@ -130,7 +133,7 @@ func _cell_screen(c: Vector2i) -> Vector2:
 func _process(delta: float) -> void:
 	# autoplay only: after the staging settled on the new ground (same framing a hand player gets) and the
 	# diggers fanned out, follow a loaded hauler up the shaft to the heaps at a readable zoom
-	if not Game.autoplay or _post < FOLLOW_AT:
+	if not Game.autoplay or _post < FOLLOW_AT or _step < 9:
 		return
 	if _follow == null or not is_instance_valid(_follow) or str(_follow.get("carrying")) == "":
 		_follow = colony.loaded_hauler()
@@ -199,16 +202,26 @@ func _physics_process(_d: float) -> void:
 	_frame += 1
 	if _post >= 0:
 		_post += 1
-	if _frame == 90:
+	if _frame % 150 == 0 and "--econ-debug" in OS.get_cmdline_user_args():
+		var by := {}
+		for it in Game.pickups.items:
+			var k := "%s%s" % [it.res, "c" if it.claimed else ""]
+			by[k] = int(by.get(k, 0)) + 1
+		var st := {}
+		for a in colony._st:
+			var k: String = colony._st[a].role + ":" + colony._st[a].state + (":" + a.carrying if a.carrying != "" else "")
+			st[k] = int(st.get(k, 0)) + 1
+		print("DBG f%d res=%s loose=%s ants=%s" % [_frame, str(Game.resources), str(by), str(st)])
+	if _frame == 60:
 		Capture.shot("econ_band")
 	match _step:
 		0:
 			# tap the band: tooltip says what it is and what it needs
-			if _frame == 110:
+			if _frame == 40:
 				_tap(_cell_screen(Vector2i(34, 33)))
-			if _frame == 150:
+			if _frame == 72:
 				Capture.shot("econ_tip")
-			if _frame > 170 and (EconUpgrades.can_buy("mandibles") or _frame > 260):
+			if _frame > 82:
 				if not EconUpgrades.can_buy("mandibles"):
 					var miss := EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
 					for k: String in miss:
@@ -216,17 +229,17 @@ func _physics_process(_d: float) -> void:
 				_step = 1
 				_mark = _frame
 		1:
-			if _frame - _mark == 12:
+			if _frame - _mark == 8:
 				Capture.shot("econ_ready")
-			if _frame - _mark == 16:
+			if _frame - _mark == 12:
 				_tap(_cell_screen(Vector2i(34, 33))) # tooltip again: "ready to buy" + OPEN UPGRADES
-			if _frame - _mark == 46:
+			if _frame - _mark == 36:
 				Capture.shot("econ_tip_ready")
 				_tap(econ.lock_tip.button_center_global())
 				_step = 2
 				_mark = _frame
 		2:
-			if _frame - _mark == 28:
+			if _frame - _mark == 26:
 				Capture.shot("econ_shop")
 				_tap(econ.shop.cards["mandibles"].buy_center_global())
 				_step = 3
@@ -242,19 +255,55 @@ func _physics_process(_d: float) -> void:
 				Capture.shot("econ_crack")
 			if since == 30:
 				Capture.shot("econ_veil_lifting")
-			if since == 75:
-				Capture.shot("econ_new_ground")
-			if since == 150:
+			if since == 95:
 				Capture.shot("econ_new_ground_card")
+			if since == 112:
+				_tap(Vector2(360, 760))   # seen it: a tap skips to the settle
 			if since > 40 and not Economy.is_staging():
 				_post = 0
 				_step = 5
 				_mark = _frame
 		5:
-			if _frame - _mark == 120:
+			# the crew smashes through, drops into the new ground; four of them go on down to the next
+			# gate (the amber seam) and strain against it. Top up the Mandibles II bill and buy it.
+			if _frame - _mark == 50:
 				Capture.shot("econ_fan_out")
-			if _frame - _mark == 220:
-				Capture.shot("econ_hauling_finds")
+			if _frame - _mark == 110:
+				Capture.shot("econ_siege")
+				var miss := EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
+				for k: String in miss:
+					Game.add_res(k, miss[k])
+			if _frame - _mark == 118:
+				_tap(econ.shop_button.center_global())
+			if _frame - _mark == 144:
+				Capture.shot("econ_shop2")
+				_tap(econ.shop.cards["mandibles"].buy_center_global())
+				_bt_frame = -1
+				_step = 6
+		6:
+			if _bt_frame >= 0:
+				var since := _frame - _bt_frame
+				if since == 6:
+					Capture.shot("econ2_crack")
+				if since == 40:
+					Capture.shot("econ2_veil")
+				if since == 95:
+					Capture.shot("econ2_card")
+				if since == 112:
+					_tap(Vector2(360, 760))
+				if since > 40 and not Economy.is_staging():
+					_step = 7
+					_mark = _frame
+		7:
+			if _frame - _mark == 40:
+				Capture.shot("econ2_smash")
+				_post = FOLLOW_AT
+				_step = 9   # ride up the fissure and the shaft with the first amber load
+		9:
+			if _amber_t < 0 and Game.get_res("amber") > 0:
+				_amber_t = _frame
+			if _amber_t >= 0 and _frame - _amber_t == 14:
+				Capture.shot("econ2_amber_banked")
 
 func _hand_sim_step() -> void:
 	_frame += 1

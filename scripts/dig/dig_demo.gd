@@ -61,6 +61,7 @@ var card: DigUpgradeCard
 var jaws: DigUpgradeCard
 var tools: DigToolBar
 var cave: DigCaveBreach
+var strike: DigStrike
 
 var _ui: CanvasLayer
 var _overlay: Control
@@ -163,8 +164,11 @@ func _ready() -> void:
 
 	hud = DepthHud.new()
 	add_child(hud)
+	hud.haul_tally = true
+	hud.tally_rect = Rect2(14, 84, 400, 58)
 	hud.setup(wd, cam)
 	_build_ui()
+	_setup_strike(wd)
 	wd.tile_dug.connect(_on_tile_dug)
 	Game.event.connect(func(kind: String, data: Dictionary) -> void:
 		# the economy calls every locked tile a "Rock band"; for ore nodules let the padlock speak
@@ -181,6 +185,34 @@ func _ready() -> void:
 	if Game.autoplay:
 		cam.set_zoom_level(PLAN_ZOOM)
 		_run_script()
+
+## Tap the dig face to strike it with your own mandible (DigStrike). Mark mode only; never through the
+## cards, the tool bar or the DIG FRONT button.
+func _setup_strike(wd: WorldData) -> void:
+	strike = DigStrike.new()
+	add_child(strike)
+	strike.setup(wd, fx)
+	strike.hint_top = 180.0
+	strike.hint_bottom = 940.0
+	strike.allow = func() -> bool: return tools.mode == DigToolBar.MARK and _caption_t < 0.0
+	strike.screen_ok = func(p: Vector2) -> bool:
+		for ctl: Control in [card, jaws, tools]:
+			if ctl.get_global_rect().grow(8).has_point(p):
+				return false
+		return p.y > 170.0 and p.x < hud.gauge_x - 14.0 and not (_jump_shown and _jump_rect.has_point(p))
+	strike.sealed = func(c: Vector2i) -> bool: return not cave.is_open and cave.contains(c)
+	strike.on_strike = func(c: Vector2i) -> void:
+		if _markable(c) and not wd.has_flag(c, WorldData.FLAG_DESIGNATED):
+			_apply_rect(c, c, true)
+	# the next Mandibles is only sold once the colony is up against the wall it opens
+	card.gate = func() -> String:
+		var g := hud.next_gate(hud.deepest_row() - 2)
+		if g.is_empty():
+			return ""
+		var togo := int(g[0]) - 1 - hud.deepest_row()
+		if togo <= 2:
+			return ""
+		return "Dig to the wall: %.1f m" % Strata.meters(togo)
 
 ## The dig screen stages its own breakthrough at the moment the diggers actually bite through (not at
 ## purchase), buys from its own card and shows locks with its own hatch. Turn off the economy's
@@ -829,16 +861,24 @@ func _run_script() -> void:
 	# 1. the plunge: the camera dives with the dig front as the loam slumps away under the bites
 	await _wait(8)
 	_dive()
+	# 1b. the player bites in too: strikes on the beat tear through the soft loam (PERFECT x2)
+	await _wait(50)
+	await _strike_front(7, 30)
 	# 2. diggers reach the shelf and bounce off while the haulers bank the spoil; buy once both happened
 	while _frame < 1200 and not (card.affordable() and (_blocked_frames > 12 or hud.deepest_row() >= BAND - 2)):
 		await get_tree().physics_frame
-	await _wait(6)
+	# the player's own jaws ring off the slate: TOO HARD (the gate is felt in the hand)
+	await _tap(_cell_to_screen(Vector2i(SHAFT_X + 1, BAND - 1)))
+	await _wait(20)
 	while not card.affordable() and _frame < 1500:
 		await get_tree().physics_frame
 	await _tap(card.center_global())
-	# 3. they grind through the slate (cracks building, chips flying) -> breakthrough (plays itself)
+	# 3. now the slate takes a bite: the player hammers the shelf on the beat alongside the diggers
+	#    (cracks spread, chips fly, each strike thuds) -> breakthrough (plays itself)
+	await _wait(24)
 	while _frame < 760 and not cave.is_open:
-		await get_tree().physics_frame
+		if not await _strike_front(1, 30):
+			await _wait(4)
 	await _wait(30)
 	while _caption_t >= 0.0:
 		await get_tree().physics_frame
@@ -860,16 +900,63 @@ func _run_script() -> void:
 	#    iron and Ochre's stone, and open the next 9 m into Slatebone Deeps
 	while _frame < 2400 and crew.designated.size() > 12:
 		await get_tree().physics_frame
+		if strike.energy >= 3.0 and _caption_t < 0.0:
+			await _strike_front(2, 30)   # the player's jaws keep the plunge going
 		if jaws.affordable() and Game.level("jaws") == 0 and _caption_t < 0.0 and not jaws_tapped:
 			jaws_tapped = true
 			await _tap(jaws.center_global())   # Ochre's clay pays for Strong Jaws: faster bites, deeper slumps
 	await _mark_run(CAVE_FLOOR + 57, CRUST + 1)
 	while _frame < 3600 and not card.affordable():
 		await get_tree().physics_frame
+		if strike.energy >= 3.0:
+			await _strike_front(2, 30)
 	if card.affordable():
 		await _tap(card.center_global())
 		await _wait(30)
+		await _mark_amber()
 		await _mark_run(CRUST + 2, WALL + 1)
+		while _frame < 5000:
+			await get_tree().physics_frame
+			if strike.energy >= 3.0:
+				await _strike_front(2, 30)
+
+## Right after Mandibles II: the amber nodules glinting beside the shaft are now bitable - tap each one
+## (a tap marks its whole nodule) so the crew cracks them open next.
+func _mark_amber() -> void:
+	var wd := Game.world
+	var seen := {}
+	var front := Vector2i(30, hud.deepest_row())
+	for y in range(maxi(front.y - 40, wd.surface_y), mini(front.y + 12, wd.height - 1)):
+		for x in range(18, 44):
+			var c := Vector2i(x, y)
+			if seen.has(c) or wd.get_tile(c) != Tiles.ORE_AMBER:
+				continue
+			var open := false
+			for v in _vein(c):
+				seen[v] = true
+				open = open or strike._reachable_face(v) != Vector2i(-99, -99)
+			if not open:
+				continue   # buried nodules wait until a tunnel passes them
+			if _on_screen(WorldData.cell_to_pos(c), 0.1):
+				await _tap(_cell_to_screen(c))
+				await _wait(4)
+			else:
+				_apply_rect(c, c, true)
+
+## Tap the dig front `n` times, `gap` frames apart (30 = on the beat: PERFECT). False if no face found.
+func _strike_front(n: int, gap: int) -> bool:
+	var any := false
+	for i in n:
+		var best := Vector2i(-1, -1)
+		for c: Vector2i in crew.designated:
+			if c.y > best.y and strike._face_ok(c) and Game.world.can_dig(c, Game.dig_tier):
+				best = c
+		if best.x < 0 or strike._reachable_face(best) == Vector2i(-99, -99):
+			return any
+		await _tap(_cell_to_screen(best))
+		any = true
+		await _wait(gap - 5)
+	return any
 
 ## Pull the camera back to frame rows [r0, r1] for marking a long run (no auto-follow meanwhile).
 func _plan_view(r0: int, r1: int) -> void:

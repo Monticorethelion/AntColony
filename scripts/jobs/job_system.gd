@@ -44,6 +44,12 @@ var build_marks := {}     ## Vector2i -> float  build progress 0..1
 var dig_claims := {}      ## Vector2i -> {Ant: stand cell}
 var build_claims := {}    ## Vector2i -> Ant
 var guard_flag := NO_CELL
+var haul_flag := NO_CELL      ## where haulers carry brood to (and clear loose spoil around first)
+const HAUL_FLAG_R := 7.0      ## loose spoil this close to the haul flag is fetched before anything else
+const BROOD_AT_FLAG := 2.6    ## brood this close to the haul flag counts as delivered
+var idle_help := true         ## idle ants with nothing to do help carry loose spoil (the game; demos turn it off)
+var dig_nudge := true         ## diggers with nothing marked say "mark earth to dig" (the game; puzzles turn it off)
+var alerts_off := false       ## the night is scored: cards stop raising alarms behind the result card
 var depot := Vector2i.ZERO ## walkable cell at the nest where goods are dropped / fetched
 var rest_spot := NO_CELL  ## where ants with nothing to do rest (out of the traffic); depot when unset
 var time := 0.0
@@ -406,6 +412,9 @@ func clear_marks(c: Vector2i) -> bool:
 	if guard_flag != NO_CELL and Vector2(guard_flag - c).length() < 1.5:
 		guard_flag = NO_CELL
 		changed = true
+	if haul_flag != NO_CELL and Vector2(haul_flag - c).length() < 1.5:
+		haul_flag = NO_CELL
+		changed = true
 	if changed:
 		_reach_dirty = true
 		marks_changed.emit()
@@ -421,6 +430,133 @@ func set_guard_flag(c: Vector2i) -> void:
 	for a in ants:
 		if a.job == JobsDef.GUARD:
 			brains[a].reset()
+
+## Haul flag: haulers carry brood here at once, and clear loose spoil around it before anything else.
+## Every hauler re-plans now, so the player sees the order being carried out straight away.
+func set_haul_flag(c: Vector2i) -> void:
+	var f := nearest_walkable(c, 6)
+	if f == NO_CELL:
+		toast.emit("Can't carry there: no footing.", 1)
+		return
+	haul_flag = f
+	marks_changed.emit()
+	for a in ants:
+		if a.job == JobsDef.HAUL and brains[a].brood_held == null and a.carrying == "":
+			brains[a].reset()
+
+## Guard posts around the rally point: a shield wall. The flag's own column first (floor, then up
+## the walls / roof), then the columns either side, so guards stand shoulder to shoulder ACROSS the
+## tunnel instead of milling about. Each guard keeps the slot of its place in the roster.
+func guard_post(a: Ant) -> Vector2i:
+	var rally := rally_cell()
+	var guards: Array = []
+	for o in ants:
+		if o.job == JobsDef.GUARD:
+			guards.append(o)
+	guards.sort_custom(func(x, y): return ant_number(x) < ant_number(y))
+	var i := guards.find(a)
+	if i < 0:
+		return rally
+	var key := [rally, guards.size(), world_version, int(time / 3.0)]   # re-check now and then: water moves
+	if key != _guard_key:
+		_guard_key = key
+		_guard_slots = _make_guard_slots(rally, guards.size())
+	return _guard_slots[i] if i < _guard_slots.size() else rally
+
+var _guard_key: Array = []
+var _guard_slots: Array[Vector2i] = []
+var world_version := 0        ## bumped on every tile change (cheap cache key)
+
+func _make_guard_slots(rally: Vector2i, n: int) -> Array[Vector2i]:
+	var cands: Array = []
+	var seen := {rally: true}
+	var q: Array[Vector2i] = [rally]
+	var i := 0
+	while i < q.size() and i < 200:
+		var c := q[i]
+		i += 1
+		var d := c - rally
+		if not is_dangerous(c):
+			var floor_bonus := 0.0 if world.is_solid(c + Vector2i.DOWN) else 0.6
+			cands.append([absf(d.x) * 2.5 + absf(d.y) + floor_bonus, c])
+		for o in N8:
+			var nn := c + o
+			if not seen.has(nn) and nav.is_walkable(nn) and absi(nn.x - rally.x) <= 4 and absi(nn.y - rally.y) <= 4:
+				seen[nn] = true
+				q.append(nn)
+	cands.sort_custom(func(x, y): return x[0] < y[0])
+	var out: Array[Vector2i] = []
+	# big ants (visual_scale) don't fit in adjacent cells: skip cells hugging a slot already taken
+	var gap := 1 if visual_scale > 1.2 else 0
+	for pass_i in 2:
+		for e in cands:
+			if out.size() >= n:
+				break
+			var c: Vector2i = e[1]
+			if out.has(c):
+				continue
+			var ok := true
+			if pass_i == 0 and gap > 0:
+				for o in out:
+					if absi(o.x - c.x) <= gap and absi(o.y - c.y) <= gap and (o.x != c.x or absi(o.y - c.y) <= 1):
+						ok = false
+						break
+			if ok:
+				out.append(c)
+	while out.size() < n:
+		out.append(rally)
+	return out
+
+## Where haulers lay a brood they carry: beside the haul flag (each brood on its own spot) while the
+## flag is dry, else the nearest high dry ground.
+func brood_drop(from: Vector2i) -> Vector2i:
+	if haul_flag != NO_CELL and water_at(haul_flag) < 0.05:
+		var best := NO_CELL
+		var bs := INF
+		for dy in range(-2, 3):
+			for dx in range(-3, 4):
+				var c := haul_flag + Vector2i(dx, dy)
+				if not nav.is_walkable(c) or water_at(c) >= 0.05:
+					continue
+				var n := 0
+				for b in brood:
+					if not b.lost and b.carrier == null and b.cell == c:
+						n += 1
+				var s := absf(dx) + absf(dy) * 1.5 + n * 2.5 + (0.0 if world.is_solid(c + Vector2i.DOWN) else 2.0)
+				if s < bs:
+					bs = s
+					best = c
+		if best != NO_CELL:
+			return best
+	return brood_shelter(from)
+
+## Brood the haulers should move now: wet brood first (anywhere), then brood not yet at the haul flag.
+func brood_to_move(from: Vector2i) -> Dictionary:
+	var bd := brood_in_danger(from)
+	if not bd.is_empty() or haul_flag == NO_CELL or water_at(haul_flag) >= 0.05:
+		return bd
+	var best := {}
+	var bdist := INF
+	for b in brood:
+		if b.lost or b.carrier != null or b.claim != null:
+			continue
+		if Vector2(b.cell - haul_flag).length() <= BROOD_AT_FLAG:
+			continue
+		var d := Vector2(b.cell - from).length()
+		if d < bdist:
+			bdist = d
+			best = b
+	return best
+
+## Brood still to be carried to the haul flag (0 when no flag / no brood).
+func brood_pending() -> int:
+	if haul_flag == NO_CELL:
+		return 0
+	var n := 0
+	for b in brood:
+		if not b.lost and Vector2(b.cell - haul_flag).length() > BROOD_AT_FLAG:
+			n += 1
+	return n
 
 func rest_cell() -> Vector2i:
 	return rest_spot if rest_spot != NO_CELL else depot
@@ -442,6 +578,7 @@ func recheck_rejected() -> void:
 		marks_changed.emit()
 
 func _on_tile_changed(c: Vector2i) -> void:
+	world_version += 1
 	if dig_marks.has(c) and world.is_open(c):
 		dig_marks.erase(c)
 		rejected.erase(c)
@@ -647,6 +784,9 @@ func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -
 		var d2 := Vector2(it.cell - a.cell).length_squared()
 		if d2 > max_d * max_d:
 			continue
+		# spoil by the haul flag is what the player asked for: it goes first
+		if haul_flag != NO_CELL and a.job == JobsDef.HAUL and Vector2(it.cell - haul_flag).length() <= HAUL_FLAG_R:
+			d2 /= 25.0
 		# what the next goal needs is worth a walk three times as long; surplus spoil waits its turn
 		if need.has(it.res):
 			d2 /= 9.0

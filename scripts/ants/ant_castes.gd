@@ -40,22 +40,33 @@ const SHAPE2 := [
 	Vector4(1.45, 1.0, 1.2, 0.6),
 	Vector4(1.0, 1.0, 1.0, 0.0),
 ]
-## ONE species for the whole colony: a rust-red wood ant (red head + thorax, dark glossy gaster is
-## derived in the shader). Castes differ by SIZE and HEAD/JAW shape, never by hue: each entry is only
-## a subtle brightness multiplier on the species colour (rgb) + sheen (a).
-const SPECIES := Color(0.70, 0.29, 0.13)
+## One colony, castes told apart at a glance: each caste has its own head + mesosoma colour (rgb,
+## a = sheen) and gaster colour (rgb, a = strength of the light silhouette rim). Most castes are
+## DARK ants (near-black glossy gaster) with a light rim, so they read on both the dark tunnels and
+## the lit soil at play zoom. Nurses are pale amber callows, divers blue-black, diggers dusty.
+const SPECIES := Color(1.0, 1.0, 1.0)
 const COLOR := [
-	Color(1.0, 1.0, 1.0, 0.55),      # worker
-	Color(0.74, 0.68, 0.68, 0.7),    # soldier: darker, heavier armour (and a huge head)
-	Color(0.9, 0.86, 0.8, 0.35),     # digger: dusty, matt
-	Color(1.2, 1.16, 1.02, 0.5),     # nurse: young callow, paler amber
-	Color(1.02, 1.0, 0.98, 0.55),    # carrier
-	Color(0.96, 0.96, 0.98, 0.85),   # diver: same ant, waxier sheen
-	Color(0.92, 0.9, 0.9, 0.8),      # queen
-	Color(1.0, 1.0, 1.0, 0.5),       # fallback (any caste string another piece invents)
+	Color(0.50, 0.19, 0.08, 0.55),   # worker: red-brown head + chest
+	Color(0.46, 0.08, 0.05, 0.75),   # soldier: dark crimson armour, huge head
+	Color(0.42, 0.33, 0.24, 0.3),    # digger: dusty grey-brown, matt
+	Color(0.92, 0.60, 0.28, 0.5),    # nurse: pale amber callow
+	Color(0.70, 0.45, 0.12, 0.55),   # carrier: ochre
+	Color(0.17, 0.21, 0.30, 0.9),    # diver: blue-black, waxy
+	Color(0.55, 0.20, 0.08, 0.8),    # queen
+	Color(0.50, 0.19, 0.08, 0.5),    # fallback (any caste string another piece invents)
+]
+const GASTER := [
+	Color(0.11, 0.065, 0.05, 1.0),
+	Color(0.07, 0.045, 0.04, 1.0),
+	Color(0.2, 0.15, 0.11, 1.0),
+	Color(0.6, 0.36, 0.17, 0.35),
+	Color(0.2, 0.11, 0.06, 1.0),
+	Color(0.07, 0.09, 0.14, 1.0),
+	Color(0.1, 0.06, 0.045, 0.7),
+	Color(0.11, 0.065, 0.05, 1.0),
 ]
 ## Visual scale and speed multiplier.
-const SIZE := [1.1, 1.38, 1.24, 0.92, 1.18, 1.05, 2.9, 1.1]
+const SIZE := [1.22, 1.52, 1.36, 1.12, 1.3, 1.16, 2.45, 1.22]
 const SPEED := [1.0, 0.85, 0.8, 0.9, 1.1, 1.1, 0.3, 1.0]
 
 ## Carried-item palette: resource id -> (colour, palette slot). Slot 0 = nothing.

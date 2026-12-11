@@ -56,12 +56,16 @@ func _physics_process(dt: float) -> void:
 		if _seek_t <= 0.0:
 			_seek_t = 1.0
 			_js = find_jobs(_ant)
+			if _js != null and _ant.caste == "soldier":
+				ShieldPosts.ensure(_js)   # tap a Shield Head soldier, then a tunnel, to post it as a plug
 		return
 	if _ant.caste == "soldier" and Castes.is_unlocked("shield_head") and _ant.job == "guard":
 		_shield(dt)
 	if float(_ant.stats.get("swim", 0.0)) > 0.0:
 		_dive(dt)
 	_tick_fx(dt)
+	if _ant.caste == "soldier" and Castes.is_unlocked("shield_head") and _ant is ColonyAnt:
+		queue_redraw()   # the head plate follows the body's turn every frame
 
 ## Shield Head: raiders that reach this guard bounce off it and are driven back.
 func _shield(dt: float) -> void:
@@ -92,7 +96,7 @@ func _shield(dt: float) -> void:
 		Game.emit_event("shield_block", {"cell": _ant.cell})
 		if not _told.has("shield"):
 			_told["shield"] = true
-			_js.emit_signal("toast", "Shield Head! The soldier plugs the tunnel: raiders bounce off", 2)
+			_js.emit_signal("toast", "Shield Head: the raider bounced off! Tap the soldier to post it as a plug", 2)
 		return
 
 ## Diver: its air film means it never drowns; bubbles stream off it under water.
@@ -123,6 +127,8 @@ func _tick_fx(dt: float) -> void:
 var _was_drawing := false
 
 func _draw() -> void:
+	if _ant is ColonyAnt and _ant.caste == "soldier" and Castes.is_unlocked("shield_head"):
+		_draw_head_plate(_ant as ColonyAnt)
 	for r in _rings:
 		var k: float = r["t"] / 0.4
 		var p: Vector2 = r["p"]
@@ -130,3 +136,31 @@ func _draw() -> void:
 	for b in _bubbles:
 		var a := 1.0 - float(b["t"]) / 0.9
 		draw_arc(b["p"], b["r"], 0, TAU, 10, Color(0.85, 0.97, 1.0, a), 0.6, true)
+
+## Shield Head on a living (top-down rendered) soldier: a broad, bowed armour plate across the front of
+## its head, wider than the head itself, with a bright rim, so a shielded soldier reads at a glance.
+func _draw_head_plate(ca: ColonyAnt) -> void:
+	var f := Vector2.from_angle(ca.body_rot)
+	var side := f.orthogonal()
+	var s := ca.size
+	var c := f * 6.6 * s
+	var half := 4.4 * s
+	var th := 1.9 * s
+	var acc: Color = Castes.info("soldier")["accent"]
+	var outer := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for i in 9:
+		var u := i / 8.0 * 2.0 - 1.0
+		var bow := (1.0 - u * u) * 1.3 * s
+		var p := c + side * u * half + f * bow
+		outer.append(p + f * th * 0.5)
+		inner.append(p - f * th * 0.5)
+	var poly := outer.duplicate()
+	var rev := inner.duplicate()
+	rev.reverse()
+	poly.append_array(rev)
+	draw_polyline(outer, Color(acc, 0.3), th + 3.0, true)
+	draw_colored_polygon(poly, Color("5a1410"))
+	draw_polyline(outer, Color(1.0, 0.85, 0.6, 0.95), 1.0, true)
+	draw_polyline(inner, Color(0.1, 0.02, 0.01, 0.9), 0.8, true)
+	draw_circle(c + f * 0.9 * s, 0.9 * s, Color(acc.lightened(0.25), 0.95))

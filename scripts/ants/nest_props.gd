@@ -70,9 +70,14 @@ func add_brood(pos: Vector2, kind: int) -> void:
 ## The queen lays an egg at `p` (on the floor behind her gaster). Piles up to 8.
 func lay_egg(p: Vector2, qpos: Vector2) -> void:
 	queen_pos = qpos
-	if queen_eggs.size() < 8:
-		queen_eggs.append(p + Vector2((queen_eggs.size() % 4) * 2.6 - 4.0, -(queen_eggs.size() / 4) * 2.2))
+	if queen_eggs.size() < EGG_HEAP.size():
+		# a loose, rounded clutch: eggs settle into the hollows of the heap, each a little askew
+		var o: Vector2 = EGG_HEAP[queen_eggs.size()]
+		queen_eggs.append(p + o + Vector2(randf_range(-0.4, 0.4), randf_range(-0.25, 0.2)))
 	queue_redraw()
+
+const EGG_HEAP := [Vector2(-0.4, 0.2), Vector2(2.7, 0.4), Vector2(-3.3, 0.5), Vector2(1.2, -1.9),
+	Vector2(-1.9, -1.7), Vector2(5.5, 0.6), Vector2(-0.2, -3.6), Vector2(3.9, -1.5)]
 
 func take_queen_egg() -> bool:
 	if queen_eggs.is_empty():
@@ -121,8 +126,10 @@ func draw_glow(ci: CanvasItem) -> void:
 
 func _draw() -> void:
 	var ts := float(Tiles.TILE_SIZE)
-	for e in queen_eggs:
-		draw_set_transform(e, 0.3, Vector2(0.8, 1.15))
+	for i in queen_eggs.size():
+		var e: Vector2 = queen_eggs[i]
+		var k := 0.85 + 0.25 * _h(Vector2i(i, 3), 1)
+		draw_set_transform(e, -0.9 + 1.8 * _h(Vector2i(i, 7), 2), Vector2(0.8, 1.15) * k)
 		draw_circle(Vector2.ZERO, 2.0, Color("d9cfb4"))
 		draw_circle(Vector2(-0.2, -0.2), 1.6, Color("fbf7ec"))
 		draw_circle(Vector2(-0.6, -0.7), 0.55, Color(1, 1, 1))

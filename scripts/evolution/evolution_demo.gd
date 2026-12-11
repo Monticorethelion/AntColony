@@ -7,8 +7,11 @@ extends Node2D
 ## With --autoplay a scripted finger opens Crews and sends a crew to Rustvein: the workers walk down,
 ## chip iron nuggets out of the gallery wall, carry the chunks home, and each hand-in flies to the iron
 ## counter; the "saving for Shield Head" pill turns READY, the finger evolves Shield Head, raises a
-## soldier (close-up of the cocoon cracking, the pale adult colouring in), and the camera follows it up
-## the shaft to plug the nest mouth with its face against a raider.
+## soldier (close-up of the cocoon cracking, the pale adult colouring in) while a raid party of beetles
+## sets out along the surface. The finger then does what a player does: taps the Shield Head soldier and
+## taps the nest mouth (ShieldPosts); the soldier runs up, locks its head plate across the neck and the
+## beetles pile up outside it, ramming the plate until they are routed.
+## Hand play: the same taps; the camera never moves by itself (a "Watch hatch" button opts in).
 
 var world: WorldData
 var view: BiomeView
@@ -39,8 +42,9 @@ var _flown := 0
 var _closeup := false
 var _follow: Node2D
 var _soldier: Ant
-var _plug: EvoShieldPlug
-var plug_ui: Control
+var js: JobsSystem             ## only for the raider beetles and the Shield Head plug (ShieldPosts)
+var posts: ShieldPosts
+var watch_button: TouchButton  ## hand play: opt in to the brood close-up (the camera never moves by itself)
 var _raids := 0
 var _huddle: Array[Ant] = []    ## workers sheltering behind the posted soldier during a raid
 
@@ -152,11 +156,15 @@ func _ready() -> void:
 	crew_sheet = CrewSheet.new()
 	crew_sheet.crews = crews
 	ui.add_child(crew_sheet)
-	plug_ui = Control.new()
-	plug_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	plug_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.add_child(plug_ui)
-	ui.move_child(plug_ui, 0)   # under the HUD and sheets
+	watch_button = TouchButton.new()
+	watch_button.text = "Watch hatch"
+	watch_button.icon = "brood"
+	watch_button.position = Vector2(440, 104)
+	watch_button.size = Vector2(264, 76)
+	watch_button.visible = false
+	ui.add_child(watch_button)
+	watch_button.pressed.connect(_watch_hatch)
+	_setup_posts()
 	taps = TapFx.new()
 	ui.add_child(taps)
 	hud.evolve_button.pressed.connect(func():
@@ -175,7 +183,7 @@ func _ready() -> void:
 	crew_sheet.denied.connect(func(msg: String, col: Color): hud.toast(msg, col, 2.0))
 	crews.delivered.connect(_on_delivered)
 	crews.site_mined_out.connect(func(id: String):
-		if not _closeup and _plug == null:
+		if not _closeup and not posts.ever_posted:
 			hud.toast("%s dig site mined out" % Biomes.by_id(id).name, Biomes.by_id(id).accent, 2.2))
 	fly.landed.connect(func(_r: String, _n: int): _check_goal())
 	sheet.caste_chosen.connect(_on_caste_chosen)
@@ -232,7 +240,7 @@ func _on_send_crew(id: String) -> void:
 	crew_sheet.close()
 	var res: String = crews.sites[id]["res"]
 	var bonus := BiomeYield.bonus((crews.sites[id]["ore"] as Array)[0], crews.sites[id]["tile"]) > 0
-	hud.toast("%d workers head for %s%s" % [n, b.name, (": %s x2 there" % ResIcons.label(res).to_lower()) if bonus else ""], b.accent, 1.8)
+	hud.toast("%d workers off to %s%s" % [n, b.name.get_slice(" ", 0), (": %s x2" % ResIcons.label(res).to_lower()) if bonus else ""], b.accent, 1.8)
 	_log("crew sent " + id)
 
 func _on_delivered(res: String, amount: int, sp: Vector2) -> void:
@@ -424,10 +432,13 @@ func _on_caste_chosen(id: String) -> void:
 			it["boost"] = float(Castes.info(id)["brood_time"]) / 4.0 / brood.speed
 		hud.toast("Queen lays a %s egg" % Castes.display_name(id).to_lower(), Castes.info(id)["accent"], 1.3)
 		if not it.is_empty():
-			# frame the whole chamber: queen, niches and the new egg's flight
-			_closeup = true
-			_follow = null
-			_focus(brood.slots[it["slot"]] + Vector2(22, -22), 4.8, 0.7)
+			if Game.autoplay:
+				# frame the whole chamber: queen, niches and the new egg's flight
+				_closeup = true
+				_follow = null
+				_focus(brood.slots[it["slot"]] + Vector2(22, -22), 4.8, 0.7)
+			else:
+				watch_button.visible = true   # the camera stays where the player left it
 
 func _on_hatching(p: Vector2) -> void:
 	_log("hatching")
@@ -443,131 +454,99 @@ func _on_callow(ant: Ant) -> void:
 	_log("callow " + ant.caste)
 	if ant.caste == "worker":
 		return
-	if ant.caste == "soldier" and _raids == 0:
-		_gather_huddle()   # workers shelter in the vestibule behind where the guard will stand
+	if ant.caste == "soldier" and Game.autoplay and Castes.is_unlocked("shield_head"):
+		# beetles heard the hatch: a raid party sets out along the surface while the soldier colours in
+		posts.test_raid = false
+		posts.start_raid(3, 0.1, 0.8)
 	if _closeup and Game.autoplay:
 		get_tree().create_timer(0.3).timeout.connect(func(): Capture.shot("brood_callow"))
 		get_tree().create_timer(1.3).timeout.connect(func(): Capture.shot("brood_colour"))
 
 func _on_emerged(ant: Ant) -> void:
 	_log("emerged " + ant.caste)
-	if ant.caste == "soldier" and (_soldier == null or not is_instance_valid(_soldier)):
-		# the first soldier takes up a post at the nest mouth and holds it
+	watch_button.visible = false
+	if ant.caste == "soldier" and Castes.is_unlocked("shield_head") and (_soldier == null or not is_instance_valid(_soldier)):
+		# a Shield Head soldier: the PLAYER posts it (tap it, then tap a tunnel), see ShieldPosts
 		_soldier = ant
-		brain.add(ant, "post")
-		if Castes.is_unlocked("shield_head"):
-			_start_plug(ant)
-		if Game.autoplay:
-			brain.set_role(ant, "idle")
-			_run_to(ant, POST, 1.05)   # demo: a timed dash so the payoff fits the scripted run at any fps
-		else:
-			ant.go_to(POST, Game.nav)
-			ant.arrived.connect(_on_soldier_posted, CONNECT_ONE_SHOT)
-	else:
-		brain.add(ant, "guard" if ant.caste == "soldier" else "wander")
-	if ant.caste != "worker":
-		hud.toast("%s on its way to guard the entrance" % Castes.display_name(ant.caste) if ant == _soldier else "A %s joins the colony!" % Castes.display_name(ant.caste), Castes.info(ant.caste)["accent"])
+		brain.add(ant, "idle")
+		posts.extra_ants.append(ant)
 		if _closeup:
 			_closeup = false
-			# hand the camera to the new adult and ride along up the shaft
+			# pull back to the nest mouth: the soldier, its way up, and the surface the beetles come along
+			_focus(WorldData.cell_to_pos(Vector2i(31, 14)), 3.5, 0.7)
+		if Game.autoplay:
+			_autopost(ant)
+	else:
+		brain.add(ant, "guard" if ant.caste == "soldier" else "wander")
+		if ant.caste == "soldier":
+			posts.extra_ants.append(ant)   # postable once Shield Head is gained
+		if ant.caste != "worker":
+			hud.toast("A %s joins the colony!" % Castes.display_name(ant.caste), Castes.info(ant.caste)["accent"])
+		if _closeup:
+			_closeup = false
 			_follow = ant
 			_zoom_to(4.2, 0.9)
 
-## Move an ant along its nav path in a fixed time (frame-rate independent), then post it.
-func _run_to(ant: Ant, to: Vector2i, dur: float) -> void:
-	var cells := Game.nav.find_path(ant.cell, to)
-	var pts: Array[Vector2] = [ant.position]
-	for c in cells:
-		pts.append(WorldData.cell_to_pos(c))
-	ant.stop()
-	var mk: CasteMarker = null
-	for ch in ant.get_children():
-		if ch is CasteMarker:
-			mk = ch
-	if mk:
-		mk.force_walk = true
-	var total := 0.0
-	for i in range(1, pts.size()):
-		total += pts[i].distance_to(pts[i - 1])
-	var tw := create_tween()
-	tw.tween_method(func(u: float):
-		var d := u * total
-		for i in range(1, pts.size()):
-			var seg := pts[i].distance_to(pts[i - 1])
-			if d <= seg or i == pts.size() - 1:
-				var p := pts[i - 1].lerp(pts[i], clampf(d / maxf(seg, 0.001), 0.0, 1.0))
-				if p.distance_to(ant.position) > 0.01:
-					ant.heading = (p - ant.position).normalized()
-				ant.position = p
-				ant.cell = WorldData.pos_to_cell(p)
-				ant.queue_redraw()
-				return
-			d -= seg, 0.0, 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_callback(func():
-		ant.stop()
-		ant.place(to)
-		brain.set_role(ant, "post")
-		if mk:
-			mk.force_walk = false
-		_on_soldier_posted())
+## The raider beetles and the plug. The demo has no job AI, so the jobs system here only hosts the
+## beetles (they read its nav, depot and roster); the soldier is handed over from the demo brain.
+func _setup_posts() -> void:
+	js = JobsSystem.new()
+	js.name = "Jobs"
+	add_child(js)
+	js.setup(world, ants)
+	posts = ShieldPosts.new()
+	posts.name = "ShieldPosts"
+	posts.burrow = Vector2i(NECK_TOP.x - 10, world.surface_y - 1)
+	add_child(posts)
+	posts.setup(js)
+	(posts.ui.get_parent() as CanvasLayer).layer = 4   # under the HUD, tree and sheets
+	posts.bottom_px = 290.0
+	posts.top_px = 100.0
+	posts.ui.banner_top = 310.0   # over the sky: the nest and the soldier's way up stay in view
+	posts.hurry = 3.2 if Game.autoplay else 1.7
+	posts.raid_delay = 0.6
+	posts.blocked_fn = func() -> bool: return tree.is_shown() or sheet.visible or crew_sheet.visible
+	var cols := [Color(1, 0.94, 0.86), Color(1, 0.6, 0.45), Color(0.62, 0.9, 0.5)]
+	posts.toast_fn = func(t: String, k: int) -> void: hud.toast(t, cols[clampi(k, 0, 2)], 2.2)
+	js.toast.connect(func(t: String, k: int) -> void: hud.toast(t, cols[clampi(k, 0, 2)], 2.2))
+	posts.shake_fn = _shake
+	posts.take_ant = func(a: Ant) -> void:
+		brain.set_role(a, "idle")
+		a.stop()
+	posts.give_back = func(a: Ant) -> void: brain.set_role(a, "guard")
+	posts.post_set.connect(func(_a: Ant) -> void:
+		_log("post set")
+		if Game.autoplay:
+			get_tree().create_timer(0.5).timeout.connect(func(): Capture.shot("plug_set")))
+	posts.first_hold.connect(func() -> void:
+		_log("first hold")
+		if Game.autoplay:
+			get_tree().create_timer(0.6).timeout.connect(func(): Capture.shot("plug_hold")))
+	posts.raider_routed.connect(func() -> void:
+		_log("routed")
+		if Game.autoplay:
+			get_tree().create_timer(0.3).timeout.connect(func(): Capture.shot("plug_rout")))
 
-func _on_soldier_posted() -> void:
-	_log("posted")
-	if _soldier == null or not is_instance_valid(_soldier):
+## Autoplay: the finger does what a player would: tap the new soldier, then tap the nest mouth.
+func _autopost(ant: Ant) -> void:
+	await get_tree().create_timer(0.8).timeout   # the camera has settled
+	Capture.shot("soldier_ready")
+	_log("tap soldier at %s hit=%s ok=%s" % [posts.screen_of(ant.position), posts.soldier_at(posts.screen_of(ant.position)), posts._input_ok()])
+	_tap(posts.screen_of(ant.position))
+	await get_tree().create_timer(0.45).timeout
+	Capture.shot("plug_choose")
+	_tap(posts.screen_of(WorldData.cell_to_pos(NECK_TOP)))
+	await get_tree().create_timer(0.5).timeout
+	Capture.shot("plug_walk")
+
+## Hand play: the player asked to see the brood close-up (any drag or zoom gives the camera back).
+func _watch_hatch() -> void:
+	var it := brood.tracked()
+	watch_button.visible = false
+	if it.is_empty():
 		return
-	_soldier.speed = 40.0
-	if _plug and is_instance_valid(_plug):
-		# the trait just bought: the soldier stands on end in the neck and plugs the mouth with its face
-		_plug.plug_in()
-		_follow = null
-		_focus(_plug.face_pos() + Vector2(15, 14), 8.0, 0.5)
-		hud.toast("Shield Head plugs the nest mouth", Castes.info("soldier")["accent"])
-		if Game.autoplay:
-			get_tree().create_timer(0.45).timeout.connect(func(): Capture.shot("soldier_post"))
-	else:
-		brain.post_facing = Vector2(1, -0.3).normalized()
-
-## Shield Head soldier: set up the plug director; a raider is already on its way along the surface.
-func _start_plug(ant: Ant) -> void:
-	_plug = EvoShieldPlug.new()
-	add_child(_plug)
-	_plug.setup(ant, NECK_TOP, plug_ui, _shake)
-	_plug.blocked.connect(func(n: int):
-		_log("blocked %d" % n)
-		if Game.autoplay and n == 1:
-			await get_tree().process_frame
-			await get_tree().process_frame
-			Capture.shot("shield_thud"))
-	_plug.flipped.connect(func():
-		_log("flipped")
-		if Game.autoplay:
-			get_tree().create_timer(0.25).timeout.connect(func(): Capture.shot("shield_snap"))
-			get_tree().create_timer(0.7).timeout.connect(func(): Capture.shot("shield_after")))
-	_plug.finished.connect(func():
-		hud.toast("The nest mouth held!", Castes.info("soldier")["accent"])
-		if not Game.autoplay:
-			get_tree().create_timer(20.0).timeout.connect(_next_raid))
-	_next_raid()
-
-func _next_raid() -> void:
-	if _plug and is_instance_valid(_plug) and (_plug.raider == null or not is_instance_valid(_plug.raider)):
-		_raids += 1
-		_plug.send_raider(self, 11.0 if _raids == 1 else 9.0, 120.0 if Game.autoplay else 45.0)
-
-## Two workers stop what they are doing and wait inside the mouth, behind where the guard will stand.
-func _gather_huddle() -> void:
-	var cands: Array[Ant] = []
-	for a in ants.get_children():
-		if a is Ant and (a as Ant).caste == "worker" and brain.role_of(a) == "wander":
-			cands.append(a)
-	cands.sort_custom(func(a, b): return a.cell.distance_squared_to(NEST) < b.cell.distance_squared_to(NEST))
-	var spots := [Vector2i(29, 15), Vector2i(31, 15)]
-	for i in mini(2, cands.size()):
-		var ant := cands[i]
-		brain.set_role(ant, "idle")
-		ant.speed = 55.0 if Game.autoplay else 40.0
-		ant.go_to(spots[i], Game.nav)
-		_huddle.append(ant)
+	_closeup = true
+	_focus(brood.slots[it["slot"]] + Vector2(22, -22), 4.8, 0.6)
 
 func _log(what: String) -> void:
 	if "--evlog" in OS.get_cmdline_user_args():
@@ -611,13 +590,13 @@ func _process(dt: float) -> void:
 	if _follow and is_instance_valid(_follow):
 		cam.position = cam.position.lerp(_follow.position + Vector2(0, -8), 1.0 - exp(-dt * 6.0))
 		cam.clamp_to_bounds()
-	hud.goal_hidden = _plug != null or (_closeup and Castes.is_unlocked("shield_head"))
+	hud.goal_hidden = posts.ever_posted or posts.placing != null or (_closeup and Castes.is_unlocked("shield_head"))
 	var sheet_up := sheet.visible or crew_sheet.visible
 	hud.evolve_button.visible = not sheet_up
 	hud.brood_button.visible = not sheet_up
 	hud.crews_button.visible = not sheet_up
 	hud.visible = not tree.is_shown()   # the tree is full-screen; never let the HUD ghost through it
-	banner.visible = not tree.is_shown() and not sheet_up and not Game.autoplay
+	banner.visible = not tree.is_shown() and not sheet_up and not Game.autoplay and not _closeup
 	# announce a biome only when it clearly fills the screen (no flip-flopping on a half/half border view)
 	var b := _dominant_biome()
 	if b != null and b != _biome:
@@ -693,6 +672,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		zooming = true
 	elif e is InputEventMagnifyGesture or (e is InputEventScreenTouch and e.index > 0):
 		zooming = true
+	if e is InputEventScreenDrag or (e is InputEventMouseMotion and (e as InputEventMouseMotion).button_mask != 0):
+		zooming = true   # a drag too: the player takes the camera back at once
 	if zooming:
 		if _cam_tw:
 			_cam_tw.kill()

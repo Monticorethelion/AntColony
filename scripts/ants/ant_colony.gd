@@ -26,6 +26,10 @@ var ambient_digging := false       ## idle diggers really dig at the "dig" site 
 var sites := {}                    ## name -> Array[Vector2i] of walkable cells
 var floor_sites := {}              ## name -> subset standing on a floor
 var midden_cell := Vector2i(-1, -1)
+## Background nest-life ants (NestLife, not on any roster). -1 = automatic: 16 when this colony runs
+## inside the real game (the project's main scene), none in demos. Set >= 0 before _ready to force.
+var nest_life_count := -1
+var nest_life: NestLife
 
 var renderer: AntRenderer
 var renderer_back: AntRenderer
@@ -62,6 +66,25 @@ func _ready() -> void:
 	life = AntLife.new(self)
 	if OS.get_cmdline_user_args().has("--crowd-metric"):
 		_metric = CrowdMetric.new(self)
+	_start_nest_life.call_deferred()
+
+func _start_nest_life() -> void:
+	var n := nest_life_count
+	if n < 0:
+		var cs := get_tree().current_scene
+		var main_path := str(ProjectSettings.get_setting("application/run/main_scene", ""))
+		n = 16 if cs != null and main_path != "" and cs.scene_file_path == main_path else 0
+	if n <= 0 or Game.world == null or Game.nav == null:
+		return
+	# match the roster's on-screen scale (e.g. JobsSystem.visual_scale)
+	var k := 0.0
+	var m := 0
+	for a in ants:
+		if not a.background and a.caste != "queen":
+			k += a.size / AntCastes.SIZE[a.caste_index]
+			m += 1
+	nest_life = NestLife.new(self)
+	nest_life.populate(n, k / m if m > 0 else 1.0)
 
 func spawn(caste: String, c: Vector2i, role := "") -> ColonyAnt:
 	var a := ColonyAnt.new()
@@ -147,9 +170,12 @@ func request_dig(target: Vector2i, count := 3) -> int:
 func recruit_food(src: Vector2i, count := 8) -> int:
 	var cands: Array = []
 	for a in ants:
-		if a.job != "idle" or a.carrying != "" or not (a.role == "forager" or a.role == "commuter" or a.role == "scout"):
+		if a.job != "idle" or a.carrying != "" or a.caste == "queen" or a.court_spot >= 0 \
+				or not (a.role == "forager" or a.role == "commuter" or a.role == "scout" or a.role == "guard"):
 			continue
-		cands.append([Vector2(a.cell - src).length(), a])
+		var d := Vector2(a.cell - src).length()
+		if d < 45.0:
+			cands.append([d, a])
 	cands.sort_custom(func(x, y): return x[0] < y[0])
 	var sent := 0
 	for e in cands:
@@ -157,7 +183,7 @@ func recruit_food(src: Vector2i, count := 8) -> int:
 			break
 		var a: ColonyAnt = e[1]
 		var t := Vector2i(-1, -1)
-		for o in [0, -1, 1, -2, 2, -3, 3]:
+		for o in [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5]:
 			var c := src + Vector2i(o, 0)
 			if Game.nav.is_walkable(c) and not is_claimed(c, a):
 				t = c
@@ -171,6 +197,8 @@ func recruit_food(src: Vector2i, count := 8) -> int:
 			a.dwell = 0.0
 			a.look = Vector2.ZERO
 			a.pause_t = 0.0
+			a.dwell = 0.0
+			a.rush_t = 9.0   # dash there and back: the first loads come home within seconds
 			claim(a, t)
 			sent += 1
 	return sent
@@ -189,12 +217,11 @@ func setup_court(q: ColonyAnt) -> void:
 		var p := q.line_pos + fwd * off
 		var face := Vector2(signf((q.line_pos - fwd * 1.5 * s - p).x), 0.0)
 		court_spots.append({"pos": p, "face": face if face.x != 0.0 else fwd, "ant": null, "back": back})
-	at.call(6.6 * s + 5.0)          # face to face at her head
-	at.call(-10.2 * s - 13.0)       # behind her gaster tip, tending the fresh eggs
-	# on her far side (back layer), under her head and thorax where her belly is high enough for them
-	# to show between her legs; never on top of her
-	at.call(5.0 * s, true)
-	at.call(0.4 * s, true)
+	at.call(6.6 * s + 6.0)          # face to face at her head
+	at.call(-10.2 * s - 15.0)       # behind her gaster tip, beyond the fresh eggs
+	# a second rank on each side, a body length out, waiting their turn (never under or on her)
+	at.call(6.6 * s + 26.0)
+	at.call(-10.2 * s - 35.0)
 
 func take_court_spot(a: ColonyAnt) -> int:
 	release_court_spot(a)
@@ -308,6 +335,10 @@ func _physics_process(dt: float) -> void:
 		a.tick(dt, _t)
 		if ambient and a.job == "idle":
 			life.update(a, dt)
+		elif a.background and nest_life != null:
+			nest_life.update(a, dt)
+	if nest_life != null:
+		nest_life.step(dt)
 	_project()
 	# back layer (behind the props): ants deeper in the nest's thickness. Front layer: queen first,
 	# then everyone else, so a worker beside her is never hidden under her
@@ -343,10 +374,10 @@ func _physics_process(dt: float) -> void:
 ## floor), a touch smaller and hazier.
 func _write(buf: PackedFloat32Array, o: int, a: ColonyAnt) -> void:
 	var r := a.draw_rot()
-	var sc := a.size * (1.0 - 0.1 * a.far)
+	var sc := a.size * (1.0 - 0.12 * a.far)
 	var fx := Vector2.from_angle(r) * sc * a.flip_scale
 	var dy := a.down_axis(r) * sc
-	var p := a.position + a.up * (3.6 * a.far)
+	var p := a.position + a.up * (4.5 * a.far)
 	buf[o] = fx.x
 	buf[o + 1] = dy.x
 	buf[o + 2] = 0.0
@@ -355,7 +386,7 @@ func _write(buf: PackedFloat32Array, o: int, a: ColonyAnt) -> void:
 	buf[o + 5] = dy.y
 	buf[o + 6] = 0.0
 	buf[o + 7] = p.y
-	var dim := 1.0 - 0.14 * a.far
+	var dim := 1.0 - 0.26 * a.far
 	buf[o + 8] = a.tint.r * dim
 	buf[o + 9] = a.tint.g * dim
 	buf[o + 10] = a.tint.b * dim
@@ -380,7 +411,9 @@ func _lay_trail(a: ColonyAnt) -> void:
 	# the scent is dragged from the gaster tip along the ground: a thin line right under the feet
 	var p := a.position - Vector2.from_angle(a.body_rot) * 3.0 * a.size - a.up * ColonyAnt.FOOT_DEPTH * a.size * 0.7
 	if laden:
-		pheromones.deposit(p, true, 0.8)
+		pheromones.deposit(p, true, 1.0 if a.rush_t > 0.0 else 0.8)
+	elif a.rush_t > 0.0:
+		pheromones.deposit(p, true, 0.55)   # recruits mark the way to the new food as they run
 	elif a.role == "forager" or a.role == "scout":
 		pheromones.deposit(p, false, 0.4)
 
@@ -583,7 +616,7 @@ func _project() -> void:
 		var rad := PackedFloat32Array()
 		cen.resize(n * 3)
 		rad.resize(n * 3)
-		for it in 2:
+		for it in 3:
 			_hash(false)
 			for i in n:
 				_circles(ants[i], cen, rad, i * 3)

@@ -308,14 +308,22 @@ func _draw() -> void:
 		var st: Dictionary = sites[id]
 		var col := ResIcons.color(st["res"])
 		var busy := crew_count(id) > 0
-		var pulse := 0.5 + 0.5 * sin(_t * (5.0 if busy else 2.5))
 		var any := false
 		for c: Vector2i in st["ore"]:
 			if world.get_tile(c) != int(st["tile"]):
 				continue
 			any = true
-			var r := Rect2(WorldData.cell_to_pos(c) - Vector2(6, 6), Vector2(12, 12)).grow(0.5)
-			draw_rect(r, Color(col.lightened(0.3), (0.35 + 0.45 * pulse) if busy else (0.15 + 0.25 * pulse)), false, 1.0)
+			# a soft glint per deposit tile (no boxes): a twinkle that comes and goes, brighter while worked
+			var p := WorldData.cell_to_pos(c)
+			var hsh := float((c.x * 73 + c.y * 151) % 97) / 97.0
+			var tw := maxf(0.0, sin(_t * (3.0 if busy else 1.6) + hsh * TAU))
+			var a := tw * tw * (0.85 if busy else 0.5)
+			if a > 0.05:
+				var sp := p + Vector2(hsh * 6.0 - 3.0, fmod(hsh * 7.0, 1.0) * 6.0 - 3.0)
+				draw_circle(sp, 3.5, Color(col.lightened(0.4), a * 0.25))
+				var L := 2.0 + 2.5 * tw
+				draw_line(sp - Vector2(L, 0), sp + Vector2(L, 0), Color(1, 1, 0.95, a), 0.8, true)
+				draw_line(sp - Vector2(0, L), sp + Vector2(0, L), Color(1, 1, 0.95, a), 0.8, true)
 		if any:
 			_pennant(WorldData.cell_to_pos(st["entry"]) + Vector2(-20, 2), st["biome"].accent, st["res"])
 	# home: the store-room heap of everything the crews have brought back

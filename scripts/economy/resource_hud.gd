@@ -18,6 +18,8 @@ var _drop := {}     ## res -> time of last decrease (spend)
 var _last := {}     ## res -> last seen count
 var _appear := {}   ## res -> time the slot appeared
 var _time := 0.0
+## Extra resources other systems want on the bar even at 0 (e.g. what the next evolution costs).
+static var pinned: Array[String] = []
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -33,7 +35,7 @@ func visible_res() -> Array[String]:
 	for res: String in EconIcons.ORDER:
 		if Game.get_res(res) > 0:
 			_known[res] = true
-		if _known.has(res) or rel.has(res):
+		if _known.has(res) or rel.has(res) or pinned.has(res):
 			out.append(res)
 	return out
 

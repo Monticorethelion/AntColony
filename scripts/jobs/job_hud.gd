@@ -248,7 +248,10 @@ func _draw_banner(w: float, y: float) -> float:
 		for b in s.brood:
 			if not b.lost and js.water_at(b.cell) > 0.25:
 				worst = minf(worst, b.health)
-		lines.append(["brood", "BROOD DROWNING · %d in the water" % soaked, COL_ALARM, worst])
+		# only call it drowning when the water is deep enough to hurt (the same line the scoring uses)
+		var drowning := s.brood_drowning()
+		var txt := "BROOD DROWNING · %d under water" % drowning if drowning > 0 else "Water at the brood · %d getting wet" % soaked
+		lines.append(["brood", txt, COL_ALARM if drowning > 0 else COL_STORM, worst if drowning > 0 else -1.0])
 	if s.storm_in() > 0.0:
 		# what the water will do, alternating between the two ways in (never what to do about it)
 		var txt := "Storm in %ds" % ceili(s.storm_in())
@@ -292,15 +295,16 @@ func _draw_banner(w: float, y: float) -> float:
 		var col: Color = l[2]
 		var urgent: bool = col != COL_OK
 		var a := 0.85 + (0.15 * sin(_t * 6.0) if urgent else 0.0)
-		if l[0] == "brood":
+		var alarm: bool = l[0] == "brood" and col == COL_ALARM
+		if alarm:
 			var f := 0.5 + 0.5 * sin(_t * 10.0)
 			JobsDef.draw_round_frame(self, r2.grow(2), 12, Color(0.35, 0.04, 0.03, 0.75 + 0.2 * f), Color(1, 0.75, 0.6, 0.6 + 0.4 * f), 3)
 		else:
 			JobsDef.draw_round_frame(self, r2, 12, Color(0.07, 0.06, 0.07, 0.9), Color(col, 0.6 * a), 2)
 		if float(l[3]) >= 0.0:
 			draw_rect(Rect2(r2.position.x + 12, r2.end.y - 6, (r2.size.x - 24) * clampf(l[3], 0.0, 1.0), 3), Color(col, 0.8))
-		_threat_icon(l[0], r2.position + Vector2(28, 22), col if l[0] != "brood" else Color(1, 0.9, 0.8))
-		var tc := col.lightened(0.15) if l[0] != "brood" else Color(1, 0.95, 0.9)
+		_threat_icon(l[0], r2.position + Vector2(28, 22), col if not alarm else Color(1, 0.9, 0.8))
+		var tc := col.lightened(0.15) if not alarm else Color(1, 0.95, 0.9)
 		draw_string(font, r2.position + Vector2(54, 30), l[1], HORIZONTAL_ALIGNMENT_LEFT, w - 90, 22, tc)
 		y += 50.0
 	return y
@@ -380,11 +384,13 @@ func _job_queue(job: String) -> String:
 				parts.append("%d too hard" % s.hard)
 			return "Queue: " + (", ".join(parts) if not parts.is_empty() else "empty")
 		JobsDef.HAUL:
+			if js.brood_pending() > 0:
+				return "%d brood still to carry to the flag" % js.brood_pending()
 			return "%d loose item%s waiting" % [js.unclaimed_pickups(), "" if js.unclaimed_pickups() == 1 else "s"]
 		JobsDef.BUILD:
 			return "%d wall tile%s queued · %d dirt in store" % [js.build_marks.size(), "" if js.build_marks.size() == 1 else "s", js.material_stock()]
 		JobsDef.GUARD:
-			return "Rally flag set" if js.guard_flag != JobsSystem.NO_CELL else "Tip: Rally tool places the flag"
+			return "Rally flag set" if js.guard_flag != JobsSystem.NO_CELL else "Tip: tap Guard, then tap a tunnel"
 	return "Tip: tap a job card, then tap this ant"
 
 # ---------------------------------------------------------------- hint + result
@@ -491,17 +497,17 @@ func _last_sentence_lines(res: Dictionary) -> int:
 
 ## Lemmings-style level card: the goal and the threats, never the answer.
 func _draw_briefing(w: float) -> void:
-	var r := Rect2(36, 230, w - 72, 450)
+	var r := Rect2(36, 230, w - 72, 490)
 	JobsDef.draw_round_frame(self, r, 22, Color(0.08, 0.06, 0.05, 0.94), Color(COL_STORM, 0.9), 4)
 	var title := "STORM NIGHT"
 	var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x
 	draw_string(font, Vector2(r.get_center().x - tw * 0.5, r.position.y + 60), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 42, COL_STORM)
 	var lines := ["A storm breaks in %ds, and something" % ceili(scen.storm_at), "is digging toward the sugar store.",
 		"", "Save every brood: 1 star.", "Lose no ant, no sugar: 2 stars.", "3 stars: %d or fewer ants on jobs, no fights." % JobsScenario.PAR_CREW,
-		"The store holds no dirt."]
+		"The store holds no dirt.", "Haul / Guard: tap the card, then a spot."]
 	for i in lines.size():
 		draw_string(font, Vector2(r.position.x + 34, r.position.y + 112 + i * 34), lines[i], HORIZONTAL_ALIGNMENT_LEFT,
-			r.size.x - 60, 24, Color(1, 1, 1, 0.9) if i < 5 else Color("ffd27a"))
+			r.size.x - 60, 24, Color(1, 1, 1, 0.9) if i < 5 else (Color("ffd27a") if i < 7 else Color("8fd8ec")))
 	for i in 3:
 		_star(Vector2(r.get_center().x + (i - 1) * 46, r.end.y - 78), 15.0, Color("ffd45a", 0.85))
 	var tip := "tap to begin"
@@ -517,6 +523,10 @@ func _star(c: Vector2, r: float, col: Color) -> void:
 	draw_colored_polygon(pts, col)
 
 func _hint() -> String:
+	if bar.armed_job == JobsDef.HAUL:
+		return "Tap ants: haulers  ·  tap ground: carry/clear there"
+	if bar.armed_job == JobsDef.GUARD:
+		return "Tap ants: guards  ·  tap ground: guards hold there"
 	if bar.armed_job != "":
 		return "Tap ants to make them %s  ·  tap card to stop" % {
 			JobsDef.DIG: "diggers", JobsDef.HAUL: "haulers", JobsDef.BUILD: "builders",

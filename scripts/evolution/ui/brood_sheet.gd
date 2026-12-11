@@ -74,7 +74,7 @@ func _gui_input(e: InputEvent) -> void:
 					denied.emit("All brood niches are full: wait for a hatch", Color(1, 0.75, 0.45))
 				elif Castes.is_unlocked(id) and Game.can_afford(Castes.brood_cost(id)):
 					_since_choice = 0.0
-					_pops.append({"p": r.get_center() - Vector2(0, _offset()) + Vector2(0, -r.size.y * 0.5), "t": 0.0, "c": Castes.info(id)["accent"]})
+					_pops.append({"p": r.get_center() - Vector2(0, _offset()) + Vector2(0, 10), "t": 0.0, "c": Castes.info(id)["accent"]})
 					caste_chosen.emit(id)
 					_since_choice = 99.0
 				elif not Castes.is_unlocked(id):
@@ -85,8 +85,8 @@ func _gui_input(e: InputEvent) -> void:
 					var miss := Castes.shortfall(Castes.brood_cost(id))
 					var parts: Array[String] = []
 					for k in miss:
-						parts.append("%d %s" % [miss[k], ResIcons.label(k).to_lower()])
-					denied.emit("Need %s more" % ", ".join(parts), Color(1, 0.6, 0.45))
+						parts.append("%d more %s" % [miss[k], ResIcons.label(k).to_lower()])
+					denied.emit("Need %s" % ", ".join(parts), Color(1, 0.6, 0.45))
 		accept_event()
 
 func _process(dt: float) -> void:

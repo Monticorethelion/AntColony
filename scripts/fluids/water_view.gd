@@ -70,14 +70,23 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	_dt = delta
-	# 1D ripple field along x (per vertex), damped wave equation
+	# 1D ripple field along x (per vertex), damped wave equation. Explicit integration is
+	# only stable for short steps: a long frame (a hitch, a screenshot) is split into
+	# substeps and the velocities are bounded, or one stall could blow the field up to
+	# INF/NaN and every surface drawn from it would vanish for good.
 	var n := _ripple.size()
-	for i in range(1, n - 1):
-		var acc := (_ripple[i - 1] + _ripple[i + 1] - 2.0 * _ripple[i]) * 700.0 - _ripple[i] * 40.0
-		acc += (_ripple_v[i - 1] + _ripple_v[i + 1] - 2.0 * _ripple_v[i]) * 12.0  # viscosity kills zigzags
-		_ripple_v[i] = (_ripple_v[i] + acc * delta) * (1.0 - 2.5 * delta)
-	for i in range(1, n - 1):
-		_ripple[i] = clampf(_ripple[i] + _ripple_v[i] * delta, -2.0, 2.0)
+	var left := minf(delta, 0.1)
+	while left > 0.0:
+		var h := minf(left, 1.0 / 60.0)
+		left -= h
+		for i in range(1, n - 1):
+			var acc := (_ripple[i - 1] + _ripple[i + 1] - 2.0 * _ripple[i]) * 700.0 - _ripple[i] * 40.0
+			acc += (_ripple_v[i - 1] + _ripple_v[i + 1] - 2.0 * _ripple_v[i]) * 12.0  # viscosity kills zigzags
+			var v := (_ripple_v[i] + acc * h) * (1.0 - 2.5 * h)
+			_ripple_v[i] = clampf(v, -60.0, 60.0) if not is_nan(v) else 0.0
+		for i in range(1, n - 1):
+			var r := _ripple[i] + _ripple_v[i] * h
+			_ripple[i] = clampf(r, -2.0, 2.0) if not is_nan(r) else 0.0
 	# splash particles
 	var j := 0
 	for i in _p_pos.size():
@@ -137,9 +146,10 @@ func _drain_dip(x_px: float, ytop: int, ybot: int) -> float:
 	for e in _drain_fx:
 		if ybot < int(e.w) - 1 or ytop > int(e.w):
 			continue
-		var f := 1.0 - absf(x_px - e.x) / (Tiles.TILE_SIZE * 5.0)
+		# a narrow funnel right over the grate: the rest of the pool stays flat
+		var f := 1.0 - absf(x_px - e.x) / (Tiles.TILE_SIZE * 2.0)
 		if f > 0.0:
-			d = maxf(d, e.z * Tiles.TILE_SIZE * 1.1 * f * f)
+			d = maxf(d, e.z * Tiles.TILE_SIZE * 0.55 * f * f)
 	return d
 
 ## Pixel y of the free surface of the pool containing (col, row); NAN if no pooled water there.
@@ -973,6 +983,27 @@ func _draw_run(x: int, ytop: int, ybot: int, free_top: bool) -> void:
 		_quad(Vector2(xl, etop), Vector2(xl + 3.0, etop), Vector2(xl + 3.0, bottom - rl), Vector2(xl, bottom - rl), ec, e0, e0, ec)
 	if x < w - 1 and world.tiles[ytop * w + x + 1] != Tiles.AIR:
 		_quad(Vector2(xr - 3.0, etop), Vector2(xr, etop), Vector2(xr, bottom - rr), Vector2(xr - 3.0, bottom - rr), e0, ec, ec, e0)
+	# light shafts slanting down from a free surface, swaying slowly, and silt motes drifting
+	# with the current: standing water reads as a living body, not a flat painted slab
+	if free_top and depth > 0.8:
+		var ray := 0.075 * (0.5 + 0.5 * sin(x * 1.31 + _t * 0.55)) * (0.4 + 0.6 * sin(x * 0.37 - _t * 0.31) ** 2)
+		var rtop := minf(yl, yr) + 1.5
+		var rbot := minf(bottom - 1.0, rtop + ts * minf(depth, 5.0))
+		if ray > 0.012 and rbot > rtop + 2.0:
+			var sway := sin(_t * 0.7 + x * 0.9) * ts * 0.35
+			var rc := Color(0.82, 0.94, 1.0, ray)
+			var rc0 := Color(0.82, 0.94, 1.0, 0.0)
+			_quad(Vector2(xl + ts * 0.2, rtop), Vector2(xr - ts * 0.25, rtop), Vector2(xr - ts * 0.25 + sway, rbot), Vector2(xl + ts * 0.2 + sway, rbot), rc, rc, rc0, rc0)
+	if depth > 0.6:
+		var f := _flow[ytop * w + x]
+		var hgt := bottom - maxf(yl, yr) - 3.0
+		if hgt > 3.0:
+			for k in 2:
+				var ph := fposmod(x * 0.618 + k * 0.5 + _t * 0.045, 1.0)
+				var my := maxf(yl, yr) + 2.0 + ph * hgt
+				var mx := xl + fposmod(x * 7.3 + k * 5.1 + _t * (1.5 + f.x * 160.0), ts)
+				var ma := 0.22 * sin(ph * PI)
+				_rect(Rect2(mx - 0.6, my - 0.6, 1.2, 1.2), Color(0.85, 0.95, 1.0, ma))
 	# shimmer: light bands drifting just under a free surface
 	if depth > 1.2 and free_top:
 		var sh := 0.06 + 0.06 * sin(_t * 1.7 + x * 0.9)

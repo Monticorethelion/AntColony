@@ -14,6 +14,9 @@ signal bought(level: int)
 
 var id := "mandibles"
 var compact := false
+## Optional () -> String: why the upgrade can't be bought yet even if it's paid for ("" = it can).
+## The dig screen only sells the next Mandibles once the colony is actually up against its wall.
+var gate := Callable()
 const CHIP_Y := 60.0
 const CHIP_H := 50.0
 
@@ -38,7 +41,10 @@ func center_global() -> Vector2:
 	return get_global_rect().get_center()
 
 func affordable() -> bool:
-	return EconUpgrades.can_buy(id)
+	return EconUpgrades.can_buy(id) and gate_reason() == ""
+
+func gate_reason() -> String:
+	return str(gate.call()) if gate.is_valid() else ""
 
 func _on_res(res: String, amount: int) -> void:
 	var before: int = _last.get(res, 0)
@@ -70,6 +76,11 @@ func _activate() -> void:
 	if EconUpgrades.is_maxed(id):
 		_shake = _time
 		_need_msg = "Fully upgraded"
+		return
+	var why := gate_reason()
+	if why != "":
+		_shake = _time
+		_need_msg = why
 		return
 	if EconUpgrades.buy(id):
 		_bought_t = _time
@@ -147,6 +158,11 @@ func _draw() -> void:
 		EconDraw.text_c(self, pr.get_center(), "BUY", 22 if compact else 26, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
 	else:
 		EconDraw.lock(self, Vector2(pr.end.x - 22, pr.get_center().y), 22.0 if compact else 26.0, Color(0.62, 0.55, 0.48))
+	# paid for, but the colony hasn't reached the wall it opens yet: say where to dig instead
+	var why := gate_reason()
+	if why != "" and EconUpgrades.can_buy(id) and not compact:
+		EconDraw.text(self, Vector2(tx, CHIP_Y + 18), "Paid! " + why, 22, Color(1, 0.86, 0.5), 3)
+		return
 	# cost chips: equal widths across the card, icon + have/need + fill bar
 	var cost := EconUpgrades.next_cost(id)
 	var keys := cost.keys()

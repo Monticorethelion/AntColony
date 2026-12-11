@@ -22,6 +22,10 @@ var compact := false                  ## smaller headline + no "next lock" line 
 var marks_top := 250.0                ## stratum rules / warning lines are hidden above this screen y
 var marks_bottom := 1100.0            ## ... and below this one
 var gate_tags := true                 ## label each locked hard layer in the world ("NEEDS MANDIBLES II")
+var haul_tally := false               ## every few seconds of hauling, a "HAULED IN" tally pops (cash-in beat)
+var tally_rect := Rect2(16, 196, 440, 58)
+var jump_button := false              ## show a DIG FRONT button whenever the dig front is off screen
+var jump_rect := Rect2(474, 326, 190, 66)
 
 var world: WorldData
 var camera: Camera2D
@@ -42,6 +46,16 @@ var _open_row := -1                   ## top of the first wall below the dig: ev
 var _open_shown := -1.0               ## animated gauge position of _open_row
 var _open_pop_t := -10.0              ## when an upgrade last pushed the open ground deeper
 var _open_gain := 0.0                 ## ...and by how many metres
+var _front_hits := {}                 ## cell -> time it was last bitten / broken (the live dig front)
+var _jump: Control
+var _haul := {}                       ## res -> amount banked in the current tally window
+var _haul_t0 := -1.0                  ## when the window opened (-1 = closed)
+var _tally := {}                      ## the tally being shown
+var _tally_t := -10.0
+var _jump_shown := false
+var _jump_down := false
+var _glide_to := Vector2.ZERO
+var _glide_t := 0.0
 
 func setup(wd: WorldData, cam: Camera2D) -> void:
 	world = wd
@@ -55,9 +69,22 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 	add_child(_ctl)
 	_deepest = wd.surface_y
 	_shown_depth = 0.0
-	wd.tile_dug.connect(func(c: Vector2i, _o: int) -> void: _grow(c.y))
+	wd.tile_dug.connect(func(c: Vector2i, _o: int) -> void:
+		_grow(c.y)
+		_front_hits[c] = _t)
+	wd.tile_damaged.connect(func(c: Vector2i, _f: float) -> void: _front_hits[c] = _t)
+	_jump = Control.new()      # a real Control so the tap is taken by the GUI before world tools see it
+	_jump.mouse_filter = Control.MOUSE_FILTER_STOP
+	_jump.visible = false
+	_jump.gui_input.connect(_on_jump_input)
+	add_child(_jump)
 	Game.upgrade_bought.connect(func(_id: String) -> void: _scan())   # locks change the moment you buy
 	Game.event.connect(func(kind: String, data: Dictionary) -> void:
+		if kind == "deposit" and haul_tally:
+			var res := str(data.get("res", ""))
+			_haul[res] = int(_haul.get(res, 0)) + int(data.get("amount", 0))
+			if _haul_t0 < 0.0:
+				_haul_t0 = _t
 		if kind == "dig_rejected" and data.has("cell"):
 			_reject_row = (data.cell as Vector2i).y
 			_reject_tier = int(data.get("tier", 1))
@@ -96,7 +123,92 @@ func _process(delta: float) -> void:
 	_shown_depth = move_toward(_shown_depth, dig_depth(), delta * maxf(8.0, (dig_depth() - _shown_depth) * 5.0))
 	if _open_row >= 0:
 		_open_shown = move_toward(_open_shown, float(_open_row), delta * maxf(6.0, absf(_open_row - _open_shown) * 1.6))
+	_tick_jump(delta)
+	_tick_tally()
 	_ctl.queue_redraw()
+
+## Close the haul window after a few seconds: if enough came in, pop the tally (with a chime).
+func _tick_tally() -> void:
+	if _haul_t0 < 0.0 or _t - _haul_t0 < 8.0:
+		return
+	var total := 0
+	for k in _haul:
+		total += int(_haul[k])
+	if total >= 3 and _t - _tally_t > 3.0 and not (DigFx.instance != null and DigFx.instance.quiet > 0.0):
+		_tally = _haul.duplicate()
+		_tally_t = _t
+		if DigFx.instance != null:
+			DigFx.instance.sfx.play("chime", 1.3, -6.0)
+	_haul.clear()
+	_haul_t0 = -1.0
+
+func _draw_tally(c: Control) -> void:
+	var age := _t - _tally_t
+	if age > 2.8 or _tally.is_empty() or (DigFx.instance != null and DigFx.instance.quiet > 0.0):
+		return
+	var a := minf(age * 6.0, 1.0) * clampf((2.8 - age) / 0.4, 0.0, 1.0)
+	var pop := 1.0 + 0.25 * exp(-age * 8.0)
+	var keys := _tally.keys()
+	var w := 168.0 + 108.0 * keys.size()
+	var r := Rect2(tally_rect.position, Vector2(minf(w, tally_rect.size.x) , tally_rect.size.y))
+	EconDraw.panel(c, r, Color(0.1, 0.16, 0.06, 0.9 * a), 14, Color(0.65, 1, 0.45, 0.8 * a), 2, 5)
+	_txt(c, Vector2(r.position.x + 14, r.position.y + 38), "HAULED IN", int(24 * pop), Color(0.8, 1, 0.65, a))
+	var x := r.position.x + 166.0
+	for k: String in keys:
+		var n := int(round(float(_tally[k]) * minf(age / 0.7, 1.0)))   # counts up
+		EconIcons.draw(c, k, Vector2(x + 16, r.get_center().y), 30.0 * pop, 0.0, a)
+		_txt(c, Vector2(x + 36, r.position.y + 39), "+%d" % n, 26, Color(1, 0.97, 0.85, a))
+		x += 108.0
+		if x > r.end.x - 60:
+			break
+
+## The live dig front: the deepest tile bitten or broken in the last few seconds, or (-1, -1).
+func front_cell() -> Vector2i:
+	var best := Vector2i(-1, -1)
+	for c: Vector2i in _front_hits.keys():
+		if _t - float(_front_hits[c]) > 6.0:
+			_front_hits.erase(c)
+		elif c.y > best.y:
+			best = c
+	return best
+
+func _tick_jump(delta: float) -> void:
+	if _glide_t > 0.0 and camera != null:
+		_glide_t -= delta
+		camera.position = camera.position.lerp(_glide_to, minf(delta * 5.0, 1.0))
+		if camera.has_method("clamp_to_bounds"):
+			camera.call("clamp_to_bounds")
+	var f := front_cell()
+	var show := jump_button and f.x >= 0 and camera != null and _glide_t <= 0.0
+	if show:
+		var sp := camera.get_viewport().canvas_transform * WorldData.cell_to_pos(f)
+		var vr := camera.get_viewport_rect().size
+		show = sp.y < 200.0 or sp.y > vr.y - 330.0 or sp.x < 0.0 or sp.x > vr.x
+	_jump_shown = show
+	_jump.visible = show
+	_jump.position = jump_rect.position
+	_jump.size = jump_rect.size
+
+func _on_jump_input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT):
+		if e.pressed:
+			_jump_down = true
+		elif _jump_down:
+			_jump_down = false
+			jump_to_front()
+		_jump.accept_event()
+
+## True if a screen point is on the (visible) DIG FRONT button.
+func jump_hit(p: Vector2) -> bool:
+	return _jump_shown and jump_rect.grow(6).has_point(p)
+
+## Glide the camera to the live dig front.
+func jump_to_front() -> void:
+	var f := front_cell()
+	if f.x < 0 or camera == null:
+		return
+	_glide_to = WorldData.cell_to_pos(f) + Vector2(0, -2.0 * Tiles.TILE_SIZE)
+	_glide_t = 0.9
 
 ## Depth (tiles below the surface) at the centre of the camera.
 func cam_depth() -> float:
@@ -201,6 +313,16 @@ func _draw_hud() -> void:
 	var c := _ctl
 	var cam_row := cam_depth() + world.surface_y
 	_strata_marks(c)
+	_draw_tally(c)
+	if _jump_shown:
+		var jr := jump_rect.grow(-2.0 if _jump_down else 0.0)
+		var pulse := 0.5 + 0.5 * sin(_t * 5.0)
+		EconDraw.panel(c, jr, Color(0.11, 0.08, 0.06, 0.94), 18, Color(1, 0.8, 0.35, 0.6 + 0.4 * pulse), 3, 6)
+		var below := (camera.get_viewport().canvas_transform * WorldData.cell_to_pos(front_cell())).y > 640.0
+		var d := 1.0 if below else -1.0
+		var ac := jr.position + Vector2(30, jr.size.y * 0.5)
+		c.draw_colored_polygon(PackedVector2Array([ac + Vector2(-12, -8 * d), ac + Vector2(12, -8 * d), ac + Vector2(0, 11 * d)]), Color(1, 0.85, 0.4))
+		_txt(c, Vector2(jr.position.x + 52, jr.get_center().y + 8), "DIG FRONT", 22, Color(1, 0.94, 0.8))
 	# ---- readout panel: DUG <depth> (headline), stratum of the dig front, next lock below it
 	var panel := panel_rect
 	var pk := exp(-(_t - _pop_t) * 4.0)

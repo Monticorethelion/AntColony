@@ -223,6 +223,13 @@ func _tap_dirt(c: Vector2i, world_pos: Vector2) -> void:
 
 func _drop_food(world_pos: Vector2) -> void:
 	var c := WorldData.pos_to_cell(world_pos)
+	# tapped the open sky: the food falls onto the ground right below the finger
+	if c.y < Game.world.surface_y:
+		for y in range(maxi(c.y, 0), Game.world.surface_y + 2):
+			var t := Vector2i(c.x, y)
+			if Game.nav.is_walkable(t) and Game.world.is_solid(t + Vector2i(0, 1)):
+				c = t
+				break
 	# find the nearest standing spot on a floor near the tap
 	for r in 4:
 		for dy in range(-r, r + 1):
@@ -231,12 +238,15 @@ func _drop_food(world_pos: Vector2) -> void:
 				if Game.nav.is_walkable(t) and Game.world.is_solid(t + Vector2i(0, 1)):
 					colony.props.add_food_source(t, ["sugar", "seed", "leaf"][randi() % 3], 70)
 					_ring(WorldData.cell_to_pos(t) + Vector2(0, 4), Color(1.0, 0.9, 0.5, 0.9))
-					var n := colony.recruit_food(t, 9)
+					var n := colony.recruit_food(t, 12)
 					_show_toast("Food! %d foragers rushing in" % n if n > 0 else "Food! Foragers will find it")
 					return
 	_ring(world_pos, Color(1, 1, 1, 0.5))
 
 func _show_toast(text: String) -> void:
+	# one message at a time: the first toast retires the hint pill (they never stack)
+	if hint.modulate.a > 0.0:
+		create_tween().tween_property(hint, "modulate:a", 0.0, 0.2)
 	toast.text = text
 	if _toast_tw:
 		_toast_tw.kill()
@@ -265,7 +275,9 @@ func _ring(p: Vector2, col: Color) -> void:
 func _physics_process(_d: float) -> void:
 	_frame += 1
 	if _follow != null:
-		cam.position = cam.position.lerp(_follow.position, 0.12)
+		# frame the follow shot with the ant in the upper third: a strip of sky, the rest the nest
+		# below it (shaft, side tunnel, the colony at work) instead of half a screen of empty sky
+		cam.position = cam.position.lerp(_follow.position + Vector2(-30.0, 30.0), 0.12)
 	if _frame == (110 if Game.autoplay else 300):
 		var tw := create_tween()
 		tw.tween_property(hint, "modulate:a", 0.0, 0.8)
@@ -283,7 +295,7 @@ func _physics_process(_d: float) -> void:
 			_star.errand = "store"
 			_star.go_to(colony.pick("food_store", true), Game.nav)
 			_follow = _star
-			_zoom_cam(10.0, 1.0)
+			_zoom_cam(6.0, 1.0)
 		470:
 			# the colony's heart: queen laying, nurses ferrying eggs to the brood pile
 			_follow = null
@@ -302,17 +314,18 @@ func _physics_process(_d: float) -> void:
 func _closeup_check() -> void:
 	if _shot_done or _frame < 290 or _follow == null:
 		return
-	var on_ground := _follow.up.y < -0.9 and _follow.cell.y < Game.world.surface_y
+	# near the nest mouth, so the shaft and its traffic open up below the ant in the frame
+	var on_ground := _follow.up.y < -0.9 and _follow.cell.y < Game.world.surface_y and _follow.cell.x <= 39
 	var clear := _neighbours(_follow) == 0 and _follow.far <= 0.0 and _follow.moving and _follow.turn_t <= 0.0 \
 			and _follow.greet_t <= 0.0 and on_ground
-	if (clear and cam.position.distance_to(_follow.position) < 6.0) or _frame >= 420:
+	if (clear and cam.position.distance_to(_follow.position + Vector2(-30.0, 30.0)) < 6.0) or _frame >= 440:
 		_shot_done = true
 		Capture.shot("anatomy_closeup")
 
 func _neighbours(a: ColonyAnt) -> int:
 	var near := 0
 	for b in colony.ants:
-		if b != a and b.position.distance_to(a.position) < 40.0:
+		if b != a and b.position.distance_to(a.position) < 30.0:
 			near += 1
 	return near
 

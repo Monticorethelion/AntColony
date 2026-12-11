@@ -17,6 +17,9 @@ func _ready() -> void:
 	_streams["clink"] = _synth_clink()
 	_streams["chime"] = _synth_chime()
 	_streams["fanfare"] = _synth_fanfare()
+	_streams["strike"] = _synth_strike()
+	_streams["boom"] = _synth_boom()
+	_streams["puff"] = _synth_puff()
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -113,4 +116,43 @@ func _synth_fanfare() -> AudioStreamWAV:
 				var f: float = notes[n]
 				s += (sin(TAU * f * u) + 0.3 * sin(TAU * f * 2.0 * u)) * exp(-u * (5.0 if n == 3 else 9.0))
 		b[i] = s * 0.18
+	return _wav(b)
+
+## Player strike: a hard crack transient on top of a heavy pitched-down body thump (the "weight").
+func _synth_strike() -> AudioStreamWAV:
+	var b := _buf(0.26)
+	var ph := 0.0
+	var lp := 0.0
+	var hp_prev := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		ph += TAU * lerpf(150.0, 48.0, minf(t / 0.09, 1.0)) / RATE
+		var n := _rng.randf_range(-1, 1)
+		lp += (n - lp) * 0.3
+		var crack := (n - hp_prev) * exp(-t * 160.0)   # bright click of mandible on earth
+		hp_prev = n
+		b[i] = sin(ph) * 1.0 * exp(-t * 20.0) + lp * 0.9 * exp(-t * 30.0) + crack * 0.7
+	return _wav(b)
+
+## A hard tile giving way under a strike: deep boom with rumbling grit.
+func _synth_boom() -> AudioStreamWAV:
+	var b := _buf(0.55)
+	var ph := 0.0
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		ph += TAU * lerpf(90.0, 32.0, minf(t / 0.25, 1.0)) / RATE
+		lp += (_rng.randf_range(-1, 1) - lp) * 0.08
+		var grit := _rng.randf_range(-1, 1) * 0.25 * exp(-t * 7.0) if _rng.randf() < 0.2 else 0.0
+		b[i] = sin(ph) * 1.0 * exp(-t * 7.0) + lp * 2.2 * exp(-t * 6.0) + grit
+	return _wav(b)
+
+## Out of breath: a soft dull puff (the strike did nothing).
+func _synth_puff() -> AudioStreamWAV:
+	var b := _buf(0.14)
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		lp += (_rng.randf_range(-1, 1) - lp) * 0.05
+		b[i] = lp * 2.0 * sin(PI * minf(t / 0.14, 1.0))
 	return _wav(b)

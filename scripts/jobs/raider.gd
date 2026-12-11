@@ -45,6 +45,12 @@ var _knock := Vector2.ZERO    ## drawn offset after a knock-back (decays to 0)
 var _sparks: Array = []       ## {p (world), t}
 var _spark_cd := {}           ## guard Ant -> seconds to its next spark
 var wade_give_up := 5.0       ## seconds held up by deep water before it turns back
+## Where deep water stops the beetle (its own low tunnel). Empty = anywhere. Outside it the heavy
+## beetle wades on through, slowed: a flooded hall does not send it home, only a flooded burrow.
+var fear_zone := Rect2i()
+## When true deep water only slows it, it never turns back (a scenario turns this off when a torrent
+## is let into its tunnel).
+var swims := false
 ## Sides a guard can attack from: either flank on the floor, then from the roof above it.
 const SLOTS: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(-1, -1), Vector2i(1, -1),
 	Vector2i(-2, 0), Vector2i(2, 0)]
@@ -280,7 +286,11 @@ func _move(dt: float, spd: float) -> bool:
 		return true
 	# beetles hate deep water: it waits at the edge of a flood (unless it is running for home), and
 	# if the water doesn't drop it gives up and goes home: flooding its tunnel is a defence too
-	if (state == S.ADVANCE or state == S.FIGHT) and (js.water_at(_path[0]) >= 0.6 or js.water_at(cell) >= 0.75):
+	var deep := js.water_at(_path[0]) >= 0.6 or js.water_at(cell) >= 0.75
+	if deep and (swims or (fear_zone.size != Vector2i.ZERO and not (fear_zone.has_point(cell) or fear_zone.has_point(_path[0])))):
+		deep = false
+		spd *= 0.45   # wading through a flooded hall: slow, but on it comes
+	if (state == S.ADVANCE or state == S.FIGHT) and deep:
 		wading = true
 		_wade_t += dt
 		if _wade_t >= wade_give_up:

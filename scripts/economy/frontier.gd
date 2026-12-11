@@ -106,11 +106,14 @@ var _origin := Vector2.ZERO
 var _far := 0.0
 var _playing := false
 var _pending := false
+var _pv := {}          ## tier -> preview summary
+var _pv_dirty := false
 
 ## Veil sprite goes above everything in the world (z 5); the wash sits just over the terrain (z 0, but
 ## added before the ants in tree order so they are not tinted).
 func setup(wd: WorldData) -> void:
 	world = wd
+	wd.tile_changed.connect(func(_c: Vector2i) -> void: _pv_dirty = true)
 	_img = Image.create(wd.width, wd.height, false, Image.FORMAT_RGBA8)
 	_opened.resize(wd.width * wd.height)
 	_sealed = _compute(Game.dig_tier)
@@ -241,41 +244,235 @@ func reveal_origin() -> Vector2:
 func busy() -> bool:
 	return _pending or _playing
 
-## The colony's tier went up: work out what opens (drawn as still sealed until play()).
-## Returns a summary of the opened ground: {cells, rect (Rect2i), res {id: tiles}, locked {id: tiles},
-## depth (mean row)}. Empty summary (cells = 0) when nothing new opens.
-func prepare(new_tier: int) -> Dictionary:
+## What `new_tier` would open, without changing anything (shop cards: "Opens ..."; the demo colony
+## lines up at the next gate). Same shape as prepare()'s summary. Cached until the terrain changes.
+func preview(new_tier: int, hint := Vector2(-1, -1)) -> Dictionary:
+	if world == null or new_tier <= _tier:
+		return {"cells": 0, "rect": Rect2i(), "res": {}, "locked": {}, "depth": 0.0, "gate": Vector2i(-1, -1), "earth": 0}
+	if _pv_dirty or not _pv.has(new_tier):
+		if _pv_dirty:
+			_pv.clear()
+			_pv_dirty = false
+		var now := _compute(new_tier)
+		var opened := PackedByteArray()
+		opened.resize(now.size())
+		for i in now.size():
+			if _sealed[i] == 1 and now[i] == 0:
+				opened[i] = 1
+		var out := _summarize(opened, new_tier)
+		var g := _gate_search(opened, new_tier, hint)
+		out.gate = g.gate
+		out.earth = g.earth
+		_pv[new_tier] = out
+	return _pv[new_tier]
+
+## Summary of the cells marked in `opened` (1 = opens at new_tier).
+func _summarize(opened: PackedByteArray, new_tier: int) -> Dictionary:
 	var out := {"cells": 0, "rect": Rect2i(), "res": {}, "locked": {}, "depth": 0.0}
-	if world == null or new_tier == _tier:
-		return out
-	var now := _compute(new_tier)
 	var rect := Rect2i()
 	var have := false
 	var rows := 0.0
-	for i in now.size():
-		if _sealed[i] == 1 and now[i] == 0:
-			_opened[i] = new_tier
-			_write(i, 1, 0)
-			var c := Vector2i(i % world.width, i / world.width)
-			var t := world.tiles[i]
-			if Tiles.hp(t) == INF:
-				continue
-			out.cells += 1
-			rows += c.y
-			rect = rect.expand(c) if have else Rect2i(c, Vector2i.ONE)
-			have = true
-			world.set_flag(c, WorldData.FLAG_DISCOVERED, true)
-			if Tiles.DROP.has(t):
-				var res: String = Tiles.DROP[t][0]
-				if Tiles.tier(t) <= new_tier:
-					out.res[res] = int(out.res.get(res, 0)) + 1
-				elif EconTreasureGlow.is_ore(t):
-					# treasure still out of reach: remember the tier it needs (barrier layers aren't news)
-					out.locked[res] = maxi(int(out.locked.get(res, 0)), Tiles.tier(t))
+	for i in opened.size():
+		if opened[i] == 0:
+			continue
+		var c := Vector2i(i % world.width, i / world.width)
+		var t := world.tiles[i]
+		if Tiles.hp(t) == INF:
+			continue
+		out.cells += 1
+		rows += c.y
+		rect = rect.expand(c) if have else Rect2i(c, Vector2i.ONE)
+		have = true
+		if Tiles.DROP.has(t):
+			var res: String = Tiles.DROP[t][0]
+			if Tiles.tier(t) <= new_tier:
+				out.res[res] = int(out.res.get(res, 0)) + 1
+			elif EconTreasureGlow.is_ore(t):
+				# treasure still out of reach: remember the tier it needs (barrier layers aren't news)
+				out.locked[res] = maxi(int(out.locked.get(res, 0)), Tiles.tier(t))
 	out.rect = rect
 	out.depth = rows / maxf(out.cells, 1.0)
+	return out
+
+## Where the colony breaks into the ground `tier` opens: a breadth-first search from the open ground the
+## colony already reaches, through anything diggable at `tier`, to the nearest opened cell (ties go to
+## the one nearest `hint`). Returns {gate: first tile of that tier on the way (the layer to smash, -1 if
+## none is left: already broken through), earth: tiles of plain ground to dig before reaching it,
+## target: the opened cell}.
+func _gate_search(opened: PackedByteArray, tier: int, hint := Vector2(-1, -1)) -> Dictionary:
+	var w := world.width
+	var n := w * world.height
+	var dist := PackedInt32Array()
+	dist.resize(n)
+	dist.fill(-1)
+	var par := PackedInt32Array()
+	par.resize(n)
+	var q := PackedInt32Array()
+	var home := _colony_air()
+	for i in n:
+		if home[i] == 1 and opened[i] == 0:
+			dist[i] = 0
+			par[i] = -1
+			q.append(i)
+	var head := 0
+	var best := -1
+	var bd := INF
+	var dmin := -1
+	var steps := [1, -1, w, -w]
+	while head < q.size():
+		var i := q[head]
+		head += 1
+		if dmin >= 0 and dist[i] > dmin + 3:
+			break
+		if opened[i] == 1:
+			if dmin < 0:
+				dmin = dist[i]
+			var p := WorldData.cell_to_pos(Vector2i(i % w, i / w))
+			var d := 0.0 if hint.x < 0 else p.distance_squared_to(hint)
+			if best < 0 or d < bd:
+				best = i
+				bd = d
+			continue
+		for s: int in steps:
+			var j: int = i + s
+			if j < 0 or j >= n or dist[j] >= 0 or (s == 1 and j % w == 0) or (s == -1 and i % w == 0):
+				continue
+			var t := world.tiles[j]
+			if Tiles.hp(t) == INF or Tiles.tier(t) > tier:
+				continue
+			dist[j] = dist[i] + 1
+			par[j] = i
+			q.append(j)
+	var out := {"gate": Vector2i(-1, -1), "earth": 0, "target": Vector2i(-1, -1)}
+	if best < 0:
+		return out
+	out.target = Vector2i(best % w, best / w)
+	# walk back toward the colony: the last tile of the new tier seen is the first one it meets
+	var gate := -1
+	var k := par[best]
+	while k >= 0:
+		if world.tiles[k] != Tiles.AIR and Tiles.tier(world.tiles[k]) == tier:
+			gate = k
+		k = par[k]
+	if gate < 0:
+		return out
+	out.gate = Vector2i(gate % w, gate / w)
+	k = par[gate]
+	var earth := 0
+	while k >= 0:
+		if world.tiles[k] != Tiles.AIR:
+			earth += 1
+		k = par[k]
+	out.earth = earth
+	return out
+
+## After prepare(): the gate into the ground the current tier opened, live (the goal banner follows the
+## colony toward it). gate = (-1,-1) once the colony has broken through (or nothing opened).
+func gate_info(hint := Vector2(-1, -1)) -> Dictionary:
+	if world == null or _tier <= 0:
+		return {"gate": Vector2i(-1, -1), "earth": 0, "target": Vector2i(-1, -1)}
+	var opened := PackedByteArray()
+	opened.resize(_opened.size())
+	var any := false
+	for i in _opened.size():
+		if _opened[i] == _tier:
+			opened[i] = 1
+			any = true
+	if not any:
+		return {"gate": Vector2i(-1, -1), "earth": 0, "target": Vector2i(-1, -1)}
+	return _gate_search(opened, _tier, hint)
+
+## Open cells joined to the nest by open cells: the tunnels (and sky) the colony actually walks. Natural
+## hollows nobody has dug into yet are not in it.
+func _colony_air() -> PackedByteArray:
+	var w := world.width
+	var n := w * world.height
+	var out := PackedByteArray()
+	out.resize(n)
+	var start := Game.nest_cell
+	if not world.in_bounds(start) or world.tiles[world.idx(start)] != Tiles.AIR:
+		return out
+	var q := PackedInt32Array([world.idx(start)])
+	out[q[0]] = 1
+	var head := 0
+	while head < q.size():
+		var i := q[head]
+		head += 1
+		for j: int in [i + 1, i - 1, i + w, i - w]:
+			if j < 0 or j >= n or out[j] == 1 or world.tiles[j] != Tiles.AIR:
+				continue
+			if (j == i + 1 and j % w == 0) or (j == i - 1 and i % w == 0):
+				continue
+			out[j] = 1
+			q.append(j)
+	return out
+
+## Plain ground between `gate` and the nearest open tunnel the colony reaches (0 = the colony stands at
+## the gate). Small BFS out from the gate, so the goal banner can poll it cheaply. -1 if no tunnel is
+## within `cap` steps.
+func earth_to(gate: Vector2i, cap := 80) -> int:
+	if world == null or not world.in_bounds(gate):
+		return -1
+	var w := world.width
+	var home := _colony_air()
+	var seen := {}
+	var q: Array[Vector2i] = [gate]
+	var d: Array[int] = [0]
+	seen[gate] = true
+	var head := 0
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	while head < q.size():
+		var c := q[head]
+		var dc := d[head]
+		head += 1
+		if dc >= cap:
+			break
+		for dd: Vector2i in dirs:
+			var nc := c + dd
+			if seen.has(nc) or not world.in_bounds(nc):
+				continue
+			seen[nc] = true
+			var i := nc.y * w + nc.x
+			if _tier > 0 and _opened[i] == _tier:
+				continue
+			var t := world.tiles[i]
+			if t == Tiles.AIR:
+				if home[i] == 1:
+					return dc
+				q.append(nc)   # a natural hollow the colony hasn't dug into yet: costs no digging
+				d.append(dc)
+				continue
+			if Tiles.hp(t) == INF or Tiles.tier(t) >= _tier:
+				continue   # plain ground only: the band itself is the thing to reach
+			q.append(nc)
+			d.append(dc + 1)
+	return -1
+
+## The colony's tier went up: work out what opens (drawn as still sealed until play()).
+## Returns a summary of the opened ground: {cells, rect (Rect2i), res {id: tiles}, locked {id: tiles},
+## depth (mean row), gate (Vector2i: first tile of the new tier on the colony's way in), earth}.
+## Empty summary (cells = 0) when nothing new opens.
+func prepare(new_tier: int, hint := Vector2(-1, -1)) -> Dictionary:
+	if world == null or new_tier == _tier:
+		return {"cells": 0, "rect": Rect2i(), "res": {}, "locked": {}, "depth": 0.0, "gate": Vector2i(-1, -1), "earth": 0}
+	var now := _compute(new_tier)
+	var opened := PackedByteArray()
+	opened.resize(now.size())
+	for i in now.size():
+		if _sealed[i] == 1 and now[i] == 0:
+			opened[i] = 1
+	var out := _summarize(opened, new_tier)
+	var g := _gate_search(opened, new_tier, hint)
+	out.gate = g.gate
+	out.earth = g.earth
+	for i in now.size():
+		if opened[i] == 1:
+			_opened[i] = new_tier
+			_write(i, 1, 0)
+			world.set_flag(Vector2i(i % world.width, i / world.width), WorldData.FLAG_DISCOVERED, true)
 	_sealed = now
 	_tier = new_tier
+	_pv.clear()
 	_pending = out.cells > 0
 	if _pending:
 		_tex.update(_img)

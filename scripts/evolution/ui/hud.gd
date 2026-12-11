@@ -129,9 +129,13 @@ func _draw_toast(ci: CanvasItem) -> void:
 	if _toast_t < _toast_dur:
 		var a := clampf(_toast_t * 5.0, 0.0, 1.0) * clampf((_toast_dur - _toast_t) * 3.0, 0.0, 1.0)
 		var y := 236.0 - (1.0 - UiKit.ease_out_back(clampf(_toast_t * 3.0, 0.0, 1.0))) * 30.0
-		var w := UiKit.text_width(_toast, 28, true) + 60
+		# shrink the type until the line fits the screen (never clipped at the edges)
+		var fs := 28
+		while fs > 20 and UiKit.text_width(_toast, fs, true) + 60 > 696.0:
+			fs -= 1
+		var w := minf(UiKit.text_width(_toast, fs, true) + 60, 700.0)
 		UiKit.panel(ci, Rect2(360 - w * 0.5, y, w, 64), Color(0.08, 0.06, 0.04, 0.92 * a), 32, Color(_toast_col, a), 3, 8)
-		UiKit.text(ci, Vector2(360 - w * 0.5, y + 42), _toast, 28, Color(_toast_col, a), HORIZONTAL_ALIGNMENT_CENTER, w, true)
+		UiKit.text(ci, Vector2(360 - w * 0.5, y + 32 + fs * 0.36), _toast, fs, Color(_toast_col, a), HORIZONTAL_ALIGNMENT_CENTER, w, true)
 
 ## "Saving for: Shield Head  [iron 4/8] [clay 6/4]" - turns gold and pulses READY when affordable.
 func _draw_goal() -> void:
@@ -160,7 +164,12 @@ func _draw_goal() -> void:
 			var b := BiomeYield.best_biome_for(res)
 			if b != null:
 				UiKit.text(self, Vector2(x + 4, rr.position.y + 28), "x2 in", 18, Color(0.85, 0.78, 0.68), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-				UiKit.text(self, Vector2(x + 4, rr.position.y + 52), b.name.get_slice(" ", 0), 22, b.accent.lightened(0.2), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+				var bn := b.name.get_slice(" ", 0)
+				var room := rr.end.x - x - 12.0
+				var bfs := 22
+				while bfs > 16 and UiKit.text_width(bn, bfs, true) > room:
+					bfs -= 1
+				UiKit.text(self, Vector2(x + 4, rr.position.y + 52), bn, bfs, b.accent.lightened(0.2), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 				break
 
 func _goal_chip(p: Vector2, res: String, need: int) -> float:

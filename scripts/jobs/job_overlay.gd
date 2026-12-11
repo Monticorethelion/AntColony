@@ -196,16 +196,54 @@ func _draw_depot() -> void:
 		draw_circle(p + Vector2(x, y), 1.5, Color("d8b27a"))
 
 func _draw_flag() -> void:
+	_draw_haul_flag()
 	if js.guard_flag == JobsSystem.NO_CELL:
 		return
 	var c := WorldData.cell_to_pos(js.guard_flag)
-	draw_arc(c, (JobsSystem.GUARD_RADIUS + 0.5) * TS, 0, TAU, 48, Color(JobsDef.COLOR[JobsDef.GUARD], 0.35), 1.0)
+	# the shield wall the guards will form: one small post mark per guard slot, filled once a guard
+	# stands on it (so the player sees the line being taken up)
+	var gcol: Color = JobsDef.COLOR[JobsDef.GUARD]
+	for a in js.ants:
+		if a.job != JobsDef.GUARD:
+			continue
+		var p := js.guard_post(a)
+		var pc := WorldData.cell_to_pos(p) + AntSurface.grip(p) * (TS * 0.5 - 1.0)
+		var held: bool = js.brains[a].on_post()
+		draw_circle(pc, 3.2, Color(gcol, 0.9 if held else 0.35))
+		if not held:
+			draw_arc(pc, 4.2, 0, TAU, 16, Color(gcol, 0.8), 1.0)
+	_pennant(c, JobsDef.COLOR[JobsDef.GUARD], 0.0)
+
+## The haul flag: a blue pennant with a sack, and a soft ring showing the "clear here first" zone.
+func _draw_haul_flag() -> void:
+	if js.haul_flag == JobsSystem.NO_CELL:
+		return
+	var col: Color = JobsDef.COLOR[JobsDef.HAUL]
+	var c := WorldData.cell_to_pos(js.haul_flag)
+	if js.brood.is_empty():
+		draw_arc(c, JobsSystem.HAUL_FLAG_R * TS, 0, TAU, 56, Color(col, 0.22), 1.0)
+	_pennant(c, col, 1.0)
+	# a little bed where the brood will be laid
+	if not js.brood.is_empty():
+		draw_set_transform(c + Vector2(0, TS * 0.5), 0.0, Vector2(1.0, 0.25))
+		draw_circle(Vector2.ZERO, TS * 2.2, Color(col, 0.18))
+		draw_set_transform(Vector2.ZERO)
+
+## A flag on a pole planted at cell centre c, sized to the ants (big ants, big flags), with a dark
+## outline so it reads on any soil.
+func _pennant(c: Vector2, col: Color, ph: float) -> void:
+	var k := maxf(1.0, js.visual_scale)
 	var base := c + Vector2(-2, TS * 0.5)
-	var top := base + Vector2(0, -22)
-	draw_line(base, top, Color("e8dcc8"), 1.4)
-	var w := sin(_t * 6.0) * 1.5
-	draw_colored_polygon(PackedVector2Array([top, top + Vector2(11, 3 + w), top + Vector2(0, 8)]), JobsDef.COLOR[JobsDef.GUARD])
-	draw_circle(base, 1.8, Color("e8dcc8"))
+	var top := base + Vector2(0, -24) * k
+	var w := sin(_t * 6.0 + ph) * 1.5 * k
+	var cloth := PackedVector2Array([top, top + Vector2(13 * k, (3.5 * k) + w), top + Vector2(0, 9 * k)])
+	draw_line(base, top, Color(0, 0, 0, 0.6), 3.2)
+	draw_line(base, top, Color("efe4d0"), 1.6)
+	var ol := cloth.duplicate()
+	ol.append(cloth[0])
+	draw_colored_polygon(cloth, col)
+	draw_polyline(ol, Color(0, 0, 0, 0.55), 1.2)
+	draw_circle(base, 2.2, Color("efe4d0"))
 
 func _draw_ants(vis: Rect2) -> void:
 	var tethers := PackedVector2Array()
@@ -222,10 +260,13 @@ func _draw_ants(vis: Rect2) -> void:
 		var rim := col if a.job != JobsDef.IDLE else Color("d8d0c4")
 		# a crisp rim, not a glow: the body stays solid (no "ghost" bubble), the outline lifts it off
 		# the dark soil. Workers get the job colour; idle ants a thin pale line.
-		draw_set_transform(a.position, rot, Vector2(1.0, 0.5))
-		var working := a.job != JobsDef.IDLE
-		draw_arc(Vector2(-0.6 * s, 0), 6.2 * s, 0, TAU, 28, Color(rim, 0.8 if working else 0.4), 2.2 if working else 1.4)
-		draw_set_transform(Vector2.ZERO)
+		# Working ants carry their job in the body tint + one crew badge: no extra ring (rings, badges
+		# and tints together smeared into stripes in a crowd). Only idle ants, untinted, get a faint
+		# pale outline so they don't vanish into dark soil.
+		if a.job == JobsDef.IDLE and b.helping == "":
+			draw_set_transform(a.position, rot, Vector2(1.0, 0.5))
+			draw_arc(Vector2(-0.6 * s, 0), 6.2 * s, 0, TAU, 24, Color(rim, 0.35), 1.2)
+			draw_set_transform(Vector2.ZERO)
 		if b.target != JobsSystem.NO_CELL:
 			tethers.append(a.position)
 			tethers.append(WorldData.cell_to_pos(b.target))

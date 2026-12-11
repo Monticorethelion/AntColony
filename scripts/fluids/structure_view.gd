@@ -56,6 +56,40 @@ func _draw() -> void:
 	for i in sim.drains:
 		var c := Vector2i(i % world.width, i / world.width)
 		_draw_drain(c, sim.drain_flow.get(i, 0.0))
+	for i in sim.sumps:
+		_draw_sump(Vector2i(i % world.width, i / world.width), sim.sumps[i])
+
+## A natural sump: the low point where a body of tunnel water soaks into the ground. A dark,
+## sodden patch in the floor, water beads sinking away into the earth below it, and a faint
+## swirl of silt on the bottom being drawn down: slow, but visibly the only way out.
+func _draw_sump(c: Vector2i, rate: float) -> void:
+	var ts := float(Tiles.TILE_SIZE)
+	var k := clampf(rate / 0.3, 0.25, 1.0)
+	var cx := (c.x + 0.5) * ts
+	var fy := (c.y + 1) * ts
+	# sodden earth: soft dark blotches spreading down into the floor
+	for n in 4:
+		var rr := ts * (0.9 - n * 0.18)
+		var pts := PackedVector2Array()
+		for a in 13:
+			var ang := PI * a / 12.0
+			pts.append(Vector2(cx + cos(ang) * rr * 1.25, fy + sin(ang) * rr * 1.1))
+		draw_colored_polygon(pts, Color(0.02, 0.03, 0.06, 0.16 * k))
+	# hairline cracks the water finds its way through
+	var crack := Color(0.05, 0.08, 0.14, 0.55 * k)
+	draw_polyline(PackedVector2Array([Vector2(cx - 4, fy), Vector2(cx - 2, fy + 4), Vector2(cx - 4, fy + 8), Vector2(cx - 3, fy + 12)]), crack, 1.0)
+	draw_polyline(PackedVector2Array([Vector2(cx + 3, fy), Vector2(cx + 4, fy + 5), Vector2(cx + 2, fy + 9)]), crack, 1.0)
+	# beads of water sinking away into the earth
+	for n in 5:
+		var ph := fposmod(_t * (0.45 + 0.1 * (n % 3)) + n * 0.21 + c.x * 0.13, 1.0)
+		var px := cx + (float(n) - 2.0) * 2.4 + sin(ph * 5.0 + n) * 0.8
+		var py := fy + 1.0 + ph * ts * 1.5
+		draw_circle(Vector2(px, py), 1.1 - ph * 0.4, Color(0.45, 0.72, 0.95, 0.75 * k * (1.0 - ph)))
+	# a slow swirl of silt on the bottom, drawn toward the crack
+	for n in 3:
+		var ph := fposmod(_t * 0.6 + n / 3.0, 1.0)
+		var rad := ts * (1.3 - ph * 1.1)
+		draw_arc(Vector2(cx, fy - 1.5), rad, PI * 1.05, PI * 1.95, 10, Color(0.85, 0.93, 1.0, 0.28 * k * sin(ph * PI)), 1.0)
 
 func _draw_slope(a: Vector2i, b: Vector2i, dir: int) -> void:
 	var ts := float(Tiles.TILE_SIZE)

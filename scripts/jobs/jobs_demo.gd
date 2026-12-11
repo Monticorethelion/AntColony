@@ -77,6 +77,8 @@ func _ready() -> void:
 	js.sim = sim
 	js.visual_scale = 1.6
 	js.rest_spot = JobsStormLevel.REST     # idlers rest by the brood, out of the work traffic
+	js.dig_nudge = false                   # a finished cut is a finished order here, not a stall
+	js.idle_help = false                   # resting ants are the "par" measure: they stay off work
 	js.spawn_ants(ANTS)
 	for a in js.ants:
 		a.speed = 84.0                     # demo pacing: a quick crew on a small map
@@ -163,6 +165,7 @@ func _ready() -> void:
 	var input := JobsInput.new()
 	add_child(input)
 	input.setup(js, bar, cam)
+	input.wide_brush = false             # the puzzle wants tile-exact marks (a two-tile sill)
 	input.hud = hud
 	overlay.input = input
 
@@ -359,6 +362,13 @@ func _test_plan(plan: String) -> void:
 			_staff({JobsDef.DIG: 3, JobsDef.GUARD: 3})
 		"haul":       # no wall, no drain: just haulers, who carry the brood to dry ground
 			_staff({JobsDef.HAUL: 4, JobsDef.GUARD: 3})
+		"haul_flag", "haul_guard":   # haulers carry the brood up to the hall's west roof at once
+			js.set_haul_flag(Vector2i(7, 17))
+			if plan == "haul_guard":
+				js.set_guard_flag(Vector2i(19, 21))
+				_staff({JobsDef.HAUL: 4, JobsDef.GUARD: 3})
+			else:
+				_staff({JobsDef.HAUL: 4})
 		"guards":
 			_staff({JobsDef.GUARD: 3})
 		"ui":         # UI check: marks along the bottom of the view, under the hint pill

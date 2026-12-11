@@ -17,8 +17,10 @@ render_mode blend_mix;
 
 uniform vec4 c_shape[8];   // head, mandible, gaster, leg length
 uniform vec4 c_shape2[8];  // thorax, antenna length, leg thickness, gaster banding
-uniform vec4 c_col[8];     // rgb = subtle per-caste brightness on the ONE species colour, a = sheen
-uniform vec3 species = vec3(0.70, 0.29, 0.13);
+uniform vec4 c_col[8];     // rgb = per-caste head + mesosoma colour (x species), a = sheen
+uniform vec4 c_gas[8];     // rgb = per-caste gaster colour (x species), a = rim strength
+uniform vec3 species = vec3(1.0);
+uniform vec3 rim_col = vec3(0.98, 0.8, 0.52);
 uniform vec4 carry_pal[13];
 
 varying vec2 lp;
@@ -190,6 +192,20 @@ void antenna(inout vec4 acc, vec2 p, vec2 base, vec4 an, float len, vec3 col, fl
 	paint(acc, col * 0.6, cov(length(p - an.zw) - max(0.33 * len, 0.4 * aa), aa));
 }
 
+// signed distance to a whole leg / antenna (for the silhouette rim)
+float leg_sd(vec2 p, vec2 hip, vec4 l, float th, float aa) {
+	vec2 tdir = normalize(l.zw - l.xy);
+	vec2 ank = l.zw - tdir * 0.75;
+	float d = sd_tcap(p, hip, l.xy, max(0.42 * th, 0.42 * aa), max(0.27 * th, 0.36 * aa));
+	d = min(d, sd_tcap(p, l.xy, ank, max(0.24 * th, 0.34 * aa), max(0.13 * th, 0.28 * aa)));
+	return min(d, sd_cap(p, ank, l.zw, max(0.11 * th, 0.25 * aa)));
+}
+
+float ant_sd(vec2 p, vec2 base, vec4 an, float aa) {
+	float r = max(0.2, 0.36 * aa);
+	return min(sd_cap(p, base, an.xy, r * 1.15), sd_cap(p, an.xy, an.zw, r * 0.85));
+}
+
 void carried(inout vec4 acc, vec2 p, vec2 c, float slot, vec3 ic, float aa) {
 	int k = int(slot + 0.5);
 	if (k == 1) {
@@ -245,7 +261,8 @@ void fragment() {
 	vec4 cc = c_col[ci];
 	float depth = v_tint.a;
 	vec3 base = species * cc.rgb * v_tint.rgb;
-	vec3 gbase = base * vec3(0.5, 0.4, 0.37);   // same species: dark glossy chestnut gaster
+	vec4 cg = c_gas[ci];
+	vec3 gbase = species * cg.rgb * mix(vec3(1.0), v_tint.rgb, 0.6);   // dark glossy gaster
 	float sheen = cc.a;
 	float tx = s2.x;
 	float gs = s.z;
@@ -261,12 +278,7 @@ void fragment() {
 	vec3 leg_c = base * 0.78;
 	vec3 far_c = base * 0.42;
 
-	// --- far side: antenna + legs, behind the body
 	vec2 ab = vec2(hx + 0.55 * hs, -1.75 * hs);
-	antenna(acc, p, ab + vec2(-0.3, -0.15), v_anf, s2.y, far_c, aa);
-	leg(acc, p, HF * vec2(tx, 1.0) + FAR_OFF, v_f0, th * 0.9, far_c, aa);
-	leg(acc, p, HM * vec2(tx, 1.0) + FAR_OFF, v_f1, th * 0.9, far_c, aa);
-	leg(acc, p, HR * vec2(tx, 1.0) + FAR_OFF, v_f2, th * 0.9, far_c, aa);
 
 	// --- gaster (abdomen): big glossy teardrop, tilted tail-down, with tergite bands
 	vec2 gr = vec2(2.45, 1.6) * gs;
@@ -293,26 +305,52 @@ void fragment() {
 	vec2 hr = vec2(1.35, 1.05) * hs;
 	float dh = min(sd_ell(p, hc, hr), sd_cap(p, vec2(1.6 * tx, -1.0), hc, 0.45));
 
-	// whole-body silhouette: a soft dark keyline (+ faint warm rim when tiny) so ants read on dark earth
+	// --- mandibles (shape needed early for the silhouette)
+	float ms = s.y;
+	vec2 mb = hc + vec2(0.95 * hs, 0.45 * hs);
+	vec2 m1 = mb + vec2(0.85 * ms, 0.25 * ms);
+	vec2 m2 = mb + vec2(1.35 * ms, -0.05 * ms);
+	float dm = min(sd_tcap(p, mb, m1, 0.42 * sqrt(ms), 0.3 * sqrt(ms)), sd_tcap(p, m1, m2, 0.3 * sqrt(ms), 0.12));
+	float slot = v_a.z;
+
+	// whole silhouette (body, jaws, six legs, both antennae, cargo): a LIGHT RIM ~1 screen px wide
+	// with a dark fringe outside it. At play zoom a dark ant then reads on dark tunnel AND on lit
+	// soil, legs and all; up close the rim thins to a fine highlight.
 	float body = min(min(dg, dp), min(dt, dh));
-	float small = smoothstep(0.14, 0.4, aa);
-	paint(acc, vec3(0.05, 0.03, 0.02), cov(body - 0.08 - aa * 0.45, aa) * 0.45);
-	paint(acc, vec3(1.0, 0.82, 0.55), cov(body - 0.15 - aa * 0.4, aa) * small * 0.22);
+	float sil = min(body, dm);
+	if (slot > 0.5) {
+		sil = min(sil, length(p - m2 - vec2(1.05, 0.15)) - 1.5);
+	}
+	// limbs get a thinner rim than the body, so legs stay dark and fine, not cream sticks
+	float lim = leg_sd(p, HF * vec2(tx, 1.0), v_n0, th, aa);
+	lim = min(lim, leg_sd(p, HM * vec2(tx, 1.0), v_n1, th, aa));
+	lim = min(lim, leg_sd(p, HR * vec2(tx, 1.0), v_n2, th, aa));
+	lim = min(lim, leg_sd(p, HF * vec2(tx, 1.0) + FAR_OFF, v_f0, th * 0.9, aa));
+	lim = min(lim, leg_sd(p, HM * vec2(tx, 1.0) + FAR_OFF, v_f1, th * 0.9, aa));
+	lim = min(lim, leg_sd(p, HR * vec2(tx, 1.0) + FAR_OFF, v_f2, th * 0.9, aa));
+	lim = min(lim, ant_sd(p, ab, v_ann, aa));
+	lim = min(lim, ant_sd(p, ab + vec2(-0.3, -0.15), v_anf, aa));
+	float zoomed_out = smoothstep(0.06, 0.3, aa);
+	float rim_w = 0.1 + 0.95 * aa;
+	float out_sd = min(sil - rim_w, lim - 0.04 - 0.5 * aa);
+	float rim_a = cg.a * mix(0.4, 0.9, zoomed_out) * (1.0 - 0.45 * depth);
+	paint(acc, vec3(0.03, 0.02, 0.015), cov(out_sd - 1.1 * aa, aa) * 0.5 * zoomed_out * (1.0 - 0.5 * depth));
+	paint(acc, rim_col, cov(out_sd, aa) * rim_a);
+
+	// --- far side: antenna + legs, behind the body (inside the rim)
+	antenna(acc, p, ab + vec2(-0.3, -0.15), v_anf, s2.y, far_c, aa);
+	leg(acc, p, HF * vec2(tx, 1.0) + FAR_OFF, v_f0, th * 0.9, far_c, aa);
+	leg(acc, p, HM * vec2(tx, 1.0) + FAR_OFF, v_f1, th * 0.9, far_c, aa);
+	leg(acc, p, HR * vec2(tx, 1.0) + FAR_OFF, v_f2, th * 0.9, far_c, aa);
 
 	paint(acc, edge(gcol, dg, aa), cov(dg, aa));
 	paint(acc, edge(shade(p, pc, vec2(0.6, 0.8) * tx, base * 0.75, sheen), dp, aa), cov(dp, aa));
 	paint(acc, edge(shade(p, tc + vec2(0.3, -0.2), tr + vec2(0.5, 0.3), base, sheen), dt, aa), cov(dt, aa));
 
 	// --- mandibles: curved hooks forward-down from the front of the head
-	float ms = s.y;
-	vec2 mb = hc + vec2(0.95 * hs, 0.45 * hs);
-	vec2 m1 = mb + vec2(0.85 * ms, 0.25 * ms);
-	vec2 m2 = mb + vec2(1.35 * ms, -0.05 * ms);
-	float dm = min(sd_tcap(p, mb, m1, 0.42 * sqrt(ms), 0.3 * sqrt(ms)), sd_tcap(p, m1, m2, 0.3 * sqrt(ms), 0.12));
 	paint(acc, edge(base * 0.45, dm, aa), cov(dm, aa));
 
 	// --- carried item in the jaws
-	float slot = v_a.z;
 	if (slot > 0.5) {
 		vec4 ic = carry_pal[int(slot + 0.5)];
 		carried(acc, p, m2 + vec2(1.05, 0.15), slot, ic.rgb, aa);
@@ -336,6 +374,6 @@ void fragment() {
 	}
 	vec3 rgb = acc.rgb / acc.a;
 	// ants further back (passing behind the queen, the brood or another ant) sit in the nest's haze
-	rgb = mix(rgb, vec3(0.16, 0.1, 0.07), depth * 0.12);
+	rgb = mix(rgb, vec3(0.16, 0.1, 0.07), depth * 0.24);
 	COLOR = vec4(rgb, acc.a);
 }

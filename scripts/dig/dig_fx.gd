@@ -13,7 +13,7 @@ const RES_NAME := {"sugar": "Sugar", "iron": "Iron", "amber": "Amber"}
 const HIT_GAP := 0.16
 const REJECT_GAP := 0.4
 
-enum { DUST, CRUMB, SPARK, GEM, RING, SHARD, FLASH }
+enum { DUST, CRUMB, SPARK, GEM, RING, SHARD, FLASH, CHUNK }
 
 static var instance: DigFx
 static var _reject_last := {}
@@ -37,6 +37,7 @@ var _last_hit := {}
 var _rng := RandomNumberGenerator.new()
 var _font: Font
 var _was_busy := false
+var _chunk_tex := {}        ## tile type -> ImageTexture of its terrain atlas (textured break chunks)
 
 ## Report that an ant bit a tile it can't dig yet. Safe to call every frame; throttled per cell.
 static func reject(cell: Vector2i) -> void:
@@ -102,6 +103,8 @@ func _on_damaged(c: Vector2i, frac: float) -> void:
 		_stage[c] = stage
 		for i in 2 + stage:
 			_spawn_shard(p, face * _rng.randf_range(40, 90) + _rand_dir() * 30.0 + Vector2(0, -40), _crumb_col(t, c), _rng.randf_range(1.6, 2.4))
+		# ...and a real piece of the tile (its own texture) pops off the bitten face
+		spawn_chunk(t, c, p, face * _rng.randf_range(50, 90) + Vector2(_rng.randf_range(-25, 25), -60), 3.6)
 
 func _on_dug(c: Vector2i, old: int) -> void:
 	_last_hit.erase(c)
@@ -117,7 +120,9 @@ func _on_dug(c: Vector2i, old: int) -> void:
 	_stage.erase(c)
 	var hp := Tiles.hp(old)
 	var center := WorldData.cell_to_pos(c)
-	# the tile itself bursts into a few big tumbling chunks, plus a flash where it stood
+	# the tile itself splits into four textured quarters that tumble out of the hole (readable at play
+	# zoom: each is half a tile of the real material), plus smaller shards and a flash where it stood
+	burst_tile(old, c, 1.0)
 	for i in 3 + int(hp * 0.6):
 		var v := _rand_dir() * _rng.randf_range(30, 60 + hp * 10.0) + Vector2(0, -70 - hp * 6.0)
 		_spawn_shard(center + _rand_dir() * 3.5, v, _crumb_col(old, c), _rng.randf_range(2.2, 3.2 + hp * 0.12))
@@ -190,6 +195,69 @@ func _do_reject(c: Vector2i) -> void:
 		_locks.append({"cell": c, "pos": WorldData.cell_to_pos(c) + side - face * 2.0, "tier": Tiles.tier(t), "t": 0.0, "life": 1.1})
 	sfx.play("clink", 1.0, -4.0)
 	_trauma = maxf(_trauma, 0.16)
+
+## A player strike's impact (DigStrike): much heavier than an ant's bite. Soft earth sprays dust and
+## clods; hard rock throws sparks and few, heavy chips. `perfect` adds a gold spark ring.
+func strike_fx(c: Vector2i, t: int, face: Vector2, perfect: bool) -> void:
+	var hp := Tiles.hp(t)
+	var p := WorldData.cell_to_pos(c) + face * 6.0
+	var hard := clampf((hp - 1.0) / 8.0, 0.0, 1.0)
+	for i in 4 + int(hp * 0.5):
+		var v := (face * _rng.randf_range(70, 150)).rotated(_rng.randf_range(-0.9, 0.9)) + Vector2(0, -50)
+		_spawn_shard(p, v, _crumb_col(t, c), _rng.randf_range(2.6, 4.2))
+	for i in 3:
+		spawn_chunk(t, c, p, (face * _rng.randf_range(70, 130)).rotated(_rng.randf_range(-0.8, 0.8)) + Vector2(0, -70), 5.0)
+	for i in int(lerpf(3.0, 1.0, hard)):
+		_spawn(DUST, p, face * 30.0 + _rand_dir() * 25.0, _dust_col(t), _rng.randf_range(3.0, 4.5), _rng.randf_range(0.5, 0.8))
+	for i in int(lerpf(0.0, 14.0, hard)):
+		_spawn(SPARK, p, (face * _rng.randf_range(80, 170)).rotated(_rng.randf_range(-1.2, 1.2)), Color(1, 0.85, 0.5), 1.0, _rng.randf_range(0.2, 0.4))
+	_spawn(RING, p, Vector2.ZERO, Color(1, 0.92, 0.75, 0.8), 9.0 + hp * 0.5, 0.25)
+	if perfect:
+		for i in 16:
+			_spawn(SPARK, p, Vector2.from_angle(TAU * i / 16.0) * 140.0, Color(1, 0.82, 0.3), 1.0, 0.32)
+		_spawn(RING, p, Vector2.ZERO, Color(1, 0.8, 0.3, 1.0), 16.0, 0.35)
+
+## Break pop: the tile's four quarters fly apart (textured with its own material), harder tiles harder.
+## `power` > 1 for player strikes (bigger, faster pieces).
+func burst_tile(t: int, c: Vector2i, power := 1.0) -> void:
+	var hp := Tiles.hp(t)
+	var center := WorldData.cell_to_pos(c)
+	var face := _face_dir(c)
+	for q in 4:
+		var off := Vector2(float(q % 2) - 0.5, float(q / 2) - 0.5)
+		var v := off.normalized() * _rng.randf_range(35, 60 + hp * 6.0) * power + face * 40.0 * power + Vector2(0, -70 - hp * 4.0) * power
+		spawn_chunk(t, c, center + off * 6.0, v, 6.0 * (1.0 + 0.4 * (power - 1.0)), off)
+	if power > 1.0:   # a struck tile blows apart harder: extra loose pieces
+		for i in 3:
+			spawn_chunk(t, c, center, _rand_dir() * 90.0 * power + face * 50.0 + Vector2(0, -80), 4.5)
+
+## One textured fragment of tile `t` (cell c gives the atlas spot + strata tint). `quarter` picks which
+## quarter of the tile's texture it shows (Vector2(+-0.5, +-0.5)), ZERO = a random patch.
+func spawn_chunk(t: int, c: Vector2i, pos: Vector2, vel: Vector2, size: float, quarter := Vector2.ZERO) -> void:
+	if _parts.size() > 700 or t == Tiles.AIR:
+		return
+	var tx: TerrainTex = TerrainView._shared_tex
+	if tx == null:
+		return
+	var src := Rect2(tx.src_rect(t, c))
+	var half := src.size * 0.5
+	if quarter == Vector2.ZERO:
+		src = Rect2(src.position + Vector2(_rng.randf() * half.x, _rng.randf() * half.y), half)
+	else:
+		src = Rect2(src.position + (quarter + Vector2(0.5, 0.5)) * half, half)
+	var k := _tint(c)
+	_spawn(CHUNK, pos, vel, Color(k.r, k.g, k.b), size, _rng.randf_range(1.5, 2.2))
+	var p: Dictionary = _parts[_parts.size() - 1]
+	p.r = _rng.randf_range(-0.3, 0.3)
+	p.w = _rng.randf_range(-11.0, 11.0)
+	p.tile = t
+	p.src = src
+
+func _tex_for(t: int) -> Texture2D:
+	if not _chunk_tex.has(t):
+		var tx: TerrainTex = TerrainView._shared_tex
+		_chunk_tex[t] = ImageTexture.create_from_image(tx.image_for(t))
+	return _chunk_tex[t]
 
 # ------------------------------------------------------------------ helpers
 
@@ -264,7 +332,7 @@ func _process(delta: float) -> void:
 				q.v *= 1.0 - 3.0 * delta
 				q.v.y -= 6.0 * delta
 				q.p += q.v * delta
-			CRUMB, GEM, SHARD:
+			CRUMB, GEM, SHARD, CHUNK:
 				if q.rest:
 					continue
 				q.r += q.w * delta
@@ -338,6 +406,19 @@ func _draw() -> void:
 				draw_colored_polygon(sh, Color(0, 0, 0, col.a * 0.55))
 				draw_colored_polygon(pts, col)
 				draw_line(pts[0], pts[1], Color(col.lightened(0.35), col.a), 0.6)
+			CHUNK:
+				var fade := 1.0 - maxf(f - 0.72, 0.0) / 0.28
+				var hs3: float = q.s * 0.5 * (0.55 + 0.45 * fade)   # crumbles away as it fades
+				draw_set_transform(q.p, q.r, Vector2.ONE)
+				var rr := Rect2(-hs3, -hs3, hs3 * 2.0, hs3 * 2.0)
+				draw_rect(Rect2(rr.position + Vector2(0.7, 1.0), rr.size), Color(0, 0, 0, 0.5 * fade))
+				var tl: int = q.tile
+				if TerrainTex.PER_TILE.has(tl):
+					draw_texture_rect_region(_tex_for(TerrainTex.default_host(tl)), rr, q.src, Color(col, fade))
+				draw_texture_rect_region(_tex_for(tl), rr, q.src, Color(col, fade))
+				draw_line(rr.position, rr.position + Vector2(rr.size.x, 0), Color(1, 0.95, 0.85, 0.45 * fade), 0.8)
+				draw_rect(rr, Color(0.05, 0.03, 0.02, 0.55 * fade), false, 0.6)
+				draw_set_transform(Vector2.ZERO)
 			FLASH:
 				var hs2: float = q.s * 0.5 * (1.0 + f * 0.5)
 				draw_rect(Rect2(q.p - Vector2(hs2, hs2), Vector2(hs2, hs2) * 2.0), Color(col, 0.75 * (1.0 - f)))

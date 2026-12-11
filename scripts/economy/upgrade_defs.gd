@@ -2,7 +2,8 @@ class_name EconUpgrades
 ## Upgrade catalogue: costs, effects, texts. Stateless; levels live in Game.upgrades.
 ##
 ## Cost tuning (see report): Mandibles I needs only topsoil spoil (dirt + clay) so a starting colony
-## affords it in ~2 minutes of hauling. Later tiers need materials that only the previous tier can dig
+## affords it in ~1.5 minutes of hauling; Bigger Loads I is a little cheaper and Strong Jaws I a little
+## dearer, so the first purchase is a real choice (faster hauling now vs. the rock band sooner). Later tiers need materials that only the previous tier can dig
 ## (stone/iron/fiber need tier 1, amber needs tier 2), which is what makes each upgrade "open" the next.
 
 const IDS: Array[String] = ["mandibles", "jaws", "loads", "brood"]
@@ -10,18 +11,18 @@ const IDS: Array[String] = ["mandibles", "jaws", "loads", "brood"]
 const DEFS := {
 	"mandibles": {
 		"name": "Mandibles", "max": 3,
-		"desc": ["Bite through roots, rock & iron", "Crack open amber nodules", "Grind through deep granite"],
-		"cost": [{"dirt": 20, "clay": 6}, {"iron": 14, "stone": 30, "fiber": 6}, {"amber": 10, "iron": 30, "stone": 80}],
+		"desc": ["Bite through roots, rock & iron", "Smash amber seams & nodules", "Grind through deep granite"],
+		"cost": [{"dirt": 14, "clay": 4}, {"iron": 14, "stone": 30, "fiber": 6}, {"amber": 10, "iron": 24, "stone": 40}],
 	},
 	"jaws": {
 		"name": "Strong Jaws", "max": 3,
 		"desc": ["Dig 50% faster", "Dig twice as fast", "Dig 2.5x as fast"],
-		"cost": [{"dirt": 30, "clay": 12}, {"stone": 25, "iron": 8}, {"iron": 20, "amber": 6}],
+		"cost": [{"dirt": 20, "clay": 8}, {"stone": 25, "iron": 8}, {"iron": 20, "amber": 6}],
 	},
 	"loads": {
 		"name": "Bigger Loads", "max": 3,
 		"desc": ["Haulers carry 2 loads", "Haulers carry 3 loads", "Haulers carry 4 loads"],
-		"cost": [{"dirt": 14, "clay": 4}, {"dirt": 30, "clay": 10}, {"fiber": 12, "iron": 10}],
+		"cost": [{"dirt": 10, "clay": 3}, {"dirt": 26, "clay": 9}, {"fiber": 12, "iron": 10}],
 	},
 	"brood": {
 		"name": "Brood Chamber", "max": 8,

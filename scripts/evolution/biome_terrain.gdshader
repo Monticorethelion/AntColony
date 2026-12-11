@@ -181,19 +181,23 @@ void fragment() {
 			vec2 fi = floor(fq + vec2(0.0, floor(fq.x) * 0.5));
 			float h1 = texture(noise, (fi * 7.0 + 0.5) / 256.0).g;
 			float k = nz(px * 2.2 + vec2(9.0, 21.0));
-			if (k > 0.4) {
-				col = mix(vec3(0.7, 0.64, 0.55), vec3(0.98, 0.96, 0.9), h1);
-				if (fract(fq.x + fq.y * 0.5) < 0.12) col *= 0.82;
+			// the crystals sit in a honey-gold syrup that fades into the host loam: one warm golden
+			// deposit, not white-on-brown blotches
+			vec3 honey = mix(vec3(0.5, 0.29, 0.08), vec3(0.86, 0.6, 0.2), 0.4 + 0.5 * b);
+			col = honey * (0.82 + 0.25 * smoothstep(0.2, 0.45, k));
+			if (k > 0.42) {
+				col = mix(vec3(0.93, 0.8, 0.5), vec3(1.0, 0.96, 0.84), h1);
+				if (fract(fq.x + fq.y * 0.5) < 0.14) col = mix(col, honey, 0.55);
+				col = mix(col, honey, 1.0 - smoothstep(0.42, 0.5, k));
 				if (g > 0.97) col = vec3(1.0);
-				emissive = 0.06;
-			} else {
-				col = mix(palc(1, w) * 0.75, vec3(0.8, 0.52, 0.16), 0.5);
+				emissive = 0.08;
 			}
 		} else if (pt == 7) {
 			// iron ore: near-black rust-stained host rock studded with fat gunmetal nuggets. Each nugget
 			// is shaded as a little dome lit from the top-left with a hard white specular dot, and a few
 			// of them twinkle - it reads as "metal to dig out", nothing like the earth around it
-			vec3 host = mix(vec3(0.17, 0.09, 0.07), vec3(0.3, 0.14, 0.09), b);
+			// the host is the surrounding ground, darkened and rust-stained, so a vein has no hard tile edge
+			vec3 host = mix(palc(3, w) * 0.55, vec3(0.34, 0.15, 0.08), 0.55) * (0.8 + 0.35 * b);
 			col = host * (0.85 + 0.3 * g);
 			vec2 q = px / 6.0;
 			vec2 qi = floor(q);
@@ -210,14 +214,15 @@ void fragment() {
 					if (d < best) { best = d; bo = q - o; bh = r1 * 0.6 + r2 * 0.4; }
 				}
 			}
-			float rad = 0.34 + 0.2 * bh;
+			float rad = 0.22 + 0.32 * bh * bh + 0.06 * nz(px * 0.7);
 			if (bh > 0.18 && best < rad) {
 				float e = best / rad;
 				vec3 n = normalize(vec3(bo / rad, sqrt(max(0.0, 1.0 - e * e)) + 0.2));
 				vec3 L = normalize(vec3(-0.55, -0.7, 0.6));
 				float dif = max(dot(n, L), 0.0);
 				float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 18.0);
-				vec3 metal = mix(vec3(0.42, 0.45, 0.52), vec3(0.7, 0.74, 0.82), bh);
+				vec3 metal = mix(vec3(0.42, 0.4, 0.42), vec3(0.72, 0.7, 0.72), bh);
+				metal = mix(metal, vec3(0.62, 0.32, 0.16), 0.35 * (1.0 - bh));   // rust-skinned lumps
 				col = metal * (0.28 + 0.85 * dif) + vec3(1.0) * spec * 0.9;
 				col *= mix(1.0, 0.45, smoothstep(0.78, 1.0, e));   // inked rim
 				float tw = 0.5 + 0.5 * sin(TIME * 2.6 + bh * 37.0);

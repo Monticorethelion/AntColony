@@ -36,7 +36,7 @@ static func tile_name(t: int) -> String:
 	match t:
 		Tiles.ROCK: return "Rock band"
 		Tiles.GRANITE: return "Granite shelf"
-		Tiles.ORE_AMBER: return "Amber nodule"
+		Tiles.ORE_AMBER: return "Amber seam"
 		Tiles.ROOT: return "Root snarl"
 		Tiles.ORE_IRON: return "Iron seam"
 	return "Hard layer"

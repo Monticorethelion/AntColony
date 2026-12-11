@@ -58,8 +58,20 @@ func _scan() -> void:
 				_iron.append(c)
 			if not frontier.is_sealed(c) and Tiles.tier(t) > Game.dig_tier:
 				_locked.append(c)
-				if world.get_tile(c + Vector2i.UP) != t and world.get_tile(c + Vector2i.LEFT) != t:
+				if world.get_tile(c + Vector2i.UP) != t and world.get_tile(c + Vector2i.LEFT) != t and not _in_band(c, t):
 					_badges.append(c)
+	# a handful of padlocks per screen at most (the band's own badges already say "locked")
+	_badges = EconLockOverlay.thin_badges(self, world, _badges)
+
+## Ore embedded in a locked layer of another tile (iron flecks in the rock band): the layer's badge speaks
+## for it, a padlock on every fleck would bury the band in stickers.
+func _in_band(c: Vector2i, t: int) -> bool:
+	for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		var n: Vector2i = c + d
+		var nt := world.get_tile(n)
+		if nt != t and EconLockOverlay.is_locked(world, n, Game.dig_tier):
+			return true
+	return false
 
 func _draw() -> void:
 	var ts := float(Tiles.TILE_SIZE)
@@ -73,10 +85,10 @@ func _draw() -> void:
 			var since := (rr - p.distance_to(org)) / EconFrontier.REVEAL_SPEED
 			if since >= 0.0 and since < 0.7:
 				var k := 1.0 - since / 0.7
-				# the tile itself lights up in its own colour (tile-shaped, so a seam reads as a seam)
-				var tr := Rect2(Vector2(c) * ts, Vector2(ts, ts))
-				draw_rect(tr, Color(col.lightened(0.35), 0.55 * k))
-				draw_rect(tr.grow(1.0), Color(1, 0.97, 0.85, 0.7 * k), false, 1.0)
+				# the find glows in its own colour: soft overlapping discs, so a seam reads as one glowing
+				# vein (no tile squares / grid lines)
+				draw_circle(p, ts * 0.6, Color(col, 0.22 * k))
+				draw_circle(p, 2.2, Color(1, 0.97, 0.85, 0.8 * k))
 				if TerrainTex._hash(c) % 3 == 0:
 					_star(p, 5.0 + 8.0 * k, Color(1, 0.97, 0.85, k))
 				continue

@@ -86,17 +86,27 @@ func _draw() -> void:
 		var b: JobsBrain = js.brains[a]
 		var icon: String = a.job if b.helping == "" else b.helping
 		var top := sp + Vector2(0, -8.0 * zoom - 8)
-		if a.job != JobsDef.IDLE or a == sel:
+		if a.job != JobsDef.IDLE or a == sel or b.helping != "":
 			var joined := false
 			if b.submerged <= 0.05 and a != sel:
 				for c in crews:
-					if c.icon == icon and c.job == a.job and c.b.submerged <= 0.05 and (c.pos as Vector2).distance_to(top) < CREW_R:
+					if c.icon != icon or c.job != a.job or c.b.submerged > 0.05:
+						continue
+					# join when near ANY member, so a line of workers makes one crew, not a chain
+					var near := false
+					for q in c.members:
+						if (q as Vector2).distance_to(top) < CREW_R:
+							near = true
+							break
+					if near:
 						c.n += 1
-						c.pos = (c.pos as Vector2).lerp(top, 1.0 / c.n)
+						c.members.append(top)
+						# the crew badge floats over the crew's top edge, centred
+						c.pos = Vector2(lerpf(c.pos.x, top.x, 1.0 / c.n), minf(c.pos.y, top.y))
 						joined = true
 						break
 			if not joined:
-				crews.append({"icon": icon, "job": a.job, "pos": top, "n": 1, "b": b})
+				crews.append({"icon": icon, "job": a.job, "pos": top, "n": 1, "b": b, "members": [top]})
 		if b.warn and b.status != "":
 			var merged := false
 			for g in groups:
@@ -124,6 +134,8 @@ func _draw() -> void:
 			col = Color("8fd0ff") if g.text.begins_with("flood") else Color("ff8a8a")
 		elif g.text.begins_with("too hard") or g.text.begins_with("can't") or g.text.begins_with("no path"):
 			col = Color("ff6b6b")
+		elif g.text.begins_with("mark earth"):
+			col = Color("ffd37a")   # a prompt, not a fault: "give us something to dig"
 		items.append({"prio": 1, "text": txt, "anchor": g.anchor + Vector2(0, -8), "col": col, "fs": BUBBLE_FS, "kind": "bubble", "alpha": 1.0})
 	# --- raider: name + hp bar
 	for r in js.raiders:
@@ -150,7 +162,7 @@ func _draw() -> void:
 	_layout_and_draw(items, maxf(TOP_SAFE, hud.top_used + 8.0) if hud else TOP_SAFE, bottom_safe)
 
 const BADGE_R := 11.0
-const CREW_R := 34.0     ## screen px: same-job ants this close share one badge
+const CREW_R := 48.0     ## screen px: same-job ants this close share one badge
 
 ## Nudge a badge sideways (then up) until it clears the badges already placed.
 func _badge_spot(p: Vector2, placed: Array[Vector2]) -> Vector2:

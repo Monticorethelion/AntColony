@@ -26,6 +26,12 @@ var _stroke_rejects := 0
 var _stroke_cells: Array[Vector2i] = []   ## cells this Mark stroke newly marked
 var _stroke_moved := false                ## the stroke crossed into another cell (a drag, not a tap)
 
+## Mark strokes paint a 2-wide tunnel (a down stroke adds the column to its right, a sideways stroke
+## the row above): room for two diggers abreast at every face, and a tunnel ants pass each other in.
+## Taps still mark single tiles / whole veins. Puzzle demos turn it off for tile-exact orders.
+var wide_brush := true
+var _stroke_first := true
+
 const TAP_SLOP := 16.0
 const ANT_PICK_PX := 44.0
 
@@ -107,6 +113,7 @@ func _begin_stroke(p: Vector2) -> void:
 	_stroke_rejects = 0
 	_stroke_cells.clear()
 	_stroke_moved = false
+	_stroke_first = true
 	_last_cell = WorldData.pos_to_cell(_world(p))
 	_apply(_last_cell)
 
@@ -130,9 +137,17 @@ func _paint_to(p: Vector2) -> void:
 		guard += 1
 		var d := c - _last_cell
 		var step := Vector2i(signi(d.x), 0) if absi(d.x) >= absi(d.y) else Vector2i(0, signi(d.y))
+		var prev := _last_cell
 		_last_cell += step
 		_stroke_moved = true
 		_apply(_last_cell)
+		if wide_brush and bar.tool == JobsDef.TOOL_DIG:
+			var side := Vector2i(1, 0) if step.y != 0 else Vector2i(0, -1)
+			if _stroke_first:
+				_stroke_first = false
+				_apply(prev + side)
+			_apply(_last_cell + side)
+			cursor_cell = _last_cell
 
 func _apply(c: Vector2i) -> void:
 	cursor_cell = c
@@ -166,9 +181,17 @@ func _tap(p: Vector2) -> void:
 			mark_vein(WorldData.pos_to_cell(_world(p)))
 		return
 	if bar.armed_job != "":
-		var a := js.ant_near(_world(p), ANT_PICK_PX / cam.zoom.x, bar.armed_job)
+		var job := bar.armed_job
+		# Haul and Guard take a place as well as ants: tap an ant to give it the job, tap the ground
+		# to send that whole job there (haulers carry brood there / clear spoil there; guards form a
+		# line there). Ants win only when the finger is really on one.
+		var has_place := job == JobsDef.HAUL or job == JobsDef.GUARD
+		var pick := ANT_PICK_PX * (0.5 if has_place else 1.0) / cam.zoom.x
+		var a := js.ant_near(_world(p), pick, job)
 		if a != null:
-			js.assign(a, bar.armed_job)
+			js.assign(a, job)
+		elif has_place:
+			_place_job_flag(job, WorldData.pos_to_cell(_world(p)))
 		else:
 			js.toast.emit("Tap closer to an ant.", 0)
 		return
@@ -188,6 +211,23 @@ func _tap(p: Vector2) -> void:
 			js.select(r)
 			return
 		js.select(js.ant_near(wp, ANT_PICK_PX / cam.zoom.x))
+
+## Armed Haul / Guard + a tap on the ground: plant that job's flag (snapped to a reachable floor).
+func _place_job_flag(job: String, fc: Vector2i) -> void:
+	var spot := js.nearest_walkable(fc, 3) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
+	if spot == JobsSystem.NO_CELL:
+		js.toast.emit("Tap a tunnel floor.", 0)
+		return
+	if job == JobsDef.HAUL:
+		js.set_haul_flag(spot)
+		if js.count(JobsDef.HAUL) == 0:
+			js.toast.emit("Haul flag set: + on Haul to send haulers", 0)
+	else:
+		js.set_guard_flag(spot)
+		if js.count(JobsDef.GUARD) == 0:
+			js.toast.emit("Rally flag set: + on Guard to post guards", 0)
+	cursor_cell = spot
+	cursor_alpha = 1.0
 
 const VEIN_TILES := [Tiles.ORE_IRON, Tiles.ORE_SUGAR, Tiles.ORE_AMBER, Tiles.ROOT, Tiles.ROCK, Tiles.FUNGUS]
 const VEIN_MAX := 30

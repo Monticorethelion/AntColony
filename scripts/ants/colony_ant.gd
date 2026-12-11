@@ -60,6 +60,7 @@ var far := 0.0                     ## 0..1: stepped to the far side of the open 
 var far_t := 0.0                   ## time left on the far side (passing an oncoming ant there)
 var climb_over: ColonyAnt = null   ## unused (ants never climb over each other any more)
 var zone_back := false             ## standing in a reserved zone (queen / brood): walk behind it
+var background := false            ## background nest-life ant (NestLife): always behind the glass
 var side_sign := 1.0               ## which perpendicular of the heading points into the surface
 var turn_t := 0.0                  ## > 0 while turning round (foreshortening flip)
 var _turn_to := 0.0
@@ -70,6 +71,7 @@ var wait_t := 0.0                  ## how long it has been held up
 var crowded := false               ## another ant within ~20 px: no dawdling (no sniff stops / halts)
 var jam_t := 0.0                   ## how long it has wanted to walk but stood still (queue / knot)
 var trail_acc := 0.0               ## px walked since the last scent mark
+var rush_t := 0.0                  ## > 0: recruited to fresh food: runs flat out, no dawdling
 ## ambient-life bookkeeping (used by AntLife when job == "idle")
 var role := ""
 var errand := ""
@@ -236,6 +238,7 @@ func tick(dt: float, t: float) -> void:
 	if caste != _caste_cache:
 		_apply_caste()
 	greet_cd -= dt
+	rush_t -= dt
 	if moving and _pts.is_empty():
 		_build_pts()   # someone filled `path` directly through the base API
 	var want := 0.0
@@ -245,7 +248,7 @@ func tick(dt: float, t: float) -> void:
 		elif greet_t <= 0.0:
 			# stop-go: run in short bursts with split-second halts in between (real ant rhythm)
 			_burst -= dt
-			if climb_t > 0.0 or crowded:
+			if climb_t > 0.0 or crowded or rush_t > 0.0:
 				_halt = 0.0   # never dawdle on top of another ant or in a crowd others queue behind
 			if _halt > 0.0:
 				_halt -= dt
@@ -257,8 +260,10 @@ func tick(dt: float, t: float) -> void:
 				want = speed * stats.speed * _speed_mul * j * block * 1.12
 				if carrying != "":
 					want *= 0.85   # laden ants are a little slower
+				if rush_t > 0.0:
+					want *= 1.6    # recruited: a dash, antennae forward
 			_next_sniff -= dt
-			if _next_sniff <= 0.0 and climb_t <= 0.0 and not crowded:
+			if _next_sniff <= 0.0 and climb_t <= 0.0 and not crowded and rush_t <= 0.0:
 				# stop-and-sniff: brief halt, antennae flick, head swings to test the air
 				pause_t = randf_range(0.18, 0.5)
 				_next_sniff = randf_range(1.6, 4.5)
@@ -276,7 +281,7 @@ func tick(dt: float, t: float) -> void:
 	height = 0.0
 	# sidestep into depth only once the antenna greeting is over (stop, touch, THEN pass)
 	far_t -= dt
-	var back := zone_back or (far_t > 0.0 and greet_t <= 0.0)
+	var back := background or zone_back or (far_t > 0.0 and greet_t <= 0.0)
 	far = move_toward(far, 1.0 if back else 0.0, dt * 5.0)
 	dodge = Vector2.ZERO
 	if far_t <= 0.0 and greet_t <= 0.0:

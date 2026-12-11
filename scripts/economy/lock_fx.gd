@@ -50,7 +50,9 @@ func scrape(cell: Vector2i, from: Vector2) -> void:
 ## Returns how many tiles opened.
 ## `skip(cell) -> bool` leaves out cells (e.g. ones still hidden under the frontier veil).
 func reveal(old_tier: int, new_tier: int, origin: Vector2, skip := Callable()) -> int:
-	var r := EconLockOverlay.visible_cells(self, world, 12)
+	# around the break, not the current view: the staging camera flies there first
+	var oc := WorldData.pos_to_cell(origin)
+	var r := Rect2i(oc - Vector2i(34, 30), Vector2i(69, 61)).intersection(Rect2i(0, 0, world.width, world.height))
 	_cells.clear()
 	_badges.clear()
 	_delay = PackedFloat32Array()
@@ -173,17 +175,19 @@ func _draw_reveal() -> void:
 		# old marks burn off
 		EconLockOverlay.draw_cell(self, world, c, _old_tier, k * k * 0.8)
 		var hot := clampf(local / 0.06, 0.0, 1.0)
-		draw_rect(Rect2(p, Vector2(ts, ts)), Color(1.0, 0.95, 0.75, 0.8 * k * k * hot))
-		# jagged crack from the tile centre (stable per cell)
-		var h := TerrainTex._hash(c)
+		# a soft round glow (overlapping discs read as one hot seam, not a grid of squares) and a jagged
+		# crack whose arms run out to the tile edges so neighbouring cracks join up
 		var cp := p + Vector2(ts * 0.5, ts * 0.5)
-		var cc := Color(0.08, 0.05, 0.04, 0.8 * k)
-		for j in 2:
+		draw_circle(cp, ts * 0.85, Color(_col.lightened(0.35), 0.22 * k * k * hot))
+		var h := TerrainTex._hash(c)
+		var hc := Color(1.0, 0.9, 0.6, 0.7 * k * hot)
+		var dc := Color(0.08, 0.05, 0.04, 0.6 * k)
+		for j in 3:
 			var ang := float((h >> (j * 5)) & 31) / 31.0 * TAU
-			var q := cp + Vector2(cos(ang), sin(ang)) * 3.5
-			draw_line(cp, q, cc, 1.1)
-			draw_line(q, q + Vector2(cos(ang + 0.7), sin(ang + 0.7)) * 3.0, cc, 0.9)
-		draw_rect(Rect2(p + Vector2(0.75, 0.75), Vector2(ts - 1.5, ts - 1.5)), Color(_col.lightened(0.3), k), false, 1.2)
+			var mid := cp + Vector2(cos(ang), sin(ang)) * ts * 0.3 + Vector2(cos(ang + 1.3), sin(ang + 1.3)) * 1.5
+			var end := cp + Vector2(cos(ang), sin(ang)) * ts * 0.62
+			draw_polyline(PackedVector2Array([cp, mid, end]), dc, 1.8)
+			draw_polyline(PackedVector2Array([cp, mid, end]), hc, 0.8)
 	for c in _badges:
 		var i := _cells.find(c)
 		var local := el - (_delay[i] if _t0 != INF and i >= 0 else 0.0)

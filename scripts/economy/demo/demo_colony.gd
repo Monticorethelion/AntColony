@@ -14,14 +14,16 @@ extends Node2D
 ##    load lying for good: an unreachable one is retried a little later. "low" haulers work the dig
 ##    face and wait in the work chamber when there is nothing to carry.
 
-const VALUE := {Tiles.ORE_IRON: 6.0, Tiles.ROOT: 4.0, Tiles.ROCK: 3.0, Tiles.ORE_SUGAR: 2.0}
+const VALUE := {Tiles.ORE_AMBER: 7.0, Tiles.ORE_IRON: 6.0, Tiles.ROOT: 4.0, Tiles.ROCK: 3.0, Tiles.ORE_SUGAR: 2.0}
 const ORE := ["iron", "stone", "fiber", "sugar", "amber"]
 ## Rarer finds jump the queue a little more (stone lies around by the dozen, iron doesn't).
 const RARITY := {"iron": 12.0, "fiber": 9.0, "amber": 12.0, "sugar": 4.0}
 const TUNNEL_DIG := 2.0   ## soft-earth digging strength (dirt 0.5 s, clay 1.25 s at Strong Jaws 0)
 const SMASH_DIG := 45.0   ## band crew right after Mandibles I: a rock tile in a few frames
 const SEAM_DIG := 9.0
-const EXPLORE_T := 16.0   ## seconds the band crew works the seams before it turns to hauling
+const EXPLORE_T := 600.0  ## seconds the band crew works the seams before it turns to hauling
+const SIEGE_N := [1, 2, 3, 4]   ## band crew members that go on to camp at the next gate once through
+const REJECT_GAP := 1.1   ## one "can't bite this" padlock at a time across the whole crew
 ## Side galleries the tunnelers carve, in order: [bottom row, direction, first x, last x]. Two tiles
 ## tall, starting from the shaft (or the work chamber) so the first stand cell is already open.
 const GALLERIES := [
@@ -35,6 +37,7 @@ var _gal_done := {}   ## gallery index -> true when finished / blocked
 var _time := 0.0
 var _settle_t := 0.0
 var unleashed := false
+var _reject_t := -10.0
 
 func _init() -> void:
 	_rng.seed = 21
@@ -58,6 +61,7 @@ func spawn(cell: Vector2i, role: String, column := -1) -> EconDemoAnt:
 		a.tint = Color("b8502a")
 	_st[a] = {"role": role, "state": "gnaw" if role == "dig" else "idle", "wait": _rng.randf_range(0.0, 0.5),
 		"items": [], "target": Vector2i(column, EconDemoWorld.BAND_TOP), "col": column, "home": cell,
+		"row": EconDemoWorld.BAND_TOP, "last": EconDemoWorld.BAND_TOP + EconDemoWorld.BAND_ROWS - 1, "go": false,
 		"bite": _rng.randf_range(0.0, 0.3), "reject": _rng.randf_range(0.4, 2.4), "delay": 0.0,
 		"shift": _rng.randf_range(0.6, 3.0), "goal": Vector2i(-1, -1), "gal": -1, "n": _st.size(), "up": up}
 	a.arrived.connect(_on_arrived.bind(a))
@@ -71,21 +75,112 @@ func loaded_hauler() -> EconDemoAnt:
 	for a: EconDemoAnt in _st:
 		if a.carrying == "":
 			continue
-		var sc := a.position.y + (400.0 if a.carrying in ORE else 0.0)
+		var sc := a.position.y + (400.0 if a.carrying in ORE else 0.0) + (800.0 if a.carrying == "amber" else 0.0)
 		if sc > bs:
 			bs = sc
 			best = a
 	return best
 
-## The band just opened: the crew smashes down in a wave from the middle of the chamber outwards.
-func unleash() -> void:
+## A Mandibles tier just broke its layer open (Economy's "breakthrough"): the crew camped at that gate
+## smashes down in a wave from the middle outwards. With nobody camped there (e.g. the gate is still
+## under plain earth), the nearest few workers tunnel to the gate instead.
+func unleash(tier := 1, gate := Vector2i(-1, -1)) -> void:
 	unleashed = true
+	var n := 0
+	var mid := 0.0
+	var crew: Array[EconDemoAnt] = []
 	for a: EconDemoAnt in _st:
 		var s: Dictionary = _st[a]
-		if s.role == "dig":
-			s.delay = 0.04 + absf(s.col + 0.5 - 30.5) * 0.035
-			a.strain = false
-			a.stats.dig = SMASH_DIG
+		if s.role == "dig" and s.state in ["gnaw", "to_siege"] and not s.go:
+			crew.append(a)
+			mid += s.col + 0.5
+	if not crew.is_empty():
+		mid /= crew.size()
+	for a in crew:
+		var s: Dictionary = _st[a]
+		s.go = true
+		s.delay = 0.04 + absf(s.col + 0.5 - mid) * 0.035
+		s.last = _layer_bottom(s.col, s.row, tier)
+		a.strain = false
+		a.stats.dig = SMASH_DIG
+		n += 1
+	if n > 0 or gate.x < 0:
+		return
+	# nobody at the gate: the nearest four tunnel there
+	var all: Array = _st.keys()
+	all.sort_custom(func(p: EconDemoAnt, q: EconDemoAnt) -> bool:
+		return p.cell.distance_squared_to(gate) < q.cell.distance_squared_to(gate))
+	for a: EconDemoAnt in all.slice(0, 4):
+		var s: Dictionary = _st[a]
+		if s.role == "tunnel" or a.carrying != "":
+			continue
+		s.role = "explore"
+		s.goal = gate
+		s.force = true
+		s.state = "idle"
+		s.explore_until = _time + EXPLORE_T
+		a.stats.speed = 3.2
+		a.stats.dig = SEAM_DIG
+
+## Last row of the tier-`tier` layer under (col, row) (how deep the smash crew has to bite).
+func _layer_bottom(col: int, row: int, tier: int) -> int:
+	var y := row
+	while y < row + 6 and Tiles.tier(Game.world.get_tile(Vector2i(col, y + 1))) >= tier:
+		y += 1
+	return y
+
+## Through a layer: crew member n camps at the next Mandibles tier's gate (straining against it, as the
+## first crew did at the rock band) if the colony already stands at that gate; false otherwise.
+func _start_siege(a: EconDemoAnt, s: Dictionary) -> bool:
+	var tier := Game.dig_tier + 1
+	var k := SIEGE_N.find(int(s.n))
+	if tier > 3 or k < 0 or Economy.instance == null:
+		return false
+	var pv := Economy.instance.frontier.preview(tier, a.position)
+	var g: Vector2i = pv.get("gate", Vector2i(-1, -1))
+	if g.x < 0 or int(pv.get("earth", 1)) > 0:
+		return false
+	var cols := _siege_cols(tier, g)
+	if k >= cols.size():
+		return false
+	var col: int = cols[k].x
+	var row: int = cols[k].y
+	s.role = "dig"
+	s.go = false
+	s.col = col
+	s.row = row
+	s.target = Vector2i(col, row)
+	s.state = "to_siege"
+	a.strain = true
+	a.stats.dig = 11.0
+	a.stats.speed = 3.6
+	if not _go(a, Vector2i(col, row - 1)):
+		s.state = "gnaw"   # can't walk there right now: gnaw where it stands, retry on the next shift
+	return true
+
+## Column pairs along the gate's layer where an ant can stand on open floor right above it:
+## [(x, top row)], nearest the gate first, two columns apart.
+func _siege_cols(tier: int, g: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var w := Game.world
+	for x in range(g.x - 9, g.x + 10):
+		for y in range(g.y - 2, g.y + 3):
+			var c := Vector2i(x, y)
+			if Tiles.tier(w.get_tile(c)) == tier and w.is_open(c + Vector2i.UP) and Game.nav.is_walkable(c + Vector2i.UP) \
+					and Tiles.tier(w.get_tile(c + Vector2i.RIGHT)) == tier and not Economy.is_hidden(c):
+				out.append(c)
+				break
+	out.sort_custom(func(p: Vector2i, q: Vector2i) -> bool: return absi(p.x - g.x) < absi(q.x - g.x))
+	var picked: Array[Vector2i] = []
+	for c in out:
+		var clash := false
+		for q in picked:
+			if absi(q.x - c.x) < 2:
+				clash = true
+		if not clash:
+			picked.append(c)
+	picked.sort_custom(func(p: Vector2i, q: Vector2i) -> bool: return p.x < q.x)
+	return picked
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -117,7 +212,7 @@ func _process(delta: float) -> void:
 
 func _gnaw(a: EconDemoAnt, s: Dictionary, delta: float) -> void:
 	var t: Vector2i = s.target
-	if unleashed:
+	if s.go:
 		s.delay -= delta
 		if s.delay <= 0.0:
 			s.state = "idle"
@@ -141,15 +236,17 @@ func _gnaw(a: EconDemoAnt, s: Dictionary, delta: float) -> void:
 		if Game.world.can_dig(t, Game.dig_tier):
 			return
 		a.recoil = 1.0
-		if DigFx.instance != null:
-			DigFx.reject(t)
-		else:
-			Game.emit_event("dig_rejected", {"cell": t, "ant": a})
+		if _time - _reject_t > REJECT_GAP:
+			_reject_t = _time
+			if DigFx.instance != null:
+				DigFx.reject(t)
+			else:
+				Game.emit_event("dig_rejected", {"cell": t, "ant": a})
 	# every few seconds try the other column it owns (a step aside and back)
 	s.shift -= delta
 	if s.shift <= 0.0:
 		s.shift = _rng.randf_range(1.6, 3.4)
-		var home: Vector2i = Vector2i(s.col, EconDemoWorld.BAND_TOP - 1)
+		var home: Vector2i = Vector2i(s.col, s.row - 1)
 		var dest := home + Vector2i.RIGHT if a.cell == home else home
 		if Game.world.is_open(dest):
 			a.path = [dest] as Array[Vector2i]
@@ -158,21 +255,23 @@ func _gnaw(a: EconDemoAnt, s: Dictionary, delta: float) -> void:
 
 # ---------------- after the upgrade: smash both columns ----------------
 
-func _floor_y(col: int) -> int:
-	var y := EconDemoWorld.BAND_TOP
+func _floor_y(col: int, top: int) -> int:
+	var y := top
 	while y < Game.world.height and Game.world.is_open(Vector2i(col, y)):
 		y += 1
 	return y
 
 func _next_dig(a: EconDemoAnt, s: Dictionary) -> void:
 	var col: int = s.col
-	var last := EconDemoWorld.BAND_TOP + EconDemoWorld.BAND_ROWS - 1
-	var ya := _floor_y(col)
-	var yb := _floor_y(col + 1)
+	var last: int = s.last
+	var ya := _floor_y(col, s.row)
+	var yb := _floor_y(col + 1, s.row)
 	# keep the pair level: bite the neighbour column down to this one's depth first
 	var t := Vector2i(col + 1, yb) if yb <= ya and yb <= last else Vector2i(col, ya)
 	if t.y > last or not Game.world.can_dig(t, Game.dig_tier) or Economy.is_hidden(t):
-		# through the band: go and find something worth digging in the new ground
+		# through the band: camp at the next gate, or go and find something worth digging in the new ground
+		if _start_siege(a, s):
+			return
 		s.role = "explore"
 		s.explore_until = _time + EXPLORE_T
 		s.wait = _rng.randf_range(0.0, 0.2)
@@ -334,7 +433,9 @@ func _toward(from: Vector2i, to: Vector2i) -> Vector2i:
 
 func _next_explore(a: EconDemoAnt, s: Dictionary) -> void:
 	var g: Vector2i = s.goal
-	if g.x < 0 or not _valuable(Game.world.get_tile(g)):
+	if s.get("force", false) and (g.x < 0 or Game.world.is_open(g)):
+		s.force = false
+	if not s.get("force", false) and (g.x < 0 or not _valuable(Game.world.get_tile(g))):
 		s.goal = _pick_goal(a, s)
 		g = s.goal
 		if g.x < 0 or _time > float(s.get("explore_until", INF)):
@@ -537,6 +638,9 @@ func _on_arrived(a: EconDemoAnt) -> void:
 			s.wait = 0.1
 		"to_dig":
 			s.state = "dig"
+		"to_siege":
+			s.state = "gnaw"
+			s.reject = _rng.randf_range(0.4, 2.0)
 		"step":
 			s.state = "idle"
 			s.wait = 0.0

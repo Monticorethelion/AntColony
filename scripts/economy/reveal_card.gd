@@ -8,6 +8,8 @@ const Y := 196.0
 const H := 162.0
 const LIFE := 3.6
 const SKIP := ["dirt", "clay"] ## plain spoil isn't news
+## tier -> name of the ground that tier opens (a scene can name its own layers; else the depth strata).
+static var layer_names := {}
 
 var _summary := {}
 var _tier := 1
@@ -69,8 +71,12 @@ func _draw() -> void:
 	draw_arc(ic, 34, 0, TAU, 32, Color(col, a), 2.5)
 	EconDraw.lock(self, ic + Vector2(0, 2), 38.0, Color(col, a), clampf(age / 0.35, 0.0, 1.0))
 	var x0 := lr.position.x + 104
-	EconDraw.text(self, Vector2(x0, lr.position.y + 30), "NEW GROUND OPENED", 22, Color(col.lightened(0.25), a), 4, Color(0, 0, 0, 0.8 * a))
-	EconDraw.text(self, Vector2(x0, lr.position.y + 70), layer_name(float(_summary.get("depth", 0.0))), 38,
+	var head := "NOW DIGGABLE" if _summary.get("unlocked", false) else "%s OPENED THE WAY" % EconUpgrades.tier_name(_tier).to_upper()
+	EconDraw.text(self, Vector2(x0, lr.position.y + 30), head, 22, Color(col.lightened(0.25), a), 4, Color(0, 0, 0, 0.8 * a))
+	var nm: String = layer_names.get(_tier, "")
+	if nm == "":
+		nm = layer_name(float(_summary.get("depth", 0.0)))
+	EconDraw.text(self, Vector2(x0, lr.position.y + 70), nm, 38,
 		Color(1, 0.96, 0.88, a), 5, Color(0, 0, 0, 0.85 * a))
 	# chips: what can be hauled out of here, then what is still locked
 	var x := lr.position.x + 22
