@@ -74,6 +74,23 @@ var _reach := {}              ## walkable cells connected to the store (recomput
 var _stranded := {}           ## live dig marks no tunnel leads to (directly or through other marks)
 var _reach_t := -10.0
 var _reach_dirty := true
+## The main game's self-running colony (JobsPlanner): ants find work on their own between the player's
+## orders (ore by tunnels, widening struck shafts, side tunnels, surface forage), wear their work as a
+## body tint instead of badges/tags, and hatched specialists take their own job. Demos leave it off.
+var self_running := false:
+	set(v):
+		self_running = v
+		if v and OS.get_cmdline_user_args().has("--no-self-run"):
+			return   # dev A/B switch for the pacing bot: the colony waits for orders, as before
+		if v:
+			dig_nudge = false   # nobody needs to be told to mark earth: the colony finds its own work
+			if planner == null and world != null:
+				planner = JobsPlanner.new(self)
+var planner: JobsPlanner = null
+## Caste -> the job it was bred for: "+" on that job picks it first, "−" frees it last, and a hatched
+## specialist takes it at once (self-running colony).
+const CASTE_JOB := {"digger": JobsDef.DIG, "diver": JobsDef.DIG, "soldier": JobsDef.GUARD, "carrier": JobsDef.HAUL}
+var _tint_t := 0.0
 
 func setup(wd: WorldData, layer: Node2D) -> void:
 	world = wd
@@ -83,6 +100,8 @@ func setup(wd: WorldData, layer: Node2D) -> void:
 	depot = _find_depot(Game.nest_cell)
 	world.tile_changed.connect(_on_tile_changed)
 	Game.upgrade_bought.connect(func(_id: String): recheck_rejected())
+	if self_running and planner == null:
+		planner = JobsPlanner.new(self)
 
 func spawn_ants(n: int) -> void:
 	var spots: Array[Vector2i] = []
@@ -137,6 +156,9 @@ func adopt(a: Ant, notify := true) -> void:
 	_tint(a)
 	if notify:
 		jobs_changed.emit()
+		# a hatched specialist goes straight to the work it was bred for
+		if self_running and CASTE_JOB.has(a.caste):
+			assign(a, CASTE_JOB[a.caste])
 
 func ant_number(a: Ant) -> int:
 	return _names.get(a, 0)
@@ -145,6 +167,15 @@ func _physics_process(delta: float) -> void:
 	time += delta
 	for a in ants.duplicate():
 		brains[a].tick(delta)
+	if planner != null:
+		if planner.weather == null:
+			planner.weather = get_node_or_null("../Weather")
+		planner.tick(delta)
+		_tint_t -= delta
+		if _tint_t <= 0.0:
+			_tint_t = 0.2
+			for a in ants:
+				_tint(a)
 	if compact_spoil:
 		_compact_t -= delta
 		if _compact_t <= 0.0:
@@ -180,17 +211,28 @@ func _compact() -> void:
 		at = WorldData.cell_to_pos(it.cell)
 		if packed >= 6:
 			break
-	if packed > 0:
+	if packed > 0 and not self_running:
 		floater.emit("packed down", at + Vector2(0, -6), Color(0.85, 0.75, 0.6), null)
 
-## Real ants wear their job: the body takes a light wash of the job colour.
+## Real ants wear their job: the body takes a light wash of the job colour (the ant shader also paints
+## the abdomen and the rim in it, so a digger reads orange, a hauler blue... with no badge). In the
+## self-running colony the tint follows what the ant is DOING: an idle ant digging or carrying wears a
+## weaker wash of that work's colour; an ant stuck on a problem slowly pulses pale red.
 func _tint(a: Ant) -> void:
 	var ca := a as ColonyAnt
 	if ca == null:
 		return
-	var col: Color = JobsDef.COLOR[a.job]
-	var k := 0.0 if a.job == JobsDef.IDLE else 0.55
-	ca.tint = Color(1, 1, 1).lerp(Color(col.r * 1.5, col.g * 1.5, col.b * 1.5), k)
+	var job: String = a.job
+	var k := 0.0 if job == JobsDef.IDLE else 0.55
+	var b: JobsBrain = brains.get(a)
+	if self_running and b != null and job == JobsDef.IDLE and b.helping != "":
+		job = JobsDef.HAUL if b.helping == "forage" else b.helping
+		k = 0.38
+	var col: Color = JobsDef.COLOR.get(job, JobsDef.COLOR[JobsDef.IDLE])
+	var t := Color(1, 1, 1).lerp(Color(col.r * 1.5, col.g * 1.5, col.b * 1.5), k)
+	if self_running and b != null and b.warn and b.status != "":
+		t = t.lerp(Color(1.35, 0.75, 0.7), 0.35 + 0.25 * sin(time * 4.0))
+	ca.tint = t
 
 # ---------------------------------------------------------------- roster
 
@@ -212,7 +254,8 @@ func assign(a: Ant, job: String) -> void:
 	Game.emit_event("job_assigned", {"ant": a, "job": job})
 	jobs_changed.emit()
 
-## "+": the idle ant closest to where the job's work is. Returns null if nobody is idle.
+## "+": the idle ant closest to where the job's work is; an idle ant of the caste bred for the job
+## (digger for Dig, soldier for Guard, carrier for Haul) always wins. Returns null if nobody is idle.
 func assign_nearest(job: String) -> Ant:
 	var focus := job_focus(job)
 	var best: Ant = null
@@ -221,6 +264,8 @@ func assign_nearest(job: String) -> Ant:
 		if a.job != JobsDef.IDLE:
 			continue
 		var d := Vector2(a.cell - focus).length()
+		if CASTE_JOB.get(a.caste, "") == job:
+			d -= 10000.0
 		if d < bd:
 			bd = d
 			best = a
@@ -238,6 +283,8 @@ func unassign_one(job: String) -> Ant:
 		if a.job != job:
 			continue
 		var s: float = brains[a].busy_score()
+		if CASTE_JOB.get(a.caste, "") == job:
+			s += 100.0   # the specialist bred for this job is the last to be taken off it
 		if s < bs:
 			bs = s
 			best = a
@@ -579,6 +626,10 @@ func recheck_rejected() -> void:
 
 func _on_tile_changed(c: Vector2i) -> void:
 	world_version += 1
+	if planner != null and world.is_open(c):
+		planner.forget(c)
+		if not dig_marks.has(c):
+			dig_claims.erase(c)
 	if dig_marks.has(c) and world.is_open(c):
 		dig_marks.erase(c)
 		rejected.erase(c)
@@ -593,6 +644,10 @@ func _on_tile_changed(c: Vector2i) -> void:
 	_reach_dirty = true
 
 # ---------------------------------------------------------------- dig claims
+
+## A tile ants should dig: a player mark, or an order the self-running colony gave itself.
+func is_dig_order(c: Vector2i) -> bool:
+	return dig_marks.has(c) or (planner != null and planner.is_order(c))
 
 func dig_claimers(c: Vector2i) -> int:
 	return (dig_claims[c] as Dictionary).size() if dig_claims.has(c) else 0

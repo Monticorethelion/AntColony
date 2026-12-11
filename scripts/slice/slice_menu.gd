@@ -116,10 +116,14 @@ func _draw() -> void:
 		fill.a *= k
 		EconDraw.panel(self, b, fill, 18, Color(col, (0.95 if hot else 0.5) * k), 3 if hot else 2)
 		_icon(id, b.position + Vector2(44, b.size.y * 0.5), col, k)
-		EconDraw.text(self, Vector2(b.position.x + 86, b.position.y + 46), NAMES[id], 30, Color(1, 0.96, 0.88, k), 4)
 		var sub: String = d.get("sub", "")
-		if sub != "":
-			EconDraw.text(self, Vector2(b.position.x + 86, b.position.y + 84), sub, 20, Color(col.lightened(0.3), 0.95 * k), 3)
+		var lines := _fit_sub(sub, b.size.x - 86 - 16)
+		var ny := b.position.y + (46.0 if lines[0].size() <= 1 else 36.0)
+		EconDraw.text(self, Vector2(b.position.x + 86, ny), NAMES[id], 30, Color(1, 0.96, 0.88, k), 4)
+		var sy := ny + 36.0
+		for l: String in lines[0]:
+			EconDraw.text(self, Vector2(b.position.x + 86, sy), l, lines[1], Color(col.lightened(0.3), 0.95 * k), 3)
+			sy += lines[1] + 3.0
 		if hot:
 			var bc := Vector2(b.end.x - 18, b.position.y + 18)
 			draw_circle(bc, 14 + 2 * sin(_t * 5.0), Color(col, k))
@@ -147,3 +151,26 @@ func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
 		"water":   # drop
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -22), c + Vector2(13, 2), c + Vector2(0, 18), c + Vector2(-13, 2)]), col)
 			draw_circle(c + Vector2(0, 5), 13, col)
+
+## [lines, font size] for a button's sub-line: shrink to fit, else wrap onto two lines (never clips).
+func _fit_sub(sub: String, max_w: float) -> Array:
+	if sub == "":
+		return [[], 22]
+	var fs := 22
+	while fs > 19 and EconDraw.text_width(sub, fs) > max_w:
+		fs -= 1
+	if EconDraw.text_width(sub, fs) <= max_w:
+		return [[sub], fs]
+	var words := sub.split(" ")
+	var first := ""
+	var i := 0
+	while i < words.size():
+		var t := words[i] if first == "" else first + " " + words[i]
+		if first != "" and EconDraw.text_width(t, fs) > max_w:
+			break
+		first = t
+		i += 1
+	var rest := " ".join(words.slice(i))
+	while fs > 17 and EconDraw.text_width(rest, fs) > max_w:
+		fs -= 1
+	return [[first, rest], fs]

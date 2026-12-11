@@ -11,6 +11,7 @@ const SKIP := ["dirt", "clay"] ## plain spoil isn't news
 ## tier -> name of the ground that tier opens (a scene can name its own layers; else the depth strata).
 static var layer_names := {}
 
+var y := Y   ## top of the card (a game with a slim top bar moves it up under the bar)
 var _summary := {}
 var _tier := 1
 var _t0 := -100.0
@@ -59,7 +60,7 @@ func _draw() -> void:
 	var kin := clampf(age / 0.3, 0.0, 1.0)
 	var drop := -40.0 * pow(1.0 - kin, 3.0) + 8.0 * sin(kin * PI) * (1.0 - kin)
 	var col := EconLockOverlay.tier_color(_tier)
-	var lr := Rect2(16, Y + drop, size.x - 32, H)
+	var lr := Rect2(16, y + drop, size.x - 32, H)
 	EconDraw.panel(self, lr, Color(0.07, 0.045, 0.03, 0.93 * a), 22, Color(col, a), 3, 10)
 	# shine sweeping across once
 	var sx := lerpf(lr.position.x - 80.0, lr.end.x + 80.0, clampf(age / 0.7, 0.0, 1.0))

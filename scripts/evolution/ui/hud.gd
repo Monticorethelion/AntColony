@@ -178,6 +178,6 @@ func _goal_chip(p: Vector2, res: String, need: int) -> float:
 	var label := "%d/%d" % [have, need]
 	var w := 50.0 + UiKit.text_width(label, 22, true)
 	UiKit.panel(self, Rect2(p, Vector2(w, 42)), Color(0.16, 0.12, 0.09, 0.95) if ok else Color(0.3, 0.1, 0.07, 0.95), 21, Color(0.6, 0.95, 0.5, 0.8) if ok else Color(1, 0.45, 0.35, 0.8), 2)
-	ResIcons.draw(self, res, p + Vector2(21, 21), 28)
+	UiKit.res_icon(self, res, p + Vector2(21, 21), 28)
 	UiKit.text(self, p + Vector2(40, 29), label, 22, Color(0.8, 1, 0.75) if ok else Color(1, 0.75, 0.66), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	return w

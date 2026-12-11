@@ -127,14 +127,14 @@ func _row(id: String, r: Rect2, br: Rect2) -> void:
 		var q := Rect2(sw.position + Vector2((k % 2) * 58, (k / 2) * 58), Vector2(58, 58))
 		draw_rect(q, b.tile_color(b.swatch[k] if k < b.swatch.size() else Tiles.SOIL))
 	draw_circle(sw.get_center(), 34, Color(0.06, 0.04, 0.03, 0.85))
-	draw_arc(sw.get_center(), 34, 0, TAU, 32, Color(ResIcons.color(res), 0.9), 3, true)
-	ResIcons.draw(self, res, sw.get_center(), 46)
+	draw_arc(sw.get_center(), 34, 0, TAU, 32, Color(EconIcons.color(res), 0.9), 3, true)
+	UiKit.res_icon(self, res, sw.get_center(), 46)
 	var x := r.position.x + 150
 	UiKit.text(self, Vector2(x, r.position.y + 40), b.name, 28, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var per := crews.yield_per_tile(id)
 	var bonus := BiomeYield.bonus((s["ore"] as Array)[0], s["tile"]) > 0
 	var line := "%s: %d per tile%s" % [ResIcons.label(res), per, "  (x2 here)" if bonus else ""]
-	UiKit.text(self, Vector2(x, r.position.y + 76), line, 24, Color(ResIcons.color(res)).lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, Vector2(x, r.position.y + 76), line, 24, Color(EconIcons.color(res)).lightened(0.3), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var bl := buys(res)
 	var names: Array[String] = []
 	for k in mini(2, bl.size()):
@@ -144,7 +144,7 @@ func _row(id: String, r: Rect2, br: Rect2) -> void:
 	# deposit gauge: what is left in the walls
 	var g := Rect2(x, r.position.y + 128, 300, 12)
 	UiKit.panel(self, g, Color(0, 0, 0, 0.55), 6)
-	UiKit.panel(self, Rect2(g.position, Vector2(maxf(12.0, g.size.x * float(left) / maxf(1.0, crews.ore_total(id))), g.size.y)), Color(ResIcons.color(res), 0.9 if left > 0 else 0.0), 6)
+	UiKit.panel(self, Rect2(g.position, Vector2(maxf(12.0, g.size.x * float(left) / maxf(1.0, crews.ore_total(id))), g.size.y)), Color(EconIcons.color(res), 0.9 if left > 0 else 0.0), 6)
 	# button
 	var en := left > 0 and not working
 	var fill := Color("5a3416") if en else Color(0.14, 0.11, 0.09)

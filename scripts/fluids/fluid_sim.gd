@@ -86,6 +86,10 @@ var sumps := {}                   ## idx -> current seep at that low point (mass
 var total_seeped := 0.0
 var steps := 0
 var frame_usec := 0               ## sim CPU time spent in the last physics frame (profiling)
+## > 0: the slow housekeeping scan and the sump search only cover rows above this. A tall world sets
+## it just below its dig front: sealed water deeper down sits still (asleep) until the colony gets near.
+## Moving water anywhere is still simulated (the active-cell list does not depend on it).
+var scan_rows := 0
 
 var _kind := PackedByteArray()
 var _hflow := PackedFloat32Array()  ## signed flow across the edge (i -> i+1) last step
@@ -215,12 +219,14 @@ func drain_fill(c: Vector2i) -> float:
 func is_underground(x: int, y: int) -> bool:
 	return y >= world.surface_y and y >= _under[x]
 
-## Water mass inside tunnels (excludes surface puddles and lakes).
+## Water mass inside tunnels (excludes surface puddles and lakes; with scan_rows set, also the still
+## water sealed in deep caves below it).
 func mass_underground() -> float:
 	var s := 0.0
 	var m := world.water
+	var y_end := _h if scan_rows <= 0 else mini(scan_rows, _h)
 	for x in range(1, _w - 1):
-		for y in range(maxi(_under[x], world.surface_y), _h):
+		for y in range(maxi(_under[x], world.surface_y), y_end):
 			s += m[y * _w + x]
 	return s
 
@@ -558,8 +564,9 @@ func _find_sumps(nw: PackedFloat32Array) -> void:
 	_stamp += 1
 	var st := _stamp
 	var stack := PackedInt32Array()
+	var y_end := _h - 1 if scan_rows <= 0 else mini(scan_rows, _h - 1)
 	for x in range(1, w - 1):
-		for y in range(maxi(_under[x], world.surface_y), _h - 1):
+		for y in range(maxi(_under[x], world.surface_y), y_end):
 			var i0 := y * w + x
 			if seen[i0] == st or nw[i0] < 0.02 or t[i0] != Tiles.AIR:
 				continue
@@ -826,12 +833,15 @@ static func _stable(total: float) -> float:
 ## flood events. Covers the whole grid every SCAN_STEPS steps.
 func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array) -> void:
 	var w := _w
-	var rows := ceili(float(_h) / SCAN_STEPS)
+	var hh := _h if scan_rows <= 0 else clampi(scan_rows, 1, _h)
+	var rows := ceili(float(hh) / SCAN_STEPS)
 	var sdt := dt * SCAN_STEPS
 	var t := world.tiles
+	if _scan_row >= hh:
+		_scan_row = 0
 	for _r in rows:
 		var y := _scan_row
-		_scan_row = (_scan_row + 1) % _h
+		_scan_row = (_scan_row + 1) % hh
 		for x in range(1, w - 1):
 			var i := y * w + x
 			if t[i] != Tiles.AIR:

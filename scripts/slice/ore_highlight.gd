@@ -17,6 +17,7 @@ const N4: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Ve
 var world: WorldData
 var terrain: TerrainView
 var cave: DigCaveBreach
+var pockets: SlicePockets   ## the deep world's sealed pockets (read as solid until broken into)
 var _cells: Array = []     ## [cell, colour, edge mask (bit per N4 side open), phase]
 var _scan_t := 0.0
 var _t := 0.0
@@ -40,6 +41,8 @@ func _lit_open(n: Vector2i) -> bool:
 		return false
 	if cave != null and not cave.is_open and cave.cells.has(n):
 		return false   # still the sealed hollow: nothing to see yet
+	if pockets != null and pockets.is_sealed(n):
+		return false
 	return true
 
 func _scan() -> void:

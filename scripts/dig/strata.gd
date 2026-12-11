@@ -55,17 +55,23 @@ static func row_tint(depth: float) -> Color:
 	var dark := 1.0 - 0.28 * (1.0 - exp(-depth / 70.0))
 	return Color(col.r * dark, col.g * dark, col.b * dark)
 
-## Continuous band coordinate (0..3) that ramps over the 6 rows before each boundary.
+## Terrain-shader look of band b (0 plain, 1 sediment banding, 2 pale bedding seams, 3 molten veins):
+## an optional 5th entry of the band row, else the band's index (the dig piece's four bands).
+static func style(b: int) -> float:
+	var row: Array = BANDS[clampi(b, 0, BANDS.size() - 1)]
+	return float(row[4]) if row.size() > 4 else float(b)
+
+## Continuous band-look coordinate (0..3) that ramps over the 6 rows before each boundary.
 static func band_coord(depth: float) -> float:
 	var b := band_at(depth)
-	var k := float(b)
+	var k := style(b)
 	if b + 1 < BANDS.size():
 		var next_start: float = BANDS[b + 1][0]
-		k += clampf((depth - (next_start - 6.0)) / 6.0, 0.0, 1.0) * 0.5
+		k += clampf((depth - (next_start - 6.0)) / 6.0, 0.0, 1.0) * 0.5 * (style(b + 1) - style(b))
 	if b > 0:
 		var start: float = BANDS[b][0]
-		k -= clampf((start + 6.0 - depth) / 6.0, 0.0, 1.0) * 0.5
-	return k
+		k -= clampf((start + 6.0 - depth) / 6.0, 0.0, 1.0) * 0.5 * (style(b) - style(b - 1))
+	return clampf(k, 0.0, 3.0)
 
 ## Builds a 1 x height RGBA image of row tints for the shader; alpha carries band_coord / 3.
 static func tint_image(wd: WorldData) -> Image:
@@ -93,4 +99,6 @@ static func material_name(t: int) -> String:
 		Tiles.ORE_IRON: return "Iron seam"
 		Tiles.ORE_AMBER: return "Amber seam"
 		Tiles.BEDROCK: return "Mantle crust"
+		Tiles.BASALT: return "Basalt sill"
+		Tiles.OBSIDIAN: return "Obsidian crust"
 	return "Hard earth"

@@ -27,6 +27,10 @@ var _chunks := {}          ## Vector2i chunk -> {img, itex, sprite}
 var _dirty := {}           ## Vector2i cell -> true, awaiting recomposition
 var _tmp: Image
 var _tmp2: Image
+## Chunks more than this many chunk rows above/below the view are freed (a tall world would otherwise
+## keep every chunk it ever showed: ~0.6 MB of image + texture each). 0 = keep everything.
+var evict_rows := 0
+var _evict_t := 0
 
 ## Strata look: the row-tint texture colours the earth band by band (alpha = band index / 3), and each
 ## band adds its own procedural character so depth reads at a glance: Ochre Clayrun gets warm sediment
@@ -111,6 +115,22 @@ func _process(_d: float) -> void:
 		return
 	_flush_dirty()
 	_ensure_visible_chunks()
+	if evict_rows > 0:
+		_evict_t += 1
+		if _evict_t >= 30:
+			_evict_t = 0
+			_evict_far()
+
+func _evict_far() -> void:
+	var r := visible_rect()
+	var span := float(CHUNK * Tiles.TILE_SIZE)
+	var r0 := floori(r.position.y / span) - evict_rows
+	var r1 := floori(r.end.y / span) + evict_rows
+	for k: Vector2i in _chunks.keys():
+		if k.y < r0 or k.y > r1:
+			var ch: Dictionary = _chunks[k]
+			(ch.sprite as Sprite2D).queue_free()
+			_chunks.erase(k)
 
 ## World-space rect currently on screen.
 func visible_rect() -> Rect2:
@@ -144,7 +164,7 @@ func _build_chunk(k: Vector2i) -> void:
 	spr.position = Vector2(k * CHUNK * Tiles.TILE_SIZE)
 	spr.material = material_terrain
 	_chunk_root.add_child(spr)
-	_chunks[k] = {"img": img, "itex": itex}
+	_chunks[k] = {"img": img, "itex": itex, "sprite": spr}
 
 func _flush_dirty() -> void:
 	if _dirty.is_empty():

@@ -22,6 +22,10 @@ func show_biome(b: Biome, quiet := false) -> void:
 	biome = b
 	_t = IN_TIME + HOLD + MORPH if quiet else 0.0
 
+## The full banner (not the folded legend) is up: a big moment that other messages wait for.
+func is_big() -> bool:
+	return biome != null and is_visible_in_tree() and _t < IN_TIME + HOLD + MORPH * 0.5
+
 func _process(dt: float) -> void:
 	_t += dt
 	queue_redraw()
@@ -72,8 +76,8 @@ func _banner(r: Rect2, a: float) -> void:
 		if x + w > r.end.x - 12:
 			break
 		var cr := Rect2(x, p.y + 80, w, 40)
-		UiKit.panel(self, cr, Color(0.18, 0.13, 0.1, a), 20, Color(ResIcons.color(id), 0.6 * a), 2)
-		ResIcons.draw(self, id, cr.position + Vector2(22, 20), 28, a)
+		UiKit.panel(self, cr, Color(0.18, 0.13, 0.1, a), 20, Color(EconIcons.color(id), 0.6 * a), 2)
+		UiKit.res_icon(self, id, cr.position + Vector2(22, 20), 28, a)
 		UiKit.text(self, cr.position + Vector2(42, 28), ResIcons.label(id), fs, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		if biome.index > 0 and int(biome.weights[id]) >= 3:
 			# deep-biome specialty: every tile of it dug here yields double (BiomeYield)
@@ -97,7 +101,7 @@ func _legend(r: Rect2, a: float) -> void:
 	UiKit.text(self, p + Vector2(48, 34), biome.name, 24, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 56, true)
 	var x := p.x + 14
 	for id in biome.specialties():
-		ResIcons.draw(self, id, Vector2(x + 16, p.y + 68), 32, a)
+		UiKit.res_icon(self, id, Vector2(x + 16, p.y + 68), 32, a)
 		_pips(Vector2(x + 38, p.y + 60), biome.weights[id], a)
 		x += 104
 

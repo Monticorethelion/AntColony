@@ -25,6 +25,8 @@ static func tier_color(t: int) -> Color:
 		1: return Color("f0a050")
 		2: return Color("f2c544")
 		3: return Color("b9a2f5")
+		4: return Color("7fd8c0")   # main world's basalt sill
+		5: return Color("ff6a3c")   # main world's obsidian crust
 	return Color("e05050")
 
 func setup(wd: WorldData) -> void:

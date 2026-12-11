@@ -11,7 +11,7 @@ extends RefCounted
 
 const ORES := [Tiles.ORE_SUGAR, Tiles.ORE_IRON, Tiles.ORE_AMBER]
 ## Bulk materials a pocket may replace (never air, other ore, roots, built walls, gardens or bedrock).
-const BULK := [Tiles.SOIL, Tiles.CLAY, Tiles.ROCK, Tiles.GRANITE]
+const BULK := [Tiles.SOIL, Tiles.CLAY, Tiles.ROCK, Tiles.GRANITE, Tiles.BASALT]
 
 ## Deposit recipe per stratum index: [tile, pockets per 100 tiles of earth, min size, max size].
 ## Pocket sizes grow with depth so deeper strata visibly hold more.
@@ -20,6 +20,10 @@ const RECIPES := [
 	[[Tiles.ORE_IRON, 0.75, 3, 6], [Tiles.ORE_AMBER, 0.4, 2, 4], [Tiles.ORE_SUGAR, 0.35, 3, 5]],
 	[[Tiles.ORE_IRON, 0.7, 5, 9], [Tiles.ORE_AMBER, 0.55, 3, 6], [Tiles.ORE_SUGAR, 0.25, 4, 6]],
 	[[Tiles.ORE_AMBER, 0.75, 5, 10], [Tiles.ORE_IRON, 0.55, 6, 10]],
+	# deeper strata of the main world (SliceWorld): grottoes (honeydew, fungus, a little amber) and the
+	# mantle (fat iron lodes, fire-amber)
+	[[Tiles.ORE_SUGAR, 0.6, 4, 7], [Tiles.FUNGUS, 0.5, 4, 7], [Tiles.ORE_AMBER, 0.3, 3, 5]],
+	[[Tiles.ORE_IRON, 0.8, 6, 12], [Tiles.ORE_AMBER, 0.5, 4, 8]],
 ]
 
 static var rich_yield := true   ## deeper strata pay extra per ore tile (see install())

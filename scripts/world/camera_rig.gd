@@ -7,9 +7,43 @@ var _touches := {}
 var _pinch_start := 0.0
 var _zoom_start := 1.0
 var drag_enabled := true
+## Glide (follow_to): eases toward a goal; any other code moving the camera (a pan) cancels it.
+var glide_rate := 4.0
+var _glide_on := false
+var _glide_goal := Vector2.ZERO
+var _glide_set := Vector2.ZERO
 
 func _ready() -> void:
 	make_current()
+
+## Ease the camera centre toward a world point (e.g. the dig front). Stops by itself when there, or as
+## soon as anything else moves the camera (the player panning), so it never fights a finger.
+func follow_to(p: Vector2, rate := 4.0) -> void:
+	_glide_goal = p
+	glide_rate = rate
+	if not _glide_on:
+		_glide_set = position
+	_glide_on = true
+
+func stop_follow() -> void:
+	_glide_on = false
+
+func is_following() -> bool:
+	return _glide_on
+
+func _process(delta: float) -> void:
+	if not _glide_on:
+		return
+	if position.distance_to(_glide_set) > 0.75:
+		_glide_on = false   # someone else moved the camera: let them have it
+		return
+	var was := position
+	position = position.lerp(_glide_goal, 1.0 - exp(-delta * glide_rate))
+	clamp_to_bounds()
+	_glide_set = position
+	# there, or held short by the bounds (no more progress to make)
+	if position.distance_to(_glide_goal) < 1.0 or position.distance_to(was) < 0.02:
+		_glide_on = false
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:

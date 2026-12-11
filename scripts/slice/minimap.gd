@@ -1,0 +1,172 @@
+class_name SliceMinimap
+extends Control
+## Small corner map of the ground around the camera (the whole world width, ~128 rows of depth). Tap or
+## drag on it to glide the camera there. One texel per tile in a world-sized Image, kept up to date per
+## changed tile (dug, built) and redrawn in full only when the frontier veil changes (a Mandibles tier);
+## the texture is re-uploaded at most a few times a second, so it costs next to nothing per frame.
+## Place it with `position` (size defaults to SIZE); the scene keeps it out of other UI's way.
+
+const SIZE := Vector2(90, 160)
+const UPLOAD_EVERY := 0.25
+
+var world: WorldData
+var cam: CameraRig
+var pockets: SlicePockets          ## sealed pockets read as solid ground until breached
+var nest := Vector2i(-1, -1)
+var _img: Image
+var _tex: ImageTexture
+var _dirty := false
+var _full := true
+var _t := 0.0
+var _tier := -1
+var _rows := 128.0                 ## world rows shown (follows the box's aspect)
+var _top := 0.0                    ## first world row shown
+var _held := false
+var _row := -1                     ## next row of a spread-out full redraw (-1: none running)
+const ROWS_PER_FRAME := 20         ## a full redraw (new tier) is spread over frames: no hitch
+
+func setup(wd: WorldData, camera: CameraRig, pk: SlicePockets = null) -> void:
+	world = wd
+	cam = camera
+	pockets = pk
+	size = SIZE
+	custom_minimum_size = SIZE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_img = Image.create(wd.width, wd.height, false, Image.FORMAT_RGBA8)
+	_redraw_all()
+	_tex = ImageTexture.create_from_image(_img)
+	wd.tile_changed.connect(func(c: Vector2i) -> void:
+		# a dig reveals the fog around it: refresh a small patch, not just the cell
+		for dy in range(-3, 4):
+			for dx in range(-3, 4):
+				_paint(c + Vector2i(dx, dy))
+		_dirty = true)
+
+## The colour of one tile on the map.
+func _color(c: Vector2i) -> Color:
+	var t := world.get_tile(c)
+	if c.y < world.surface_y:
+		return Color(0.35, 0.5, 0.62) if t == Tiles.AIR else Color(0.3, 0.42, 0.22)
+	if Economy.is_hidden(c):
+		return Color(0.03, 0.025, 0.03)
+	var seen := world.has_flag(c, WorldData.FLAG_DISCOVERED)
+	var open := t == Tiles.AIR and not (pockets != null and pockets.is_sealed(c))
+	var band: Color = Strata.BANDS[Strata.band_at(float(c.y - world.surface_y))][3]
+	if open:
+		return Color(0.93, 0.82, 0.6) if seen else band.lightened(0.25)
+	if not seen:
+		return band.darkened(0.55)
+	match t:
+		Tiles.ORE_SUGAR: return Color(0.95, 0.95, 0.85)
+		Tiles.ORE_IRON: return Color(0.85, 0.42, 0.3)
+		Tiles.ORE_AMBER: return Color(1.0, 0.66, 0.15)
+		Tiles.FUNGUS: return Color(0.55, 0.8, 0.45)
+		Tiles.BUILT_WALL: return Color(0.75, 0.6, 0.4)
+	if Tiles.tier(t) > Game.dig_tier:
+		return EconLockOverlay.tier_color(Tiles.tier(t)).darkened(0.35)
+	return band.darkened(0.45)
+
+func _paint(c: Vector2i) -> void:
+	if world.in_bounds(c):
+		_img.set_pixel(c.x, c.y, _color(c))
+
+func _redraw_all() -> void:
+	for y in world.height:
+		for x in world.width:
+			_img.set_pixel(x, y, _color(Vector2i(x, y)))
+	_full = false
+	_tier = Game.dig_tier
+
+func _process(delta: float) -> void:
+	if world == null or not is_visible_in_tree():
+		return
+	_t -= delta
+	var fr: EconFrontier = Economy.instance.frontier if Economy.instance != null else null
+	if _tier != Game.dig_tier and (fr == null or not fr.busy()):
+		_full = true   # a new tier: the veil has lifted off a whole band
+	if _full and _row < 0:
+		_full = false
+		_tier = Game.dig_tier
+		_row = 0
+	if _row >= 0:
+		for y in range(_row, mini(_row + ROWS_PER_FRAME, world.height)):
+			for x in world.width:
+				_img.set_pixel(x, y, _color(Vector2i(x, y)))
+		_row += ROWS_PER_FRAME
+		_dirty = true
+		if _row >= world.height:
+			_row = -1
+	if _t <= 0.0 and _dirty:
+		_t = UPLOAD_EVERY
+		_dirty = false
+		_tex.update(_img)
+	queue_redraw()
+
+## World rows shown: centred on the camera, clamped to the world.
+func _window() -> void:
+	_rows = float(world.width) * size.y / size.x
+	var ts := float(Tiles.TILE_SIZE)
+	var cy := cam.position.y / ts if cam != null else float(world.surface_y)
+	_top = clampf(cy - _rows * 0.5, 0.0, maxf(float(world.height) - _rows, 0.0))
+
+func _draw() -> void:
+	if _tex == null:
+		return
+	_window()
+	var r := Rect2(Vector2.ZERO, size)
+	draw_rect(r.grow(3), Color(0.05, 0.035, 0.025, 0.85))
+	draw_texture_rect_region(_tex, r, Rect2(0, _top, world.width, _rows))
+	var k := size.x / float(world.width)
+	# the camera's view
+	if cam != null:
+		var vr := get_viewport_rect().size / cam.zoom
+		var ts := float(Tiles.TILE_SIZE)
+		var v := Rect2((cam.position - vr * 0.5) / ts, vr / ts)
+		var sr := Rect2(Vector2(v.position.x * k, (v.position.y - _top) * k), v.size * k).intersection(r)
+		if sr.size.x > 0.0 and sr.size.y > 0.0:
+			draw_rect(sr, Color(1, 1, 1, 0.85), false, 1.5)
+	# the nest
+	if nest.x >= 0:
+		var np := Vector2((nest.x + 0.5) * k, (nest.y + 0.5 - _top) * k)
+		if r.has_point(np):
+			draw_circle(np, 3.0, Color(1, 0.85, 0.3))
+	# deeper / shallower ground off the map: small arrows
+	if _top > 0.5:
+		draw_colored_polygon(PackedVector2Array([Vector2(size.x * 0.5, 3), Vector2(size.x * 0.5 - 6, 10), Vector2(size.x * 0.5 + 6, 10)]), Color(1, 1, 1, 0.5))
+	if _top + _rows < world.height - 0.5:
+		draw_colored_polygon(PackedVector2Array([Vector2(size.x * 0.5, size.y - 3), Vector2(size.x * 0.5 - 6, size.y - 10), Vector2(size.x * 0.5 + 6, size.y - 10)]), Color(1, 1, 1, 0.5))
+	draw_rect(r.grow(3), Color(0.95, 0.8, 0.5, 0.7), false, 2.0)
+
+## Map point (local px) -> world position.
+func to_world(p: Vector2) -> Vector2:
+	_window()
+	var k := size.x / float(world.width)
+	return Vector2(p.x / k, _top + p.y / k) * Tiles.TILE_SIZE
+
+func _gui_input(e: InputEvent) -> void:
+	var pressed := false
+	var at := Vector2.ZERO
+	if e is InputEventScreenTouch or e is InputEventMouseButton:
+		pressed = e.pressed
+		at = e.position
+		_held = pressed
+		if not pressed:
+			accept_event()
+			return
+	elif (e is InputEventScreenDrag or e is InputEventMouseMotion) and _held:
+		at = e.position
+	else:
+		return
+	accept_event()
+	if cam == null:
+		return
+	var goal := to_world(at.clamp(Vector2.ZERO, size))
+	var screen_h := get_viewport_rect().size.y / cam.zoom.y
+	if absf(goal.y - cam.position.y) > screen_h * 1.5:
+		# a far jump cuts straight there: gliding past hundreds of rows would build (and then free)
+		# every terrain chunk on the way
+		cam.stop_follow()
+		cam.position = goal
+		cam.clamp_to_bounds()
+	else:
+		cam.follow_to(goal, 7.0)

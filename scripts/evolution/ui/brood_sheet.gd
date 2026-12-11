@@ -176,7 +176,7 @@ func _card(id: String, r: Rect2) -> void:
 	var cost := Castes.brood_cost(id)
 	for res in cost:
 		var have := Game.get_res(res)
-		ResIcons.draw(self, res, Vector2(r.position.x + 34, y + 18), 30)
+		UiKit.res_icon(self, res, Vector2(r.position.x + 34, y + 18), 30)
 		UiKit.text(self, Vector2(r.position.x + 56, y + 28), str(cost[res]), 24, Color(1, 0.95, 0.85) if have >= cost[res] else Color(1, 0.5, 0.4), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		y += 36
 	var n := 0

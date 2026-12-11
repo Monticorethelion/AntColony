@@ -13,6 +13,7 @@ var _floats: Array = []   ## {text, pos(world), col, t, anchor, off, n}
 var _bursts: Array = []   ## {ant, col, t}
 var font: Font
 var _t := 0.0
+var show_bubbles := true   ## per-ant problem bubbles ("mark earth to dig ×4"); a game with one message line turns them off
 
 const BUBBLE_FS := 22
 const FLOAT_FS := 24
@@ -84,9 +85,11 @@ func _draw() -> void:
 		if not vr.grow(40).has_point(sp):
 			continue
 		var b: JobsBrain = js.brains[a]
-		var icon: String = a.job if b.helping == "" else b.helping
+		var icon: String = a.job if b.helping == "" or not JobsDef.COLOR.has(b.helping) else b.helping
 		var top := sp + Vector2(0, -8.0 * zoom - 8)
-		if a.job != JobsDef.IDLE or a == sel or b.helping != "":
+		# the self-running colony wears its jobs as body tints: no badges over the ants (only the one
+		# the player is inspecting keeps its badge)
+		if (a.job != JobsDef.IDLE or a == sel or b.helping != "") and (not js.self_running or a == sel):
 			var joined := false
 			if b.submerged <= 0.05 and a != sel:
 				for c in crews:
@@ -107,7 +110,7 @@ func _draw() -> void:
 						break
 			if not joined:
 				crews.append({"icon": icon, "job": a.job, "pos": top, "n": 1, "b": b, "members": [top]})
-		if b.warn and b.status != "":
+		if show_bubbles and not js.self_running and b.warn and b.status != "":
 			var merged := false
 			for g in groups:
 				if g.text == b.status and g.anchor.distance_to(top) < 110.0:

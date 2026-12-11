@@ -18,6 +18,11 @@ static var blend := PackedVector3Array()## smoothed biome weights per cell
 static var map_w := 0
 static var map_h := 0
 static var surface_y := 12
+## The smoothed blend (weights_at / tint_for, used by BiomeView) costs ~20 lookups per cell; a big world
+## whose renderer does not use it (the main game: TerrainView + Strata tints) turns it off.
+static var build_blend := true
+## Cap on how rough deep borders get (a tall world with many biomes keeps its borders near its gates).
+static var max_amp := 99.0
 
 static func all() -> Array[Biome]:
 	if _list.is_empty():
@@ -111,12 +116,15 @@ static func _build_map(wd: WorldData, seed_val: int) -> void:
 			if y >= wd.surface_y:
 				i = 0
 				for k in range(1, bl.size()):
-					var amp := 1.0 + 0.5 * (k - 1)   # deeper borders are rougher
+					var amp := minf(1.0 + 0.5 * (k - 1), max_amp)   # deeper borders are rougher
 					var edge := wd.surface_y + bl[k].top_depth + wave.get_noise_2d(x, k * 50.0) * SEAM * 1.4 * amp + wave.get_noise_2d(x * 3.1, k * 70.0) * 1.2 * amp
 					if y + jit.get_noise_2d(x, y) * 2.6 * amp >= edge:
 						i = k
 			map[y * map_w + x] = i
 	# smooth weights: box blur of one-hot biome ids, wider vertically
+	if not build_blend:
+		blend.clear()
+		return
 	blend.resize(map_w * map_h)
 	for y in map_h:
 		for x in map_w:
@@ -127,6 +135,6 @@ static func _build_map(wd: WorldData, seed_val: int) -> void:
 					var i := index_at(Vector2i(clampi(x + dx, 0, map_w - 1), clampi(y + dy, 0, map_h - 1)))
 					if i == 255:
 						i = 0
-					acc[i] += 1.0
+					acc[mini(i, 2)] += 1.0   # three blend channels: extra biomes share the deepest one
 					n += 1.0
 			blend[y * map_w + x] = acc / n

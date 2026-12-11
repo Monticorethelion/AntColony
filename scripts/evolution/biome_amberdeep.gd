@@ -66,7 +66,7 @@ func apply(wd: WorldData) -> void:
 		var big := placed.size() < 2 or rng.randf() < 0.3
 		var rx := rng.randf_range(5.0, 6.8) if big else rng.randf_range(2.2, 4.0)
 		var x := rng.randf_range(rx + 4, wd.width - rx - 4)
-		var y := rng.randf_range(top + 10, wd.height - 12)
+		var y := rng.randf_range(top + 10, mini(wd.height, wd.surface_y + bottom_depth) - 12)   # stay in the band
 		var ok := true
 		for q in placed:
 			if Vector2(x, y).distance_to(Vector2(q.x, q.y)) < q.z + rx + 7.0:

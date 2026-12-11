@@ -10,19 +10,24 @@ const IDS: Array[String] = ["mandibles", "jaws", "loads", "brood"]
 
 const DEFS := {
 	"mandibles": {
-		"name": "Mandibles", "max": 3,
-		"desc": ["Bite through roots, rock & iron", "Smash amber seams & nodules", "Grind through deep granite"],
-		"cost": [{"dirt": 14, "clay": 4}, {"iron": 14, "stone": 30, "fiber": 6}, {"amber": 10, "iron": 24, "stone": 40}],
+		"name": "Mandibles", "max": 5,
+		"desc": ["Bite through roots, rock & iron", "Smash amber seams & nodules", "Grind through the gneiss wall",
+			"Crack the basalt sill", "Shatter the obsidian crust"],
+		# IV and V are paid in what the band above their gate is rich in (Amberdeep amber; grotto
+		# fungus & fiber), so each new biome is mined for the key to the next
+		# I: 10 dirt + 4 clay - about 40 s of hand drilling with the haulers bringing the spoil in
+		"cost": [{"dirt": 10, "clay": 4}, {"iron": 14, "stone": 30, "fiber": 6}, {"amber": 10, "iron": 24, "stone": 40},
+			{"amber": 45, "iron": 30, "stone": 20}, {"fungus": 36, "fiber": 20, "amber": 24}],
 	},
 	"jaws": {
-		"name": "Strong Jaws", "max": 3,
-		"desc": ["Dig 50% faster", "Dig twice as fast", "Dig 2.5x as fast"],
-		"cost": [{"dirt": 20, "clay": 8}, {"stone": 25, "iron": 8}, {"iron": 20, "amber": 6}],
+		"name": "Strong Jaws", "max": 4,
+		"desc": ["Dig 50% faster", "Dig twice as fast", "Dig 2.5x as fast", "Dig 3x as fast"],
+		"cost": [{"dirt": 20, "clay": 8}, {"stone": 25, "iron": 8}, {"iron": 20, "amber": 6}, {"amber": 20, "stone": 40}],
 	},
 	"loads": {
-		"name": "Bigger Loads", "max": 3,
-		"desc": ["Haulers carry 2 loads", "Haulers carry 3 loads", "Haulers carry 4 loads"],
-		"cost": [{"dirt": 10, "clay": 3}, {"dirt": 26, "clay": 9}, {"fiber": 12, "iron": 10}],
+		"name": "Bigger Loads", "max": 4,
+		"desc": ["Haulers carry 2 loads", "Haulers carry 3 loads", "Haulers carry 4 loads", "Haulers carry 5 loads"],
+		"cost": [{"dirt": 10, "clay": 3}, {"dirt": 26, "clay": 9}, {"fiber": 12, "iron": 10}, {"fungus": 14, "fiber": 16}],
 	},
 	"brood": {
 		"name": "Brood Chamber", "max": 8,

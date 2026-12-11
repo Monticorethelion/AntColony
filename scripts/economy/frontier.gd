@@ -16,7 +16,9 @@ extends Node2D
 signal reveal_finished
 
 const REVEAL_SPEED := 330.0 ## world px / s of the veil front
-const WASH := {1: Color(1.0, 0.95, 0.86), 2: Color(1.0, 0.9, 0.55), 3: Color(0.82, 0.78, 1.0)}
+const WASH := {1: Color(1.0, 0.95, 0.86), 2: Color(1.0, 0.9, 0.55), 3: Color(0.82, 0.78, 1.0),
+	4: Color(0.8, 1.0, 0.92), 5: Color(1.0, 0.8, 0.7)}
+const MAX_TIER := 5   ## B channel stores the opening tier / MAX_TIER
 
 const VEIL_SHADER := """
 shader_type canvas_item;
@@ -78,12 +80,14 @@ uniform float strength = 1.0;
 uniform vec4 c1 : source_color;
 uniform vec4 c2 : source_color;
 uniform vec4 c3 : source_color;
+uniform vec4 c4 : source_color;
+uniform vec4 c5 : source_color;
 void fragment() {
 	vec4 m = texture(TEXTURE, UV);
 	vec2 wp = UV * world_px;
-	float tier = m.b * 3.0;
-	vec3 tint = tier < 1.5 ? c1.rgb : (tier < 2.5 ? c2.rgb : c3.rgb);
-	float w = smoothstep(0.1, 0.3, m.b);
+	float tier = m.b * 5.0;
+	vec3 tint = tier < 1.5 ? c1.rgb : (tier < 2.5 ? c2.rgb : (tier < 3.5 ? c3.rgb : (tier < 4.5 ? c4.rgb : c5.rgb)));
+	float w = smoothstep(0.05, 0.15, m.b);
 	if (radius >= 0.0) {
 		w *= 1.0 - smoothstep(radius - 40.0, radius, distance(wp, origin));
 	}
@@ -135,6 +139,8 @@ func setup(wd: WorldData) -> void:
 	_wash_mat.set_shader_parameter("c1", WASH[1])
 	_wash_mat.set_shader_parameter("c2", WASH[2])
 	_wash_mat.set_shader_parameter("c3", WASH[3])
+	_wash_mat.set_shader_parameter("c4", WASH[4])
+	_wash_mat.set_shader_parameter("c5", WASH[5])
 	_wash.material = _wash_mat
 	add_child(_wash)
 
@@ -157,7 +163,7 @@ func setup(wd: WorldData) -> void:
 func _write(i: int, before: int, after: int) -> void:
 	var x := i % world.width
 	var y := i / world.width
-	_img.set_pixel(x, y, Color(float(before), float(after), _opened[i] / 3.0, 1.0))
+	_img.set_pixel(x, y, Color(float(before), float(after), _opened[i] / float(MAX_TIER), 1.0))
 
 ## Flood from the nest through open + diggable cells. Locked tiles touching that area are seen (so a
 ## band is visible) and spread to connected locked tiles, but nothing is seen through them.

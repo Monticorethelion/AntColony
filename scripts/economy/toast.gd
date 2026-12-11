@@ -1,6 +1,7 @@
 class_name EconToast
 extends Control
 ## One-at-a-time pill messages under the goal banner ("Needs Mandibles II", "Mandibles I unlocked!").
+## When a MsgLine (scripts/slice/msg_line.gd) is in the tree, every toast is forwarded to it instead.
 ## Repeating the visible message just refreshes it instead of stacking.
 
 const HOLD := 2.0
@@ -20,6 +21,9 @@ func _ready() -> void:
 
 ## kind: "lock", "check", "up", "info", or a resource id (draws its icon).
 func show_toast(text: String, kind := "info", col := Color("f2c544"), hold := HOLD, urgent := false) -> void:
+	if MsgLine.active():   # the game has one message line: everything speaks through it
+		MsgLine.say(text, MsgLine.HIGH if urgent else MsgLine.NORMAL, hold, col, kind)
+		return
 	if not _cur.is_empty() and _cur[0] == text:
 		_t = minf(_t, 0.25)
 		return
@@ -37,6 +41,8 @@ func show_toast(text: String, kind := "info", col := Color("f2c544"), hold := HO
 
 ## Drop queued/visible messages that start with `prefix` (e.g. stale "Needs Mandibles I").
 func dismiss_prefix(prefix: String) -> void:
+	if MsgLine.active():
+		MsgLine.clear(prefix)
 	_queue = _queue.filter(func(q: Array) -> bool: return not (q[0] as String).begins_with(prefix))
 	if not _cur.is_empty() and (_cur[0] as String).begins_with(prefix):
 		_t = maxf(_t, _hold)

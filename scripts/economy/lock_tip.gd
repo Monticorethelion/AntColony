@@ -39,6 +39,8 @@ static func tile_name(t: int) -> String:
 		Tiles.ORE_AMBER: return "Amber seam"
 		Tiles.ROOT: return "Root snarl"
 		Tiles.ORE_IRON: return "Iron seam"
+		Tiles.BASALT: return "Basalt sill"
+		Tiles.OBSIDIAN: return "Obsidian crust"
 	return "Hard layer"
 
 ## Show for world position `at`. title "" = uncharted ground (veiled).

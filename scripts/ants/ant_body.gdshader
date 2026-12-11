@@ -263,6 +263,15 @@ void fragment() {
 	vec3 base = species * cc.rgb * v_tint.rgb;
 	vec4 cg = c_gas[ci];
 	vec3 gbase = species * cg.rgb * mix(vec3(1.0), v_tint.rgb, 0.6);   // dark glossy gaster
+	// JOB COLOUR: a bright, saturated tint (the jobs piece washes working ants in their job colour,
+	// components >= 1) also dyes the abdomen and the silhouette rim, so a digger reads orange and a
+	// hauler blue at play zoom with no badge over it. Plain ants (grey tints, or dark tints < 1 such as
+	// a demo's species colour) are untouched.
+	float tmax = max(max(v_tint.r, v_tint.g), v_tint.b);
+	float tmin = min(min(v_tint.r, v_tint.g), v_tint.b);
+	float jsat = clamp((tmax - tmin) * 1.8 - 0.1, 0.0, 1.0) * step(0.99, tmax);
+	vec3 jobc = v_tint.rgb / max(tmax, 0.001);
+	gbase = mix(gbase, jobc * 0.62, jsat * 0.85);
 	float sheen = cc.a;
 	float tx = s2.x;
 	float gs = s.z;
@@ -335,7 +344,9 @@ void fragment() {
 	float out_sd = min(sil - rim_w, lim - 0.04 - 0.5 * aa);
 	float rim_a = cg.a * mix(0.4, 0.9, zoomed_out) * (1.0 - 0.45 * depth);
 	paint(acc, vec3(0.03, 0.02, 0.015), cov(out_sd - 1.1 * aa, aa) * 0.5 * zoomed_out * (1.0 - 0.5 * depth));
-	paint(acc, rim_col, cov(out_sd, aa) * rim_a);
+	vec3 rim_c = mix(rim_col, mix(jobc, vec3(1.0), 0.2), jsat);
+	rim_a = min(1.0, rim_a * (1.0 + 0.6 * jsat));
+	paint(acc, rim_c, cov(out_sd, aa) * rim_a);
 
 	// --- far side: antenna + legs, behind the body (inside the rim)
 	antenna(acc, p, ab + vec2(-0.3, -0.15), v_anf, s2.y, far_c, aa);
