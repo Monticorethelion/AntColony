@@ -52,3 +52,13 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - **economy:** ground past a locked layer hidden under a veil; buying burns it away to reveal a new layer with ore seams and a "New ground opened" card; staging lives in game code; full bank stays in the HUD; smaller deposit popups, bigger heaps; locked-band tooltip with a shortcut into the shop.
 - **fluids:** water beside draining space now pours in (dam-break and pocket-drain selftests); heavy flow drawn as a full column; fake spikes removed; drains draw as a funnel; slope catches the full stream; live HUD counts.
 - **evolution:** real brood chamber (niches, visible queen, opaque cocoons that crack, peel and release a pale adult that darkens), camera follows the soldier to its post where it throws back a raider; organic biome formations; tree with exclusive tier-III forks and better hit-testing.
+
+### Pass 3 — critic verdicts (final; no piece reached WOW, stopped per the 3-pass rule)
+| piece | verdict | score | what's blocking it |
+|---|---|---|---|
+| dig | NOT YET | 5/10 | Progression stops after the first cave: deeper strata are barren, next gate is ~9 m away, only one upgrade axis. |
+| ants | NOT YET | 5/10 | Busy spots still pile into overlapping, floating heaps; trails read as scattered dots, not routes. |
+| jobs | NOT YET | 5/10 | Obvious plan (do what the banner says) gets 3 stars; the clever plan scores worse; ants unreadable at default zoom. |
+| economy | NOT YET | 6/10 | Breakthrough only lands in autoplay: shop can open over the cinematic and the hand-play camera hides the new ground. |
+| fluids | NOT YET | 6/10 | Water in a full shaft renders as a different navy material and flickers to waterfall; slopes can be placed uselessly; surface lake never goes away. |
+| evolution | NOT YET | 5/10 | The new soldier's payoff is weak (no strike, Shield Head never shown); Rustvein doesn't show iron/clay; terrain blurs when zoomed. |
