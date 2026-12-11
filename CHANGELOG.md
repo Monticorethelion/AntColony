@@ -145,3 +145,6 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 | evolution | NOT YET | 5/10 | Evolved castes change nothing in main: Dig/Guard "+" pick the nearest worker regardless of caste, and hatched specialists idle. Demo ~7. |
 
 **After 3 extra passes (6 total), no piece reached WOW.** Common blocker across every critic: the real game's screen is overloaded (stacked "mark earth to dig" labels, toasts over the depth panel, job badges over every ant), so the strong demo moments don't come through in main.tscn.
+
+## Final whole-game gauntlet (after pass 6)
+**NOT YET, 4/10.** Biggest flaw: the colony only moves while the player keeps painting tiles, so a normal player sees long stalls (by hand: nothing changed from 3:20 to 6:00 after the cave breakthrough, 7 of 14 ants resting; the lazy pacing bot runs out of things to do after 7:34). Great = idle ants explore and forage on their own, ore next to tunnels pulls diggers automatically, and the next goal is always one obvious drag away. Other notes: storm warning asks you to tap the nest mouth while the camera is parked deep after a reveal; top-of-screen clutter (tags, toasts, biome card); job control is counts, not tactics. Strongest parts: fluids in the open cave, the shop, the evolution tree, and the crystal-cave breakthrough.
