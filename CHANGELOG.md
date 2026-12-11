@@ -75,3 +75,16 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - **Biggest flaw:** by hand the loop stalls after Mandibles I: a hauling jam (150+ loose pickups) and a single crowded dig face keep stone short of Mandibles II for 13+ minutes, so amber, castes and the deep layer are never reached.
 - **Strong:** clear first screen and coach line, Mandibles I at ~85 s, satisfying breakthrough into the crystal cave, polished Shop/Evolve/Brood screens, no script errors across ~40k frames.
 - **Other bugs found:** Menu → Water tools taps through to the world; unreachable marks silently ignored; "+ Guard" with no idle ants does nothing silently; goal banner stuck after the breakthrough; inspector card never closes; storms draw the surface as a floating lake.
+
+## Integration fix pass — hand-play stall and gauntlet bugs
+- **Hauling jam fixed:** haulers fetch what the next Mandibles still needs first. Surplus dirt and clay left lying for 40 s gets packed into the floor. Diggers waiting at a full face help clear nearby spoil when hauling is the bottleneck. Bigger Loads I/II now cost dirt and clay (cheap, early), and haulers scoop up same-type spoil within 3.5 tiles. Mandibles II costs 14 iron, 30 stone, 6 fiber.
+- **Bottleneck hints** in the hint pill: "N loose: add haulers or buy Bigger Loads", "Face full: mark a wider face…", "Marks out of reach…". The rain warning now comes before every other hint.
+- **Unreachable marks:** marks that no tunnel reaches, either directly or through other marks, get a grey-violet dashed tint. The Dig card shows "N unreachable", and a toast fires when a stroke lays some. Diggers skip them.
+- **Tap a vein:** with the Mark tool, a single tap on ore, root, pebbles or fungus marks the whole clump (up to 30 tiles). A drag never does.
+- **Menu taps are consumed:** the raw touch behind a menu tap never reaches the world, and a water tool only fires on a tap that began with the tool already active.
+- **"+" with nobody idle** moves an ant from the largest other job and says so. The queen replaces every lost ant, up to the roster's peak.
+- **Goal banner** completes "Smash into the rock band" at the breakthrough and "…amber seams" once through the seam. The inspector card closes on any non-Look tap and after 12 s.
+- **Storms:** open ground soaks up most of the rain while it falls (`FluidSim.rain_soak`), so rain on the surface is a thin film that runs to the openings instead of filling the sky as a sea.
+- **Cave ore pops:** `SliceOreHighlight` gives exposed ore a bright rim, a glow and twinkling nuggets.
+- **Pacing bot:** `-- --pacing-bot [--pacing-lazy]`, off by default, no cheats. Run 5: Mandibles I 1:27, breakthrough 1:46, Mandibles II 4:25, deep layer 4:39, first caste 5:31. The lazy run, keeping the opening job split and never digging over to a vein: Mandibles II 4:13, deep layer 4:34.
+- Dev aids for screenshots: `--cam-cell=x,y`, `--cam-zoom=z`, `--storm-at=s`.

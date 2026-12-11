@@ -392,9 +392,12 @@ func _think_dig() -> void:
 		if not _walk(t.stand, S.DIG):
 			_fail("no path")
 		return
-	# Out of dig work entirely: help clear the spoil. (With a full face, wait by it instead: a
-	# digger hauling to the store is far away when a spot opens up.)
-	if js.dig_marks.size() <= js.rejected.size() and js.unclaimed_pickups() > 0 and _think_haul(true):
+	# Out of dig work, or the face is full: help clear the spoil instead of standing in line. With
+	# work still marked, only spoil near the face (so the digger is close when a spot opens up).
+	var no_work := js.dig_marks.size() <= js.rejected.size()
+	var loose := js.unclaimed_pickups()
+	var jammed := js.goal_haul and loose > maxi(6, js.count(JobsDef.HAUL) * 2)   # hauling is the bottleneck
+	if loose > 0 and (no_work or jammed) and _think_haul(true, INF if no_work else 14.0):
 		helping = JobsDef.HAUL
 		return
 	var why: Array = js.dig_idle_reason()
@@ -431,7 +434,7 @@ func _end_work() -> void:
 # ---------------------------------------------------------------- haul
 
 ## Returns false when there is nothing to haul.
-func _think_haul(is_helping: bool) -> bool:
+func _think_haul(is_helping: bool, max_d := INF) -> bool:
 	if brood_held != null:
 		_carry_brood_to_shelter()
 		return true
@@ -451,7 +454,7 @@ func _think_haul(is_helping: bool) -> bool:
 				if not _walk(acc0, S.BROOD_GET):
 					_fail("no path")
 				return true
-	var it := js.find_pickup(ant, skip)
+	var it := js.find_pickup(ant, skip, [], max_d)
 	if it.is_empty():
 		if not is_helping:
 			_set_status("")
@@ -540,7 +543,7 @@ func _scoop_more(first: Dictionary) -> void:
 			break
 		if other.claimed or other.res != first.res:
 			continue
-		if Vector2(other.cell - first.cell).length() > 2.5:
+		if Vector2(other.cell - first.cell).length() > 3.5:
 			continue
 		Game.pickups.take(other)
 		ant.carry_amount += int(other.amount)

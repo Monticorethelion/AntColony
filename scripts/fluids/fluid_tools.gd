@@ -213,6 +213,8 @@ func _refresh_buttons() -> void:
 	if _hint:
 		_hint.text = HINTS.get(tool, "")
 
+var _press_tool := ""
+
 func _unhandled_input(e: InputEvent) -> void:
 	if not (e is InputEventScreenTouch):
 		return
@@ -222,9 +224,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e.pressed:
 		_press_pos = e.position
 		_press_index = e.index
+		_press_tool = tool
 	elif e.index == _press_index:
 		_press_index = -1
-		if tool != "" and e.position.distance_to(_press_pos) < 24.0:
+		# only a tap that began with this tool active builds (not the tap that picked the tool)
+		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0:
 			var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
 			apply_tool(WorldData.pos_to_cell(wp))
 			get_viewport().set_input_as_handled()

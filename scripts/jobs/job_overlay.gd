@@ -74,6 +74,8 @@ func _draw_dig_marks(vis: Rect2) -> void:
 	var hatch_wait := PackedVector2Array()
 	var xs := PackedVector2Array()
 	var pulse := 0.75 + 0.25 * sin(_t * 5.0)
+	var cut := js.stranded()
+	var cut_x := PackedVector2Array()
 	for c in js.dig_marks:
 		var r := _cell_rect(c)
 		if not vis.has_point(r.position):
@@ -86,6 +88,12 @@ func _draw_dig_marks(vis: Rect2) -> void:
 			draw_rect(r.grow(-0.5), Color(COL_BLOCK, 0.95), false, 1.2)
 			xs.append_array([r.position + Vector2(3, 3), r.end - Vector2(3, 3),
 				Vector2(r.end.x - 3, r.position.y + 3), Vector2(r.position.x + 3, r.end.y - 3)])
+			continue
+		if cut.has(c):
+			# unreachable: no tunnel leads here - a cold grey-violet wash, dashed outline, small slashes
+			draw_rect(r, Color(0.45, 0.4, 0.62, 0.42))
+			_dashed_rect(r.grow(-0.5), Color(1.0, 0.45, 0.55, 0.75 + 0.25 * pulse), 1.2)
+			cut_x.append_array([r.position + Vector2(3, r.size.y * 0.5), r.position + Vector2(r.size.x - 3, r.size.y * 0.5)])
 			continue
 		var claimed: bool = js.dig_claims.has(c)
 		var frontier := claimed or js.is_frontier(c)
@@ -110,6 +118,8 @@ func _draw_dig_marks(vis: Rect2) -> void:
 		draw_multiline(hatch_live, Color(COL_DIG, 0.7), 1.0)
 	if xs.size() > 0:
 		draw_multiline(xs, Color("ffd0d0"), 1.6)
+	if cut_x.size() > 0:
+		draw_multiline(cut_x, Color(1.0, 0.75, 0.8, 0.8), 1.2)
 
 func _draw_build_marks(vis: Rect2) -> void:
 	for c in js.build_marks:

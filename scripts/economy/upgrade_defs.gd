@@ -11,7 +11,7 @@ const DEFS := {
 	"mandibles": {
 		"name": "Mandibles", "max": 3,
 		"desc": ["Bite through roots, rock & iron", "Crack open amber nodules", "Grind through deep granite"],
-		"cost": [{"dirt": 20, "clay": 6}, {"iron": 12, "stone": 30, "fiber": 8}, {"amber": 10, "iron": 30, "stone": 80}],
+		"cost": [{"dirt": 20, "clay": 6}, {"iron": 14, "stone": 30, "fiber": 6}, {"amber": 10, "iron": 30, "stone": 80}],
 	},
 	"jaws": {
 		"name": "Strong Jaws", "max": 3,
@@ -21,7 +21,7 @@ const DEFS := {
 	"loads": {
 		"name": "Bigger Loads", "max": 3,
 		"desc": ["Haulers carry 2 loads", "Haulers carry 3 loads", "Haulers carry 4 loads"],
-		"cost": [{"fiber": 6, "clay": 15}, {"fiber": 16, "stone": 20}, {"fiber": 30, "iron": 12}],
+		"cost": [{"dirt": 14, "clay": 4}, {"dirt": 30, "clay": 10}, {"fiber": 12, "iron": 10}],
 	},
 	"brood": {
 		"name": "Brood Chamber", "max": 8,

@@ -58,6 +58,7 @@ var _seep_t := 0.0
 var raid_clock := -1.0
 var raider: JobsRaider
 var _pending_workers := 0
+var _peak_roster := START_ANTS       ## the queen lays replacements until the roster is back to this
 var _caption_t := -1.0
 var _caption := ["", ""]
 var _cam_goal := Vector2(-1, -1)
@@ -90,6 +91,7 @@ func _ready() -> void:
 	add_child(sim)
 	sim.setup(world)
 	sim.time_scale = 1.4
+	sim.rain_soak = 0.4      # open ground drinks most of the rain: a film runs to the openings, no sky-high sea
 	weather = FluidWeather.new()
 	weather.name = "Weather"
 	weather.max_rain_rate = 0.45
@@ -112,6 +114,9 @@ func _ready() -> void:
 	add_child(cave)
 	cave.setup(world, terrain, sw.hollow, sw.roof, sw.disguise)
 	cave.opened.connect(_on_breakthrough)
+	var ores := SliceOreHighlight.new()    # exposed ore veins pop out of the walls (rim + glow + nuggets)
+	add_child(ores)
+	ores.setup(world, terrain, cave)
 	var wet := FluidWetView.new()
 	add_child(wet)
 	wet.setup(world, sim)
@@ -138,6 +143,8 @@ func _ready() -> void:
 	js.setup(world, colony)
 	js.sim = sim
 	js.visual_scale = 1.3
+	js.goal_haul = true        # haulers fetch what the next Mandibles needs first
+	js.compact_spoil = true    # surplus dirt left lying is packed into the floor instead of jamming the haul
 	js.spawn_ants(START_ANTS)
 	for a in js.ants:
 		Castes.apply(a, "worker")
@@ -178,6 +185,16 @@ func _ready() -> void:
 	cam.bounds = Rect2(0, -220, world.width * ts, world.height * ts + 220 + JobsBar.PANEL_H / PLAY_ZOOM)
 	cam.set_zoom_level(PLAY_ZOOM)
 	cam.position = Vector2(30.5 * ts, 27.0 * ts)
+	cam.clamp_to_bounds()
+	for arg in OS.get_cmdline_user_args():   # dev aid for screenshots: --cam-cell=30,10 [--cam-zoom=1.5]
+		if arg.begins_with("--cam-cell="):
+			var xy := arg.trim_prefix("--cam-cell=").split(",")
+			cam.position = (Vector2(float(xy[0]), float(xy[1])) + Vector2(0.5, 0.5)) * ts
+		elif arg.begins_with("--cam-zoom="):
+			cam.set_zoom_level(float(arg.trim_prefix("--cam-zoom=")))
+		elif arg.begins_with("--storm-at="):   # a full-strength storm after N seconds (look at the water)
+			storm_clock = float(arg.trim_prefix("--storm-at="))
+			_storms = 1
 	cam.clamp_to_bounds()
 
 	# --- UI
@@ -268,6 +285,11 @@ func _ready() -> void:
 		ap.name = "Autoplay"
 		add_child(ap)
 		ap.start(self)
+	elif OS.get_cmdline_user_args().has("--pacing-bot"):
+		var bot := SlicePacingBot.new()   # headless pacing probe: plays by hand, no cheats
+		bot.name = "PacingBot"
+		add_child(bot)
+		bot.start(self)
 
 # ------------------------------------------------------------------ hooks between pieces
 
@@ -301,8 +323,8 @@ func _on_event(kind: String, data: Dictionary) -> void:
 		"spawn_ants":   # economy's Brood Chamber upgrade: the queen lays that many worker eggs
 			_pending_workers += int(data.get("count", 1))
 			_frame_brood()
-		"ant_lost":   # the queen lays replacements while the colony is small, so a bad flood is a setback, not the end
-			if js.ants.size() + _pending_workers < REPLACE_BELOW:
+		"ant_lost":   # the queen replaces every lost ant, so a bad flood is a setback, not a slow bleed
+			if js.ants.size() + _pending_workers + brood_pending() < maxi(_peak_roster, REPLACE_BELOW):
 				_pending_workers += 1
 				if _pending_workers == 1:
 					econ.toast.show_toast("The queen lays eggs to replace lost workers", "info", Color("ffd27a"), 2.6)
@@ -310,13 +332,17 @@ func _on_event(kind: String, data: Dictionary) -> void:
 			econ.toast.show_toast("Storm! Rain pours into the nest", "info", Color("8fd0ff"), 2.6, true)
 		"storm_end":
 			if sim.mass_underground() > 6.0:
-				econ.toast.show_toast("Tunnels flooded! Menu > Water > Drain, or wait for the soil to soak it up", "info", Color("8fd0ff"), 4.0, true)
+				econ.toast.show_toast("Tunnels flooded! Drain it (Menu > Water) or wait", "info", Color("8fd0ff"), 4.0, true)
 			else:
 				econ.toast.show_toast("The storm has passed", "check", Color("9be07e"), 2.0)
 		"fluid_build":
 			fx.sfx.play("clink", 1.2, -6.0)
 			if str(data.get("tool", "")) == "seal" and _neck_sealed():
 				econ.toast.show_toast("Nest mouth sealed!", "check", Color("9be07e"), 2.0, true)
+
+## Eggs and pupae already in the brood chamber (they will join the roster).
+func brood_pending() -> int:
+	return brood.items.size()
 
 func _on_upgrade(id: String) -> void:
 	if raid_clock < 0.0 and not id.begins_with("caste_") and not id.begins_with("trait_"):
@@ -326,6 +352,8 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 	# the first tile of the slate shelf that opens onto the hidden hollow is the breakthrough
 	if not cave.is_open and cave.contains(c + Vector2i(0, 1)):
 		cave.open(WorldData.cell_to_pos(c) + Vector2(0, 6))
+	if Tiles.tier(_old) == 2 and c.y >= SliceWorld.DEEP_BAND + 1:
+		econ.goal.finish_break(2)   # through the amber seam: that layer is broken open
 	if not _goal_done and c.y >= SliceWorld.GOAL_ROW - 1:
 		_goal_done = true
 		_end_t = 0.0
@@ -349,6 +377,7 @@ func _on_breakthrough(at: Vector2) -> void:
 	_cam_goal_t = 1.4
 	hud.reach(cave.floor_row())
 	js.unreachable.clear()
+	econ.goal.finish_break(1)   # the shelf is broken open: the goal moves on to Mandibles II
 	if _coach == 4:
 		_coach = 5
 		_coach_t = 0.0
@@ -480,6 +509,7 @@ func _process(delta: float) -> void:
 	overlay.queue_redraw()
 
 func _tick_brood_queue() -> void:
+	_peak_roster = maxi(_peak_roster, js.ants.size() + brood_pending())
 	if _pending_workers > 0 and brood.free_slot() >= 0:
 		if brood.queue("worker", true, false):
 			_pending_workers -= 1
@@ -593,6 +623,31 @@ func _next_coach() -> void:
 	_coach_t = 0.0
 
 func _coach_text() -> Array:   ## [text, target screen point or Vector2(-1,-1)]
+	# rain beats every other hint: an unsealed nest mouth floods the colony
+	if weather.state != FluidWeather.State.CLEAR and not _neck_sealed() and not Economy.is_staging():
+		return ["Rain! Menu > Water > Seal the nest mouth", bar.button_center("extra", "menu")]
+	var ct := _coach_step()
+	if ct[0] == "" and not Economy.is_staging():
+		return [_bottleneck_hint(), Vector2(-1, -1)]
+	return ct
+
+## What is holding the colony back right now, in one line ("" when nothing is).
+func _bottleneck_hint() -> String:
+	var loose := js.unclaimed_pickups()
+	var haul := js.count(JobsDef.HAUL)
+	if loose >= maxi(24, haul * 4):
+		if EconUpgrades.can_buy("loads"):
+			return "%d loose: Bigger Loads is ready in Menu > Shop" % loose
+		return "%d loose: add haulers (+ on Haul) or buy Bigger Loads" % loose
+	var s := js.dig_summary()
+	if s.stranded > 0 and s.face == 0:
+		return "Marks out of reach: mark from a tunnel's end"
+	var dig := js.count(JobsDef.DIG)
+	if s.face > 0 and dig > s.face * JobsSystem.DIGGERS_PER_TILE + 2:
+		return "Face full: mark a wider face, or move diggers to Haul"
+	return ""
+
+func _coach_step() -> Array:
 	match _coach:
 		0:
 			return ["Mark earth to dig: drag down from the shaft's end", _cell_screen(Vector2i(SliceWorld.SHAFT_X, SliceWorld.SHAFT_END + 1))]
@@ -613,9 +668,7 @@ func _coach_text() -> Array:   ## [text, target screen point or Vector2(-1,-1)]
 				return ["", Vector2(-1, -1)]
 			return ["Now mark the slate shelf: something glitters below it", bar.button_center("tool", JobsDef.TOOL_DIG)]
 		5:
-			return ["Mark the cave's ore veins and haul it up for Mandibles II", Vector2(-1, -1)]
-	if weather.state != FluidWeather.State.CLEAR and not _neck_sealed():
-		return ["Rain! Menu > Water > Seal, then tap the nest mouth twice", bar.button_center("extra", "menu")]
+			return ["Tap a glinting vein to mark all of it: Mandibles II needs ore", Vector2(-1, -1)]
 	return ["", Vector2(-1, -1)]
 
 # ------------------------------------------------------------------ overlay
@@ -628,7 +681,7 @@ func _draw_overlay() -> void:
 	var show_coach: bool = ct[0] != "" and not hide_coach and _caption_t < 0.0 and bar.armed_job == ""
 	jhud.hint_override = ct[0] if show_coach else ""
 	if show_coach:
-		if _coach == 0:
+		if _coach == 0 and ct[0].begins_with("Mark earth"):
 			# ghost of the suggested stroke: from the starter shaft's end down to the slate shelf
 			var a0 := _cell_screen(Vector2i(SliceWorld.SHAFT_X, SliceWorld.SHAFT_END + 1))
 			var a1 := _cell_screen(Vector2i(SliceWorld.SHAFT_X, SliceWorld.BAND))

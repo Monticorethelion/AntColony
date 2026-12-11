@@ -49,12 +49,24 @@ var time := 0.0
 var lost := 0
 var visual_scale := 1.0      ## ColonyAnt size multiplier (zoomed-out one-screen levels)
 var selected: Object = null   ## Ant or JobsRaider shown in the inspect card
+var selected_t := 0.0         ## when it was picked (the card closes by itself after a while)
+const INSPECT_TIMEOUT := 12.0
 var brood: Array = []         ## brood items (set by a scenario): {pos, cell, lost, carrier, claim, moved}
 var brood_saved := 0          ## brood carried to dry ground by haulers
 var posts := {}               ## Ant -> cell it parks on while waiting (keeps idle ants spread out)
 var _names := {}
 var _next_name := 0
 var use_economy := true       ## deliver through Economy (heaps, HUD juice) when an Economy is in the scene
+## Game-tuned hauling (the vertical slice turns these on; demos keep the plain behaviour):
+var goal_haul := false        ## haulers fetch what the next Mandibles tier still needs first
+var compact_spoil := false    ## surplus dirt/clay left lying long enough is trodden into the floor
+const COMPACT_AGE := 40.0     ## seconds a surplus spoil piece lies before it is packed down
+const COMPACT_KEEP := {"dirt": 20, "clay": 8}   ## only packed while the store holds at least this
+var _compact_t := 0.0
+var _reach := {}              ## walkable cells connected to the store (recomputed about once a second)
+var _stranded := {}           ## live dig marks no tunnel leads to (directly or through other marks)
+var _reach_t := -10.0
+var _reach_dirty := true
 
 func setup(wd: WorldData, layer: Node2D) -> void:
 	world = wd
@@ -111,6 +123,43 @@ func _physics_process(delta: float) -> void:
 	time += delta
 	for a in ants.duplicate():
 		brains[a].tick(delta)
+	if compact_spoil:
+		_compact_t -= delta
+		if _compact_t <= 0.0:
+			_compact_t = 1.0
+			_compact()
+
+## Resources the next Mandibles tier still lacks (what haulers should fetch first), {} when off.
+func goal_needs() -> Dictionary:
+	if not goal_haul or Game.level("mandibles") >= EconUpgrades.max_level("mandibles"):
+		return {}
+	return EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
+
+## Plain spoil the colony has plenty of and the next goal does not need.
+func is_surplus(res: String) -> bool:
+	return compact_spoil and COMPACT_KEEP.has(res) and Game.get_res(res) >= int(COMPACT_KEEP[res]) \
+		and not goal_needs().has(res)
+
+## Surplus dirt/clay that has lain unclaimed for a while is packed into the tunnel floor, so plain
+## spoil never buries the ore the colony actually needs under a hauling backlog.
+func _compact() -> void:
+	var packed := 0
+	var at := Vector2.ZERO
+	for it in Game.pickups.items.duplicate():
+		if it.claimed:
+			continue
+		if not it.has("born"):
+			it["born"] = time
+			continue
+		if time - float(it.born) < COMPACT_AGE or not is_surplus(it.res):
+			continue
+		Game.pickups.take(it)
+		packed += 1
+		at = WorldData.cell_to_pos(it.cell)
+		if packed >= 6:
+			break
+	if packed > 0:
+		floater.emit("packed down", at + Vector2(0, -6), Color(0.85, 0.75, 0.6), null)
 
 ## Real ants wear their job: the body takes a light wash of the job colour.
 func _tint(a: Ant) -> void:
@@ -195,6 +244,7 @@ func lose_ant(a: Ant, cause: String) -> void:
 
 func select(o: Object) -> void:
 	selected = o
+	selected_t = time
 	selection_changed.emit()
 
 ## Where a job's work is concentrated (used to pick the nearest ant for "+").
@@ -305,6 +355,7 @@ func designate_dig(c: Vector2i) -> String:
 		return ""
 	build_marks.erase(c)
 	dig_marks[c] = true
+	_reach_dirty = true
 	world.set_flag(c, WorldData.FLAG_DESIGNATED, true)
 	marks_changed.emit()
 	if not world.can_dig(c, Game.dig_tier):
@@ -336,6 +387,7 @@ func clear_marks(c: Vector2i) -> bool:
 		guard_flag = NO_CELL
 		changed = true
 	if changed:
+		_reach_dirty = true
 		marks_changed.emit()
 	return changed
 
@@ -361,6 +413,7 @@ func recheck_rejected() -> void:
 		if world.can_dig(c, Game.dig_tier):
 			rejected.erase(c)
 			freed += 1
+	_reach_dirty = true
 	if freed > 0:
 		toast.emit("Stronger mandibles: %d blocked tiles can be dug now." % freed, 2)
 		marks_changed.emit()
@@ -377,6 +430,7 @@ func _on_tile_changed(c: Vector2i) -> void:
 		marks_changed.emit()
 	# opening ground can make other marks reachable again
 	unreachable.clear()
+	_reach_dirty = true
 
 # ---------------------------------------------------------------- dig claims
 
@@ -432,12 +486,67 @@ func dig_stand(c: Vector2i, from: Vector2i, taken := {}) -> Vector2i:
 			best = s
 	return best
 
+## Walkable cells connected to the store (BFS over the nav grid, refreshed at most once a second).
+func reach(force := false) -> Dictionary:
+	if (_reach_dirty and (force or time - _reach_t > 0.25)) or time - _reach_t > 1.5:
+		_recompute_reach()
+	return _reach
+
+## Live dig marks the colony cannot get at: not touching any tunnel connected to the store, and not
+## joined to such a mark through other marks either. Diggers skip them; the overlay and card flag them.
+func stranded() -> Dictionary:
+	reach()
+	return _stranded
+
+func is_stranded(c: Vector2i) -> bool:
+	return stranded().has(c)
+
+func _recompute_reach() -> void:
+	_reach_dirty = false
+	_reach_t = time
+	var seen := {depot: true}
+	var q: Array[Vector2i] = [depot]
+	var i := 0
+	while i < q.size():
+		var c := q[i]
+		i += 1
+		for d in N8:
+			var n := c + d
+			if not seen.has(n) and nav.is_walkable(n):
+				seen[n] = true
+				q.append(n)
+	_reach = seen
+	_stranded.clear()
+	var ok := {}
+	var mq: Array[Vector2i] = []
+	for c in dig_marks:
+		if rejected.has(c):
+			continue
+		for d in N8:
+			if seen.has(c + d):
+				ok[c] = true
+				mq.append(c)
+				break
+	var j := 0
+	while j < mq.size():
+		var c := mq[j]
+		j += 1
+		for d in N4:
+			var n := c + d
+			if dig_marks.has(n) and not ok.has(n) and not rejected.has(n):
+				ok[n] = true
+				mq.append(n)
+	for c in dig_marks:
+		if not rejected.has(c) and not ok.has(c):
+			_stranded[c] = true
+
 ## Nearest diggable frontier tile with room for another digger, by path length. {cell, stand} or {}.
 func find_dig_target(a: Ant, skip: Dictionary) -> Dictionary:
 	var taken := _taken_stands()
 	var cands: Array = []
+	reach()
 	for c in dig_marks:
-		if rejected.has(c) or skip.has(c) or dig_claimers(c) >= DIGGERS_PER_TILE:
+		if rejected.has(c) or skip.has(c) or dig_claimers(c) >= DIGGERS_PER_TILE or _stranded.has(c):
 			continue
 		var st := dig_stand(c, a.cell, taken)
 		if st == NO_CELL:
@@ -465,11 +574,15 @@ func find_dig_target(a: Ant, skip: Dictionary) -> Dictionary:
 
 ## Dig work breakdown for the card / bubbles.
 func dig_summary() -> Dictionary:
-	var s := {"live": 0, "face": 0, "behind": 0, "no_path": 0, "hard": rejected.size(), "working": 0}
+	var s := {"live": 0, "face": 0, "behind": 0, "no_path": 0, "hard": rejected.size(), "working": 0, "stranded": 0}
+	var cut := stranded()
 	for c in dig_marks:
 		if rejected.has(c):
 			continue
 		s.live += 1
+		if cut.has(c):
+			s.stranded += 1
+			continue
 		if dig_claims.has(c):
 			s.working += 1
 		if float(unreachable.get(c, -1.0)) > time:
@@ -487,14 +600,15 @@ func dig_idle_reason() -> Array:
 	var s := dig_summary()
 	if s.live == 0:
 		return ["too hard!", true]
-	if s.no_path > 0 and s.face == 0:
+	if (s.no_path > 0 or s.stranded > 0) and s.face == 0:
 		return ["can't reach", true]
 	if s.face > 0:
 		return ["face full", false]
 	return ["", false]
 
-func find_pickup(a: Ant, skip: Dictionary, only_res: Array = []) -> Dictionary:
+func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -> Dictionary:
 	var cands: Array = []
+	var need := goal_needs()
 	for it in Game.pickups.items:
 		if it.claimed or skip.has(it.cell):
 			continue
@@ -502,7 +616,15 @@ func find_pickup(a: Ant, skip: Dictionary, only_res: Array = []) -> Dictionary:
 			continue
 		if is_dangerous(it.cell):
 			continue
-		cands.append([Vector2(it.cell - a.cell).length_squared(), it])
+		var d2 := Vector2(it.cell - a.cell).length_squared()
+		if d2 > max_d * max_d:
+			continue
+		# what the next goal needs is worth a walk three times as long; surplus spoil waits its turn
+		if need.has(it.res):
+			d2 /= 9.0
+		elif is_surplus(it.res):
+			d2 = d2 * 4.0 + 400.0
+		cands.append([d2, it])
 	cands.sort_custom(func(x, y): return x[0] < y[0])
 	for i in mini(4, cands.size()):
 		var it: Dictionary = cands[i][1]

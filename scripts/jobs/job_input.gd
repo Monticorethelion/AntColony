@@ -23,6 +23,8 @@ var _start := Vector2.ZERO
 var _moved := false
 var _multi := false            ## this gesture used two fingers at some point
 var _stroke_rejects := 0
+var _stroke_cells: Array[Vector2i] = []   ## cells this Mark stroke newly marked
+var _stroke_moved := false                ## the stroke crossed into another cell (a drag, not a tap)
 
 const TAP_SLOP := 16.0
 const ANT_PICK_PX := 44.0
@@ -100,10 +102,21 @@ func _paints() -> bool:
 func _begin_stroke(p: Vector2) -> void:
 	_painting = true
 	_stroke_rejects = 0
+	_stroke_cells.clear()
+	_stroke_moved = false
 	_last_cell = WorldData.pos_to_cell(_world(p))
 	_apply(_last_cell)
 
 func _end_stroke() -> void:
+	if _painting and bar.tool == JobsDef.TOOL_DIG and not _stroke_cells.is_empty():
+		js.reach(true)
+		var cut := js.stranded()
+		var n := 0
+		for c in _stroke_cells:
+			if cut.has(c):
+				n += 1
+		if n > 0:
+			js.toast.emit("%d mark%s can't be reached: start next to a tunnel" % [n, "" if n == 1 else "s"], 1)
 	_painting = false
 
 func _paint_to(p: Vector2) -> void:
@@ -115,6 +128,7 @@ func _paint_to(p: Vector2) -> void:
 		var d := c - _last_cell
 		var step := Vector2i(signi(d.x), 0) if absi(d.x) >= absi(d.y) else Vector2i(0, signi(d.y))
 		_last_cell += step
+		_stroke_moved = true
 		_apply(_last_cell)
 
 func _apply(c: Vector2i) -> void:
@@ -122,7 +136,10 @@ func _apply(c: Vector2i) -> void:
 	cursor_alpha = 1.0
 	match bar.tool:
 		JobsDef.TOOL_DIG:
-			if js.designate_dig(c) == "rejected":
+			var r := js.designate_dig(c)
+			if r != "":
+				_stroke_cells.append(c)
+			if r == "rejected":
 				_stroke_rejects += 1
 		JobsDef.TOOL_BUILD:
 			js.designate_build(c)
@@ -134,6 +151,13 @@ func _apply(c: Vector2i) -> void:
 func _tap(p: Vector2) -> void:
 	if hud != null and hud.result_showing():
 		hud.dismiss_result()
+		return
+	if bar.tool != JobsDef.TOOL_LOOK:
+		js.select(null)   # any tap that isn't inspecting closes the inspector card
+	if bar.armed_job == "" and bar.tool == JobsDef.TOOL_DIG:
+		# a single-tile tap on ore / roots / pebbles marks the whole clump (a drag never does)
+		if not _stroke_moved:
+			mark_vein(WorldData.pos_to_cell(_world(p)))
 		return
 	if bar.armed_job != "":
 		var a := js.ant_near(_world(p), ANT_PICK_PX / cam.zoom.x, bar.armed_job)
@@ -152,3 +176,37 @@ func _tap(p: Vector2) -> void:
 			js.select(r)
 			return
 		js.select(js.ant_near(wp, ANT_PICK_PX / cam.zoom.x))
+
+const VEIN_TILES := [Tiles.ORE_IRON, Tiles.ORE_SUGAR, Tiles.ORE_AMBER, Tiles.ROOT, Tiles.ROCK, Tiles.FUNGUS]
+const VEIN_MAX := 30
+
+## A plain tap with the Mark tool on ore, root, a pebble bed or fungus marks the whole clump of that
+## tile (4-connected). Clumps bigger than VEIN_MAX (a full-width rock band) only get the tapped tile.
+## Returns how many tiles were newly marked.
+func mark_vein(c: Vector2i) -> int:
+	var w := js.world
+	if not w.in_bounds(c):
+		return 0
+	var t := w.get_tile(c)
+	if not VEIN_TILES.has(t):
+		return 0
+	var seen := {c: true}
+	var q: Array[Vector2i] = [c]
+	var i := 0
+	while i < q.size() and q.size() <= VEIN_MAX:
+		var p := q[i]
+		i += 1
+		for d in JobsSystem.N4:
+			var n := p + d
+			if not seen.has(n) and w.in_bounds(n) and w.get_tile(n) == t and not Economy.is_hidden(n):
+				seen[n] = true
+				q.append(n)
+	if q.size() > VEIN_MAX:
+		q = [c]
+	var n := 0
+	for p in q:
+		if js.designate_dig(p) != "":
+			n += 1
+	if n > 0 and q.size() > 1:
+		js.toast.emit("Marked the whole vein (%d tiles)" % q.size(), 0)
+	return n

@@ -54,6 +54,10 @@ var world: WorldData
 var time_scale := 1.0             ## sim-seconds per real second
 var paused := false
 var rain_rate := 0.0              ## mass per column per sim-second (set by FluidWeather)
+## Open ground soaks up this much mass per sim-second WHILE it rains (0: ponds only soak away after
+## the rain). A game with a flat surface sets it a little under the rain rate, so rain on open ground
+## becomes a thin film that runs to the openings instead of filling the sky above the grass as a sea.
+var rain_soak := 0.0
 var rain_profile := PackedFloat32Array()  ## per-column multiplier for rain_rate
 var wet := PackedFloat32Array()   ## 0..1 wetness of solid cells (for rendering, soil saturation)
 var flooded := PackedByteArray()
@@ -175,6 +179,9 @@ func mass_below(y0: int) -> float:
 	for i in range(maxi(y0, 0) * _w, _w * _h):
 		s += m[i]
 	return s
+
+func _open_seep() -> float:
+	return SEEP_RATE if rain_rate < 0.05 else rain_soak
 
 ## A cell inside the ground (a tunnel), as opposed to open sky over the surface.
 ## A column is underground below its own roof, and a narrow shaft is underground once
@@ -714,7 +721,7 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 				if v < FILM_MASS:
 					# a last thin film on a floor dries off instead of lingering as a sheen
 					take = minf(v, FILM_DRY * sdt * (1.0 if rain_rate < 0.05 else 0.2))
-				elif rain_rate < 0.05 and not is_underground(x, y) and t[i + w] != Tiles.BUILT_WALL and t[i + w] != Tiles.BEDROCK:
+				elif (rain_rate < 0.05 or rain_soak > 0.0) and not is_underground(x, y) and t[i + w] != Tiles.BUILT_WALL and t[i + w] != Tiles.BEDROCK:
 					# open-air ponds soak into the ground once the rain stops. The loss is
 					# taken off the top of the column, so the pond's level sinks smoothly
 					# instead of a hole opening at its floor (which read as falling water)
@@ -723,12 +730,12 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 					while top - w >= 0 and t[top - w] == Tiles.AIR and nw[top - w] > 0.004:
 						top -= w
 					if top != i:
-						var tk := minf(nw[top], SEEP_RATE * sdt)
+						var tk := minf(nw[top], _open_seep() * sdt)
 						nw[top] -= tk
 						total_absorbed += tk
 						touched.append(top)
 						continue
-					take = minf(v, SEEP_RATE * sdt)
+					take = minf(v, _open_seep() * sdt)
 				if take > 0.0:
 					nw[i] -= take
 					v -= take

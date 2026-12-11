@@ -19,6 +19,8 @@ var _open := 0.0
 var _target := 0.0
 var _t := 0.0
 var _flash := {}
+var _closed_frame := -100         ## frame the sheet last closed (the closing tap's raw touch is still in flight)
+var _swallow := {}                 ## touch index -> true: this finger's gesture belongs to the menu
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -31,6 +33,8 @@ func open() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
 func close() -> void:
+	if _target > 0.0:
+		_closed_frame = Engine.get_process_frames()
 	_target = 0.0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -56,6 +60,24 @@ func button_rect(id: String) -> Rect2:
 
 func button_center(id: String) -> Vector2:
 	return global_position + button_rect(id).get_center()
+
+## Menu taps are consumed: the raw touch behind a menu tap (and the rest of that finger's gesture)
+## never reaches the world, so picking "Water tools" can't also fire a Seal where the button was.
+func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			if is_open() or Engine.get_process_frames() - _closed_frame <= 1:
+				_swallow[e.index] = true
+				_mark_handled(e)
+		elif _swallow.has(e.index):
+			_swallow.erase(e.index)
+			_mark_handled(e)
+	elif e is InputEventScreenDrag and _swallow.has(e.index):
+		_mark_handled(e)
+
+func _mark_handled(_e: InputEvent) -> void:
+	# (the emulated mouse event for the same touch reaches _gui_input on its own, so buttons still work)
+	get_viewport().set_input_as_handled()
 
 func _gui_input(e: InputEvent) -> void:
 	if not (e is InputEventMouseButton) or e.button_index != MOUSE_BUTTON_LEFT or not e.pressed:

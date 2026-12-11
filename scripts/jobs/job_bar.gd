@@ -91,10 +91,27 @@ func _activate(h: Dictionary) -> void:
 		"card":
 			arm_job(h.id)
 		"plus":
-			js.assign_nearest(h.id)
+			if js.count(JobsDef.IDLE) > 0:
+				js.assign_nearest(h.id)
+			else:
+				_borrow_for(h.id)
 		"minus":
 			if js.unassign_one(h.id) == null:
 				js.toast.emit("No %s ants to free." % JobsDef.NAME[h.id].to_lower(), 1)
+
+## "+" with nobody idle: move one ant over from the biggest other job (never below one), and say so.
+func _borrow_for(job: String) -> void:
+	var from := ""
+	var most := 1
+	for j in [JobsDef.DIG, JobsDef.HAUL, JobsDef.BUILD, JobsDef.GUARD]:
+		if j != job and js.count(j) > most:
+			most = js.count(j)
+			from = j
+	if from == "":
+		js.toast.emit("No idle ants: tap a job's − first", 1)
+		return
+	if js.unassign_one(from) != null and js.assign_nearest(job) != null:
+		js.toast.emit("Moved an ant from %s to %s" % [JobsDef.NAME[from], JobsDef.NAME[job]], 0)
 
 ## Screen-space centre of a button (used by the autoplay script to tap it for real).
 func button_center(kind: String, id: String) -> Vector2:
@@ -219,7 +236,10 @@ func _draw_card(r: Rect2, job: String) -> void:
 	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x
 	draw_string(font, Vector2(r.end.x - 14 - nw, r.position.y + 47), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 42, Color.WHITE)
 	_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 80), 24, col.lightened(0.25))
-	_text_c(info[0], Vector2(r.get_center().x, r.position.y + 108), 22, info[2] if info[1] else Color(1, 1, 1, 0.55))
+	var ifs := 22
+	while ifs > 15 and font.get_string_size(info[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ifs).x > r.size.x - 10:
+		ifs -= 1
+	_text_c(info[0], Vector2(r.get_center().x, r.position.y + 108), ifs, info[2] if info[1] else Color(1, 1, 1, 0.55))
 	# − / + buttons
 	var bh := 52.0
 	var by := r.end.y - bh - 6
@@ -246,13 +266,15 @@ func _card_info(job: String, cnt: int) -> Array:
 			var s := js.dig_summary()
 			if s.live == 0 and s.hard > 0:
 				return ["%d too hard" % s.hard, true, Color("ff6b6b")]
+			if s.stranded > 0 and (s.face == 0 or fmod(_t, 4.0) < 2.0):
+				return ["%d unreachable" % s.stranded, true, Color("ff6b6b")]
 			if s.live > 0 and s.face == 0 and s.no_path > 0:
 				return ["%d no path" % s.no_path, true, Color("ff6b6b")]
 			if s.live > 0 and cnt == 0:
-				return ["%d to dig" % s.live, true, warn]
+				return ["%d to dig" % (s.live - s.stranded), true, warn]
 			if s.live > 0 and cnt > s.face * JobsSystem.DIGGERS_PER_TILE and s.face > 0:
 				return ["face full", false, warn]
-			return ["%d to dig" % s.live if s.live > 0 else "no marks", false, warn]
+			return ["%d to dig" % (s.live - s.stranded) if s.live > 0 else "no marks", false, warn]
 		JobsDef.HAUL:
 			var p := js.unclaimed_pickups()
 			if p > 0 and (cnt == 0 or p > cnt * 3):

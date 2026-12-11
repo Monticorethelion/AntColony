@@ -64,6 +64,9 @@ func _inspect_target() -> Object:
 	var s := js.selected
 	if s == null or not is_instance_valid(s):
 		return null
+	if js.time - js.selected_t > JobsSystem.INSPECT_TIMEOUT:
+		js.select(null)
+		return null
 	if s is JobsRaider and not (s as JobsRaider).visible_in_world():
 		return null
 	return s

@@ -37,6 +37,11 @@ func _hook() -> void:
 		if t > 0 and t == Game.dig_tier:
 			_broken[t] = int(_broken.get(t, 0)) + 1)
 
+## The game decides a layer is broken open (e.g. a breakthrough into a cave behind it): the "Smash
+## into ..." goal completes even if fewer than BREAK_N tiles of that tier were dug.
+func finish_break(tier: int) -> void:
+	_broken[tier] = maxi(int(_broken.get(tier, 0)), BREAK_N)
+
 func pulse(res: String) -> void:
 	_pulse[res] = _time
 
