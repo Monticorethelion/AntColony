@@ -69,3 +69,9 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - Economy deposits, shop and frontier reveal (input blocked during the reveal, camera ends on the new ground); storms on a timer with a mild first shower and soak-away; raider beetles after the first upgrade; queen replaces workers below 10 ants.
 - Performance: biome decor batched (draw calls ~2,700 → ~1,500 at the nest view).
 - `--autoplay` scenario for critics covering mark → haul → Mandibles I → breakthrough → storm → evolve/raise.
+
+### Final gauntlet — whole game (main.tscn, played by hand ~40k frames + autoplay)
+- **Verdict:** NOT YET, 5/10. Digging & progression 5, ant control 5, fluids 4, ant look & feel 4, own hooks 4.
+- **Biggest flaw:** by hand the loop stalls after Mandibles I: a hauling jam (150+ loose pickups) and a single crowded dig face keep stone short of Mandibles II for 13+ minutes, so amber, castes and the deep layer are never reached.
+- **Strong:** clear first screen and coach line, Mandibles I at ~85 s, satisfying breakthrough into the crystal cave, polished Shop/Evolve/Brood screens, no script errors across ~40k frames.
+- **Other bugs found:** Menu → Water tools taps through to the world; unreachable marks silently ignored; "+ Guard" with no idle ants does nothing silently; goal banner stuck after the breakthrough; inspector card never closes; storms draw the surface as a floating lake.
