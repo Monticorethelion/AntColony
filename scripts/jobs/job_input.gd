@@ -149,6 +149,9 @@ func _apply(c: Vector2i) -> void:
 					js.clear_marks(c + Vector2i(dx, dy))
 
 func _tap(p: Vector2) -> void:
+	if hud != null and hud.briefing_showing():
+		hud.start_night()
+		return
 	if hud != null and hud.result_showing():
 		hud.dismiss_result()
 		return

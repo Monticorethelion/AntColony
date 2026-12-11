@@ -9,9 +9,13 @@ extends Ant
 ##  - tripod gait phase advances with distance walked, so feet don't slide
 ##  - stop-and-sniff pauses, antenna sweeps, greeting drums, grooming, work lunges
 ##  - `sep_target` / `block` are set by AntColony's crowd pass (separation, queueing)
-##  - ants never overlap: AntColony projects bodies apart every frame (`push`); ants meeting head-on
-##    stop, touch antennae, then one sidesteps across the tunnel (`dodge`) or, with no room, climbs
-##    over the other (`height` > 0: drawn bigger, on top, with a longer shadow)
+##  - two-way lanes (_lane_shift): in narrow tunnels down-/left-bound ants keep to one wall, up-/
+##    right-bound ants to the other, so opposing streams pass in single file on opposite surfaces
+##  - bodies don't overlap: AntColony slides crowded ants apart ALONG their surface (`push`), keeps
+##    every body within ~3 px of rock (never floating mid-chamber) and makes followers queue a body
+##    length behind; ants meeting head-on stop, touch antennae, then one walks over the other
+##    (`height` > 0, drawn on its back) or, on the open surface, passes on the far side (`far`)
+##    (`dodge` is kept only for API compatibility and stays zero)
 ##  - stop-go rhythm: short bursts of running separated by split-second halts, like real ants
 
 const STRIDE_PX := 8.4     ## body travel per gait cycle at size 1 (= 4 x shader foot reach A)
@@ -47,14 +51,21 @@ var dodge := Vector2.ZERO          ## sidestep offset while letting an oncoming 
 var dodge_t := 0.0
 var height := 0.0                  ## 0 = on the ground, 1 = on top of another ant (climbing over)
 var climb_t := 0.0
+var far := 0.0                     ## 0..1: stepped to the far side of the open ground (surface only)
+var far_t := 0.0                   ## time left on the far side (passing an oncoming ant there)
 var climb_over: ColonyAnt = null   ## the ant being climbed over (no collision with it meanwhile)
 var meet_with: ColonyAnt = null    ## current head-on partner (so one meeting is resolved once)
+var waiting := false               ## held up behind a resting ant this frame (crowd pass)
+var wait_t := 0.0                  ## how long it has been held up
+var crowded := false               ## another ant within ~20 px: no dawdling (no sniff stops / halts)
+var jam_t := 0.0                   ## how long it has wanted to walk but stood still (queue / knot)
 var trail_acc := 0.0               ## px walked since the last scent mark
 ## ambient-life bookkeeping (used by AntLife when job == "idle")
 var role := ""
 var errand := ""
 var errand_cell := Vector2i.ZERO
 var dwell := 0.0
+var claim_cell := Vector2i(-1, -1) ## spot reserved in AntColony (destination / resting place)
 
 var _caste_cache := ""
 var _carry_cache := ""
@@ -154,7 +165,44 @@ func _solid_count(c: Vector2i) -> int:
 			n += 1
 	return n
 
+## Two-way traffic keeps to lanes: in a tunnel up to three cells across, ants going DOWN take the
+## left wall and ants going UP the right wall; in a tunnel up to three cells high, ants heading right
+## walk the floor and ants heading left the ceiling. Opposing streams then pass on opposite surfaces in single
+## file instead of meeting head-on and piling up. Wider chambers are left alone (floors win there).
+func _lane_shift() -> void:
+	var w := Game.world
+	var n := path.size()
+	if w == null or n < 3:
+		return
+	var out: Array[Vector2i] = path.duplicate()
+	for i in range(0, n - 1):
+		var prev: Vector2i = cell if i == 0 else path[i - 1]
+		var d := path[i + 1] - prev
+		var c: Vector2i = path[i]
+		var side := Vector2i.ZERO
+		if absi(d.y) >= absi(d.x) and d.y != 0:
+			side = Vector2i(-1, 0) if d.y > 0 else Vector2i(1, 0)
+		elif d.x != 0:
+			side = Vector2i(0, 1) if d.x > 0 else Vector2i(0, -1)
+		else:
+			continue
+		# move across to the lane wall if it is at most 2 cells away (tunnels, not wide chambers)
+		var before: Vector2i = cell if i == 0 else out[i - 1]
+		for k in range(1, 3):
+			var o := c + side * k
+			if not w.is_open(o):
+				break
+			if w.is_solid(o + side):
+				# keep the route connected: the lane cell must still touch both neighbours
+				var p0 := (o - before).abs()
+				var p1 := (o - path[i + 1]).abs()
+				if Game.nav.is_walkable(o) and maxi(p0.x, p0.y) <= 1 and maxi(p1.x, p1.y) <= 1:
+					out[i] = o
+				break
+	path = out
+
 func _build_pts() -> void:
+	_lane_shift()
 	_refine_path()
 	_pts.clear()
 	_grips.clear()
@@ -183,6 +231,8 @@ func tick(dt: float, t: float) -> void:
 		elif greet_t <= 0.0:
 			# stop-go: run in short bursts with split-second halts in between (real ant rhythm)
 			_burst -= dt
+			if climb_t > 0.0 or crowded:
+				_halt = 0.0   # never dawdle on top of another ant or in a crowd others queue behind
 			if _halt > 0.0:
 				_halt -= dt
 			elif _burst <= 0.0:
@@ -194,7 +244,7 @@ func tick(dt: float, t: float) -> void:
 				if carrying != "":
 					want *= 0.85   # laden ants are a little slower
 			_next_sniff -= dt
-			if _next_sniff <= 0.0:
+			if _next_sniff <= 0.0 and climb_t <= 0.0 and not crowded:
 				# stop-and-sniff: brief halt, antennae flick, head swings to test the air
 				pause_t = randf_range(0.18, 0.5)
 				_next_sniff = randf_range(1.6, 4.5)
@@ -209,7 +259,15 @@ func tick(dt: float, t: float) -> void:
 		greet_t -= dt
 	dodge_t -= dt
 	climb_t -= dt
-	height = move_toward(height, 1.0 if climb_t > 0.0 else 0.0, dt * 5.0)
+	# rise onto the other ant only once it is really underfoot, and step down as soon as it is behind
+	var up_on := false
+	if climb_t > 0.0 and climb_over != null and is_instance_valid(climb_over):
+		var rel := climb_over.position - position
+		var fwd := rel.dot(Vector2.from_angle(body_rot))
+		up_on = fwd < 14.0 * size and fwd > -8.0 * size and rel.length() < 16.0 * size
+	height = move_toward(height, 1.0 if up_on else 0.0, dt * 8.0)
+	far_t -= dt
+	far = move_toward(far, 1.0 if far_t > 0.0 else 0.0, dt * 4.0)
 	if dodge_t <= 0.0:
 		dodge = Vector2.ZERO
 	if climb_t <= 0.0 and height <= 0.0:
@@ -324,6 +382,10 @@ func _sync_visual(dt: float) -> void:
 		target = heading.angle()
 	elif look != Vector2.ZERO:
 		target = look.angle()
+	elif not moving:
+		# at rest the body lies along its surface (whichever way along it is closer), never askew
+		var tg := up.orthogonal()
+		target = tg.angle() if Vector2.from_angle(body_rot).dot(tg) >= 0.0 else (-tg).angle()
 	if dt <= 0.0:
 		body_rot = target
 	else:

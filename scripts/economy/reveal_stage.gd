@@ -6,8 +6,12 @@ extends Node
 ##   0.80  the veil over the ground beyond starts burning away from the break (EconFrontier.play)
 ##   1.05  camera pulls back to frame the newly opened ground; the reveal card names it and lists
 ##         what is down there (EconRevealCard)
-##   4.40  camera eases back to where the player had it; control is handed back
-## Any tap after the crack skips straight to the hand-back. Drag is disabled while staging.
+##   4.40  camera settles on the newly opened ground (break at the top, the next barrier in view at the
+##         bottom when it fits at a readable zoom, clear of the HUD and the bottom buttons); control is
+##         handed back
+## Input is locked from the purchase (hold()) to the hand-back: every touch/click is swallowed before the
+## GUI sees it, so no button (UPGRADES, Menu...) can open anything over the cinematic. Once the new
+## ground is framed, a tap skips straight to the settle.
 
 signal cracked(origin: Vector2)
 signal finished
@@ -18,9 +22,15 @@ const PULL_T := 1.05
 const HOLD_END := 4.4
 const BACK_T := 0.8
 
-## false (default): the camera eases back to where the player had it. true: it settles at play zoom on
-## the newly opened ground (just under the break), so the player sees what was unlocked.
-var end_on_new_ground := false
+## true (default): the camera settles on the newly opened ground with the next barrier in view.
+## false: it eases back to where the player had it.
+var end_on_new_ground := true
+## Screen space the settle framing must stay clear of (top HUD + goal banner, bottom buttons/job bar).
+var safe_top := 230.0
+var safe_bottom := 300.0
+## Never settle further out than this (ants must stay readable).
+var settle_min_zoom := 2.0
+var _held := false
 var frontier: EconFrontier
 var card: EconRevealCard
 var _cam: Camera2D
@@ -45,12 +55,20 @@ var _back_t0 := -1.0
 func is_playing() -> bool:
 	return _t >= 0.0
 
+## Lock input from the moment a breakthrough is bought until play() starts (the shop slides away first).
+func hold(on: bool) -> void:
+	_held = on
+
+func is_busy() -> bool:
+	return _held or _t >= 0.0
+
 func play(origin: Vector2, summary: Dictionary, tier: int) -> void:
 	_cam = get_viewport().get_camera_2d()
 	_origin = origin
 	_summary = summary
 	_tier = tier
 	_t = 0.0
+	_held = false
 	_cracked = false
 	_veiled = false
 	_carded = false
@@ -79,8 +97,48 @@ func play(origin: Vector2, summary: Dictionary, tier: int) -> void:
 		# leave room for the HUD + reveal card at the top of the screen
 		_wide_pos = Vector2(origin.x, (top + bot) * 0.5 - 150.0 / _wide_zoom)
 	if end_on_new_ground and int(summary.get("cells", 0)) > 0:
-		_home_pos = Vector2(origin.x, origin.y + 6.0 * Tiles.TILE_SIZE)
+		_settle(origin, summary.rect)
 	_set_drag(false)
+
+## Where control is handed back: the break near the top of the usable screen, the opened ground below
+## it and the next locked layer (the next goal) just above the bottom buttons.
+func _settle(origin: Vector2, r: Rect2i) -> void:
+	var ts := float(Tiles.TILE_SIZE)
+	var vs := get_viewport().get_visible_rect().size
+	var top := origin.y - 2.0 * ts
+	var bar_row := _barrier_row(origin, r)
+	var bot := (float(bar_row) + 2.5) * ts
+	var usable := maxf(vs.y - safe_top - safe_bottom, 200.0)
+	var zmin: float = _cam.call("min_zoom") if _cam.has_method("min_zoom") else 0.6
+	var z := clampf(usable / maxf(bot - top, 1.0), maxf(settle_min_zoom, zmin), 3.0)
+	# if it doesn't all fit at a readable zoom, keep the break (where the colony digs next) just under
+	# the HUD and show as much of the new ground under it as fits
+	var span := usable / z
+	var mid := (top + bot) * 0.5
+	if bot - top > span:
+		mid = top + span * 0.5
+	# screen centre sits (safe_top - safe_bottom)/2 below the usable band's centre
+	var cy := mid - (safe_top - safe_bottom) * 0.5 / z
+	_home_pos = Vector2(origin.x, cy)
+	_home_zoom = z
+
+## First row under the break where a continuous harder layer starts (tier above the new one), within the
+## opened area's reach; falls back to the bottom of what was opened.
+func _barrier_row(origin: Vector2, r: Rect2i) -> int:
+	var w := Game.world
+	var oc := WorldData.pos_to_cell(origin)
+	var fallback := mini(r.end.y, oc.y + 32)
+	if w == null:
+		return fallback
+	for y in range(oc.y + 3, mini(r.end.y + 6, oc.y + 40)):
+		var n := 0
+		for x in range(oc.x - 10, oc.x + 11):
+			var c := Vector2i(x, y)
+			if w.in_bounds(c) and EconLockOverlay.is_locked(w, c, _tier):
+				n += 1
+		if n >= 9:
+			return y
+	return fallback
 
 func _set_drag(on: bool) -> void:
 	if _cam != null and "drag_enabled" in _cam:
@@ -91,6 +149,12 @@ static func _smooth(x: float) -> float:
 	return x * x * (3.0 - 2.0 * x)
 
 func _input(e: InputEvent) -> void:
+	if not is_busy():
+		return
+	if not (e is InputEventScreenTouch or e is InputEventScreenDrag or e is InputEventMouseButton or e is InputEventMouseMotion):
+		return
+	# the cinematic owns the screen: nothing underneath (buttons, menus, world taps) gets this touch
+	get_viewport().set_input_as_handled()
 	if _t < PULL_T + 0.3 or _back_t0 >= 0.0:
 		return
 	if e is InputEventScreenTouch and e.pressed:

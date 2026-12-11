@@ -38,6 +38,20 @@ func spawn(cell: Vector2i, role: String, column := -1) -> EconDemoAnt:
 	a.arrived.connect(_on_arrived.bind(a))
 	return a
 
+## A hauler carrying a load (finds from the new layer first), deepest first - the autoplay camera rides
+## up the shaft with it.
+func loaded_hauler() -> EconDemoAnt:
+	var best: EconDemoAnt = null
+	var bs := -INF
+	for a: EconDemoAnt in _st:
+		if a.carrying == "":
+			continue
+		var sc := a.position.y + (400.0 if a.carrying in ["iron", "stone", "fiber", "sugar"] else 0.0)
+		if sc > bs:
+			bs = sc
+			best = a
+	return best
+
 ## The band just opened: diggers start smashing (slightly staggered so it reads as a wave of bites).
 func unleash() -> void:
 	unleashed = true

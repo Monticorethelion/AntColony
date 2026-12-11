@@ -14,14 +14,17 @@ var sim: FluidSim
 var weather: FluidWeather
 var raider: JobsRaider
 var t := 0.0
-var storm_at := 30.0          ## seconds until the storm starts building
-var storm_len := 12.0
+var storm_at := 25.0          ## seconds until the storm starts building
+var storm_len := 14.0
 var storm_buildup := 3.0
-var raider_at := 45.0
+var raider_at := 40.0
 var brood: Array[Dictionary] = []   ## {pos, cell, kind, health, lost}
 var result := {}
-var sealed := false
-var drained := false
+var started := true           ## false while the briefing card is showing (hand play)
+var sealed := false           ## every inlet (shaft and crack) walled
+var sealed_inlets := {}       ## inlet name -> true once a full row of it is walled
+var drained := false          ## the west spillway into the sinkhole is open
+var moat := false             ## the sill is cut: the hall drains into the raider's hollow
 var _storm_started := false
 var _storm_over := false
 var _raider_out := false
@@ -51,8 +54,9 @@ func setup(sys: JobsSystem, s: FluidSim, wx: FluidWeather, r: JobsRaider) -> voi
 	js.brood = brood
 	_sugar_start = Game.get_res("sugar")
 	weather.storm_ended.connect(func():
-		_storm_over = true
-		_storm_end_t = t)
+		if not _storm_over:
+			_storm_over = true
+			_storm_end_t = t)
 	raider.routed.connect(func():
 		_raider_done = true
 		_raider_outcome = "routed")
@@ -63,11 +67,31 @@ func setup(sys: JobsSystem, s: FluidSim, wx: FluidWeather, r: JobsRaider) -> voi
 	Game.event.connect(_on_event)
 
 func _on_event(kind: String, _data: Dictionary) -> void:
-	if kind == "built" and not sealed and is_sealed():
-		sealed = true
-		js.toast.emit("Shaft sealed! Rain can't get in now.", 2)
+	# the raider is beaten the moment it turns tail (the card needn't wait for it to reach its hole)
+	if kind == "raider_routed" or kind == "raider_flooded_out":
+		_raider_done = true
+		_raider_outcome = "routed" if kind == "raider_routed" else "escaped"
+	if kind != "built" or sealed:
+		return
+	for inl in JobsStormLevel.inlets():
+		if not sealed_inlets.has(inl.name) and _inlet_sealed(inl):
+			sealed_inlets[inl.name] = true
+			sealed = sealed_inlets.size() == JobsStormLevel.inlets().size()
+			if inl.name == "shaft":
+				js.toast.emit("Shaft walled!" if not sealed else "Shaft walled: both ways in are shut.", 2)
+			else:
+				js.toast.emit("Root crack walled!" if not sealed else "Crack walled: both ways in are shut.", 2)
 
 func _on_dug(c: Vector2i, _old: int) -> void:
+	if not moat and JobsStormLevel.SILL.has(c):
+		var cut := true
+		for s in JobsStormLevel.SILL:
+			if js.world.is_solid(s):
+				cut = false
+		if cut:
+			moat = true
+			js.toast.emit("Sill cut! The hall now runs off into the beetle's hollow.", 2)
+			Game.emit_event("drain_open", {"cell": c})
 	if drained:
 		return
 	# the spillway is open once the chamber connects through to the sinkhole
@@ -86,13 +110,19 @@ func _drain_opened(c: Vector2i) -> void:
 	Game.emit_event("drain_open", {"cell": c})
 
 func is_sealed() -> bool:
-	for y in range(JobsStormLevel.SHAFT_TOP, JobsStormLevel.CHAMBER.position.y):
-		var row_ok := true
-		for x in range(JobsStormLevel.SHAFT_X0, JobsStormLevel.SHAFT_X1 + 1):
-			if js.world.is_open(Vector2i(x, y)):
-				row_ok = false
+	for inl in JobsStormLevel.inlets():
+		if not _inlet_sealed(inl):
+			return false
+	return true
+
+func _inlet_sealed(inl: Dictionary) -> bool:
+	for cut in inl.cuts:
+		var ok := true
+		for c in cut:
+			if js.world.is_open(c):
+				ok = false
 				break
-		if row_ok:
+		if ok:
 			return true
 	return false
 
@@ -113,7 +143,7 @@ func nest_water() -> float:
 	var m := 0.0
 	var ch := JobsStormLevel.CHAMBER
 	for y in range(JobsStormLevel.SHAFT_TOP, ch.end.y):
-		for x in range(ch.position.x, JobsStormLevel.EAST_TUNNEL.end.x):
+		for x in range(ch.position.x, ch.end.x):
 			m += js.water_at(Vector2i(x, y))
 	return m
 
@@ -132,16 +162,22 @@ func brood_wet() -> int:
 	return n
 
 func _physics_process(dt: float) -> void:
+	if not started:
+		return   # the briefing card is up: the night hasn't begun
 	t += dt
 	if not _storm_started and t >= storm_at:
 		_storm_started = true
 		_sealed_before_storm = sealed
 		weather.start_storm(storm_len, storm_buildup)
-		js.toast.emit("The storm breaks!" if sealed else "The storm breaks, and the shaft is open!", 1)
+		js.toast.emit("The storm breaks!", 1)
 	if not _raider_out and t >= raider_at:
 		_raider_out = true
 		raider.emerge()
 		js.toast.emit("A raider beetle is in the east tunnel!", 1)
+	# the night is over once the rain has eased off (the clouds can clear behind the result card)
+	if _storm_started and not _storm_over and weather.state == FluidWeather.State.EASING and weather.intensity < 0.08:
+		_storm_over = true
+		_storm_end_t = t
 	_peak_water = maxf(_peak_water, nest_water())
 	_peak_rows = maxi(_peak_rows, flood_rows())
 	for b in brood:
@@ -202,7 +238,8 @@ func _finish() -> void:
 		stars += 1
 	var title := "COLONY SAFE" if stars == 3 else "COLONY HURT"
 	if brood_now == 0 or ants_now * 2 < _ants_total:
-		title = "COLONY LOST"
+		title = "COLONY LOST"   # no brood, no future: whatever else was kept, the night is lost
+		stars = 0
 	var raider_how := "still lurking"
 	if _raider_outcome == "routed":
 		raider_how = "driven off"
@@ -211,16 +248,22 @@ func _finish() -> void:
 	# a few plain sentences about cause and effect
 	var story: Array[String] = []
 	if _peak_rows == 0:
-		if _sealed_before_storm:
-			story.append("The wall kept the rain out: the hall stayed dry.")
+		if sealed:
+			story.append("Both ways in were walled: the hall stayed dry.")
+		elif moat:
+			story.append("Rain got in, but ran off into the beetle's hollow.")
 		elif drained:
 			story.append("Rain got in, but ran off down the sinkhole.")
 		else:
-			story.append("The wall went up in time: the hall stayed dry.")
-	elif drained:
-		story.append("Water rose %s, then drained to the cave." % flood_words(_peak_rows))
+			story.append("The hall stayed dry.")
+	elif drained or moat:
+		story.append("Water rose %s before it ran off." % flood_words(_peak_rows))
+	elif sealed_inlets.has("shaft") and not sealed_inlets.has("crack"):
+		story.append("The shaft was walled, but the root crack flooded the hall %s." % flood_words(_peak_rows))
 	else:
 		story.append("The hall flooded %s." % flood_words(_peak_rows))
+	if moat and sealed_inlets.has("shaft"):
+		story.append("The sill's spoil walled the shaft.")
 	if js.brood_saved > 0:
 		story.append("Haulers carried %d brood to dry ground." % js.brood_saved)
 	if js.lost > 0:
@@ -229,7 +272,9 @@ func _finish() -> void:
 		"driven off":
 			story.append("Guards drove the raider back down its hole.")
 		"flooded out":
-			story.append("The flood turned the raider back.")
+			story.append("Its own tunnel flooded: the raider turned back.")
+			if js.count(JobsDef.GUARD) == 0:
+				story.append("Not one ant had to fight it.")
 		"escaped":
 			story.append("The raider got away with %d sugar." % maxi(0, _sugar_start - sugar_now))
 		_:

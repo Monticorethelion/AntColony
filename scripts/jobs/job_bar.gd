@@ -282,8 +282,9 @@ func _card_info(job: String, cnt: int) -> Array:
 			return ["%d loose" % p if p > 0 else "all clear", false, warn]
 		JobsDef.BUILD:
 			var s := js.build_marks.size()
-			if s > 0 and js.material_stock() == 0 and js.unclaimed_pickups() == 0:
-				return ["need dirt", true, warn]
+			var short := js.wall_dirt_short()
+			if s > 0 and short > 0:
+				return ["need %d dirt" % short, true, warn]
 			if s > 0 and cnt == 0:
 				return ["%d to wall" % s, true, warn]
 			return ["%d to wall" % s if s > 0 else "no walls", false, warn]

@@ -26,6 +26,7 @@ var _press_t := 0
 var _follow: ColonyAnt = null
 var _cam_tween: Tween
 var _star: ColonyAnt        ## a forager the autoplay tour follows for the anatomy close-up
+var _shot_done := false
 
 func _ready() -> void:
 	seed(4242)
@@ -39,6 +40,11 @@ func _ready() -> void:
 	add_child(terrain)
 	move_child(terrain, 0)
 	terrain.setup(wd)
+	# this showcase is about the ants: knock the earth back a little (darker, less orange) so the
+	# dark, rim-lit ants and their glowing trails read clearly against it at overview zoom
+	var chunks := terrain.get_node_or_null("Chunks") as CanvasItem
+	if chunks != null:
+		chunks.modulate = Color(0.78, 0.72, 0.7)
 	fx = DigFx.new()
 	fx.name = "DigFx"
 	add_child(fx)
@@ -64,8 +70,19 @@ func _ready() -> void:
 func _carve(wd: WorldData) -> Dictionary:
 	var k := AntsNestCarver.new(wd)
 	var a := {}
-	var shaft := k.tunnel([Vector2(30.5, 13), Vector2(31, 19), Vector2(29.5, 26), Vector2(30.5, 34), Vector2(31.5, 41), Vector2(31.5, 49)], 1.05)
-	var entrance_b := k.tunnel([Vector2(16.5, 11), Vector2(17.5, 16), Vector2(18.5, 21), Vector2(19, 24)], 0.95)
+	# this showcase is about the ants: no ore deposits (and their twinkling glints) in the nest view
+	for y in range(wd.surface_y, 70):
+		for x in wd.width:
+			var t := wd.tiles[wd.idx(Vector2i(x, y))]
+			if t == Tiles.ORE_SUGAR or t == Tiles.ORE_IRON or t == Tiles.ORE_AMBER:
+				wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.SOIL
+	# no wide open crater under the entrance (ants had nothing to walk on in its middle and two-way
+	# traffic knotted on its walls): refill the starter pit, the shaft then opens straight to the sky
+	for y in range(wd.surface_y, wd.surface_y + 3):
+		for x in range(26, 35):
+			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.SOIL
+	var shaft := k.tunnel([Vector2(30.5, 13), Vector2(31, 19), Vector2(29.5, 26), Vector2(30.5, 34), Vector2(31.5, 41), Vector2(31.5, 49)], 1.3)
+	var entrance_b := k.tunnel([Vector2(16.5, 11), Vector2(17.5, 16), Vector2(18.5, 21), Vector2(19, 24)], 1.1)
 	var to_store := k.tunnel([Vector2(29.5, 22.5), Vector2(26, 24.5)], 1.0)
 	a.food_store = k.chamber(Vector2(21, 24), 5.5, 2.7)
 	var gallery := k.tunnel([Vector2(30.5, 28), Vector2(33.5, 30.5), Vector2(35.5, 33.0)], 1.0)
@@ -78,11 +95,12 @@ func _carve(wd: WorldData) -> Dictionary:
 	k.smooth(shaft)
 	a.dig = dig.slice(maxi(dig.size() - 14, 0))
 	a.tunnels = shaft + entrance_b + to_store + gallery + to_brood + dig + loop
-	var crater := []
-	for y in range(12, 15):
-		for x in range(27, 34):
-			crater.append(Vector2i(x, y))
-	a.entrance = crater + entrance_b.slice(0, 8)
+	# guards post up on the surface beside the crater rim and in the side entrance, never in the
+	# crater itself (that is the colony's main thoroughfare)
+	var rim := []
+	for x in [23, 24, 25, 36, 37, 38]:
+		rim.append(Vector2i(x, wd.surface_y - 1))
+	a.entrance = rim + entrance_b.slice(0, 8)
 	var surf := []
 	for x in range(6, 50):
 		surf.append(Vector2i(x, wd.surface_y - 1))
@@ -187,7 +205,8 @@ func _drop_food(world_pos: Vector2) -> void:
 				if Game.nav.is_walkable(t) and Game.world.is_solid(t + Vector2i(0, 1)):
 					colony.props.add_food_source(t, ["sugar", "seed", "leaf"][randi() % 3], 30)
 					_ring(WorldData.cell_to_pos(t) + Vector2(0, 4), Color(1.0, 0.9, 0.5, 0.9))
-					_show_toast("Food! Foragers incoming")
+					var n := colony.recruit_food(t, 9)
+					_show_toast("Food! %d foragers rushing in" % n if n > 0 else "Food! Foragers will find it")
 					return
 	_ring(world_pos, Color(1, 1, 1, 0.5))
 
@@ -226,6 +245,7 @@ func _physics_process(_d: float) -> void:
 		tw.tween_property(hint, "modulate:a", 0.0, 0.8)
 	if not Game.autoplay:
 		return
+	_closeup_check()
 	match _frame:
 		90:
 			_tap_world(Vector2(26.5 * 12, 11.5 * 12))   # drop a food pile on the surface by the entrance
@@ -237,9 +257,7 @@ func _physics_process(_d: float) -> void:
 			_star.errand = "store"
 			_star.go_to(colony.pick("food_store", true), Game.nav)
 			_follow = _star
-			_zoom_cam(5.0, 1.0)
-		420:
-			Capture.shot("anatomy_closeup")
+			_zoom_cam(8.0, 1.0)
 		470:
 			# the colony's heart: queen laying, nurses ferrying eggs to the brood pile
 			_follow = null
@@ -250,6 +268,40 @@ func _physics_process(_d: float) -> void:
 			_move_cam(OVERVIEW_POS, OVERVIEW_ZOOM, 1.4)
 		780:
 			Capture.shot("colony_overview")
+
+## The anatomy close-up is taken the first moment (frames 330-470) the followed ant has the frame to
+## itself, so the shot shows one ant's segments, legs and load rather than a crowd. If the forager
+## being followed is caught in traffic, the camera drifts to the most isolated walker nearby.
+func _closeup_check() -> void:
+	if _shot_done or _frame < 330 or _follow == null:
+		return
+	if _neighbours(_follow) == 0 and _follow.height <= 0.0 and _follow.far <= 0.0 and cam.position.distance_to(_follow.position) < 6.0:
+		_shot_done = true
+		Capture.shot("anatomy_closeup")
+		return
+	if _frame >= 470:
+		_shot_done = true
+		Capture.shot("anatomy_closeup")
+		return
+	if _frame % 10 == 0 and _neighbours(_follow) > 0:
+		var best: ColonyAnt = null
+		var bn := 99
+		for a in colony.ants:
+			if not a.moving or a.caste == "queen" or a.height > 0.0 or a.position.distance_to(cam.position) > 160.0:
+				continue
+			var nb := _neighbours(a)
+			if nb < bn:
+				bn = nb
+				best = a
+		if best != null and bn == 0:
+			_follow = best
+
+func _neighbours(a: ColonyAnt) -> int:
+	var near := 0
+	for b in colony.ants:
+		if b != a and b.position.distance_to(a.position) < 48.0:
+			near += 1
+	return near
 
 func _zoom_cam(z: float, dur: float) -> void:
 	if _cam_tween:

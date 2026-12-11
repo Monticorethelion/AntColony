@@ -92,8 +92,12 @@ func _test_drain() -> bool:
 	for i in 600:
 		s.step(1.0 / 60.0)
 	var after := s.total_mass()
-	print("drain: %.2f -> %.2f (drained %.2f)" % [before, after, s.total_drained])
-	var ok := after < before * 0.3 and absf(before - after - s.total_drained - s.total_absorbed) < 0.01
+	var fill := s.drain_fill(Vector2i(10, 10))
+	print("drain: %.2f -> %.2f (drained %.2f, tank %.0f%%)" % [before, after, s.total_drained, fill * 100.0])
+	# a drain swallows until its soak tank is full, then only as fast as the tank seeps away
+	var bound := FluidSim.DRAIN_CAP + FluidSim.DRAIN_SOAK * 10.0
+	var ok := s.total_drained > FluidSim.DRAIN_CAP * 0.9 and s.total_drained <= bound + 0.01 and fill > 0.9 \
+		and absf(before - after - s.total_drained - s.total_absorbed) < 0.01
 	s.free()
 	return ok
 

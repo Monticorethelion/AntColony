@@ -6,7 +6,7 @@ extends Control
 ##      chips and the shop all change in the same frame and never disagree,
 ##   3. the heap bumps and sparks fly, a small "+3" pops just above the heap (merged per resource while
 ##      loads keep landing), and a copy of the icon flies up to the resource's counter in the top bar;
-##      the bar's count ticks up when it arrives (EconHud.shown holds back what is still in flight).
+##      the counter (already showing the new bank, like the goal chips and shop) bounces when it arrives.
 ## Goal progress lives in the goal banner chips, so nothing big is drawn over the nest.
 
 const HOP_T := 0.32
@@ -59,6 +59,15 @@ func on_deposit(ant: Variant, res: String, amount: int, credit: bool) -> void:
 
 func inflight(res: String) -> int:
 	return int(_inflight.get(res, 0))
+
+## True while a load of `res` is hopping to its heap or its icon is flying up to the bar.
+func flying(res: String) -> bool:
+	if inflight(res) > 0:
+		return true
+	for f in _flights:
+		if f.res == res:
+			return true
+	return false
 
 func _process(delta: float) -> void:
 	_time += delta

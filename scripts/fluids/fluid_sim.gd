@@ -13,7 +13,9 @@ extends Node
 ## Mass is conserved except where drains remove it or soil soaks it up.
 ##
 ## Structures owned here (they live in open cells, flagged FLAG_STRUCTURE):
-##  - drain: removes up to its rate of water per second from its cell.
+##  - drain: a grate over a pipe to a buried soak tank. Swallows up to its rate of water
+##    per second while the tank has room; the tank seeps slowly into deep rock, so a
+##    full tank backs up and the drain slows to that seep rate.
 ##  - gutter: a sloped channel; water in it cannot fall through and is pushed
 ##    sideways in the gutter's direction; water cannot come up through it.
 ##
@@ -37,10 +39,12 @@ const SOIL_CAP := 0.35       ## water mass one soil tile soaks up before it is s
 const ABSORB_RATE := 0.06    ## mass per sim-second a soil face soaks up
 const DRY_RATE := 0.01       ## wetness lost per sim-second
 const SCAN_STEPS := 40       ## the slow housekeeping scan covers the grid every N steps
-const DEFAULT_DRAIN_RATE := 14.0
+const DEFAULT_DRAIN_RATE := 5.0   ## mass per sim-second a drain grate can swallow
+const DRAIN_CAP := 60.0           ## a drain's buried soak tank holds this much
+const DRAIN_SOAK := 0.8           ## mass per sim-second a tank seeps away into deep rock
 const FILM_MASS := 0.1       ## floor water below this is a film that dries off / soaks in
 const FILM_DRY := 0.15       ## mass per sim-second a film loses once the rain has stopped
-const SEEP_RATE := 1.2      ## mass per sim-second an open-air pond loses into the ground (after rain)
+const SEEP_RATE := 2.5      ## mass per sim-second an open-air pond loses into the ground (after rain)
 const LEVEL_RATE := 0.6      ## share of the gap to its run's mean a surface cell closes per step
 const FRONT_FRAC := 0.3      ## run-end cells under this share of the mean are a spreading front
 const UNSUPPORTED := 0.2     ## share of an unsupported neighbour's mass that resists sideways inflow
@@ -64,6 +68,7 @@ var flooded := PackedByteArray()
 var flooded_count := 0
 var drains := {}                  ## idx -> rate (mass / sim-second)
 var drain_flow := {}              ## idx -> smoothed recent removal (mass / sim-second), for visuals
+var drain_store := {}             ## idx -> mass in that drain's soak tank (0..DRAIN_CAP)
 var gutters := {}                 ## idx -> dir (-1 / +1)
 var vflow := PackedFloat32Array()   ## mass each cell dropped into the cell below last step (renderers: falling vs resting)
 var total_drained := 0.0
@@ -180,8 +185,18 @@ func mass_below(y0: int) -> float:
 		s += m[i]
 	return s
 
+## Mass per sim-second an open-air pond loses into the ground right now: the full seep
+## once the rain stops, tapering in as the rain eases, never less than rain_soak.
 func _open_seep() -> float:
-	return SEEP_RATE if rain_rate < 0.05 else rain_soak
+	if rain_rate < 0.05:
+		return SEEP_RATE
+	return maxf(rain_soak, SEEP_RATE * clampf(1.0 - rain_rate / 0.35, 0.0, 1.0))
+
+## Fill of a drain's soak tank, 0..1.
+func drain_fill(c: Vector2i) -> float:
+	if not world.in_bounds(c):
+		return 0.0
+	return drain_store.get(world.idx(c), 0.0) / DRAIN_CAP
 
 ## A cell inside the ground (a tunnel), as opposed to open sky over the surface.
 ## A column is underground below its own roof, and a narrow shaft is underground once
@@ -220,6 +235,7 @@ func add_drain(c: Vector2i, rate: float = DEFAULT_DRAIN_RATE) -> bool:
 	var i := world.idx(c)
 	drains[i] = rate
 	drain_flow[i] = 0.0
+	drain_store[i] = 0.0
 	_kind[i] = K_DRAIN
 	world.set_flag(c, WorldData.FLAG_STRUCTURE, true)
 	_wake_around(i)
@@ -246,6 +262,7 @@ func remove_structure(c: Vector2i) -> bool:
 	_kind[i] = K_NONE
 	drains.erase(i)
 	drain_flow.erase(i)
+	drain_store.erase(i)
 	gutters.erase(i)
 	world.set_flag(c, WorldData.FLAG_STRUCTURE, false)
 	_wake_around(i)
@@ -440,7 +457,9 @@ func step(dt: float) -> void:
 	# drains: suction is shared by the grate cell and the cells beside/above it, so the
 	# pool funnels down smoothly instead of a hole being punched under the water
 	for i in drains:
-		var cap: float = drains[i] * dt
+		# the tank seeps away; the grate takes no more than the tank can hold
+		var store: float = maxf(drain_store[i] - DRAIN_SOAK * dt, 0.0)
+		var cap: float = minf(drains[i] * dt, DRAIN_CAP - store)
 		var total := 0.0
 		for j in [i, i - 1, i + 1]:
 			if t[j] != air or nw[j] <= 0.0:
@@ -452,6 +471,7 @@ func step(dt: float) -> void:
 				total += take
 				touched.append(j)
 		total_drained += total
+		drain_store[i] = store + total
 		drain_flow[i] = lerpf(drain_flow[i], total / dt, 0.08)
 
 	# rain
@@ -721,7 +741,7 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 				if v < FILM_MASS:
 					# a last thin film on a floor dries off instead of lingering as a sheen
 					take = minf(v, FILM_DRY * sdt * (1.0 if rain_rate < 0.05 else 0.2))
-				elif (rain_rate < 0.05 or rain_soak > 0.0) and not is_underground(x, y) and t[i + w] != Tiles.BUILT_WALL and t[i + w] != Tiles.BEDROCK:
+				elif _open_seep() > 0.0 and not is_underground(x, y) and t[i + w] != Tiles.BUILT_WALL and t[i + w] != Tiles.BEDROCK:
 					# open-air ponds soak into the ground once the rain stops. The loss is
 					# taken off the top of the column, so the pond's level sinks smoothly
 					# instead of a hole opening at its floor (which read as falling water)

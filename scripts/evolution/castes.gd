@@ -208,6 +208,11 @@ static func stats_of(caste: String, extra := "") -> Dictionary:
 static func apply(ant: Ant, id: String) -> void:
 	ant.caste = id
 	ant.stats = stats_of(id)
+	# castes with behaviour beyond stats (Shield Head plug, Diver air film) carry a CasteTraits node
+	if id != "worker" and not ant.has_node("CasteTraits"):
+		var ct := CasteTraits.new()
+		ct.name = "CasteTraits"
+		ant.add_child(ct)
 
 static func stat_frac(id: String, key: String) -> float:
 	return clampf(float(stats_of(id)[key]) / STAT_MAX[key], 0.0, 1.0)

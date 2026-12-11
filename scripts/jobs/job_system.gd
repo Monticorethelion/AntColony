@@ -45,6 +45,7 @@ var dig_claims := {}      ## Vector2i -> {Ant: stand cell}
 var build_claims := {}    ## Vector2i -> Ant
 var guard_flag := NO_CELL
 var depot := Vector2i.ZERO ## walkable cell at the nest where goods are dropped / fetched
+var rest_spot := NO_CELL  ## where ants with nothing to do rest (out of the traffic); depot when unset
 var time := 0.0
 var lost := 0
 var visual_scale := 1.0      ## ColonyAnt size multiplier (zoomed-out one-screen levels)
@@ -82,11 +83,26 @@ func spawn_ants(n: int) -> void:
 	for r in range(0, 8):
 		for dx in range(-r, r + 1):
 			for dy in range(-2, 1):
-				var c := depot + Vector2i(dx, dy)
+				var c := rest_cell() + Vector2i(dx, dy)
 				if nav.is_walkable(c) and world.is_solid(c + Vector2i.DOWN) and not spots.has(c):
 					spots.append(c)
+	if spots.is_empty():
+		spots.append(depot)
+	# spread them out: every other floor cell first, so the colony starts as a row of ants, not a heap
+	var spaced: Array[Vector2i] = []
+	for c in spots:
+		var free := true
+		for o in spaced:
+			if absi(o.x - c.x) <= 1 and absi(o.y - c.y) <= 1:
+				free = false
+				break
+		if free:
+			spaced.append(c)
+	for c in spots:
+		if not spaced.has(c):
+			spaced.append(c)
 	for i in n:
-		var at := spots[i % spots.size()]
+		var at := spaced[i % spaced.size()]
 		var a: Ant
 		if colony != null:
 			a = colony.spawn("worker", at)
@@ -186,8 +202,7 @@ func assign(a: Ant, job: String) -> void:
 	a.job = job
 	brains[a].reset()
 	_tint(a)
-	floater.emit(JobsDef.NAME[job].to_upper(), a.position, JobsDef.COLOR[job], a)
-	ant_assigned.emit(a, job)
+	ant_assigned.emit(a, job)   # JobsLabels answers with a ring burst on the ant (no text: less clutter)
 	Game.emit_event("job_assigned", {"ant": a, "job": job})
 	jobs_changed.emit()
 
@@ -369,6 +384,11 @@ func designate_build(c: Vector2i) -> bool:
 		return false
 	build_marks[c] = 0.0
 	marks_changed.emit()
+	# anyone resting where the wall will go moves off now (not when the builder arrives)
+	for a in ants:
+		if not a.moving and absi(a.cell.x - c.x) <= 2 and absi(a.cell.y - c.y) <= 2 \
+				and brains[a].state == JobsBrain.S.WAIT and (a.job == JobsDef.IDLE or brains[a].status == ""):
+			brains[a].move_along()
 	return true
 
 func clear_marks(c: Vector2i) -> bool:
@@ -401,6 +421,9 @@ func set_guard_flag(c: Vector2i) -> void:
 	for a in ants:
 		if a.job == JobsDef.GUARD:
 			brains[a].reset()
+
+func rest_cell() -> Vector2i:
+	return rest_spot if rest_spot != NO_CELL else depot
 
 ## Guards hold the flag; with no flag they stand by the store.
 func rally_cell() -> Vector2i:
@@ -609,10 +632,15 @@ func dig_idle_reason() -> Array:
 func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -> Dictionary:
 	var cands: Array = []
 	var need := goal_needs()
+	# builders short of material get first pick of loose dirt/clay (it goes straight into the wall
+	# instead of on a round trip through the store)
+	var save_for_walls := a.job != JobsDef.BUILD and builders_short()
 	for it in Game.pickups.items:
 		if it.claimed or skip.has(it.cell):
 			continue
 		if not only_res.is_empty() and not only_res.has(it.res):
+			continue
+		if save_for_walls and JobsDef.BUILD_MATERIALS.has(it.res):
 			continue
 		if is_dangerous(it.cell):
 			continue
@@ -637,6 +665,30 @@ func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -
 			continue
 		return it
 	return {}
+
+## Builders have walls to raise and nothing to raise them with (no material in the store or in hand).
+func builders_short() -> bool:
+	if build_marks.is_empty() or material_stock() > 0:
+		return false
+	for a in ants:
+		if a.job == JobsDef.BUILD and a.carrying == "":
+			return true
+	return false
+
+## Wall tiles still marked that no dirt/clay is lined up for yet (store + loose + in builders' jaws).
+func wall_dirt_short() -> int:
+	var have := material_stock() + loose_material()
+	for a in ants:
+		if a.job == JobsDef.BUILD and JobsDef.BUILD_MATERIALS.has(a.carrying):
+			have += a.carry_amount
+	return maxi(0, build_marks.size() - have)
+
+func loose_material() -> int:
+	var n := 0
+	for it in Game.pickups.items:
+		if not it.claimed and JobsDef.BUILD_MATERIALS.has(it.res):
+			n += 1
+	return n
 
 func unclaimed_pickups() -> int:
 	var n := 0
@@ -736,17 +788,22 @@ func post_near(a: Ant, center: Vector2i, r: int, floor_only: bool) -> Vector2i:
 	var bs := INF
 	for i in 24:
 		var p := center + Vector2i(Game.rng.randi_range(-r, r), Game.rng.randi_range(-r, r))
-		if not nav.is_walkable(p) or is_dangerous(p):
+		if not nav.is_walkable(p) or is_dangerous(p) or _near_build_mark(p):
 			continue
 		if floor_only and not world.is_solid(p + Vector2i.DOWN):
 			continue
+		# big (visual_scale) ants need about three cells each to rest side by side without a heap
 		var crowd := 0
-		for d in N8:
-			if taken.has(p + d):
-				crowd += 1
+		var reach := 3 if visual_scale > 1.4 else 1
+		for dy in range(-reach, reach + 1):
+			for dx in range(-reach, reach + 1):
+				if (dx != 0 or dy != 0) and taken.has(p + Vector2i(dx, dy)):
+					crowd += 1
 		if taken.has(p):
 			crowd += 4
 		var sc := crowd * 10.0 + Vector2(p - center).length() * 0.3 + Game.rng.randf()
+		if not floor_only and a.job == JobsDef.IDLE and world.is_solid(p + Vector2i.DOWN) and world.is_open(p + Vector2i.UP):
+			sc += 4.0   # resting ants keep off the floor (the road everyone walks) and hang on walls/roof
 		if sc < bs and (p == a.cell or not nav.find_path(a.cell, p).is_empty()):
 			bs = sc
 			best = p
@@ -755,6 +812,14 @@ func post_near(a: Ant, center: Vector2i, r: int, floor_only: bool) -> Vector2i:
 	if best != NO_CELL:
 		posts[a] = best
 	return best
+
+## Waiting ants keep two cells clear of planned walls (or they block the builder, or end up shut in
+## on the wrong side of the wall).
+func _near_build_mark(p: Vector2i) -> bool:
+	for c in build_marks:
+		if absi(c.x - p.x) <= 2 and absi(c.y - p.y) <= 2:
+			return true
+	return false
 
 func clear_post(a: Ant) -> void:
 	posts.erase(a)

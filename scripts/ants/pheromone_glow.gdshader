@@ -1,42 +1,34 @@
 shader_type canvas_item;
-render_mode blend_mix;
-// Shows the pheromone map as SCENT DOTS, not a wash: world space is split into small jittered
-// cells, each holding at most one dot. A dot appears with a probability and size that grow with
-// the trail strength sampled at its centre, so a route walked once is a sparse dotted line and a
-// busy route becomes a dense beaded "ant highway". Food trails (laden ants heading home) are amber,
-// outbound / exploration trails pale. Dots are static (scent marks don't crawl), with a slow twinkle.
-uniform vec3 home_col = vec3(0.92, 0.88, 0.78);
-uniform vec3 food_col = vec3(1.0, 0.72, 0.22);
+render_mode blend_add;
+// Shows the pheromone map as CONTINUOUS GLOWING TRAIL LINES. The map is stamped every few px of an
+// ant's walk, so each route is already a soft band in the texture; here it is lightly blurred and
+// shaped into a bright core with a soft halo. Strength grows with traffic: a route walked once is a
+// faint thread, a busy forager highway a bright amber line. Food trails (laden ants heading home)
+// are amber, outbound / exploration trails a faint pale line. A slow shimmer runs along the lines.
+uniform vec3 home_col = vec3(0.55, 0.5, 0.42);
+uniform vec3 food_col = vec3(1.0, 0.68, 0.2);
 uniform float gain = 1.0;
-uniform float res = 0.5;        // map texels per world px (PheromoneField.RES)
-uniform float spacing = 3.0;    // world px between dot sites
-
-float hash(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
 
 void fragment() {
-	vec2 wp = UV / TEXTURE_PIXEL_SIZE / res;
-	vec2 g = floor(wp / spacing);
-	vec2 j = vec2(hash(g), hash(g + 17.3)) * 0.5 + 0.25;
-	vec2 cpt = (g + j) * spacing;
-	vec4 c = texture(TEXTURE, cpt * res * TEXTURE_PIXEL_SIZE);
-	float h = 1.0 - exp(-c.r * 11.0);
-	float f = 1.0 - exp(-c.g * 13.0);
-	float s = max(f, h * 0.5);
-	float present = step(hash(g + 5.1), s * 1.7) * step(0.03, s);
-	float r = mix(0.6, 1.3, s);
-	float aa = max(length(fwidth(wp)), 0.05) * 0.6;
-	float dd = length(wp - cpt);
-	float dot_a = (1.0 - smoothstep(r - aa, r + aa, dd)) * present;
-	float tw = 0.85 + 0.15 * sin(TIME * 1.7 + hash(g + 2.0) * 6.28);
-	// food highways are bold amber beads; exploration scent stays a faint pale dotting
-	bool food = f >= h * 0.5;
-	vec3 col = food ? food_col : home_col;
-	float strength_a = food ? mix(0.5, 0.95, f) : 0.3 * h;
-	// faint continuous under-glow so a strong highway also reads as one line from far away
-	vec4 cs = texture(TEXTURE, UV);
-	float wash = (1.0 - exp(-cs.g * 10.0)) * 0.1 + (1.0 - exp(-cs.r * 9.0)) * 0.035;
-	float a = max(dot_a * strength_a * tw, wash) * gain;
-	COLOR = vec4(col, clamp(a, 0.0, 0.92));
+	vec2 px = TEXTURE_PIXEL_SIZE;
+	// 3x3 tent blur at 1.5-texel offsets (bilinear taps): smooths stamp seams into one even band
+	vec4 c = texture(TEXTURE, UV) * 0.25;
+	for (int i = 0; i < 4; i++) {
+		vec2 o = vec2(i == 0 ? 1.5 : (i == 1 ? -1.5 : 0.0), i == 2 ? 1.5 : (i == 3 ? -1.5 : 0.0)) * px;
+		c += texture(TEXTURE, UV + o) * 0.125;
+	}
+	for (int i = 0; i < 4; i++) {
+		vec2 o = vec2(i < 2 ? 1.5 : -1.5, (i % 2 == 0) ? 1.5 : -1.5) * px;
+		c += texture(TEXTURE, UV + o) * 0.0625;
+	}
+	// traffic -> strength (saturating): one pass ~0.3, a busy route -> 1
+	float f = 1.0 - exp(-c.g * 6.0);
+	float h = 1.0 - exp(-c.r * 4.0);
+	// soft halo + brighter core where the trail is strongest
+	float halo = smoothstep(0.02, 0.25, f);
+	float core = smoothstep(0.2, 0.7, f);
+	vec2 wp = UV / px;
+	float shimmer = 0.85 + 0.15 * sin(TIME * 2.2 - (wp.x + wp.y) * 0.35);
+	vec3 col = food_col * (halo * 0.3 + core * 0.75) * shimmer + home_col * smoothstep(0.04, 0.6, h) * 0.18;
+	COLOR = vec4(col * gain, 1.0);
 }

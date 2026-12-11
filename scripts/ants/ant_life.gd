@@ -56,7 +56,7 @@ func _arrive(a: ColonyAnt) -> void:
 				props.add_store(a.cell, a.carrying)
 				a.carrying = ""
 				a.work_t = 0.4
-				a.dwell = randf_range(0.4, 1.6)
+				a.dwell = randf_range(0.3, 0.8)
 		"dig":
 			a.look = _face_solid(a)
 			a.work_t = randf_range(1.2, 2.2)
@@ -76,7 +76,7 @@ func _arrive(a: ColonyAnt) -> void:
 				props.add_brood(a.line_pos + a.up * -1.0 + Vector2.from_angle(a.body_rot) * 5.0 * a.size, 0)
 			a.carrying = ""
 			a.work_t = 0.8
-			a.dwell = randf_range(0.8, 2.0)
+			a.dwell = randf_range(0.6, 1.2)
 		"fetch_egg":
 			a.look = props.queen_pos - a.line_pos
 			if props.take_queen_egg():
@@ -94,7 +94,8 @@ func _arrive(a: ColonyAnt) -> void:
 			a.dwell = 0.5
 		_:
 			# commuters linger where they arrive (rest, groom, chat) instead of streaming non-stop
-			a.dwell = randf_range(0.2, 1.0) if a.role == "forager" else randf_range(1.5, 4.5)
+			# commuters pause briefly where they arrive (groom, look about), then carry on
+			a.dwell = randf_range(0.1, 0.5) if a.role == "forager" else randf_range(0.4, 1.4)
 	a.errand = ""
 
 func _next(a: ColonyAnt) -> void:
@@ -106,8 +107,19 @@ func _next(a: ColonyAnt) -> void:
 				var src := colony.nearest_food(a.cell)
 				if src.x >= 0:
 					# crowd around the pile rather than all onto one cell
-					var t := src + Vector2i(randi_range(-2, 2), 0)
-					_send(a, "food", t if Game.nav.is_walkable(t) else src, src)
+					# a few feeding spots around the pile (claimed, so foragers never heap onto it)
+					var t := Vector2i(-1, -1)
+					for k in 8:
+						var o := src + Vector2i(randi_range(-2, 2), 0)
+						if Game.nav.is_walkable(o) and not colony.is_claimed(o, a):
+							t = o
+							break
+					if t.x < 0:
+						# every feeding spot is taken: help out around the store for a bit instead
+						# (keeps the surface from carpeting over with idle foragers)
+						_send(a, "walk", colony.pick("food_store" if randf() < 0.6 else "chamber", true))
+						return
+					_send(a, "food", t, src)
 				else:
 					_send(a, "walk", colony.pick("surface"))
 		"nurse":
@@ -122,14 +134,14 @@ func _next(a: ColonyAnt) -> void:
 				elif r < 0.82:
 					_send(a, "pick_store", colony.pick("food_store", true))
 				else:
-					_send(a, "walk", colony.pick("brood"))
+					_send(a, "walk", colony.pick("brood", true))
 		"digger":
 			if a.carrying != "":
 				_send(a, "midden", colony.midden_cell)
 			else:
 				_send(a, "dig", colony.pick("dig", true))
 		"guard":
-			_send(a, "walk", colony.pick("entrance" if randf() < 0.6 else "surface"))
+			_send(a, "walk", colony.pick("entrance" if randf() < 0.6 else "surface", true))
 		"queen":
 			# the colony's heart: she stays put and lays an egg every few seconds (gaster pumps)
 			a.look = Vector2.from_angle(a.body_rot)
@@ -139,8 +151,15 @@ func _next(a: ColonyAnt) -> void:
 			colony.props.queen_pos = a.line_pos
 			colony.props.lay_egg(a.line_pos + back * 12.0 * a.size + Vector2(randf_range(-3, 3), 3.5), a.line_pos)
 		_:
-			var sites := ["surface", "food_store", "brood", "queen", "chamber", "chamber", "entrance"]
-			_send(a, "walk", colony.pick(sites[randi() % sites.size()]))
+			# real workers keep to a zone: of a few candidate spots, go to the nearest (short local
+			# errands keep the chambers busy without flooding the main shaft with two-way traffic)
+			var sites := ["food_store", "brood", "queen", "chamber", "chamber", "entrance"]
+			var best := Vector2i(-1, -1)
+			for k in 3:
+				var c := colony.pick(sites[randi() % sites.size()], true)
+				if c.x >= 0 and (best.x < 0 or Vector2(c - a.cell).length() < Vector2(best - a.cell).length()):
+					best = c
+			_send(a, "walk", best)
 
 func _send(a: ColonyAnt, errand: String, c: Vector2i, key := Vector2i(-1, -1)) -> void:
 	a.errand = errand
@@ -148,7 +167,9 @@ func _send(a: ColonyAnt, errand: String, c: Vector2i, key := Vector2i(-1, -1)) -
 	a.errand_cell = key if key.x >= 0 else c
 	if c.x < 0 or not a.go_to(c, Game.nav):
 		a.errand = ""
-		a.dwell = randf_range(0.5, 1.5)
+		a.dwell = randf_range(0.2, 0.6)
+		return
+	colony.claim(a, c)
 
 ## Optional (AntColony.ambient_digging): idle diggers really extend the tunnel they work at.
 func _dig_frontier(a: ColonyAnt) -> void:

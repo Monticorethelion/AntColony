@@ -30,6 +30,7 @@ var deepest_reach := 0      ## deepest row any ant can currently walk to (the co
 var rally: Array[Vector2i] = []  ## where idle haulers wait for loads (empty = at the nest)
 var diggers_haul := true   ## idle diggers lend a hand hauling when nothing is marked
 var wanted := {}            ## res -> true: what the next upgrade still needs (haulers fetch it first)
+var focus_row := -1         ## >= 0: marked tiles at/below this row come first (a gate just opened: push on)
 
 func _init() -> void:
 	Game.world.tile_changed.connect(func(_c: Vector2i) -> void: _reach_dirty = true)
@@ -224,6 +225,8 @@ func _next_dig(a: ColonyAnt, s: Dictionary) -> void:
 		# near first (no long walks between bites), then top-down; locked tiles only when nothing else
 		# is open (they get pecked + rejected)
 		var score := Vector2(stand - a.cell).length() * 1.0 + c.y * 0.35 + (0.0 if ok else 60.0)
+		if focus_row >= 0 and c.y >= focus_row and ok:
+			score -= 30.0
 		opts.append([score, c, stand])
 	if opts.is_empty():
 		s.wait = 0.25

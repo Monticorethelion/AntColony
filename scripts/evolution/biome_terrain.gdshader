@@ -43,7 +43,12 @@ vec3 palc(int t, vec3 w) {
 }
 
 void fragment() {
-	vec2 px = floor(wpos);
+	// zoomed out: snap to whole world pixels (crisp pixel-art grain). Zoomed in (a world pixel spans
+	// more than ~2 screen pixels): shapes use the continuous position so tunnel edges, rounded corners
+	// and cracks stay sharp and smooth like the vector ants, and the grain becomes round crumbs.
+	float fw = max(fwidth(wpos.x), 0.0001);
+	float hi = clamp(1.0 / fw - 1.6, 0.0, 1.0);
+	vec2 px = mix(floor(wpos), wpos - 0.5, hi);
 	vec2 cf = (px + 0.5) / 12.0;
 	ivec2 c = ivec2(floor(cf));
 	vec2 f = fract(cf);
@@ -82,7 +87,12 @@ void fragment() {
 		int mt = tile_at(qc);
 		if (mt != 0 && mt != 4 && abs(qc.x - c.x) <= 1 && abs(qc.y - c.y) <= 1) pt = mt;
 	}
-	float g = grain(px);
+	float g = grain(floor(px + 0.5 * hi));
+	if (hi > 0.0) {
+		// one crumb per world pixel: a round dot instead of a square block
+		float dm = 1.0 - smoothstep(0.3, 0.3 + fw * 1.5, length(fract(wpos) - 0.5));
+		g = mix(g, mix(0.5, g, dm), hi);
+	}
 	float b = nz(px * 2.6 + vec2(17.0, 3.0));
 	vec3 col;
 	float emissive = 0.0;
@@ -124,15 +134,16 @@ void fragment() {
 			else if (g < 0.07) col *= 0.75;
 			col *= 1.0 + 0.1 * smoothstep(0.62, 0.7, nz(px * 2.0 + vec2(60.0, 0.0)));
 		} else if (pt == 2) {
-			// clay: laminated, smooth, with iron mottles that intensify in Rustvein
+			// clay: smooth, pale and fine-laminated with a soft waxy sheen - reads as a deposit, not earth
 			float lam = fract((px.y + nz(px * 0.45) * 18.0) / 5.0);
-			col *= 0.9 + 0.14 * b;
-			if (lam < 0.22) col *= 1.13;
-			else if (lam > 0.85) col *= 0.9;
+			col *= 0.93 + 0.1 * b;
+			if (lam < 0.2) col *= 1.07;
+			else if (lam > 0.88) col *= 0.93;
+			col += vec3(0.07, 0.05, 0.03) * smoothstep(0.55, 0.75, nz(px * 0.35 + vec2(12.0, 90.0)));
+			// outside Rustvein a few iron mottles remain (Rootweave gley clay)
 			float st = nz(px * 1.4 + vec2(40.0, 7.0));
-			col = mix(col, vec3(0.66, 0.27, 0.1), smoothstep(0.6, 0.7, st) * (0.15 + 0.6 * w.y));
-			col = mix(col, col * 0.6, smoothstep(0.66, 0.74, nz(px * 0.9 + vec2(4.0, 120.0))) * w.y);
-		} else if (pt == 3) {
+			col = mix(col, vec3(0.66, 0.27, 0.1), smoothstep(0.62, 0.7, st) * 0.15 * (1.0 - w.y));
+				} else if (pt == 3) {
 			// rock: blocky blotches with dark cracks and bright flecks
 			col *= 0.78 + 0.42 * b;
 			float cr = abs(nz(px * 1.3 + vec2(3.0, 77.0)) - 0.5);
@@ -140,14 +151,25 @@ void fragment() {
 			else if (cr < 0.035) col *= 1.15;
 			if (g > 0.9) col *= 1.3;
 		} else if (pt == 9) {
-			// granite: salt-and-pepper speckle with pale quartz threads
-			col *= 0.84 + 0.26 * b;
-			col = mix(col, vec3(0.5, 0.4, 0.44), 0.5 * smoothstep(0.6, 0.68, nz(px * 2.2 + vec2(5.0, 5.0))));
-			if (g > 0.965) col = mix(col, vec3(0.75, 0.72, 0.78), 0.35);
-			else if (g < 0.035) col *= 0.8;
+			// granite: massive jointed blocks (warped courses, offset vertical joints), each block its own
+			// cold tone, with a few pink feldspar crystals and pale quartz threads
+			vec2 wp = px + (vec2(nz(px * 0.6 + vec2(5.0, 9.0)), nz(px * 0.6 + vec2(77.0, 31.0))) - 0.5) * 9.0;
+			float rowh = 9.0;
+			float row = floor(wp.y / rowh);
+			float blw = 15.0 + 6.0 * texture(noise, vec2(row * 3.0 + 0.5, 7.5) / 256.0).g;
+			float bx = floor((wp.x + row * 7.3) / blw);
+			float bh = texture(noise, (vec2(bx * 5.0, row * 3.0) + 0.5) / 256.0).g;
+			col *= 0.8 + 0.32 * bh + 0.1 * b;
+			col = mix(col, col * vec3(0.9, 0.95, 1.12), 0.5 * step(0.7, bh));
+			float jy = min(fract(wp.y / rowh), 1.0 - fract(wp.y / rowh)) * rowh;
+			float jx = min(fract((wp.x + row * 7.3) / blw), 1.0 - fract((wp.x + row * 7.3) / blw)) * blw;
+			float joint = min(jy, jx);
+			col *= mix(0.5, 1.0, smoothstep(0.3, 0.3 + max(fw, 0.5) * 1.2, joint));
+			col *= 1.0 + 0.12 * (1.0 - smoothstep(0.8, 2.0, jy)) * step(fract(wp.y / rowh), 0.5);
+			if (g > 0.985) col = mix(col, vec3(0.78, 0.5, 0.52), 0.6);
 			float q = abs(nz(px * 0.8 + vec2(11.0, 55.0)) - 0.5);
-			if (q < 0.012) col = mix(col, vec3(0.82, 0.8, 0.86), 0.55);
-		} else if (pt == 4) {
+			if (q < 0.01) col = mix(col, vec3(0.82, 0.8, 0.86), 0.5);
+				} else if (pt == 4) {
 			col = vec3(0.08, 0.07, 0.08) * (0.8 + 0.5 * b);
 		} else if (pt == 5) {
 			// root cell: the host loam, darkened along the root channel (the strand is drawn on top)
@@ -168,20 +190,18 @@ void fragment() {
 				col = mix(palc(1, w) * 0.75, vec3(0.8, 0.52, 0.16), 0.5);
 			}
 		} else if (pt == 7) {
-			// iron: dark iron-stone with metallic knobs and orange rust bloom
-			// botryoidal hematite: glossy blue-black knobs, lit from the top-left, in an orange rust bloom
-			float k = nz(px * 1.9 + vec2(70.0, 3.0));
-			float kx = nz((px + vec2(1.0, 0.0)) * 1.9 + vec2(70.0, 3.0)) - k;
-			float ky = nz((px + vec2(0.0, 1.0)) * 1.9 + vec2(70.0, 3.0)) - k;
-			col = mix(vec3(0.62, 0.24, 0.08), vec3(0.95, 0.5, 0.16), b);
-			if (k > 0.47) {
-				float lit = clamp(0.5 - (kx + ky) * 14.0, 0.0, 1.0);
-				col = mix(vec3(0.16, 0.16, 0.2), vec3(0.55, 0.58, 0.68), lit);
-				if (lit > 0.82) col = vec3(0.9, 0.93, 1.0);
-			} else if (k > 0.43) {
-				col = vec3(0.3, 0.13, 0.06);
-			}
-		} else if (pt == 8) {
+			// banded iron ore: wavy stripes of silver hematite and red jasper with dark seams and
+			// metallic glints - an ore vein at a glance
+			float wv = nz(px * 0.5 + vec2(70.0, 3.0));
+			float bnd = sin(px.y * 0.95 + px.x * 0.25 + wv * 14.0);
+			float k = smoothstep(-0.2, 0.2, bnd);
+			vec3 jasper = mix(vec3(0.5, 0.11, 0.06), vec3(0.8, 0.27, 0.12), b);
+			vec3 hem = mix(vec3(0.3, 0.32, 0.4), vec3(0.78, 0.82, 0.92), clamp(0.35 + (bnd - 0.5) * 1.6, 0.0, 1.0));
+			col = mix(jasper, hem, k);
+			col *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.22, abs(bnd)));
+			if (g > 0.95 && k > 0.6) col = vec3(0.96, 0.98, 1.0);
+			emissive = 0.06;
+				} else if (pt == 8) {
 			// amber: translucent resin, glowing from within, with dark inclusions
 			float k = nz(px * 1.1 + vec2(33.0, 8.0));
 			float k2 = nz(px * 0.5 + vec2(3.0, 18.0) + vec2(TIME * 0.6, TIME * 0.25));
@@ -201,6 +221,27 @@ void fragment() {
 			if (hy < 0.035) col = mix(col, vec3(0.92, 0.95, 0.8), 0.7);
 			emissive = 0.03;
 		}
+		// rust halo: rock and earth next to an iron vein are stained orange, fading over ~half a tile,
+		// so veins pop out of the walls; clay deposits get a soft darker rim against other ground
+		if (pt != 7 && pt != 0 && !corner_fill) {
+			float halo = 0.0;
+			if (tile_at(c + ivec2(1, 0)) == 7) halo = max(halo, 1.0 - (1.0 - f.x) / 0.55);
+			if (tile_at(c + ivec2(-1, 0)) == 7) halo = max(halo, 1.0 - f.x / 0.55);
+			if (tile_at(c + ivec2(0, 1)) == 7) halo = max(halo, 1.0 - (1.0 - f.y) / 0.55);
+			if (tile_at(c + ivec2(0, -1)) == 7) halo = max(halo, 1.0 - f.y / 0.55);
+			halo = clamp(halo, 0.0, 1.0) * (0.55 + 0.45 * nz(px * 2.3 + vec2(8.0, 140.0)));
+			col = mix(col, vec3(0.86, 0.42, 0.13), halo * 0.65);
+		}
+		if (pt == 2 && !corner_fill) {
+			float de = 1.0;
+			int tr = tile_at(c + ivec2(1, 0)); int tl = tile_at(c + ivec2(-1, 0));
+			int td = tile_at(c + ivec2(0, 1)); int tu = tile_at(c + ivec2(0, -1));
+			if (tr != 2 && tr != 0) de = min(de, 1.0 - f.x);
+			if (tl != 2 && tl != 0) de = min(de, f.x);
+			if (td != 2 && td != 0) de = min(de, 1.0 - f.y);
+			if (tu != 2 && tu != 0) de = min(de, f.y);
+			col *= mix(0.7, 1.0, smoothstep(0.0, 0.16, de + (nz(px * 1.7) - 0.5) * 0.12));
+		}
 		// border mottling: rust + grey gley blotches where Rootweave meets Rustvein,
 		// dark scorch + quartz where Rustvein meets Amberdeep
 		if (pt != 8 && pt != 6 && pt != 4) {
@@ -208,13 +249,28 @@ void fragment() {
 			float t2 = clamp(w.y * w.z * 4.0, 0.0, 1.0);
 			float m = nz(px * 1.6 + vec2(200.0, 9.0));
 			if (t1 > 0.02) {
-				if (m > 0.6) col = mix(col, vec3(0.78, 0.38, 0.12), t1 * 0.75);
-				else if (m < 0.36) col = mix(col, vec3(0.48, 0.5, 0.5), t1 * 0.55);
+				if (m > 0.62) col = mix(col, vec3(0.7, 0.36, 0.14), t1 * 0.4);
+				else if (m < 0.34) col = mix(col, vec3(0.48, 0.5, 0.5), t1 * 0.25);
 			}
 			if (t2 > 0.02) {
 				col = mix(col, col * 0.55, t2 * smoothstep(0.4, 0.7, m));
 				if (abs(m - 0.5) < 0.015) col = mix(col, vec3(0.85, 0.82, 0.8), t2);
 			}
+		}
+		// crisp dark contour where ground meets tunnel (follows the rounded outer corners), so the
+		// terrain has the same inked edge as the ants
+		if (!corner_fill && t != 0) {
+			float de = 1.0;
+			if (oU) de = min(de, f.y);
+			if (oD) de = min(de, 1.0 - f.y);
+			if (oL) de = min(de, f.x);
+			if (oR) de = min(de, 1.0 - f.x);
+			if (oU && oL && f.x < R && f.y < R) de = min(de, R - length(f - vec2(R)));
+			if (oU && oR && f.x > 1.0 - R && f.y < R) de = min(de, R - length(f - vec2(1.0 - R, R)));
+			if (oD && oL && f.x < R && f.y > 1.0 - R) de = min(de, R - length(f - vec2(R, 1.0 - R)));
+			if (oD && oR && f.x > 1.0 - R && f.y > 1.0 - R) de = min(de, R - length(f - vec2(1.0 - R)));
+			float dpx = de * 12.0;
+			col *= mix(0.45, 1.0, smoothstep(0.35, 0.35 + max(fw, 0.4), dpx) * 0.6 + 0.4 * smoothstep(0.0, 2.5, dpx));
 		}
 		// exposed faces: sunlit lip on top, shadow under overhangs, slight side shading
 		if (!corner_fill) {

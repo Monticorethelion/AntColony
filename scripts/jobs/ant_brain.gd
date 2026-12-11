@@ -52,6 +52,13 @@ func reset() -> void:
 	_look(Vector2.ZERO)
 	_set_status("")
 
+## Leave the current resting spot now (someone needs it, e.g. a wall is going up there).
+func move_along() -> void:
+	_post = JobsSystem.NO_CELL
+	js.clear_post(ant)
+	state = S.THINK
+	timer = 0.0
+
 ## Lower = cheaper to take off this job (used by "−").
 func busy_score() -> float:
 	var s := 0.0
@@ -160,7 +167,7 @@ func _think() -> void:
 		_:
 			_set_status("")
 			# idlers rest all over the hall (floor, walls, roof), each on its own spot
-			_park(js.depot, 5, false, 2.0, 4.0)
+			_park(js.rest_cell(), 7, false, 2.0, 4.0)
 
 # ---------------------------------------------------------------- reflexes
 
@@ -263,6 +270,14 @@ func _walk_tick(dt: float) -> void:
 	_check -= dt
 	if _check <= 0.0:
 		_check = 0.25
+		# a builder walking off to wait for dirt turns round as soon as there is some to fetch
+		if state == S.WALK and arrive_state == S.WAIT and ant.job == JobsDef.BUILD and status == "need dirt" \
+				and (js.material_stock() > 0 or js.loose_material() > 0):
+			ant.stop()
+			ant.place(ant.cell)
+			state = S.THINK
+			timer = 0.0
+			return
 		if state == S.WALK and not _target_still_valid():
 			_release()
 			ant.stop()
@@ -342,7 +357,8 @@ func _wander(center: Vector2i, r: int, tmin: float, tmax: float) -> void:
 func _park(center: Vector2i, r: int, floor_only: bool, tmin: float, tmax: float) -> void:
 	var p := _post
 	var keep := p != JobsSystem.NO_CELL and Vector2(p - center).length() <= r + 1.0 and js.nav.is_walkable(p) \
-		and not js.is_dangerous(p) and (not floor_only or js.world.is_solid(p + Vector2i.DOWN)) and Game.rng.randf() < 0.85
+		and not js.is_dangerous(p) and (not floor_only or js.world.is_solid(p + Vector2i.DOWN)) and Game.rng.randf() < 0.85 \
+		and not js._near_build_mark(p)
 	if keep:
 		for o in js.posts:
 			if o != ant and js.posts[o] == p:
@@ -405,7 +421,7 @@ func _think_dig() -> void:
 	if why[0] == "" and js.dig_marks.is_empty():
 		_set_status("mark tiles", false)
 	if js.dig_marks.is_empty():
-		_park(js.depot, 5, false, 1.0, 2.0)
+		_park(js.rest_cell(), 5, false, 1.0, 2.0)
 	else:
 		_park(js.job_focus(JobsDef.DIG), 3, false, 0.4, 0.8)
 
@@ -566,7 +582,7 @@ func _think_build() -> void:
 			_walk(js.drop_cell(ant.carrying), S.DELIVER)
 			return
 		_set_status("")
-		_park(js.depot, 5, false, 0.8, 2.0)
+		_park(js.rest_cell(), 5, false, 0.8, 2.0)
 		return
 	if ant.carrying != "" and not JobsDef.BUILD_MATERIALS.has(ant.carrying):
 		_walk(js.drop_cell(ant.carrying), S.DELIVER)
@@ -586,6 +602,12 @@ func _think_build() -> void:
 			if not _walk(js.nearest_walkable(it.cell, 2), S.PICKUP):
 				_fail("no path")
 			return
+		if js.wall_dirt_short() == 0:
+			# every wall tile left already has dirt on its way in another builder's jaws: stand by
+			# (at the rest spot: hanging about next to the wall could leave it shut in on the wrong side)
+			_set_status("")
+			_park(js.rest_cell(), 4, false, 0.5, 1.0)
+			return
 		_set_status("need dirt", true)
 		timer = 0.6
 		_wait_time = 0.6
@@ -598,7 +620,7 @@ func _think_build() -> void:
 	if site.is_empty():
 		if js.build_claims.size() >= js.build_marks.size():
 			_set_status("")          # every site has a builder on it: stand by
-			_park(js.job_focus(JobsDef.BUILD), 2, false, 0.5, 1.0)
+			_park(js.rest_cell(), 4, false, 0.5, 1.0)
 			return
 		_set_status("can't reach", true)
 		state = S.WAIT
@@ -634,6 +656,10 @@ func _build_tick(dt: float) -> void:
 		return
 	if js.site_occupied(target):
 		_set_status("waiting", false)
+		# an ant resting right where the wall goes is asked to move along
+		for o in js.ants:
+			if o != ant and o.cell == target and not o.moving and js.brains[o].state == S.WAIT:
+				js.brains[o].move_along()
 		return
 	_set_status("")
 	work += dt * 1.3

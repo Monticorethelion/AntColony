@@ -97,16 +97,37 @@ func _draw_drain(c: Vector2i, flow: float) -> void:
 	var x0 := c.x * ts
 	var floor_y := (c.y + 1) * ts
 	var strength := clampf(flow / 3.0, 0.0, 1.0)
-	# pipe sunk into the ground below, with water rushing away down it
-	var pipe := Rect2(x0 + 2, floor_y, ts - 4, ts * 1.8)
+	# pipe sunk into the rock below, down to a buried soak tank: water rushes down the
+	# pipe while the grate swallows, and the tank shows how full it is. A full tank
+	# backs up: the drain only takes what seeps away into the rock.
+	var pipe := Rect2(x0 + 3, floor_y, ts - 6, ts * 1.2)
 	draw_rect(pipe.grow(1.5), Color("1b1e21"))
 	draw_rect(pipe, Color("343b42"))
-	draw_rect(Rect2(pipe.position + Vector2(2, 0), Vector2(pipe.size.x - 4, pipe.size.y)), Color("14181c"))
+	draw_rect(Rect2(pipe.position + Vector2(1.5, 0), Vector2(pipe.size.x - 3, pipe.size.y)), Color("14181c"))
 	if strength > 0.02:
 		for k in 4:
 			var ph := fposmod(_t * 3.0 + k * 0.25, 1.0)
-			var yy := pipe.position.y + ph * pipe.size.y
-			draw_rect(Rect2(pipe.position.x + 2.5 + (k % 2) * 2.5, yy, 1.6, 4.0), Color(0.55, 0.8, 1.0, 0.8 * strength * (1.0 - ph * 0.6)))
+			var yy := pipe.position.y + ph * (pipe.size.y - 3.0)
+			draw_rect(Rect2(pipe.position.x + 1.5 + (k % 2) * 2.0, yy, 1.6, 3.0), Color(0.55, 0.8, 1.0, 0.8 * strength * (1.0 - ph * 0.6)))
+	var fill := sim.drain_fill(c)
+	var tank := Rect2(x0 - ts * 0.3, pipe.end.y, ts * 1.6, ts * 1.4)
+	var full := fill > 0.97
+	draw_rect(tank.grow(1.5), Color("1b1e21"))
+	draw_rect(tank, Color("2b3036"))
+	var inner := tank.grow(-2.0)
+	var lvl := inner.size.y * fill
+	if lvl > 0.3:
+		var wr := Rect2(inner.position.x, inner.end.y - lvl, inner.size.x, lvl)
+		draw_rect(wr, Color(0.16, 0.42, 0.7, 0.95))
+		draw_line(Vector2(wr.position.x, wr.position.y + 0.5), Vector2(wr.end.x, wr.position.y + 0.5), Color(0.7, 0.9, 1.0, 0.9), 1.0)
+	# rivets / band, and a warning glow when it is full
+	draw_line(Vector2(tank.position.x, tank.position.y + 3), Vector2(tank.end.x, tank.position.y + 3), Color("4a5258"), 1.0)
+	draw_rect(tank, Color(1.0, 0.45, 0.3, 0.6 + 0.3 * sin(_t * 5.0)) if full else Color("5d676e"), false, 1.2)
+	# seepage: a few dark damp specks spreading from the tank into the rock
+	for k in 3:
+		var ph := fposmod(_t * 0.35 + k * 0.33, 1.0)
+		if fill > 0.02:
+			draw_circle(Vector2(tank.position.x + tank.size.x * (0.2 + 0.3 * k), tank.end.y + 1.5 + ph * 5.0), 1.0, Color(0.3, 0.5, 0.7, 0.5 * (1.0 - ph)))
 	# grate: wide frame with slots, flush with the floor
 	var g := Rect2(x0 - 4, floor_y - 3.5, ts + 8, 4.5)
 	draw_rect(g, Color("aeb8bf"))

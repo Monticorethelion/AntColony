@@ -167,7 +167,9 @@ void fragment() {
 	vec4 s = c_shape[ci];
 	vec4 s2 = c_shape2[ci];
 	vec4 cc = c_col[ci];
-	vec3 base = species * cc.rgb * v_tint.rgb;
+	float aa0 = max(length(fwidth(lp)), 0.02) * 0.9;
+	// darker, richer body when seen small (overview), full rust-red detail up close
+	vec3 base = species * cc.rgb * v_tint.rgb * mix(1.0, 0.72, smoothstep(0.16, 0.42, aa0));
 	vec3 gbase = base * vec3(0.58, 0.47, 0.45);   // same species: darker glossy chestnut gaster
 	float hgt = v_tint.a;
 	float sheen = cc.a;
@@ -197,6 +199,18 @@ void fragment() {
 	vec2 gr = vec2(2.55, 2.0) * gs;
 	vec2 gc = vec2(-1.75 * tx - gr.x + 0.2, 0.0);
 	float dg = sd_ell(p, gc, gr);
+
+	// pale rim light around the body silhouette, faded in as the camera zooms out: at overview zoom
+	// the dark ant then pops off the reddish earth instead of melting into it (aa ~ world px/pixel)
+	float rim_k = smoothstep(0.16, 0.42, aa);
+	if (rim_k > 0.0) {
+		vec2 hc0 = vec2(hx, 0.0);
+		float db = min(dg, sd_ell(p, vec2(0.35 * tx, 0.0), vec2(1.55, 0.78) * tx));
+		db = min(db, sd_ell(p, hc0, vec2(1.45, 1.3) * hs));
+		db = min(db, sd_ell(p, vec2(-1.3 * tx, 0.0), vec2(0.6, 0.55) * tx));
+		float rw = clamp(aa * 0.8, 0.2, 0.55);
+		paint(acc, vec3(0.95, 0.78, 0.55), cov(db - rw, aa * 0.7) * rim_k * 0.42);
+	}
 	vec3 gcol = shade(p, gc, gr, gbase, sheen + 0.25);
 	vec2 gq = (p - gc) / gr;
 	gcol *= 1.0 - s2.w * 0.45 * smoothstep(0.6, 0.95, sin(gq.x * 7.0 + 1.0) * 0.5 + 0.5);

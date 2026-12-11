@@ -1,8 +1,11 @@
 extends Node2D
 ## Fluids demo: a pre-dug tunnel network under a shallow valley. A storm rolls in, runoff
-## pours down the entrance shaft and floods the lowest tunnels first. With --autoplay
-## the scripted player then seals the entrance and drops a drain into the sump, using
-## real touch events on the toolbar and the world, and the water recedes.
+## pours down the entrance shaft, the lowest tunnels flood first, then the shaft fills from
+## the bottom up and backs into the side tunnels: one body of water. With --autoplay the
+## scripted player then seals the entrance, drops drains (each piped to a soak tank that can
+## fill up) into the low spots, and lays a slope that snaps down to the mid tunnel's floor
+## with a ghost showing where water will run, all with real touch events.
+## Dev aids: --fluid-dam (dam-break repro), --fluid-log, --fluid-probe, --fluid-cam=x,y,zoom.
 
 @onready var cam: CameraRig = $Camera
 
@@ -19,9 +22,10 @@ var _probe := OS.get_cmdline_user_args().has("--fluid-probe")  # sim usec sum, d
 
 const ENTRANCE := Vector2i(29, 15)
 const SUMP_FLOOR := Vector2i(13, 45)
-const SLOPE_TAP := Vector2i(29, 31)
+const SLOPE_TAP := Vector2i(29, 25)       ## high in the shaft: the slope snaps down to the mid tunnel
+const SURFACE_TAP := Vector2i(20, 11)
+const NEST_FLOOR := Vector2i(16, 23)
 const BOTTOM_SEAL := Vector2i(23, 40)
-const ROCK_TAP := Vector2i(24, 35)
 const TUNNEL_DRAIN := Vector2i(32, 41)
 const CISTERN_FLOOR := Vector2i(44, 33)
 const POCKET_FLOOR := Vector2i(36, 44)
@@ -35,6 +39,7 @@ func _ready() -> void:
 	add_child(sim)
 	sim.setup(world)
 	sim.time_scale = 2.0
+	sim.rain_soak = 0.2   # open ground drinks a little of the rain; ponds soak away after it
 	weather = FluidWeather.new()
 	weather.name = "Weather"
 	add_child(weather)
@@ -72,7 +77,8 @@ func _ready() -> void:
 	cam.clamp_to_bounds()
 	_debug_cam()
 	if Game.autoplay:
-		weather.start_storm(4.6, 0.8)
+		weather.max_rain_rate = 1.1
+		weather.start_storm(5.2, 0.8)
 	else:
 		# hand play: a storm now, then more every so often
 		weather.auto_cycle = true
@@ -144,41 +150,50 @@ func _physics_process(_d: float) -> void:
 	if not Game.autoplay:
 		return
 	match _frame:
-		70:
+		# act 1 (0-330): the storm's runoff pours down the shaft, the lowest tunnels flood
+		# first, then the shaft fills from the bottom up and backs into the side tunnels:
+		# one body of water, the same colour in the shaft as in the tunnels
+		240:
+			Capture.shot("fluids_rising")
+		# act 2: seal the entrance (preview, then build)
+		318:
 			_tap(tools.button_center("seal"))
-		84:
-			_tap_world(ROCK_TAP)       # a miss: the tool says why
-		100:
-			_tap_world(BOTTOM_SEAL)    # first tap previews the cut across the tunnel
-		110:
+		330:
+			_tap_world(ENTRANCE)
+		344:
 			Capture.shot("fluids_seal_preview")
-		122:
-			_tap_world(BOTTOM_SEAL)    # second tap builds it
-		138:
-			_tap(tools.button_center("slope"))
-		150:
-			_tap_world(SLOPE_TAP)      # the trough across the shaft turns the stream aside
-		196:
-			Capture.shot("fluids_diverted")
-		206:
-			_tap(tools.button_center("seal"))
-		216:
+		352:
 			_tap_world(ENTRANCE)
-		230:
-			_tap_world(ENTRANCE)
-		252:
+		372:
+			Capture.shot("fluids_flooded")
+		# act 3: drains in the low spots; each pipes down to a soak tank in the rock
+		384:
 			_tap(tools.button_center("drain"))
-		264:
+		394:
+			_tap_world(SURFACE_TAP)    # a miss: drains are for tunnel floors, not open ground
+		408:
+			_tap_world(SUMP_FLOOR)
+		418:
 			_tap_world(TUNNEL_DRAIN)
-		278:
-			_tap_world(CISTERN_FLOOR)
-		292:
+		428:
 			_tap_world(POCKET_FLOOR)
-		306:
-			_tap_world(SUMP_FLOOR)     # the puddle that got in before the seal went up
-		340:
+		438:
+			_tap_world(CISTERN_FLOOR)
+		448:
+			_tap_world(NEST_FLOOR)
+		560:
 			Capture.shot("fluids_draining")
-		600:
+		# act 4: a slope tapped high in the shaft snaps down to the mid tunnel's floor and
+		# its ghost shows the tilt and where the water will run; a second tap builds it
+		640:
+			_tap(tools.button_center("slope"))
+		652:
+			_tap_world(SLOPE_TAP)
+		676:
+			Capture.shot("fluids_slope_preview")
+		700:
+			_tap_world(SLOPE_TAP + Vector2i(0, 6))
+		860:
 			Capture.shot("fluids_fixed")
 
 var _cam_frame := -1

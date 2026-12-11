@@ -24,6 +24,14 @@ var _step := 0
 var _mark := 0
 var _bt_frame := -1
 var _post := -1 ## frames since the staging handed the camera back (autoplay)
+var _follow: Node2D
+## Test harness (`-- --hand-sim`, no --autoplay): buys Mandibles I through the UPGRADES button like a
+## player and keeps hammering UPGRADES / the world during the reveal, to check the input lock and the
+## framing a hand player is left with.
+var _hand_sim := "--hand-sim" in OS.get_cmdline_user_args()
+var _hs_buy := -1
+const FOLLOW_AT := 170   ## autoplay: frames on the new ground before the camera rides up with a load
+const FOLLOW_ZOOM := 2.6
 
 func _ready() -> void:
 	Game.reset()
@@ -47,6 +55,7 @@ func _ready() -> void:
 	add_child(dig_fx)
 	dig_fx.setup(wd)
 	dig_fx.shake_scale = 0.6
+	dig_fx.breakthrough_callouts = false   # the staged reveal (crack + card) is the breakthrough moment
 	move_child(cam, -1)
 	_reveal_band()
 	_place_spoil()
@@ -107,15 +116,23 @@ func _cell_screen(c: Vector2i) -> Vector2:
 	return get_viewport().get_canvas_transform() * WorldData.cell_to_pos(c)
 
 func _process(delta: float) -> void:
-	# autoplay only: once the staged breakthrough has handed the camera back, pull out to show the whole
-	# loop - diggers fanning out below, haulers climbing the shaft, heaps at the top
-	if not Game.autoplay or _post < 0:
+	# autoplay only: after the staging settled on the new ground (same framing a hand player gets) and the
+	# diggers fanned out, follow a loaded hauler up the shaft to the heaps at a readable zoom
+	if not Game.autoplay or _post < FOLLOW_AT:
 		return
-	var k := minf(delta * 2.0, 1.0)
-	cam.position = cam.position.lerp(Vector2(30.5 * Tiles.TILE_SIZE, 33.5 * Tiles.TILE_SIZE), k)
-	cam.set_zoom_level(lerpf(cam.zoom.x, 1.75, k))
+	if _follow == null or not is_instance_valid(_follow) or str(_follow.get("carrying")) == "":
+		_follow = colony.loaded_hauler()
+	var k := minf(delta * 2.2, 1.0)
+	var goal := cam.position
+	if _follow != null:
+		goal = _follow.global_position + Vector2(0, -20)
+	cam.position = cam.position.lerp(goal, k)
+	cam.set_zoom_level(lerpf(cam.zoom.x, FOLLOW_ZOOM, k))
 
 func _physics_process(_d: float) -> void:
+	if _hand_sim:
+		_hand_sim_step()
+		return
 	if not Game.autoplay:
 		return
 	_frame += 1
@@ -177,6 +194,37 @@ func _physics_process(_d: float) -> void:
 				Capture.shot("econ_fan_out")
 			if _frame - _mark == 220:
 				Capture.shot("econ_hauling_finds")
+
+func _hand_sim_step() -> void:
+	_frame += 1
+	if _frame == 30:
+		Game.add_res("dirt", 3)
+		Game.add_res("clay", 1)
+	if _frame == 60:
+		_tap(econ.shop_button.center_global())
+	if _frame == 100:
+		_tap(econ.shop.cards["jaws"].buy_center_global())   # can't afford: deny shows on the card
+	if _frame == 125:
+		Capture.shot("hs_denied")
+	if _frame == 150:
+		_tap(econ.shop.cards["mandibles"].buy_center_global())
+		_hs_buy = _frame
+	if _hs_buy > 0:
+		var k := _frame - _hs_buy
+		if k in [20, 35, 50, 65, 80, 110, 140]:
+			_tap(econ.shop_button.center_global())
+		if k == 95:
+			_tap(Vector2(360, 700))
+		if k in [52, 70, 120, 200]:
+			Capture.shot("hs_%03d" % k)
+		if k > 60 and not Economy.is_staging() and _mark == 0:
+			_mark = _frame
+		if _mark > 0 and _frame - _mark in [5, 60]:
+			Capture.shot("hs_settled_%d" % (_frame - _mark))
+		if _mark > 0 and _frame - _mark == 90:
+			_tap(econ.shop_button.center_global())   # after hand-back the button works again
+		if _mark > 0 and _frame - _mark == 120:
+			Capture.shot("hs_shop_after")
 
 func _tap(at: Vector2) -> void:
 	var down := InputEventScreenTouch.new()

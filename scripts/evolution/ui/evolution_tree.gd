@@ -13,7 +13,7 @@ signal caste_unlocked(id: String)
 const CASTE_R := 50.0
 const TRAIT_R := 44.0
 const ROW_Y := [266.0, 396.0, 540.0, 676.0]
-const FORK_X := 150.0            ## tier III nodes sit this far left / right of the centre
+const FORK_X := 132.0            ## tier III nodes sit this far left / right of the centre
 const PANEL := Rect2(16, 772, 688, 496)
 const STATE_TAG := {"unlocked": "EVOLVED", "ready": "READY TO EVOLVE", "short": "NEEDS RESOURCES", "locked": "LOCKED", "excluded": "PATH CLOSED"}
 const STATE_COL := {"unlocked": Color(0.55, 0.88, 0.45), "ready": Color(1, 0.8, 0.3), "short": Color(1, 0.5, 0.36), "locked": Color(0.62, 0.57, 0.52), "excluded": Color(0.5, 0.46, 0.43)}
@@ -219,8 +219,12 @@ func _draw() -> void:
 			var c := Vector2(x * 120 + (60 if y % 2 else 0), y * 96 + 40)
 			draw_arc(c, 44, 0, TAU, 6, Color(0.6, 0.4, 0.2, 0.05), 2)
 	draw_set_transform(Vector2(0, (1.0 - o) * 40.0))
-	UiKit.text(self, Vector2(40, 74), "EVOLUTION", 44, Color(1, 0.86, 0.55), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
-	UiKit.text(self, Vector2(42, 112), "Breed castes, then deepen them with traits", 22, Color(0.85, 0.78, 0.68))
+	# the unlock banner takes over the title strip while it shows
+	var ta := 1.0
+	if _unlock_id != "" and _unlock_t < 2.2:
+		ta = 1.0 - clampf((_unlock_t - 0.4) * 8.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 4.0, 0.0, 1.0)
+	UiKit.text(self, Vector2(40, 74), "EVOLUTION", 44, Color(1, 0.86, 0.55, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
+	UiKit.text(self, Vector2(42, 112), "Breed castes, then deepen them with traits", 22, Color(0.85, 0.78, 0.68, ta))
 	var ids := _visible_ids()
 	_path_backdrop()
 	for id in ids:
@@ -237,13 +241,15 @@ func _draw() -> void:
 	_detail()
 	if _unlock_t < 2.2 and _unlock_id != "":
 		var a := clampf((_unlock_t - 0.45) * 4.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 2.0, 0.0, 1.0)
-		var s := 1.0 + 0.3 * maxf(0.0, 1.0 - (_unlock_t - 0.45) * 3.0)
+		var s := 1.0 + 0.12 * maxf(0.0, 1.0 - (_unlock_t - 0.45) * 3.0)
 		var acc: Color = Castes.info(Castes.caste_of(_unlock_id))["accent"]
 		var msg := ("%s GAINED!" if Castes.is_trait(_unlock_id) else "%s EVOLVED!") % Castes.display_name(_unlock_id).to_upper()
-		draw_set_transform(Vector2(360, PANEL.position.y - 36), 0.0, Vector2(s, s))
-		var mw := UiKit.text_width(msg, 36, true) + 60
-		UiKit.panel(self, Rect2(-mw * 0.5, -30, mw, 58), Color(0.08, 0.05, 0.04, 0.95 * a), 29, Color(acc, a), 3, 10)
-		UiKit.text(self, Vector2(-340, 12), msg, 36, Color(acc.lightened(0.3), a), HORIZONTAL_ALIGNMENT_CENTER, 680, true, 8)
+		# over the title strip (never over the tree rows or the detail panel), solid as soon as it shows
+		a = 1.0 if a > 0.15 else a / 0.15
+		draw_set_transform(Vector2(330, 80), 0.0, Vector2(s, s))
+		var mw := UiKit.text_width(msg, 30, true) + 56
+		UiKit.panel(self, Rect2(-mw * 0.5, -30, mw, 58), Color(0.08, 0.05, 0.04, a), 29, Color(acc, a), 3, 10)
+		UiKit.text(self, Vector2(-340, 10), msg, 30, Color(acc.lightened(0.3), a), HORIZONTAL_ALIGNMENT_CENTER, 680, true, 8)
 		draw_set_transform(Vector2.ZERO)
 	for p in _parts:
 		draw_circle(p["p"], p["s"] * clampf(p["life"] * 2.0, 0.0, 1.0), Color(p["c"], clampf(p["life"] * 2.5, 0.0, 1.0)))
@@ -440,11 +446,19 @@ func _trait_node(id: String) -> void:
 	_ring(id, c, r, acc)
 	var name_col := Color(1, 0.95, 0.85) if st != "locked" and st != "excluded" else Color(0.62, 0.57, 0.52)
 	# labels sit beside the node (left of the left fork, right otherwise) so rows stay compact
+	# a name too long for the space beside its node wraps onto two lines (never runs off screen)
 	var side := int(Castes.TRAITS[id].get("side", 0))
-	if side < 0:
-		UiKit.text(self, Vector2(c.x - r - 172, c.y + 8), Castes.display_name(id), 24, name_col, HORIZONTAL_ALIGNMENT_RIGHT, 160, true, 4)
-	else:
-		UiKit.text(self, Vector2(c.x + r + 14, c.y + 8), Castes.display_name(id), 24, name_col, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
+	var nm := Castes.display_name(id)
+	var x0 := 22.0 if side < 0 else c.x + TRAIT_R + 14.0
+	var x1 := c.x - TRAIT_R - 12.0 if side < 0 else 698.0
+	var lines: Array = [nm]
+	if UiKit.text_width(nm, 24, true) > x1 - x0 and nm.contains(" "):
+		var cut := nm.find(" ")
+		lines = [nm.substr(0, cut), nm.substr(cut + 1)]
+	var al := HORIZONTAL_ALIGNMENT_RIGHT if side < 0 else HORIZONTAL_ALIGNMENT_LEFT
+	for i in lines.size():
+		var yy := c.y + 8.0 + (i - (lines.size() - 1) * 0.5) * 28.0
+		UiKit.text(self, Vector2(x0, yy), lines[i], 24, name_col, al, x1 - x0, true, 4)
 
 func _detail() -> void:
 	var id := selected

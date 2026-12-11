@@ -2,14 +2,15 @@ class_name PheromoneField
 extends Node2D
 ## GPU pheromone map. Walking ants stamp soft dots into an offscreen SubViewport that is never
 ## cleared; every few frames a subtractive rect fades the whole map by one 8-bit step. The result is
-## shown as a faint soft wash: busy highways build up, abandoned routes fade away.
+## shown as continuous glowing trail lines (pheromone_glow.gdshader): busy highways build up into
+## bright amber lines, abandoned routes fade away.
 ## Channels: R = "home"/exploration trail, G = food trail (laden ants).
 
 const RES := 0.5                 ## map texels per world pixel
-const DOT_R := 2.6               ## stamp radius, world px
+const DOT_R := 3.4               ## stamp radius, world px (overlapping stamps make one continuous band)
 
-var fade_every := 10             ## frames between one-step fades (~40 s from full to empty)
-var strength := 26.0 / 255.0     ## stamp intensity per deposit (one mark every ~3 px walked)
+var fade_every := 24             ## frames between one-step fades (one pass lasts ~10 s, a highway ~1 min)
+var strength := 26.0 / 255.0     ## stamp intensity per deposit (one mark every ~2 px walked)
 var gain := 1.0                  ## display brightness
 
 var _vp: SubViewport

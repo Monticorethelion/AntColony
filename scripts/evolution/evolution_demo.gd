@@ -29,14 +29,16 @@ var _geode_stop := Vector2i(30, 180)
 var _closeup := false
 var _follow: Node2D
 var _soldier: Ant
-var _raider: EvoIntruder
+var _plug: EvoShieldPlug
+var plug_ui: Control
 var _raids := 0
 var _huddle: Array[Ant] = []    ## workers sheltering behind the posted soldier during a raid
 
-const NEST := Vector2i(30, 14)
+const NEST := Vector2i(30, 15)
 const CHAMBER := Rect2i(33, 17, 16, 5)
 const DOOR_ROWS := [20, 21]
-const POST := Vector2i(33, 13)          ## soldier's guard post at the nest mouth
+const POST := Vector2i(32, 13)          ## soldier's guard post: the bottom of the one-tile neck
+const NECK_TOP := Vector2i(32, 12)      ## the neck's top cell, open onto the surface
 const GARDEN_SITE := Vector2i(21, 26)
 const CAVERN := Vector2i(27, 84)
 
@@ -80,16 +82,20 @@ func _ready() -> void:
 	brain.garden = garden
 	brain.brood = brood
 	brain.wander_points = [NEST, Vector2i(30, 34), Vector2i(24, 28), Vector2i(31, 21), Vector2i(25, 34), Vector2i(34, 34)]
-	brain.guard_points = [Vector2i(28, 14), Vector2i(32, 14)]
+	brain.guard_points = [Vector2i(28, 15), Vector2i(32, 14)]
 	brain.post_cell = POST
-	brain.post_facing = Vector2(1, -0.3).normalized()
+	brain.post_facing = Vector2.UP
 	add_child(brain)
 	_spawn("garden", Vector2i(25, 28))
 	_spawn("garden", Vector2i(18, 28))
 	_spawn("nurse", Vector2i(37, 21))
-	for c in [Vector2i(31, 21), Vector2i(29, 30), Vector2i(26, 34), Vector2i(31, 14), Vector2i(30, 25)]:
+	for c in [Vector2i(31, 21), Vector2i(29, 30), Vector2i(26, 34), Vector2i(31, 15), Vector2i(30, 25)]:
 		_spawn("wander", c)
 
+	# small work crews in the deep biomes, so the caverns are not empty: miners hauling iron and clay in
+	# the Rustvein cavern, an amber crew in the big geode
+	_crew(CAVERN, 4, ["iron", "clay"])
+	_crew(_geode_stop, 3, ["amber"])
 	cam = CameraRig.new()
 	add_child(cam)
 	cam.bounds = Rect2(0, -300, world.width * Tiles.TILE_SIZE, world.height * Tiles.TILE_SIZE + 300)
@@ -109,6 +115,11 @@ func _ready() -> void:
 	ui.add_child(tree)
 	sheet = BroodSheet.new()
 	ui.add_child(sheet)
+	plug_ui = Control.new()
+	plug_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	plug_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(plug_ui)
+	ui.move_child(plug_ui, 0)   # under the HUD and sheets
 	taps = TapFx.new()
 	ui.add_child(taps)
 	hud.evolve_button.pressed.connect(func(): tree.open("soldier" if Castes.is_available("soldier") else ""))
@@ -119,8 +130,11 @@ func _ready() -> void:
 	tree.closed.connect(func():
 		if tree.last_unlocked != "":
 			var id := tree.last_unlocked
+			await get_tree().create_timer(0.32).timeout   # after the tree has faded out
 			hud.toast(("%s is active" if Castes.is_trait(id) else "%s can now be raised (Brood)") % Castes.display_name(id), Castes.info(Castes.caste_of(id))["accent"]))
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--tree="):   # debug: open the tree focused on a caste / trait for screenshots
+			tree.open.call_deferred(a.substr(7))
 		if a.begins_with("--cam="):   # debug: --cam=x,y,zoom (cells) parks the camera for screenshots
 			var v := a.substr(6).split(",")
 			cam.set_zoom_level(float(v[2]))
@@ -141,9 +155,17 @@ func _carve_colony(wd: WorldData) -> void:
 			for x in range(int(cx - rx) - 1, int(cx + rx) + 2):
 				if pow((x - cx) / rx, 2) + pow((y - cy) / ry, 2) <= 1.0:
 					set_air.call(Vector2i(x, y))
-	blob.call(30.0, 13.0, 4.2, 1.8)            # nest mouth
+	# fill the generator's open starter pit back in: this demo's nest has a narrow mouth
+	for y in range(wd.surface_y, wd.surface_y + 3):
+		for x in range(wd.width / 2 - 3, wd.width / 2 + 4):
+			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.SOIL
+	# vestibule just under the surface, reached through a one-tile neck: the nest mouth a Shield Head
+	# soldier can plug with its face
+	blob.call(30.0, 15.2, 4.0, 1.45)
+	for c in [NECK_TOP, POST, POST + Vector2i(0, 1), POST + Vector2i(-1, 1)]:
+		set_air.call(c)
 	# main shaft, 2 wide, wandering a little
-	for y in range(13, 35):
+	for y in range(15, 35):
 		var x := 29 + int(round(sin(y * 0.35) * 0.8))
 		set_air.call(Vector2i(x, y))
 		set_air.call(Vector2i(x + 1, y))
@@ -167,13 +189,31 @@ func _spawn(role: String, c: Vector2i, caste := "worker") -> Ant:
 	brain.add(a, role)
 	return a
 
+func _crew(at: Vector2i, n: int, res: Array) -> void:
+	var floors: Array[Vector2i] = []
+	for y in range(at.y - 6, at.y + 7):
+		for x in range(at.x - 10, at.x + 11):
+			var c := Vector2i(x, y)
+			if Game.nav.is_walkable(c) and world.is_solid(c + Vector2i(0, 1)) and world.is_open(c):
+				floors.append(c)
+	if floors.size() < 2:
+		return
+	floors.shuffle()
+	var pts: Array[Vector2i] = []
+	for i in mini(6, floors.size()):
+		pts.append(floors[i])
+	for i in n:
+		var a := _spawn("local", floors[(i * 3) % floors.size()])
+		brain.set_points(a, pts)
+		brain.set_res(a, res[i % res.size()])
+
 func _on_caste_chosen(id: String) -> void:
 	if brood.queue(id):
 		sheet.close()
 		var it := brood.tracked()
 		if Game.autoplay and not it.is_empty():
 			# demo: compress growth so egg -> larva -> cocoon reads in ~2.4 s (the hatch plays at full length)
-			it["boost"] = float(Castes.info(id)["brood_time"]) / 1.9 / brood.speed
+			it["boost"] = float(Castes.info(id)["brood_time"]) / 1.55 / brood.speed
 		hud.toast("Queen lays a %s egg" % Castes.display_name(id).to_lower(), Castes.info(id)["accent"])
 		if not it.is_empty():
 			# frame the whole chamber: queen, niches and the new egg's flight
@@ -196,8 +236,7 @@ func _on_callow(ant: Ant) -> void:
 	if ant.caste == "worker":
 		return
 	if ant.caste == "soldier" and _raids == 0:
-		_spawn_raider()   # a raider is already heading for the nest as the first soldier hatches
-		_gather_huddle()
+		_gather_huddle()   # workers shelter in the vestibule behind where the guard will stand
 	if _closeup and Game.autoplay:
 		get_tree().create_timer(0.3).timeout.connect(func(): Capture.shot("brood_callow"))
 		get_tree().create_timer(1.3).timeout.connect(func(): Capture.shot("brood_colour"))
@@ -208,10 +247,14 @@ func _on_emerged(ant: Ant) -> void:
 		# the first soldier takes up a post at the nest mouth and holds it
 		_soldier = ant
 		brain.add(ant, "post")
+		if Castes.is_unlocked("shield_head"):
+			_start_plug(ant)
 		if Game.autoplay:
-			ant.speed = 160.0   # demo: hurry to the post so the payoff fits the scripted run
-		ant.go_to(POST, Game.nav)
-		ant.arrived.connect(_on_soldier_posted, CONNECT_ONE_SHOT)
+			brain.set_role(ant, "idle")
+			_run_to(ant, POST, 1.25)   # demo: a timed dash so the payoff fits the scripted run at any fps
+		else:
+			ant.go_to(POST, Game.nav)
+			ant.arrived.connect(_on_soldier_posted, CONNECT_ONE_SHOT)
 	else:
 		brain.add(ant, "guard" if ant.caste == "soldier" else "wander")
 	if ant.caste != "worker":
@@ -222,55 +265,86 @@ func _on_emerged(ant: Ant) -> void:
 			_follow = ant
 			_zoom_to(4.2, 0.9)
 
+## Move an ant along its nav path in a fixed time (frame-rate independent), then post it.
+func _run_to(ant: Ant, to: Vector2i, dur: float) -> void:
+	var cells := Game.nav.find_path(ant.cell, to)
+	var pts: Array[Vector2] = [ant.position]
+	for c in cells:
+		pts.append(WorldData.cell_to_pos(c))
+	ant.stop()
+	var mk: CasteMarker = null
+	for ch in ant.get_children():
+		if ch is CasteMarker:
+			mk = ch
+	if mk:
+		mk.force_walk = true
+	var total := 0.0
+	for i in range(1, pts.size()):
+		total += pts[i].distance_to(pts[i - 1])
+	var tw := create_tween()
+	tw.tween_method(func(u: float):
+		var d := u * total
+		for i in range(1, pts.size()):
+			var seg := pts[i].distance_to(pts[i - 1])
+			if d <= seg or i == pts.size() - 1:
+				var p := pts[i - 1].lerp(pts[i], clampf(d / maxf(seg, 0.001), 0.0, 1.0))
+				if p.distance_to(ant.position) > 0.01:
+					ant.heading = (p - ant.position).normalized()
+				ant.position = p
+				ant.cell = WorldData.pos_to_cell(p)
+				ant.queue_redraw()
+				return
+			d -= seg, 0.0, 1.0, dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_callback(func():
+		ant.stop()
+		ant.place(to)
+		brain.set_role(ant, "post")
+		if mk:
+			mk.force_walk = false
+		_on_soldier_posted())
+
 func _on_soldier_posted() -> void:
 	_log("posted")
-	if _soldier and is_instance_valid(_soldier):
-		_soldier.speed = 40.0
-		if Game.autoplay:
-			Capture.shot("soldier_post")
-		# if the raider is already waiting at the lip, strike as soon as the guard has its footing
-		get_tree().create_timer(0.25).timeout.connect(_try_strike)
-
-## A rival raider walks in along the surface toward the nest mouth. It halts at the lip; once a soldier
-## holds the post, the soldier lunges and throws it back.
-func _spawn_raider() -> void:
-	if _raider and is_instance_valid(_raider):
+	if _soldier == null or not is_instance_valid(_soldier):
 		return
-	_raids += 1
-	_raider = EvoIntruder.new()
-	var ts := float(Tiles.TILE_SIZE)
-	var surf := world.surface_y * ts
-	_raider.path = [Vector2(49 * ts, surf), Vector2((POST.x + 2.6) * ts, surf)]
-	_raider.speed = 95.0 if Game.autoplay else 30.0
-	add_child(_raider)
-	_raider.arrived.connect(_try_strike)
-	_raider.gone.connect(func():
+	_soldier.speed = 40.0
+	if _plug and is_instance_valid(_plug):
+		# the trait just bought: the soldier stands on end in the neck and plugs the mouth with its face
+		_plug.plug_in()
+		_follow = null
+		_focus(_plug.face_pos() + Vector2(15, 14), 8.0, 0.5)
+		hud.toast("Shield Head plugs the nest mouth", Castes.info("soldier")["accent"])
+		if Game.autoplay:
+			get_tree().create_timer(0.45).timeout.connect(func(): Capture.shot("soldier_post"))
+	else:
+		brain.post_facing = Vector2(1, -0.3).normalized()
+
+## Shield Head soldier: set up the plug director; a raider is already on its way along the surface.
+func _start_plug(ant: Ant) -> void:
+	_plug = EvoShieldPlug.new()
+	add_child(_plug)
+	_plug.setup(ant, NECK_TOP, plug_ui, _shake)
+	_plug.blocked.connect(func(n: int):
+		_log("blocked %d" % n)
+		if Game.autoplay and n == 1:
+			await get_tree().process_frame
+			await get_tree().process_frame
+			Capture.shot("shield_thud"))
+	_plug.flipped.connect(func():
+		_log("flipped")
+		if Game.autoplay:
+			get_tree().create_timer(0.25).timeout.connect(func(): Capture.shot("shield_snap"))
+			get_tree().create_timer(0.7).timeout.connect(func(): Capture.shot("shield_after")))
+	_plug.finished.connect(func():
+		hud.toast("The nest mouth held!", Castes.info("soldier")["accent"])
 		if not Game.autoplay:
-			get_tree().create_timer(25.0).timeout.connect(_spawn_raider))
+			get_tree().create_timer(20.0).timeout.connect(_next_raid))
+	_next_raid()
 
-func _try_strike() -> void:
-	if _raider == null or not is_instance_valid(_raider) or _raider.state != "wait":
-		return
-	if _soldier == null or not is_instance_valid(_soldier) or _soldier.cell != POST or _soldier.moving:
-		return   # the soldier's arrival triggers the strike
-	# lunge: the soldier snaps forward a few px and back, the raider is flung out of the mouth
-	var home := _soldier.position
-	var dir := (_raider.position - home).normalized()
-	var tw := create_tween()
-	tw.tween_property(_soldier, "position", home + dir * 9.0, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_callback(func():
-		_log("strike")
-		_raider.knock(Vector2(1, -0.2).normalized())
-		_shake(3.0)
-		hud.toast("Soldier throws back a raider!", Castes.info("soldier")["accent"])
-		if Game.autoplay:
-			get_tree().create_timer(0.12).timeout.connect(func(): Capture.shot("soldier_strike"))
-			get_tree().create_timer(1.0).timeout.connect(func(): Capture.shot("colony_after"))
-		# the way is clear: a couple of workers file out past their guard to forage
-		get_tree().create_timer(0.2).timeout.connect(_send_foragers))
-	tw.tween_property(_soldier, "position", home, 0.22).set_trans(Tween.TRANS_SINE)
-	_follow = null
-	_focus(home + Vector2(16, 4), 5.0, 0.4)
+func _next_raid() -> void:
+	if _plug and is_instance_valid(_plug) and (_plug.raider == null or not is_instance_valid(_plug.raider)):
+		_raids += 1
+		_plug.send_raider(self, 15.0 if _raids == 1 else 9.0, 120.0 if Game.autoplay else 45.0)
 
 ## Two workers stop what they are doing and wait inside the mouth, behind where the guard will stand.
 func _gather_huddle() -> void:
@@ -279,26 +353,13 @@ func _gather_huddle() -> void:
 		if a is Ant and (a as Ant).caste == "worker" and brain.role_of(a) == "wander":
 			cands.append(a)
 	cands.sort_custom(func(a, b): return a.cell.distance_squared_to(NEST) < b.cell.distance_squared_to(NEST))
-	var spots := [Vector2i(28, 14), Vector2i(30, 14)]
+	var spots := [Vector2i(29, 15), Vector2i(31, 15)]
 	for i in mini(2, cands.size()):
 		var ant := cands[i]
 		brain.set_role(ant, "idle")
 		ant.speed = 55.0 if Game.autoplay else 40.0
 		ant.go_to(spots[i], Game.nav)
 		_huddle.append(ant)
-
-func _send_foragers() -> void:
-	# the way is clear: the sheltering workers file out past their guard onto the surface
-	for i in _huddle.size():
-		var ant := _huddle[i]
-		if is_instance_valid(ant):
-			ant.speed = 80.0 if Game.autoplay else 40.0
-			ant.go_to(Vector2i(38 + i * 3, world.surface_y - 1), Game.nav)
-	get_tree().create_timer(6.0).timeout.connect(func():
-		for ant in _huddle:
-			if is_instance_valid(ant):
-				brain.set_role(ant, "wander")
-		_huddle.clear())
 
 func _log(what: String) -> void:
 	if "--evlog" in OS.get_cmdline_user_args():
@@ -350,50 +411,46 @@ func _process(dt: float) -> void:
 	if b != null and b != _biome:
 		_biome = b
 		banner.show_biome(b, _seen.has(b.id))
+		if Game.autoplay and not _seen.has(b.id):
+			var bid := b.id
+			get_tree().create_timer(0.45).timeout.connect(func(): Capture.shot("biome_" + bid))
 		_seen[b.id] = true
 
+## The biome at the middle of the screen, once the view is clearly inside it (3 rows of margin either
+## way), so the banner changes the moment a pan crosses a border without flip-flopping on it.
 func _dominant_biome() -> Biome:
-	var vis := get_viewport_rect().size / cam.zoom
-	var top := cam.get_screen_center_position().y - vis.y * 0.5
-	var count := {}
-	var best: Biome = null
-	for k in 9:
-		var b := Biomes.at_row(world, WorldData.pos_to_cell(Vector2(0, top + vis.y * (k + 0.5) / 9.0)).y)
-		if b == null:
-			continue
-		count[b] = count.get(b, 0) + 1
-		if best == null or count[b] > count[best]:
-			best = b
-	return best if best != null and count[best] >= 5 else null
+	var mid := WorldData.pos_to_cell(cam.get_screen_center_position()).y
+	var b := Biomes.at_row(world, mid)
+	if b != null and Biomes.at_row(world, mid - 3) == b and Biomes.at_row(world, mid + 3) == b:
+		return b
+	return null
 
 # --- autoplay ------------------------------------------------------------------------------
 
 func _build_script() -> void:
 	_script = [
-		# dive through the three biomes: root-tip sugar pool, iron-crusted cavern, amber geode
-		[12, func(): _focus(WorldData.cell_to_pos(_pool_stop + Vector2i(0, -2)), 3.4, 0.5)],
-		[46, func(): Capture.shot("biome_rootweave")],
-		[48, func(): _focus(WorldData.cell_to_pos(CAVERN + Vector2i(0, -2)), 2.4, 0.6)],
-		[84, func(): Capture.shot("biome_rustvein")],
-		[86, func(): _focus(WorldData.cell_to_pos(_geode_stop), 2.6, 0.6)],
-		[122, func(): Capture.shot("biome_amberdeep")],
-		[124, func(): _focus(brood.dome_c + Vector2(-30, -20), 2.6, 0.5)],
+		# dive through the three biomes: root-tip sugar pool, iron-veined cavern, amber geode
+		[10, func(): _focus(WorldData.cell_to_pos(_pool_stop + Vector2i(0, -2)), 3.4, 0.5)],
+		[42, func(): Capture.shot("rootweave_pool")],
+		[44, func(): _focus(WorldData.cell_to_pos(CAVERN + Vector2i(0, 0)), 3.0, 0.6)],
+		[86, func(): _focus(WorldData.cell_to_pos(_geode_stop), 2.8, 0.6)],
+		[122, func(): _focus(brood.dome_c + Vector2(-30, -20), 2.6, 0.5)],
 		# evolve the soldier, then its first trait
-		[146, func(): _tap(hud.evolve_button.get_global_rect().get_center())],
-		[170, func(): _tap(tree.evolve_button.get_global_rect().get_center())],
-		[208, func(): Capture.shot("tree_unlock")],
-		[222, func(): _tap(tree.node_center("shield_head"))],
-		[236, func(): _tap(tree.evolve_button.get_global_rect().get_center())],
-		[258, func(): _tap(tree.node_center("war_scent"))],
-		[270, func(): Capture.shot("tree")],
-		[274, func(): _tap(tree.close_button.get_global_rect().get_center())],
+		[134, func(): _tap(hud.evolve_button.get_global_rect().get_center())],
+		[156, func(): _tap(tree.evolve_button.get_global_rect().get_center())],
+		[192, func(): Capture.shot("tree_unlock")],
+		[204, func(): _tap(tree.node_center("shield_head"))],
+		[218, func(): _tap(tree.evolve_button.get_global_rect().get_center())],
+		[238, func(): _tap(tree.node_center("war_scent"))],
+		[250, func(): Capture.shot("tree")],
+		[254, func(): _tap(tree.close_button.get_global_rect().get_center())],
 		# raise a soldier: close-up from egg to hatching, then follow it to its post
-		[286, func(): _tap(hud.brood_button.get_global_rect().get_center())],
-		[302, func(): Capture.shot("brood_sheet")],
-		[305, func(): _tap(sheet.card_center("soldier"))],
-		[346, func(): Capture.shot("brood_egg")],
-		[396, func(): Capture.shot("brood_larva")],
-		[454, func(): Capture.shot("brood_cocoon")],
+		[264, func(): _tap(hud.brood_button.get_global_rect().get_center())],
+		[278, func(): Capture.shot("brood_sheet")],
+		[281, func(): _tap(sheet.card_center("soldier"))],
+		[318, func(): Capture.shot("brood_egg")],
+		[350, func(): Capture.shot("brood_larva")],
+		[386, func(): Capture.shot("brood_cocoon")],
 	]
 
 ## A player's own zoom (wheel / pinch) always wins over a scripted camera move in progress.

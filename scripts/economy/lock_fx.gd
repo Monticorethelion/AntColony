@@ -67,6 +67,7 @@ func reveal(old_tier: int, new_tier: int, origin: Vector2, skip := Callable()) -
 			_cells.append(c)
 			if EconLockOverlay.is_badge(world, c, old_tier):
 				_badges.append(c)
+	_badges = EconLockOverlay.thin_badges(self, world, _badges)
 	_origin = origin
 	_col = EconLockOverlay.tier_color(new_tier)
 	_t0 = INF

@@ -21,6 +21,7 @@ var panel_rect := PANEL
 var compact := false                  ## smaller headline + no "next lock" line (tight HUDs)
 var marks_top := 250.0                ## stratum rules / warning lines are hidden above this screen y
 var marks_bottom := 1100.0            ## ... and below this one
+var gate_tags := true                 ## label each locked hard layer in the world ("NEEDS MANDIBLES II")
 
 var world: WorldData
 var camera: Camera2D
@@ -51,6 +52,7 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 	_deepest = wd.surface_y
 	_shown_depth = 0.0
 	wd.tile_dug.connect(func(c: Vector2i, _o: int) -> void: _grow(c.y))
+	Game.upgrade_bought.connect(func(_id: String) -> void: _scan())   # locks change the moment you buy
 	Game.event.connect(func(kind: String, data: Dictionary) -> void:
 		if kind == "dig_rejected" and data.has("cell"):
 			_reject_row = (data.cell as Vector2i).y
@@ -186,7 +188,8 @@ func _draw_hud() -> void:
 	if _t - _pop_t < 1.6 and _gain > 0.04:
 		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)
 		_txt_r(c, Vector2(panel.end.x - 16, panel.position.y + 78 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 26, Color(0.6, 1, 0.5, ga))
-	var front_d := dig_depth() - 1.0
+	# the stratum name follows the rolling headline, so name and number change together
+	var front_d := maxf(_shown_depth, 0.0)
 	var band_col: Color = Strata.BANDS[Strata.band_at(maxf(front_d, 0.0))][3]
 	_txt(c, Vector2(px, panel.position.y + (94 if compact else 112)), Strata.name_at(front_d), 20 if compact else 24, band_col.lightened(0.6))
 	# ---- strata gauge
@@ -256,6 +259,34 @@ func _strata_marks(c: Control) -> void:
 			x += 20
 		var tag := "%s  %.1f m" % [String(Strata.BANDS[i][1]).to_upper(), Strata.meters(Strata.BANDS[i][0])]
 		_txt(c, Vector2(16, y + 26), tag, 22, Color(col, 0.85))
+	# every gate (a full hard layer your mandibles can't bite yet) is labelled where it lies, so the
+	# next wall - and which upgrade opens it - can be read from above
+	if not gate_tags:
+		return
+	var tagged := {}
+	for l: Array in _locks:
+		var row: int = _layer_top(l[0]) if _hard_rows.size() > l[0] and _hard_rows[l[0]] == 1 else -1
+		if row < 0 or tagged.has(row):
+			continue   # only full hard layers, one tag at each layer's top edge
+		tagged[row] = true
+		var y2 := (xf * Vector2(0, row * Tiles.TILE_SIZE)).y
+		if y2 < marks_top + 30.0 or y2 > marks_bottom - 10.0:
+			continue
+		var tier: int = Tiles.tier(_dominant_hard(row))
+		if tier <= Game.dig_tier:
+			continue
+		if _t - _reject_t < 2.5 and _reject_row >= 0 and absi(_layer_top(_reject_row) - row) <= 1:
+			continue   # the diggers are bouncing off it right now: the warning line speaks for it
+		var tc: Color = TIER_COL[clampi(tier, 0, 3)]
+		c.draw_line(Vector2(0, y2), Vector2(gauge_x - 20, y2), Color(tc, 0.55), 2.0)
+		var gtag := "NEEDS MANDIBLES %s" % _roman(tier)
+		# hugs the left edge, just above the layer: clear of the central shaft where the digging happens
+		var tw := _font.get_string_size(gtag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		var r := Rect2(8, y2 - 38, tw + 44, 34)
+		c.draw_rect(r, Color(0.06, 0.04, 0.03, 0.78))
+		c.draw_rect(r, Color(tc, 0.9), false, 2.0)
+		_lock(c, Vector2(r.position.x + 18, r.position.y + 15), tc)
+		_txt(c, Vector2(r.position.x + 34, r.position.y + 25), gtag, 22, tc.lightened(0.4))
 
 static func _roman(n: int) -> String:
 	return ["", "I", "II", "III", "IV"][clampi(n, 0, 4)]

@@ -2,7 +2,8 @@ class_name EconShopCard
 extends Control
 ## One upgrade card: icon, tier pips, description, cost chips (have/need), big BUY button.
 ## Buying: white flash, scale punch, spark burst from the button and a rubber stamp.
-## Tapping BUY while short shakes the card and pulses the missing chips.
+## Tapping BUY while short shakes the card, pulses the missing chips and writes, on the card itself,
+## what is missing for which upgrade ("Mandibles I needs 11 more dirt & 6 more clay").
 
 signal purchased(id: String)
 signal denied(id: String, missing: Dictionary)
@@ -14,6 +15,8 @@ var base_pos := Vector2.ZERO
 var _time := 0.0
 var _buy_t0 := -10.0
 var _deny_t0 := -10.0
+var _deny_msg := ""
+const DENY_T := 2.2
 var _down := false
 var _sparks: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
@@ -64,7 +67,22 @@ func _try_buy() -> void:
 		purchased.emit(id)
 	else:
 		_deny_t0 = _time
-		denied.emit(id, EconUpgrades.missing(cost))
+		var miss := EconUpgrades.missing(cost)
+		_deny_msg = deny_text(id, miss)
+		denied.emit(id, miss)
+
+## "Mandibles I needs 11 more dirt & 6 more clay"
+static func deny_text(uid: String, missing: Dictionary) -> String:
+	var parts: Array[String] = []
+	for k: String in missing:
+		parts.append("%d more %s" % [missing[k], str(EconIcons.LABEL.get(k, k)).to_lower()])
+	if parts.is_empty():
+		return ""
+	var txt := parts[0] if parts.size() == 1 else ", ".join(parts.slice(0, parts.size() - 1)) + " & " + parts[-1]
+	var nm := EconUpgrades.title(uid)
+	if uid != "brood":
+		nm += " " + EconDraw.roman(Game.level(uid) + 1)
+	return "%s needs %s" % [nm, txt]
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -119,6 +137,16 @@ func _draw() -> void:
 			draw_circle(pc, 11, EconLockOverlay.tier_color(i + 1) if owned else Color(1, 1, 1, 0.1))
 			EconDraw.text_c(self, pc, EconDraw.roman(i + 1), 14, Color(0.1, 0.06, 0.03) if owned else Color(1, 1, 1, 0.35))
 	EconDraw.text(self, Vector2(162, 70), EconUpgrades.desc(id, nxt), 22, Color("d4c3a6"), 3, Color(0, 0, 0, 0.6), EconDraw.font())
+	var ddt := _time - _deny_t0
+	if ddt < DENY_T and _deny_msg != "" and not just:
+		# denied: a red strip across the card's title row names the upgrade and what is missing
+		var da := clampf((DENY_T - ddt) / 0.3, 0.0, 1.0) * clampf(ddt / 0.08, 0.0, 1.0)
+		var fs := 24
+		while fs > 22 and EconDraw.text_width(_deny_msg, fs) > w - 56.0:
+			fs -= 1
+		EconDraw.panel(self, Rect2(10, 8, w - 20, 50), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(1, 0.5, 0.4, da), 2)
+		EconDraw.lock(self, Vector2(34, 33), 22.0, Color(1, 0.75, 0.65, da))
+		EconDraw.text(self, Vector2(56, 34), _deny_msg, fs, Color(1, 0.9, 0.85, da), 4, Color(0, 0, 0, 0.7 * da))
 	var br := buy_rect()
 	if just:
 		EconDraw.text(self, Vector2(162, 116), "Owned", 24, Color("9be07a"), 3)

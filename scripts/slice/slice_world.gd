@@ -9,7 +9,8 @@ extends RefCounted
 ##   rows 26..35   soft loam with a clay lens and sugar crumbs: the first dig (Mandibles I cost)
 ##   rows 36..37   SLATE SHELF: full-width rock band (needs Mandibles I) - the first hard band
 ##   rows 38..45   a sealed crystal cave right under it (DigCaveBreach): iron, sugar, roots, amber
-##   rows 46..71   deep Rootweave: pebble beds (stone), roots (fiber), iron seams, nectar pools, a garden
+##   rows 46..71   deep Rootweave: pebble beds (stone), roots (fiber), iron seams, nectar pools, a garden,
+##                 plus DigDeposits' per-stratum ore pockets (iron, amber, sugar; richer deeper)
 ##   rows 72..73   AMBER SEAM: full-width amber band (needs Mandibles II) - the slice's deep gate
 ##   rows 74..94   Rustvein Caverns, the first deep layer (reaching it completes the slice)
 
@@ -225,6 +226,19 @@ func _deep(wd: WorldData) -> void:
 	# amber lures (need Mandibles II)
 	for c in [Vector2i(14, 54), Vector2i(15, 54), Vector2i(45, 63), Vector2i(46, 64)]:
 		_put(wd, c, Tiles.ORE_AMBER)
+	# every stratum's own deposits (DigDeposits: richer and worth more the deeper they lie), kept off
+	# the main shaft line, the gardens, the cave and the gates so the progression structure holds
+	DigDeposits.enrich(wd, CAVE_FLOOR + 4, wd.height - 2, 2, W - 3, 4713, _keep_out, BANDS)
+
+func _keep_out(c: Vector2i) -> bool:
+	if c.x >= SHAFT_X - 3 and c.x <= SHAFT_X + 4:
+		return true   # the shaft every player (and the pacing bot) digs straight down
+	if c.y >= DEEP_BAND - 1 and c.y <= DEEP_BAND + 2:
+		return true   # the amber seam gate stays a clean band
+	for g: Vector2i in GARDENS:
+		if Vector2(c - g).length() < 6.0:
+			return true
+	return false
 
 func _deep_band(wd: WorldData) -> void:
 	for y in [DEEP_BAND, DEEP_BAND + 1]:

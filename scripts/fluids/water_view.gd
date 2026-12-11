@@ -14,10 +14,17 @@ var world: WorldData
 var sim: FluidSim
 
 const VIS := 0.012
+## Water colour is a function of depth below the surface of the connected body of water
+## a cell belongs to (not of the column run it is drawn in), so a flooded shaft and the
+## tunnels it joins are one body of the same water: bright at the free surface, a mid
+## blue in a band under it, settling to DEEP further down.
 const SURF := Color(0.33, 0.66, 0.86, 0.88)
-const DEEP := Color(0.04, 0.16, 0.38, 0.93)
+const MIDC := Color(0.17, 0.45, 0.72, 0.9)
+const DEEP := Color(0.11, 0.34, 0.62, 0.93)
 const STREAM := Color(0.62, 0.84, 0.97, 0.82)
-const DEPTH_PX := 110.0
+const BAND_PX := 40.0     ## surface band: SURF -> MIDC
+const DEPTH_PX := 240.0   ## by this depth the water is DEEP
+const SUBMERGED := 0.35   ## mean mass of a cell and its vertical neighbours that counts as inside a body
 
 var _t := 0.0
 var _dt := 0.016
@@ -32,6 +39,12 @@ var _sw_t := PackedFloat32Array() ## when that column last had a stream
 
 # triangle batch being built in _draw
 var _cls := PackedByteArray()   ## per-cell class for this frame: 0 dry, 1 pooled, 2 falling
+var _cprev := PackedByteArray() ## last frame's class (hysteresis)
+var _ccnt := PackedByteArray()  ## per-cell leaky "falling" score 0..255 (hysteresis)
+var _body := PackedInt32Array() ## connected body id of each pooled cell this frame (-1 none)
+var _bsurf := PackedFloat32Array()  ## per body: pixel y of its highest free surface
+var _flow := PackedVector2Array()   ## smoothed current per cell (mass/step, +x right, +y down)
+var _last_st := []              ## per column: last drawn stream Vector4 (bridges 1-frame gaps)
 var _pts := PackedVector2Array()
 var _cols := PackedColorArray()
 var _idx := PackedInt32Array()
@@ -41,6 +54,11 @@ func setup(wd: WorldData, s: FluidSim) -> void:
 	sim = s
 	_ripple.resize(wd.width + 1)
 	_cls.resize(wd.width * wd.height)
+	_cprev.resize(wd.width * wd.height)
+	_ccnt.resize(wd.width * wd.height)
+	_body.resize(wd.width * wd.height)
+	_flow.resize(wd.width * wd.height)
+	_last_st.resize(wd.width)
 	_ripple_v.resize(wd.width + 1)
 	_sw.resize(wd.width)
 	_sw_t.resize(wd.width)
@@ -175,77 +193,15 @@ func _draw() -> void:
 	var y0 := maxi(tl.y - 1, 0)
 	var y1 := mini(br.y + 1, h - 1)
 
-	# --- classify visible cells once: 0 dry, 1 pooled, 2 falling
-	# (rows that are bone dry are skipped with one native check)
-	var cls := _cls
-	cls.fill(0)
+	# --- classify visible cells once: 0 dry, 1 pooled (part of a body), 2 falling, 3 on a slope
 	var colwet := PackedByteArray()
 	colwet.resize(w)
-	var span := x1 - x0 + 1
-	# bottom-up, so a cell is pooled only if it rests on a floor or on pooled water:
-	# a heavy stream in a shaft never reads as a stack of floating slabs
-	var ya := maxi(y0 - 8, 0)
+	# rows above the view are classified too, so a shaft rising out of view still
+	# finds the surface of the lake it is connected to
+	var ya := maxi(y0 - 16, 0)
 	var yb := mini(y1 + 2, h - 1)
-	var kind := sim._kind
-	var vf := sim.vflow
-	var has_drains := not sim.drains.is_empty()
-	for y in range(yb, ya - 1, -1):
-		var row := y * w
-		if water.slice(row + x0, row + x1 + 1).count(0.0) == span:
-			continue
-		var any_fall := false
-		for x in range(x0, x1 + 1):
-			var i := row + x
-			var m: float = water[i]
-			if m < VIS or tiles[i] != Tiles.AIR:
-				continue
-			colwet[x] = 1
-			var k := kind[i]
-			if k == FluidSim.K_GUTTER_L or k == FluidSim.K_GUTTER_R:
-				cls[i] = 3
-				continue
-			var b := i + w
-			var c := 2
-			if y >= h - 1 or tiles[b] != Tiles.AIR:
-				c = 1
-			elif (kind[b] == FluidSim.K_GUTTER_L or kind[b] == FluidSim.K_GUTTER_R) and vf[i] <= 0.12:
-				c = 1   # standing on a slope plank (a floor across the shaft), not falling
-			elif vf[i] > 0.12 and not _over_drain(i):
-				c = 2   # it is pouring down out of this cell: a stream, however heavy
-			elif y == yb:
-				c = 1 if water[b] >= 0.9 else 2
-			elif cls[b] == 1 and (water[b] >= 0.9 or (water[b] >= 0.4 and vf[i] <= 0.12)):
-				# resting on pool water (a part-drained top row still counts): this is the
-				# pool's surface layer settling, not a spout of water standing on it
-				c = 1
-			if c == 2 and has_drains and water[b] >= 0.2 and cls[b] == 1 and _over_drain(i):
-				c = 1   # a pool being sucked down into a grate: still pool water, never a spout
-			cls[i] = c
-			if c == 2:
-				any_fall = true
-		if any_fall:
-			# water over a hole in a pool's floor (a shaft mouth, a drain) is still pool
-			# water: a short run of falling cells with pool on both sides is drawn as
-			# lake, and the stream starts below it.
-			# Otherwise the lake would show a dark box with thin ribbons in it.
-			var x := maxi(x0, 1)
-			var xe := mini(x1, w - 2)
-			while x <= xe:
-				var i := row + x
-				if cls[i] != 2:
-					x += 1
-					continue
-				var xa := x
-				while x <= xe and cls[row + x] == 2:
-					x += 1
-				var lf := row + xa - 1
-				var rt := row + x
-				var lp := cls[lf] == 1 and water[lf] >= 0.6
-				var rp := cls[rt] == 1 and water[rt] >= 0.6
-				if x - xa <= 4 and lp and rp:
-					for k in range(xa, x):
-						cls[row + k] = 1
-	_cls = cls
+	_classify(x0, x1, ya, yb, colwet)
+	var cls := _cls
 
 	# --- water, column by column (streams are queued and drawn over the pools)
 	var streams: Array[Vector4] = []
@@ -299,6 +255,21 @@ func _draw() -> void:
 		for y in range(y0, y1 + 1):
 			if cls[y * w + x] == 3:
 				_draw_slope_water(x, y, water[y * w + x])
+	# a thin stream the cell sim leaves empty for a frame (packets) keeps drawing for a
+	# moment instead of blinking out
+	var seen := {}
+	for st in streams:
+		seen[int(st.x)] = true
+		_last_st[int(st.x)] = st
+	for x in range(x0, x1 + 1):
+		if seen.has(x) or _last_st[x] == null:
+			continue
+		if _t - _sw_t[x] > 0.12:
+			_last_st[x] = null
+			continue
+		var ls: Vector4 = _last_st[x]
+		if world.tiles[int(ls.y) * w + x] == Tiles.AIR and cls[int(ls.y) * w + x] != 1:
+			streams.append(Vector4(ls.x, ls.y, ls.z, -ls.w * 0.8))  # negative: a replay
 	for st in streams:
 		_draw_stream(int(st.x), int(st.y), int(st.z), st.w)
 
@@ -311,6 +282,301 @@ func _draw() -> void:
 	if not _idx.is_empty():
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _idx, _pts, _cols)
 	draw_usec = Time.get_ticks_usec() - t_start
+
+
+var _raw := PackedByteArray()   ## this frame's raw (unfiltered) class per cell
+
+## Three passes over the visible rows:
+##  1. raw class from this frame's physics, bottom-up, so a cell is pooled only if it rests
+##     on a floor or on pooled water (a heavy stream never reads as floating slabs);
+##     A cell over a body whose vertical neighbourhood is mostly water is part of that
+##     body, however fast it moves: a shaft running full between a lake and a flooded
+##     tunnel moves its water in alternating packets (and even empty cells), never air;
+##  2. hysteresis: the drawn class follows the raw class through a leaky score, so packet
+##     noise in the cell sim can never make a cell flicker between pool and waterfall.
+func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> void:
+	var w := world.width
+	var h := world.height
+	var tiles := world.tiles
+	var water := world.water
+	var kind := sim._kind
+	var vf := sim.vflow
+	var has_drains := not sim.drains.is_empty()
+	var span := x1 - x0 + 1
+	if _raw.size() != w * h:
+		_raw.resize(w * h)
+	var raw := _raw
+	raw.fill(0)
+	var prev := _cprev
+	var dry_row := PackedByteArray()
+	dry_row.resize(h)
+	# 1. raw
+	for y in range(yb, ya - 1, -1):
+		var row := y * w
+		if water.slice(row + x0, row + x1 + 1).count(0.0) == span:
+			dry_row[y] = 1
+			continue
+		for x in range(x0, x1 + 1):
+			var i := row + x
+			if tiles[i] != Tiles.AIR:
+				continue
+			var m: float = water[i]
+			if m < VIS:
+				# a full pipe draining moves its water in packets: a cell can be empty for a
+				# step with water above and below it. Inside a body it stays body water.
+				if y < h - 1 and y > 0 and raw[i + w] & 1 == 1 and raw[i + w] != 3 and water[i - w] > 0.2 and _column_mass(i) >= SUBMERGED:
+					raw[i] = 5
+				continue
+			var k := kind[i]
+			if k == FluidSim.K_GUTTER_L or k == FluidSim.K_GUTTER_R:
+				raw[i] = 3
+				continue
+			var b := i + w
+			var c := 2
+			if y >= h - 1 or tiles[b] != Tiles.AIR:
+				c = 1
+			else:
+				var rb := raw[b]
+				if rb == 5:
+					rb = 1   # body water below, however it got that class
+				if (kind[b] == FluidSim.K_GUTTER_L or kind[b] == FluidSim.K_GUTTER_R) and vf[i] <= 0.12:
+					c = 1   # standing on a slope plank (a floor across the shaft), not falling
+				elif rb == 1 and m >= 0.9 and vf[i] <= 0.12:
+					c = 1   # a full, still cell on body water: the common case, no more checks
+				elif rb == 1 and _column_mass(i) >= SUBMERGED:
+					# inside a body of water: however fast it moves down, it is a current in
+					# standing water. Judged on the cell and its vertical neighbours together:
+					# a pipe running full moves its water down in alternating packets.
+					# (5 = body water on the strength of this test alone: checked below)
+					c = 1 if m >= 0.9 and vf[i] <= 0.12 else 5
+				elif vf[i] > 0.12 and not _over_drain(i):
+					c = 2   # pouring down out of this cell through air: a stream
+				elif y == yb:
+					c = 1 if water[b] >= 0.9 else 2
+				elif rb == 1 and (water[b] >= 0.9 or (water[b] >= 0.4 and vf[i] <= 0.12)):
+					# resting on pool water (a part-drained top row still counts): the pool's
+					# surface layer settling, not a spout of water standing on it
+					c = 1
+				if c == 2 and has_drains and water[b] >= 0.2 and rb == 1 and _over_drain(i):
+					c = 1   # a pool being sucked down into a grate: still pool water
+			raw[i] = c
+		# side by side cells of one shaft share their fate: a thinner column beside body
+		# water, itself over body water, is that body too (both sweeps, so it spreads)
+		for pass_dir in [1, -1]:
+			var xs: int = x0 if pass_dir > 0 else x1
+			for _n in span:
+				var i := row + xs
+				xs += pass_dir
+				if raw[i] != 2 or y >= h - 1 or (raw[i + w] != 1 and raw[i + w] != 5):
+					continue
+				var nb: int = i - pass_dir
+				if nb >= row and nb < row + w and (raw[nb] == 1 or raw[nb] == 5) and _column_mass(i) >= SUBMERGED * 0.5:
+					raw[i] = 5
+	# a moving column counts as body water only if it hangs from body water (or a roof):
+	# a slug of water falling down a shaft with open air above it is a falling stream,
+	# not a column standing taller than the pool it is joining
+	# (two rounds: a run beside one that was just confirmed, e.g. the other half of a
+	# two-wide shaft, is confirmed by it)
+	for round in 2:
+		for x in range(x0, x1 + 1):
+			var y := ya
+			while y <= yb:
+				var i := y * w + x
+				if raw[i] != 5:
+					y += 1
+					continue
+				# hangs from a roof or body water above, or its top is part of a wider
+				# body (a lake draining down a shaft, a pool filling up)
+				var above_ok := y == 0 or tiles[i - w] != Tiles.AIR or raw[i - w] == 1 \
+						or (x > 0 and raw[i - 1] == 1) or (x < w - 1 and raw[i + 1] == 1) \
+						or _wet_width(raw, i) >= 3
+				if not above_ok and round == 0:
+					while y <= yb and raw[y * w + x] == 5:
+						y += 1
+					continue
+				while y <= yb and raw[y * w + x] == 5:
+					raw[y * w + x] = 1 if above_ok else 2
+					y += 1
+	# 2. hysteresis into the drawn class (bottom-up again: a pooled cell is never held
+	# up over open air, which would float a slab)
+	var cls := _cls
+	cls.fill(0)
+	var sc := _ccnt
+	var pooled := PackedInt32Array()
+	for y in range(yb, ya - 1, -1):
+		if dry_row[y] == 1:
+			continue
+		var row := y * w
+		var any_fall := false
+		for x in range(x0, x1 + 1):
+			var i := row + x
+			var c := raw[i]
+			if c == 0:
+				continue
+			colwet[x] = 1
+			if c == 3:
+				cls[i] = 3
+				continue
+			var pc := prev[i]
+			if pc == 1 or pc == 2:
+				var v := clampi(int(sc[i]) + (60 if c == 2 else -60), 0, 255)
+				sc[i] = v
+				if pc == 2:
+					c = 1 if v < 70 else 2
+				else:
+					c = 2 if v > 185 else 1
+				var b := i + w
+				if c == 1 and y < h - 1 and tiles[b] == Tiles.AIR and cls[b] != 1 and cls[b] != 3:
+					c = 2
+					sc[i] = 255
+			else:
+				sc[i] = 255 if c == 2 else 0
+			cls[i] = c
+			if c == 2:
+				any_fall = true
+		if any_fall:
+			# water over a hole in a pool's floor (a shaft mouth, a drain) is still pool
+			# water: a short run of falling cells with pool on both sides is drawn as lake,
+			# and the stream starts below it (else the lake shows a dark box with ribbons)
+			var x := maxi(x0, 1)
+			var xe := mini(x1, w - 2)
+			while x <= xe:
+				if cls[row + x] != 2:
+					x += 1
+					continue
+				var xa := x
+				while x <= xe and cls[row + x] == 2:
+					x += 1
+				var lf := row + xa - 1
+				var rt := row + x
+				if x - xa <= 4 and cls[lf] == 1 and water[lf] >= 0.6 and cls[rt] == 1 and water[rt] >= 0.6:
+					for k in range(xa, x):
+						cls[row + k] = 1
+		for x in range(x0, x1 + 1):
+			if cls[row + x] == 1:
+				pooled.append(row + x)
+	_cls = cls
+	_ccnt = sc
+	_cprev = cls.duplicate()
+	_label_bodies(pooled, x0, x1, ya, yb)
+
+## Width of the row of body / maybe-body cells (raw 1 or 5) through cell i.
+func _wet_width(raw: PackedByteArray, i: int) -> int:
+	var w := world.width
+	var row := (i / w) * w
+	var n := 1
+	var j := i - 1
+	while j >= row and (raw[j] == 1 or raw[j] == 5):
+		n += 1
+		j -= 1
+	j = i + 1
+	while j < row + w and (raw[j] == 1 or raw[j] == 5):
+		n += 1
+		j += 1
+	return n
+
+## Mean water mass of cell i and the open cells up to two above and below it (each capped
+## at 1.2): how much of this stretch of the column is water rather than air.
+func _column_mass(i: int) -> float:
+	var w := world.width
+	var water := world.water
+	var tiles := world.tiles
+	var n := water.size()
+	var s := minf(water[i], 1.2)
+	var c := 1.0
+	var j := i - w
+	if j >= 0 and tiles[j] == Tiles.AIR:
+		s += minf(water[j], 1.2)
+		c += 1.0
+		j -= w
+		if j >= 0 and tiles[j] == Tiles.AIR:
+			s += minf(water[j], 1.2)
+			c += 1.0
+	j = i + w
+	if j < n and tiles[j] == Tiles.AIR:
+		s += minf(water[j], 1.2)
+		c += 1.0
+		j += w
+		if j < n and tiles[j] == Tiles.AIR:
+			s += minf(water[j], 1.2)
+			c += 1.0
+	return s / c
+
+## Label connected bodies of pooled water (4-neighbour flood fill over this frame's pooled
+## cells) and find each body's surface: the highest free surface any of its cells has
+## (open air or falling water above it). A body sealed to the ceiling uses its top.
+func _label_bodies(pooled: PackedInt32Array, x0: int, x1: int, ya: int, yb: int) -> void:
+	var w := world.width
+	var ts := float(Tiles.TILE_SIZE)
+	var body := _body
+	body.fill(-1)
+	var bs := PackedFloat32Array()
+	var cls := _cls
+	var tiles := world.tiles
+	var water := world.water
+	var stack := PackedInt32Array()
+	for i0 in pooled:
+		if body[i0] >= 0:
+			continue
+		var id := bs.size()
+		var free := INF
+		var ceil := INF
+		body[i0] = id
+		stack.append(i0)
+		while not stack.is_empty():
+			var i := stack[stack.size() - 1]
+			stack.resize(stack.size() - 1)
+			var y := i / w
+			var x := i - y * w
+			var u := i - w
+			if y == 0 or tiles[u] != Tiles.AIR:
+				ceil = minf(ceil, y * ts)
+			elif cls[u] != 1:
+				free = minf(free, (y + 1 - minf(water[i], 1.0)) * ts)
+			if x > x0 and cls[i - 1] == 1 and body[i - 1] < 0:
+				body[i - 1] = id
+				stack.append(i - 1)
+			if x < x1 and cls[i + 1] == 1 and body[i + 1] < 0:
+				body[i + 1] = id
+				stack.append(i + 1)
+			if y > ya and cls[u] == 1 and body[u] < 0:
+				body[u] = id
+				stack.append(u)
+			if y < yb and cls[i + w] == 1 and body[i + w] < 0:
+				body[i + w] = id
+				stack.append(i + w)
+		bs.append(free if free < INF else ceil)
+	_bsurf = bs
+
+## Water colour at `d` px below its body's surface.
+static func _wcol(d: float) -> Color:
+	if d <= BAND_PX:
+		return SURF.lerp(MIDC, clampf(d / BAND_PX, 0.0, 1.0))
+	return MIDC.lerp(DEEP, clampf((d - BAND_PX) / (DEPTH_PX - BAND_PX), 0.0, 1.0))
+
+## One column of body water from a (possibly tilted) top edge down to `bottom`, coloured
+## by depth below `ref`; split at the colour ramp's knees so the gradient is exact.
+func _fill_column(xl: float, xr: float, yl: float, yr: float, bottom: float, ref: float, amul: float) -> void:
+	var pl := Vector2(xl, yl)
+	var pr := Vector2(xr, yr)
+	var cl := _wcol(yl - ref)
+	var cr := _wcol(yr - ref)
+	cl.a *= amul
+	cr.a *= amul
+	var ytop := maxf(yl, yr)
+	for brk in [ref + BAND_PX, ref + DEPTH_PX]:
+		var by: float = brk
+		if by > ytop + 0.5 and by < bottom - 0.5:
+			var cb := _wcol(by - ref)
+			cb.a *= amul
+			_quad(pl, pr, Vector2(xr, by), Vector2(xl, by), cl, cr, cb, cb)
+			pl = Vector2(xl, by)
+			pr = Vector2(xr, by)
+			cl = cb
+			cr = cb
+	var cbot := _wcol(bottom - ref)
+	cbot.a *= amul
+	_quad(pl, pr, Vector2(xr, bottom), Vector2(xl, bottom), cl, cr, cbot, cbot)
 
 ## Streams pour off the lip they came from: lean toward the side that holds water.
 func _stream_offset(x: int, y: int) -> float:
@@ -366,16 +632,20 @@ func _fan(c: Vector2, r: Vector2, col: Color, edge: Color, seg: int = 10) -> voi
 ## a continuous ribbon that starts at the lip it spills from, wobbles and thins as
 ## it falls, and ends in foam, mist and spreading wavelets where it lands.
 func _draw_stream(x: int, ytop: int, ybot: int, m: float) -> void:
+	var replay := m < 0.0
+	m = absf(m)
 	var ts := float(Tiles.TILE_SIZE)
 	var w := world.width
 	var air := Tiles.AIR
 	# stream width follows the flow, smoothed over frames (the sim moves water in packets)
 	# width tracks the mass actually falling: a shaft running full reads as full
 	var target := clampf(minf(m, 1.0) * ts * 1.1 + 1.2, 1.6, ts)
-	if _t - _sw_t[x] > 0.25:
+	if _t - _sw_t[x] > 0.5:
 		_sw[x] = target
-	_sw[x] = lerpf(_sw[x], target, 0.35)
-	_sw_t[x] = _t
+	# slow to change: packet-to-packet mass swings must not make the fall pulse in width
+	_sw[x] = lerpf(_sw[x], target, 0.1)
+	if not replay:
+		_sw_t[x] = _t
 	var w0 := _sw[x]
 	var top := ytop * ts
 	var land := (ybot + 1) * ts
@@ -554,26 +824,22 @@ func _draw_run(x: int, ytop: int, ybot: int, free_top: bool) -> void:
 	yr = clampf(yr, lo, hi)
 	var bottom := (ybot + 1) * ts
 	var depth := float(ybot - ytop) + mt
-	# tint by absolute depth below this pool's surface, so neighbouring columns of
-	# one lake match: bright at the top, darkening to DEEP over DEPTH_PX
-	var ctop := SURF
-	var full := ys + DEPTH_PX
-	if depth < 0.4:
-		ctop.a *= 0.75
-	if bottom <= full:
-		var cbot := SURF.lerp(DEEP, clampf((bottom - ys) / DEPTH_PX, 0.0, 1.0))
-		if depth < 0.4:
-			cbot.a *= 0.75
-		_quad(Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, bottom), Vector2(xl, bottom), ctop, ctop, cbot, cbot)
-	else:
-		_quad(Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, full), Vector2(xl, full), ctop, ctop, DEEP, DEEP)
-		_rect(Rect2(xl, full, ts, bottom - full), DEEP)
-	# shimmer: light bands drifting just under the surface
-	if depth > 1.2:
+	# colour by depth below the surface of the whole connected body, so this column
+	# matches every other column of the same water (a shaft and its tunnels alike).
+	# (A free surface lower in the same body, e.g. under trapped air, gets its highlight
+	# line but keeps the body's colour, so there is no seam where it meets the rest.)
+	var bid := _body[ytop * w + x]
+	var ref := ys
+	if bid >= 0:
+		ref = minf(_bsurf[bid], ys)
+	_fill_column(xl, xr, yl, yr, bottom, ref, 0.75 if depth < 0.4 else 1.0)
+	# shimmer: light bands drifting just under a free surface
+	if depth > 1.2 and free_top:
 		var sh := 0.06 + 0.06 * sin(_t * 1.7 + x * 0.9)
 		var sy := minf(yl, yr) + 3.0 + 2.0 * sin(_t * 1.1 + x * 0.5)
 		if sy + 3.0 < bottom:
 			_rect(Rect2(xl, sy, ts, 2.5), Color(0.75, 0.9, 1.0, sh))
+	_draw_currents(x, ytop, ybot)
 	# surface highlight line
 	if free_top or mt < 0.9:
 		# a film only a pixel deep gets no bright rim (it read as a pale line on the floor)
@@ -589,6 +855,33 @@ func _draw_run(x: int, ytop: int, ybot: int, free_top: bool) -> void:
 			var px := xl + fposmod(x * 5.3, ts)
 			var py := lerpf(yl, yr, (px - xl) / ts) - 0.5
 			_rect(Rect2(px - 1, py - 1, 2, 2), Color(1, 1, 1, (sp - 0.82) * 5.0))
+
+## Currents inside standing water: faint streaks drifting along the (smoothed) flow of
+## each cell, so water moving through a flooded shaft or tunnel reads as a current in
+## the same body, never as a waterfall.
+func _draw_currents(x: int, ytop: int, ybot: int) -> void:
+	var w := world.width
+	var ts := float(Tiles.TILE_SIZE)
+	var hf := sim._hflow
+	var vf := sim.vflow
+	for y in range(ytop, ybot + 1):
+		var i := y * w + x
+		var raw := Vector2((hf[i - 1] + hf[i]) * 0.5 if x > 0 else hf[i], vf[i])
+		var f := _flow[i].lerp(raw, 0.08)
+		_flow[i] = f
+		var sp := f.length()
+		if sp < 0.015:
+			continue
+		var a := clampf((sp - 0.015) * 2.2, 0.0, 0.2)
+		var dir := f / sp
+		var nrm := Vector2(-dir.y, dir.x)
+		for k in 2:
+			var ph := fposmod(_t * (0.9 + sp * 3.0) + k * 0.5 + x * 0.37 + y * 0.61, 1.0)
+			var c := Vector2((x + 0.5) * ts, (y + 0.5) * ts) + dir * (ph - 0.5) * ts + nrm * (k - 0.5) * ts * 0.45
+			var half := dir * 3.0
+			var th := nrm * 0.6
+			var col := Color(0.8, 0.93, 1.0, a * sin(ph * PI))
+			_quad(c - half - th, c + half - th, c + half + th, c - half + th, col, col, col, col)
 
 ## Surface height at the shared edge with column x+dir: averaged with the neighbour's
 ## surface so adjacent columns form one smooth line; tapered at puddle edges.

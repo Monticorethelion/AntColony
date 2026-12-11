@@ -601,7 +601,7 @@ func _crack_line(cc: Vector2, rr: Vector2, rot: float, k: float) -> void:
 func _draw_emerging(it: Dictionary, cc: Vector2, rr: Vector2, out: float) -> void:
 	var caste: String = it["caste"]
 	var d := Castes.info(caste)
-	var art: Dictionary = d["art"]
+	var art := AntArt.art_for(caste)
 	var span := AntArt.span_x(art)
 	var full: float = CasteMarker.SCALE * float(d.get("size", 1.0))
 	var e := out * out * (3.0 - 2.0 * out)

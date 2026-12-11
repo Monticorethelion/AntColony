@@ -63,6 +63,7 @@ func setup(wd: WorldData) -> void:
 	wd.tile_damaged.connect(_on_damaged)
 	wd.tile_dug.connect(_on_dug)
 	Game.event.connect(_on_event)
+	DigDeposits.install(wd)   # deeper strata pay more per ore tile
 
 func _exit_tree() -> void:
 	if instance == self:
@@ -81,9 +82,9 @@ func _on_damaged(c: Vector2i, frac: float) -> void:
 	var t := world.get_tile(c)
 	var face := _face_dir(c)
 	var p := WorldData.cell_to_pos(c) + face * 6.0
-	for i in 2 + _rng.randi_range(0, 2):
-		_spawn(DUST, p, (face * 18.0 + _rand_dir() * 12.0), _dust_col(t), 1.2, _rng.randf_range(0.35, 0.6))
-	for i in 2 + int(Tiles.hp(t) * 0.4):
+	# a bite is a small, crisp event: one puff and a few crumbs (the crack stage is the main read)
+	_spawn(DUST, p, (face * 18.0 + _rand_dir() * 12.0), _dust_col(t), 1.0, _rng.randf_range(0.3, 0.5))
+	for i in 1 + int(Tiles.hp(t) * 0.25):
 		_spawn(CRUMB, p, face * _rng.randf_range(30, 70) + _rand_dir() * 30.0 + Vector2(0, -25), _crumb_col(t, c), _rng.randf_range(0.8, 1.6), _rng.randf_range(0.6, 1.0))
 	sfx.play("thunk", lerpf(1.3, 0.8, clampf(Tiles.hp(t) / 6.0, 0.0, 1.0)) * lerpf(1.0, 1.2, 1.0 - frac), -6.0)
 	_trauma = maxf(_trauma, minf(Tiles.hp(t) / 40.0, 0.12))
@@ -118,12 +119,12 @@ func _on_dug(c: Vector2i, old: int) -> void:
 	_kick += Vector2(0, 1.6 + hp * 0.25)
 	if hp >= 4.0:
 		hitstop = maxf(hitstop, 0.05 + minf(hp, 12.0) * 0.004)
-	var n := clampi(8 + int(hp * 3.0), 8, 40)
+	var n := clampi(4 + int(hp * 1.5), 4, 20)
 	for i in n:
 		var v := _rand_dir() * _rng.randf_range(40, 70 + hp * 14.0) + Vector2(0, -40)
 		var sz := _rng.randf_range(1.0, 1.8 + hp * 0.18)
 		_spawn(CRUMB, center + _rand_dir() * 3.0, v, _crumb_col(old, c), sz, _rng.randf_range(0.9, 1.7))
-	for i in 5 + int(hp):
+	for i in 2 + int(hp * 0.3):
 		_spawn(DUST, center + _rand_dir() * 4.0, _rand_dir() * _rng.randf_range(10, 30), _dust_col(old), _rng.randf_range(2.0, 3.5), _rng.randf_range(0.5, 0.9))
 	_spawn(RING, center, Vector2.ZERO, Color(1, 0.9, 0.7, 0.5), 3.0 + hp * 0.6, 0.25)
 	sfx.play("crunch", lerpf(1.25, 0.7, clampf(hp / 12.0, 0.0, 1.0)), -3.0)
@@ -131,7 +132,8 @@ func _on_dug(c: Vector2i, old: int) -> void:
 		_trauma = minf(_trauma + 0.3 + hp * 0.03, 0.75)
 	if Tiles.DROP.has(old):
 		var res: String = Tiles.DROP[old][0]
-		var amt: int = Tiles.DROP[old][1]
+		var amt: int = DigDeposits.yield_of(world, old, c)
+		var rich := DigDeposits.bonus(world, old, c.y) > 0
 		if ORE_RES.has(res):
 			var col: Color = ORE_RES[res]
 			for i in 3 + amt * 2:
@@ -139,21 +141,23 @@ func _on_dug(c: Vector2i, old: int) -> void:
 			for i in 8:
 				_spawn(SPARK, center, _rand_dir() * _rng.randf_range(40, 110), col.lightened(0.4), 1.0, _rng.randf_range(0.25, 0.45))
 			if quiet <= 0.0:
-				_add_label(center + Vector2(0, -8), res, amt, col)
+				_add_label(center + Vector2(0, -8), res, amt, col, rich)
 			sfx.play("chime", 1.0 if res == "sugar" else (0.8 if res == "iron" else 1.15), -4.0)
 
 ## "Found it" callouts when ore breaks ("Sugar!"); nearby repeats re-pop one label instead of stacking.
 ## The amount is only counted once a hauler banks it at the nest (Economy deposit juice).
-func _add_label(pos: Vector2, res: String, amt: int, col: Color) -> void:
+## Deep (rich) ore says how much it is worth: "+3 Iron".
+func _add_label(pos: Vector2, res: String, amt: int, col: Color, rich := false) -> void:
 	for l in _labels:
 		if l.res == res and l.t < 0.9 and (l.pos as Vector2).distance_to(pos) < 60.0:
 			l.amt += amt
-			l.text = "%s!" % RES_NAME[res]
+			l.text = ("+%d %s" % [l.amt, RES_NAME[res]]) if rich else "%s!" % RES_NAME[res]
 			l.t = 0.0
 			l.pop = 1.0
 			l.pos = (l.pos as Vector2).lerp(pos, 0.3)
 			return
-	_labels.append({"pos": pos, "res": res, "amt": amt, "text": "%s!" % RES_NAME[res], "col": col, "t": 0.0, "life": 1.4, "pop": 1.0})
+	var text := ("+%d %s" % [amt, RES_NAME[res]]) if rich else "%s!" % RES_NAME[res]
+	_labels.append({"pos": pos, "res": res, "amt": amt, "text": text, "col": col, "t": 0.0, "life": 1.4, "pop": 1.0})
 
 ## Big world-space shout (e.g. "BREAKTHROUGH!"), same pop-and-rise as the ore callouts but larger.
 func callout(pos: Vector2, text: String, col: Color) -> void:

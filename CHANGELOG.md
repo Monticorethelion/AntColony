@@ -88,3 +88,11 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - **Cave ore pops:** `SliceOreHighlight` gives exposed ore a bright rim, a glow and twinkling nuggets.
 - **Pacing bot:** `-- --pacing-bot [--pacing-lazy]`, off by default, no cheats. Run 5: Mandibles I 1:27, breakthrough 1:46, Mandibles II 4:25, deep layer 4:39, first caste 5:31. The lazy run, keeping the opening job split and never digging over to a vein: Mandibles II 4:13, deep layer 4:34.
 - Dev aids for screenshots: `--cam-cell=x,y`, `--cam-zoom=z`, `--storm-at=s`.
+
+## Pass 4 — builders (extra round 1 of up to 3, requested by Monti)
+- **dig:** shared `DigDeposits` gives every stratum its own ore pockets, richer and worth more with depth (also used by the main game's world); ore halos visible through fog; in-world "NEEDS MANDIBLES N" gate tags; demo is now a ladder with a gate at every boundary; Strong Jaws as a second upgrade axis; subtler mark hatch and clearer cracks; camera follows the dig front, DIG FRONT button.
+- **ants:** ants held to surfaces (floating 38 → 0 per sample), two-way lanes, queues and walk-overs instead of heaps, reserved resting/feeding spots, continuous glowing trails, zoomed-out contrast rim, food rush; crowd metric tool (`--crowd-metric`).
+- **jobs:** Storm Night redesigned as a puzzle: no starting dirt, a second inlet so the obvious wall floods the brood, several distinct 3-star plans; banner hints at threats not answers; briefing and retry; badge grouping, fewer labels, one raider status line; builder logistics fixes used by the main game.
+- **economy:** input locked during the reveal (shop and Menu included); camera ends framing the new ground and next barrier; one count everywhere; deny feedback on the card; thinned lock badges.
+- **fluids:** water drawn per connected body with depth-from-surface colour, so a flooded shaft matches its tunnels, with hysteresis against flicker; drains have finite soak tanks and can't go on open ground; slopes snap to floors with a flow preview; ponds soak away faster.
+- **evolution:** Shield Head payoff staged at close zoom (plug, thud, snap, flip); caste traits now act in the main game (Shield Head bounces raiders, divers can't drown); Rustvein shows banded iron veins and pale clay lenses; sharper terrain at high zoom; tree layout fixes.
