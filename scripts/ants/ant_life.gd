@@ -71,15 +71,30 @@ func _arrive(a: ColonyAnt) -> void:
 				a.work_t = 0.35
 				a.dwell = randf_range(0.3, 1.0)
 		"feed":
+			if a.carrying == "egg":
+				# lay the egg down with the rest of the brood, then fuss over it a moment
+				props.add_brood(a.line_pos + a.up * -1.0 + Vector2.from_angle(a.body_rot) * 5.0 * a.size, 0)
 			a.carrying = ""
 			a.work_t = 0.8
 			a.dwell = randf_range(0.8, 2.0)
+		"fetch_egg":
+			a.look = props.queen_pos - a.line_pos
+			if props.take_queen_egg():
+				a.carrying = "egg"
+				a.work_t = 0.4
+				a.dwell = 0.45
+		"attend":
+			# court attendant: faces the queen, drums and grooms her for a while
+			a.look = props.queen_pos - a.line_pos
+			a.work_t = randf_range(1.2, 2.4)
+			a.dwell = a.work_t + randf_range(0.2, 0.8)
 		"pick_store":
 			a.carrying = "food"
 			a.work_t = 0.4
 			a.dwell = 0.5
 		_:
-			a.dwell = randf_range(0.15, 1.2)
+			# commuters linger where they arrive (rest, groom, chat) instead of streaming non-stop
+			a.dwell = randf_range(0.2, 1.0) if a.role == "forager" else randf_range(1.5, 4.5)
 	a.errand = ""
 
 func _next(a: ColonyAnt) -> void:
@@ -100,12 +115,14 @@ func _next(a: ColonyAnt) -> void:
 				_send(a, "feed", colony.pick("brood", true))
 			else:
 				var r := randf()
-				if r < 0.35:
+				if colony.props.queen_eggs.size() > 0 and r < 0.5:
+					_send(a, "fetch_egg", colony.pick("court", true))
+				elif r < 0.72:
+					_send(a, "attend", colony.pick("court", true))
+				elif r < 0.82:
 					_send(a, "pick_store", colony.pick("food_store", true))
-				elif r < 0.7:
-					_send(a, "walk", colony.pick("brood"))
 				else:
-					_send(a, "walk", colony.pick("queen"))
+					_send(a, "walk", colony.pick("brood"))
 		"digger":
 			if a.carrying != "":
 				_send(a, "midden", colony.midden_cell)
@@ -114,8 +131,13 @@ func _next(a: ColonyAnt) -> void:
 		"guard":
 			_send(a, "walk", colony.pick("entrance" if randf() < 0.6 else "surface"))
 		"queen":
-			_send(a, "walk", colony.pick("queen", true))
-			a.dwell = randf_range(3.0, 7.0)
+			# the colony's heart: she stays put and lays an egg every few seconds (gaster pumps)
+			a.look = Vector2.from_angle(a.body_rot)
+			a.work_t = 0.9
+			a.dwell = randf_range(3.0, 5.0)
+			var back := -Vector2.from_angle(a.body_rot)
+			colony.props.queen_pos = a.line_pos
+			colony.props.lay_egg(a.line_pos + back * 12.0 * a.size + Vector2(randf_range(-3, 3), 3.5), a.line_pos)
 		_:
 			var sites := ["surface", "food_store", "brood", "queen", "chamber", "chamber", "entrance"]
 			_send(a, "walk", colony.pick(sites[randi() % sites.size()]))

@@ -67,7 +67,7 @@ func _ready() -> void:
 	add_child(js)
 	js.setup(wd, colony)
 	js.sim = sim
-	js.visual_scale = 1.5
+	js.visual_scale = 1.8
 	js.spawn_ants(12)
 	for a in js.ants:
 		a.speed = 64.0                     # demo pacing
@@ -75,6 +75,11 @@ func _ready() -> void:
 	raider.name = "Raider"
 	add_child(raider)
 	raider.setup(js, JobsStormLevel.BURROW, JobsStormLevel.DEPOT)
+
+	var props := JobsProps.new()
+	props.name = "JobProps"
+	add_child(props)
+	props.setup(js)
 
 	var water := FluidWaterView.new()
 	add_child(water)
@@ -92,7 +97,12 @@ func _ready() -> void:
 	scen = JobsScenario.new()
 	scen.name = "Scenario"
 	add_child(scen)
-	if Game.autoplay:
+	# test hook: "--orders=none|haul|guards" runs the autoplay clock with a different (or no) plan
+	var plan := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--orders="):
+			plan = arg.trim_prefix("--orders=")
+	if Game.autoplay or plan != "":
 		scen.storm_at = 2.6
 		scen.storm_buildup = 1.6
 		scen.storm_len = 6.0
@@ -133,7 +143,9 @@ func _ready() -> void:
 	input.hud = hud
 	overlay.input = input
 
-	if Game.autoplay:
+	if plan != "":
+		_test_plan(plan)
+	elif Game.autoplay:
 		var fl := CanvasLayer.new()
 		fl.layer = 20
 		add_child(fl)
@@ -245,7 +257,7 @@ func _autoplay() -> void:
 	Capture.shot("jobs_orders")
 	# 4) Something is digging in the east: rally flag in that tunnel, two guards.
 	await _tap_ui("tool", JobsDef.TOOL_FLAG)
-	await _tap(_cell_screen(Vector2i(22, 21)))
+	await _tap(_cell_screen(Vector2i(21, 21)))
 	for i in 2:
 		await _tap_ui("plus", JobsDef.GUARD)
 	# 5) Look mode: inspect a digger.
@@ -270,3 +282,19 @@ func _autoplay() -> void:
 	Capture.shot("jobs_result")
 
 
+
+## Alternative plans for testing the outcome model (no scripted taps, orders given directly).
+func _test_plan(plan: String) -> void:
+	await _frames(10)
+	match plan:
+		"haul":       # no wall, no drain: just haulers, who carry the brood to dry ground
+			for i in 4:
+				js.assign_nearest(JobsDef.HAUL)
+			for i in 3:
+				js.assign_nearest(JobsDef.GUARD)
+		"guards":     # guards only, at the store
+			for i in 4:
+				js.assign_nearest(JobsDef.GUARD)
+	while scen.result.is_empty():
+		await _frames(10)
+	print("RESULT ", scen.result.title, " ", scen.result.rows, " ", scen.result.story, " t=", scen.t)

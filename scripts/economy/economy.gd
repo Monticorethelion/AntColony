@@ -11,8 +11,10 @@ extends Node2D
 ##   listens: Game.event "deposit" {ant,res,amount} (already credited, e.g. jobs piece) -> juice only,
 ##            "dig_rejected" {cell}; Game.upgrade_bought
 ##   emits:   Game.event "spawn_ants" {count} (Brood Chamber)
-##            Game.event "breakthrough" {tier, origin, count} when the post-upgrade wave fires (after
-##            the shop sheet has closed) - diggers / cameras can react to it.
+##            Game.event "breakthrough" {tier, origin, count, summary} at the CRACK of the staged
+##            breakthrough (EconRevealStage: push-in, crack, veil lifts, new ground framed + named) -
+##            diggers can react to it. Economy.is_staging() is true while the camera is borrowed.
+##   Economy.is_hidden(cell)            - true while a cell is still under the frontier veil
 
 static var instance: Economy
 
@@ -28,6 +30,14 @@ var toast: EconToast
 var shop_button: EconShopButton
 var fx: EconDepositFx
 var shop: EconShop
+var frontier: EconFrontier
+var treasure: EconTreasureGlow
+var stage: EconRevealStage
+var reveal_card: EconRevealCard
+var lock_tip: EconLockTip
+var _tap_down := Vector2.ZERO
+var _tap_t := -10.0
+var _tap_ok := false
 
 var _setup_done := false
 var _known_tier := 0
@@ -35,7 +45,8 @@ var _last_reject := Vector2i(-1, -1)
 var _toast_times := {}
 var _time := 0.0
 var _known_res := {} ## resources the colony has ever banked (first deposit of a new one gets a callout)
-var _pending_reveal := {} ## {tier, origin, count} waiting for the shop to close
+var _pending_reveal := {} ## {tier, origin, count, summary} waiting for the shop to close
+var _staged := {}
 
 ## A hauler hands in `amount` of `res`. Credited when the load lands on its heap (~0.3 s).
 static func deposit(ant: Node, res: String, amount: int) -> void:
@@ -47,6 +58,12 @@ static func deposit(ant: Node, res: String, amount: int) -> void:
 	else:
 		Game.add_res(res, amount)
 		Game.emit_event("deposit", {"ant": ant, "res": res, "amount": amount})
+
+static func is_staging() -> bool:
+	return instance != null and instance.stage != null and instance.stage.is_playing()
+
+static func is_hidden(c: Vector2i) -> bool:
+	return instance != null and instance.frontier != null and instance.frontier.is_hidden(c)
 
 static func drop_cell_for(res: String) -> Vector2i:
 	if instance != null and instance.storage != null:
@@ -70,6 +87,9 @@ func setup() -> void:
 	for k: String in Game.resources:
 		if Game.get_res(k) > 0:
 			_known_res[k] = true
+	frontier = EconFrontier.new()
+	add_child(frontier)
+	frontier.setup(Game.world)
 	storage = EconStorage.new()
 	add_child(storage)
 	storage.setup(Game.world, Game.nest_cell, carve_chambers)
@@ -79,6 +99,9 @@ func setup() -> void:
 	lock_fx = EconLockFx.new()
 	add_child(lock_fx)
 	lock_fx.setup(Game.world, lock_overlay)
+	treasure = EconTreasureGlow.new()
+	add_child(treasure)
+	treasure.setup(Game.world, frontier)
 
 	ui = CanvasLayer.new()
 	ui.layer = 10
@@ -93,12 +116,27 @@ func setup() -> void:
 	fx = EconDepositFx.new()
 	ui.add_child(fx)
 	fx.setup(storage, hud, goal)
+	hud.fx = fx
 	toast = EconToast.new()
 	ui.add_child(toast)
+	reveal_card = EconRevealCard.new()
+	ui.add_child(reveal_card)
+	lock_tip = EconLockTip.new()
+	ui.add_child(lock_tip)
+	lock_tip.open_shop.connect(func() -> void:
+		toast.dismiss_prefix("")
+		shop.open()
+		shop.cards["mandibles"].nudge())
 	shop = EconShop.new()
 	ui.add_child(shop)
+	stage = EconRevealStage.new()
+	stage.frontier = frontier
+	stage.card = reveal_card
+	add_child(stage)
+	stage.cracked.connect(_on_cracked)
 
 	shop_button.pressed.connect(func() -> void:
+		lock_tip.hide_tip()
 		toast.dismiss_prefix("Need ")
 		shop.open())
 	shop.purchased.connect(_on_purchased)
@@ -111,6 +149,48 @@ func _process(delta: float) -> void:
 	_time += delta
 	if not _setup_done and Game.world != null:
 		setup()
+
+# ---------------- tapping locked ground: tooltip + shortcut into the shop ----------------
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch and e.index == 0:
+		if e.pressed:
+			_tap_down = e.position
+			_tap_t = _time
+			_tap_ok = true
+		elif _tap_ok and e.position.distance_to(_tap_down) < 28.0 and _time - _tap_t < 0.5:
+			_tap_ok = false
+			_world_tap(e.position)
+	elif e is InputEventScreenDrag and e.index == 0 and e.position.distance_to(_tap_down) >= 28.0:
+		_tap_ok = false
+
+func _world_tap(p: Vector2) -> void:
+	if lock_tip == null or shop.is_open() or is_staging():
+		return
+	if lock_tip.get_global_rect().has_point(p) and (lock_tip.is_shown() or lock_tip.just_closed()):
+		return
+	if p.y < 190.0 or shop_button.get_global_rect().has_point(p):
+		return
+	var wp := get_canvas_transform().affine_inverse() * p
+	var c := WorldData.pos_to_cell(wp)
+	# a fingertip covers a couple of tiles: take the nearest locked tile around the tap
+	var best := Vector2i(-1, -1)
+	var bd := INF
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			var n := c + Vector2i(dx, dy)
+			if EconLockOverlay.is_locked(Game.world, n, Game.dig_tier) and not frontier.is_hidden(n):
+				var d := WorldData.cell_to_pos(n).distance_squared_to(wp)
+				if d < bd:
+					bd = d
+					best = n
+	if best.x >= 0:
+		var t := Game.world.get_tile(best)
+		lock_tip.show_at(WorldData.cell_to_pos(best), EconLockTip.tile_name(t), Tiles.tier(t))
+	elif frontier.is_hidden(c):
+		lock_tip.show_at(wp, "", Game.dig_tier + 1)
+	else:
+		lock_tip.hide_tip()
 
 func _deposit_fx(ant: Node, res: String, amount: int, credit: bool) -> void:
 	fx.on_deposit(ant, res, amount, credit)
@@ -153,19 +233,28 @@ func _on_purchased(id: String) -> void:
 
 func _on_denied(_id: String, missing: Dictionary) -> void:
 	toast.dismiss_prefix("Need ")
+	# name every missing resource: "Need 10 more dirt & 6 clay"
+	var parts: Array[String] = []
+	var first := ""
 	for k: String in missing:
-		toast.show_toast("Need %d more %s" % [missing[k], str(EconIcons.LABEL.get(k, k)).to_lower()], k, Color("ff8a70"), 1.4, true)
-		break
+		if first == "":
+			first = k
+		parts.append("%d %s" % [missing[k], str(EconIcons.LABEL.get(k, k)).to_lower()])
+	if parts.is_empty():
+		return
+	var txt := parts[0] if parts.size() == 1 else ", ".join(parts.slice(0, parts.size() - 1)) + " & " + parts[-1]
+	toast.show_toast("Need %s more" % txt if parts.size() == 1 else "Need %s" % txt, first, Color("ff8a70"), 1.8, true)
 
-## Any tier increase (shop or elsewhere) arms the breakthrough; it fires once the shop is closed.
+## Any tier increase (shop or elsewhere) arms the breakthrough; it is staged once the shop is closed.
 func _on_upgrade_bought(_id: String) -> void:
 	if Game.dig_tier <= _known_tier:
 		return
 	var old := _known_tier
 	_known_tier = Game.dig_tier
 	var origin := _reveal_origin()
-	var n := lock_fx.reveal(old, Game.dig_tier, origin)
-	_pending_reveal = {"tier": Game.dig_tier, "origin": origin, "count": n}
+	var n := lock_fx.reveal(old, Game.dig_tier, origin, frontier.is_sealed)
+	var summary := frontier.prepare(Game.dig_tier)
+	_pending_reveal = {"tier": Game.dig_tier, "origin": origin, "count": n, "summary": summary}
 	if not shop.is_open():
 		_fire_reveal()
 
@@ -174,11 +263,18 @@ func _on_shop_closed() -> void:
 		_fire_reveal()
 
 func _fire_reveal() -> void:
-	var pr := _pending_reveal
+	_staged = _pending_reveal
 	_pending_reveal = {}
-	lock_fx.start(pr.origin)
-	var nm := EconUpgrades.tier_name(pr.tier)
-	toast.show_toast("%s: %s" % [nm, EconUpgrades.desc("mandibles", pr.tier)], "check", EconLockOverlay.tier_color(pr.tier), 2.6, true)
+	toast.dismiss_prefix("")
+	stage.play(_staged.origin, _staged.summary, _staged.tier)
+
+## The staged camera arrived at the break: shatter the layer and tell everyone.
+func _on_cracked(origin: Vector2) -> void:
+	var pr := _staged
+	lock_fx.start(origin)
+	if int(pr.summary.get("cells", 0)) == 0:
+		var nm := EconUpgrades.tier_name(pr.tier)
+		toast.show_toast("%s: %s" % [nm, EconUpgrades.desc("mandibles", pr.tier)], "check", EconLockOverlay.tier_color(pr.tier), 2.6, true)
 	Game.emit_event("breakthrough", pr)
 
 ## Wave starts where the colony was last blocked (if on screen), else the view centre.

@@ -17,11 +17,16 @@ var _deny_t0 := -10.0
 var _down := false
 var _sparks: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
+var _nudge_t := -10.0
 var locked := false ## shop is closing: ignore taps (no double-buy / deny toasts during the reveal)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_rng.seed = hash(id) + 5
+
+## Draw the eye to this card for a moment (opened from a lock tooltip).
+func nudge() -> void:
+	_nudge_t = _time
 
 func buy_rect() -> Rect2:
 	return Rect2(size.x - 166, 66, 150, 80)
@@ -91,6 +96,10 @@ func _draw() -> void:
 	if can:
 		border = Color("f2c544").lerp(Color("fff0b0"), 0.5 + 0.5 * sin(_time * 5.0))
 	EconDraw.panel(self, r, Color("3a2b1e") if can else Color("2a1f17"), 18, border, 3 if can else 2, 8)
+	var nt := _time - _nudge_t
+	if nt < 1.6:
+		var na := (0.5 + 0.5 * sin(nt * 14.0)) * (1.0 - nt / 1.6)
+		EconDraw.panel(self, r.grow(4.0), Color(0, 0, 0, 0), 20, Color(1, 0.9, 0.5, na), 4)
 	EconDraw.panel(self, Rect2(14, 14, 132, 132), Color("1a120c"), 14, Color(1, 1, 1, 0.05), 1)
 	var ia := 0.55 if maxed else 1.0
 	EconUpgradeIcons.draw(self, id, Vector2(80, 82), 104.0, maxi(nxt, 1), ia)
@@ -128,13 +137,16 @@ func _draw() -> void:
 		EconDraw.panel(self, r, Color(1, 0.97, 0.85, 0.85 * (1.0 - bt / 0.5)), 18)
 	if bt < 1.3:
 		var st := {"mandibles": "BOUGHT!", "jaws": "STRONGER!", "loads": "BIGGER LOADS!", "brood": "HATCHING!"}.get(id, "BOUGHT!") as String
+		# stamped over the icon box, so the title and description stay readable
 		var k := clampf(bt / 0.16, 0.0, 1.0)
-		var sc := lerpf(2.4, 1.0, k * k)
+		var sc := lerpf(2.2, 1.0, k * k)
 		var a := clampf((1.3 - bt) / 0.35, 0.0, 1.0) * k
-		draw_set_transform(Vector2(w * 0.56, H * 0.5), -0.12, Vector2(sc, sc))
-		var tw := EconDraw.text_width(st, 44)
-		EconDraw.panel(self, Rect2(-tw * 0.5 - 18, -34, tw + 36, 68), Color(0.12, 0.3, 0.1, 0.9 * a), 12, Color(0.6, 1, 0.5, a), 4)
-		EconDraw.text_c(self, Vector2.ZERO, st, 44, Color(0.85, 1, 0.75, a), 5, Color(0, 0, 0, 0.8 * a))
+		var fs := 26 if st.length() <= 9 else 19
+		var tw := EconDraw.text_width(st, fs)
+		var sw := minf(tw + 20, 150.0)
+		draw_set_transform(Vector2(80, 82), -0.2, Vector2(sc, sc))
+		EconDraw.panel(self, Rect2(-sw * 0.5, -22, sw, 44), Color(0.12, 0.3, 0.1, 0.92 * a), 10, Color(0.6, 1, 0.5, a), 3)
+		EconDraw.text_c(self, Vector2.ZERO, st, fs, Color(0.85, 1, 0.75, a), 4, Color(0, 0, 0, 0.8 * a))
 		draw_set_transform(Vector2.ZERO)
 	for s in _sparks:
 		var kk: float = 1.0 - (_time - s.t0) / s.life

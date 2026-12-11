@@ -49,6 +49,9 @@ var time := 0.0
 var lost := 0
 var visual_scale := 1.0      ## ColonyAnt size multiplier (zoomed-out one-screen levels)
 var selected: Object = null   ## Ant or JobsRaider shown in the inspect card
+var brood: Array = []         ## brood items (set by a scenario): {pos, cell, lost, carrier, claim, moved}
+var brood_saved := 0          ## brood carried to dry ground by haulers
+var posts := {}               ## Ant -> cell it parks on while waiting (keeps idle ants spread out)
 var _names := {}
 
 func setup(wd: WorldData, layer: Node2D) -> void:
@@ -167,6 +170,7 @@ func lose_ant(a: Ant, cause: String) -> void:
 	brains[a].reset()
 	ants.erase(a)
 	brains.erase(a)
+	posts.erase(a)
 	lost += 1
 	if selected == a:
 		select(null)
@@ -583,6 +587,93 @@ func nearest_walkable(c: Vector2i, r: int) -> Vector2i:
 				if d < bd:
 					bd = d
 					best = p
+	return best
+
+## A parking spot for a waiting ant near `center`: walkable, dry, reachable, and at least one cell
+## clear of every other ant's spot, so a waiting crowd fans out over floor, walls and roof instead
+## of stacking on one floor row. `floor_only` keeps it on ground (haulers by the store, guards).
+func post_near(a: Ant, center: Vector2i, r: int, floor_only: bool) -> Vector2i:
+	var taken := {}
+	for o in posts:
+		if o != a and is_instance_valid(o):
+			taken[posts[o]] = true
+	var best := NO_CELL
+	var bs := INF
+	for i in 24:
+		var p := center + Vector2i(Game.rng.randi_range(-r, r), Game.rng.randi_range(-r, r))
+		if not nav.is_walkable(p) or is_dangerous(p):
+			continue
+		if floor_only and not world.is_solid(p + Vector2i.DOWN):
+			continue
+		var crowd := 0
+		for d in N8:
+			if taken.has(p + d):
+				crowd += 1
+		if taken.has(p):
+			crowd += 4
+		var sc := crowd * 10.0 + Vector2(p - center).length() * 0.3 + Game.rng.randf()
+		if sc < bs and (p == a.cell or not nav.find_path(a.cell, p).is_empty()):
+			bs = sc
+			best = p
+			if crowd == 0:
+				break
+	if best != NO_CELL:
+		posts[a] = best
+	return best
+
+func clear_post(a: Ant) -> void:
+	posts.erase(a)
+
+# ---------------------------------------------------------------- brood rescue
+
+## Brood that is getting wet and nobody is fetching yet (nearest to `from`), or {}.
+func brood_in_danger(from: Vector2i) -> Dictionary:
+	var best := {}
+	var bd := INF
+	for b in brood:
+		if b.lost or b.carrier != null or b.claim != null:
+			continue
+		# water on the floor anywhere near it means it is coming: move it before it is soaked
+		var wet := 0.0
+		for dx in range(-3, 4):
+			wet = maxf(wet, water_at(b.cell + Vector2i(dx, 0)))
+		if wet < 0.05:
+			continue
+		var d := Vector2(b.cell - from).length()
+		if d < bd:
+			bd = d
+			best = b
+	return best
+
+## Highest dry spot within reach where brood can be laid (ground preferred, a dry wall will do),
+## away from any raider. Returns NO_CELL if there is nowhere dry.
+func brood_shelter(from: Vector2i) -> Vector2i:
+	var seen := {from: true}
+	var q: Array[Vector2i] = [from]
+	var best := NO_CELL
+	var bs := INF
+	var i := 0
+	var rd := raider_near(from, 40.0)
+	while i < q.size() and i < 900:
+		var c := q[i]
+		i += 1
+		var dry := water_at(c) < 0.02 and water_at(c + Vector2i.DOWN) < 0.05 and water_at(c + Vector2i.LEFT) < 0.05 \
+			and water_at(c + Vector2i.RIGHT) < 0.05
+		# a few rows above the water is enough: nearest such spot wins, so trips stay short
+		if dry and c.y >= world.surface_y and c.y <= from.y - 3 and (rd == null or Vector2(c - rd.cell).length() > 6.0):
+			var taken := false
+			for b in brood:
+				if not b.lost and b.carrier == null and b.cell == c and b.moved:
+					taken = true
+			var s := float(i) * 0.1 + float(c.y) * 0.5 + (6.0 if taken else 0.0)
+			if s < bs:
+				bs = s
+				best = c
+		for d in N8:
+			var n := c + d
+			if not seen.has(n) and nav.is_walkable(n):
+				seen[n] = true
+				q.append(n)
 	return best
 
 func random_walkable_near(c: Vector2i, r: int, from: Vector2i) -> Vector2i:

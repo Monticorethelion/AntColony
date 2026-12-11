@@ -58,6 +58,8 @@ func _zoom() -> float:
 func _draw() -> void:
 	if js == null:
 		return
+	if hud != null and hud.result_showing():
+		return     # nothing in the world layer may sit on top of (or peek around) the result card
 	var vr := get_viewport_rect()
 	var bottom_safe := vr.size.y - JobsBar.PANEL_H - 64.0 - (hud.inspect_height() if hud else 0.0)
 	var zoom := _zoom()
@@ -70,19 +72,19 @@ func _draw() -> void:
 		var pulse := 0.5 + 0.5 * sin(_t * 5.0)
 		draw_arc(sp, r + 2.0 * pulse, 0, TAU, 40, Color(1, 1, 1, 0.9), 2.5)
 		draw_arc(sp, r + 6.0 + 2.0 * pulse, 0, TAU, 40, Color(1, 1, 1, 0.25), 2.0)
-	# --- pips + grouped status bubbles
+	# --- job badges + air meters + grouped status bubbles
 	var groups: Array = []
-	for a in js.ants:
+	var badges: Array[Vector2] = []
+	var order := js.ants.duplicate()
+	order.sort_custom(func(x, y): return x.position.x < y.position.x)
+	for a in order:
 		var sp := _to_screen(a.position)
 		if not vr.grow(40).has_point(sp):
 			continue
 		var b: JobsBrain = js.brains[a]
-		var pp := sp + Vector2(0, -7.0 * zoom - 4)
-		draw_circle(pp, 5.0, Color(0, 0, 0, 0.75))
-		draw_circle(pp, 3.6, JobsDef.COLOR[a.job])
-		if b.helping != "":
-			draw_circle(pp + Vector2(7, -2), 3.8, Color(0, 0, 0, 0.75))
-			draw_circle(pp + Vector2(7, -2), 2.6, JobsDef.COLOR[b.helping])
+		var pp := _badge_spot(sp + Vector2(0, -8.0 * zoom - 8), badges)
+		badges.append(pp)
+		_draw_badge(pp, a.job if b.helping == "" else b.helping, a.job, b)
 		if b.warn and b.status != "":
 			var merged := false
 			for g in groups:
@@ -124,6 +126,43 @@ func _draw() -> void:
 		var k2: float = bu.t / 0.5
 		draw_arc(_to_screen(a.position), 8.0 + k2 * 34.0, 0, TAU, 32, Color(bu.col, 1.0 - k2), 3.0 * (1.0 - k2) + 1.0)
 	_layout_and_draw(items, maxf(TOP_SAFE, hud.top_used + 8.0) if hud else TOP_SAFE, bottom_safe)
+
+const BADGE_R := 11.0
+
+## Nudge a badge sideways (then up) until it clears the badges already placed.
+func _badge_spot(p: Vector2, placed: Array[Vector2]) -> Vector2:
+	for k in [0.0, 1.0, -1.0, 2.0, -2.0]:
+		for up in [0.0, -1.0]:
+			var q: Vector2 = p + Vector2(k * (BADGE_R + 1.5), up * (BADGE_R * 2.0 + 2.0))
+			var ok := true
+			for o in placed:
+				if o.distance_to(q) < BADGE_R * 2.0 - 1.0:
+					ok = false
+					break
+			if ok:
+				return q
+	return p
+
+## Job badge: a disc in the job colour with the job's icon, readable at a glance. A helper doing
+## another job's work wears that job's icon on a ring of its own colour. An ant under water gets an
+## air meter ring around its badge that empties as it runs out of breath (it drowns when empty).
+func _draw_badge(p: Vector2, icon: String, job: String, b: JobsBrain) -> void:
+	var col: Color = JobsDef.COLOR[icon]
+	var ring: Color = JobsDef.COLOR[job]
+	draw_circle(p, BADGE_R + 2.0, Color(0.05, 0.04, 0.03, 0.9))
+	draw_circle(p, BADGE_R, ring)
+	if icon != job:
+		draw_circle(p, BADGE_R - 2.5, col)
+	JobsDef.draw_icon(self, icon, p, BADGE_R * 1.35, Color(0.08, 0.06, 0.05, 0.95))
+	var air := 1.0 - b.submerged / JobsSystem.DROWN_TIME
+	if b.submerged > 0.05:
+		var ac := Color("8fd0ff") if air > 0.4 else Color("ff6b5b")
+		var pulse := 1.0 if air > 0.4 else 0.6 + 0.4 * sin(_t * 14.0)
+		draw_arc(p, BADGE_R + 5.0, 0, TAU, 32, Color(0, 0, 0, 0.7), 5.0)
+		draw_arc(p, BADGE_R + 5.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(air, 0.0, 1.0), 32, Color(ac, pulse), 3.5)
+		# bubbles rising off it
+		var k := fmod(_t * 1.6 + float(js.ant_number(b.ant)) * 0.3, 1.0)
+		draw_arc(p + Vector2(BADGE_R + 8.0, -6.0 - k * 14.0), 2.5, 0, TAU, 10, Color(0.85, 0.95, 1.0, 1.0 - k), 1.5)
 
 ## Greedy declutter: highest priority first; each label slides up past anything it overlaps, and if
 ## that pushes it above the safe area it tries sliding down instead.

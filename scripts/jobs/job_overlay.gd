@@ -204,10 +204,16 @@ func _draw_ants(vis: Rect2) -> void:
 			continue
 		var col: Color = JobsDef.COLOR[a.job]
 		var b: JobsBrain = js.brains[a]
-		# a soft job-coloured glow under the ant (the body itself wears a wash of the job colour)
-		if a.job != JobsDef.IDLE:
-			draw_circle(a.position, 6.5, Color(col, 0.10))
-			draw_circle(a.position, 4.0, Color(col, 0.12))
+		# a job-coloured backlight hugging the body: drawn under the ant, it shows as a bright rim
+		# around the dark body, so every ant stands off the dark soil in its job's colour
+		var ca := a as ColonyAnt
+		var s := ca.size if ca != null else 1.2
+		var rot := ca.draw_rot() if ca != null else a.heading.angle()
+		var rim := col if a.job != JobsDef.IDLE else Color("d8d0c4")
+		draw_set_transform(a.position, rot, Vector2(1.0, 0.5))
+		draw_circle(Vector2(-0.6 * s, 0), 8.0 * s, Color(rim, 0.18))
+		draw_circle(Vector2(-0.6 * s, 0), 6.0 * s, Color(rim.lightened(0.15), 0.85 if a.job != JobsDef.IDLE else 0.45))
+		draw_set_transform(Vector2.ZERO)
 		if b.target != JobsSystem.NO_CELL:
 			tethers.append(a.position)
 			tethers.append(WorldData.cell_to_pos(b.target))
@@ -234,6 +240,8 @@ func _draw_burrow() -> void:
 
 func _draw_brood() -> void:
 	for b in scen.brood:
+		if b.carrier != null:
+			continue    # drawn in the hauler's jaws by JobsProps
 		var p: Vector2 = b.pos
 		var wet := clampf(js.water_at(b.cell) * 2.0, 0.0, 1.0)
 		if b.lost:

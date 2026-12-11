@@ -2,18 +2,23 @@ class_name EvoDemoBrain
 extends Node
 ## Tiny brain for the evolution demo's ants (the jobs piece owns real job AI):
 ## wanderers stroll between points of interest, gardeners tend fungus beds, a nurse walks the brood,
-## soldiers patrol the nest entrance.
+## soldiers patrol the nest entrance, a posted soldier holds one cell facing outward (a living door).
 
 var garden: FungusGarden
 var brood: BroodChamber
 var wander_points: Array[Vector2i] = []
 var guard_points: Array[Vector2i] = []
+var post_cell := Vector2i(-1, -1)
+var post_facing := Vector2.RIGHT
 var _st := {}   ## Ant -> {"role", "wait", "bed", "work"}
 
 func add(ant: Ant, role: String) -> void:
 	_st[ant] = {"role": role, "wait": randf_range(0.0, 0.8), "bed": Vector2i(-1, -1), "work": 0.0, "i": 0}
 	ant.arrived.connect(func(): _arrived(ant))
 	ant.path_failed.connect(func(): _st[ant]["wait"] = 0.5)
+
+func role_of(ant: Ant) -> String:
+	return _st[ant]["role"] if _st.has(ant) else ""
 
 func set_role(ant: Ant, role: String) -> void:
 	if _st.has(ant):
@@ -26,6 +31,8 @@ func _arrived(ant: Ant) -> void:
 			s["work"] = 1.8
 		"guard":
 			s["wait"] = randf_range(0.6, 1.4)
+		"post":
+			s["wait"] = 0.4
 		_:
 			s["wait"] = randf_range(0.3, 1.2)
 
@@ -43,6 +50,12 @@ func _process(dt: float) -> void:
 			if s["work"] <= 0.0:
 				s["wait"] = 0.1
 			continue
+		if s["role"] == "idle":
+			continue
+		if s["role"] == "post" and ant.cell == post_cell:
+			# hold the line: face out of the nest, jaws working
+			ant.heading = post_facing.rotated(sin(Time.get_ticks_msec() * 0.003) * 0.05)
+			continue
 		s["wait"] -= dt
 		if s["wait"] > 0.0:
 			continue
@@ -58,9 +71,20 @@ func _process(dt: float) -> void:
 					s["bed"] = bed
 					ant.go_to(FungusGarden.stand_cell(bed), Game.nav)
 			"nurse":
-				if brood.slots.size() > 0:
-					s["i"] = (s["i"] + 1 + randi() % 3) % brood.slots.size()
-					ant.go_to(WorldData.pos_to_cell(brood.slots[s["i"]] + Vector2(0, -6)), Game.nav)
+				# tend the niches, but keep clear of brood that is hatching or being raised by the player
+				var ok: Array[int] = []
+				for i in brood.slots.size():
+					var busy := false
+					for it in brood.items:
+						if it["slot"] == i and (it["player"] or it["t"] >= BroodChamber.HATCH_AT):
+							busy = true
+					if not busy:
+						ok.append(i)
+				if not ok.is_empty():
+					var i: int = ok[randi() % ok.size()]
+					ant.go_to(WorldData.pos_to_cell(brood.slots[i] + Vector2(-16, -6)), Game.nav)
+			"post":
+				ant.go_to(post_cell, Game.nav)
 			"guard":
 				if guard_points.size() > 0:
 					s["i"] = (s["i"] + 1) % guard_points.size()

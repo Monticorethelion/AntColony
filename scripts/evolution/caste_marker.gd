@@ -8,6 +8,7 @@ extends Node2D
 const SCALE := 4.9         ## px per ant unit -> a worker is ~13 px long (one tile is 12)
 
 var show_badge := true
+var callow := 0.0          ## 1 = freshly hatched (pale cream), fades to 0 as the cuticle darkens
 var _ant: Ant
 var _t := 0.0
 var _gait := 0.0
@@ -46,13 +47,18 @@ func _draw() -> void:
 	var ground := Vector2(cx, 5.5)
 	# rim so a dark ant reads on a dark tunnel; castes get a rim in their own accent colour
 	var rim := Color(1, 0.86, 0.66, 0.32) if id == "worker" else Color(d["accent"], 0.6)
-	AntArt.draw_profile(self, ground + Vector2(0, 0.6), sc * 1.14, art, d["color"], d["accent"], id, _t, 0.0, rim, _gait if walking else -1.0, flip)
+	# a callow darkens head-first: the colour is lerped, with the accent lagging a little behind
+	var k := callow * callow * (3.0 - 2.0 * callow)
+	var body: Color = (d["color"] as Color).lerp(BroodChamber.PALE, k)
+	var acc: Color = (d["accent"] as Color).lerp(BroodChamber.PALE, minf(1.0, k * 1.3))
+	rim = rim.lerp(Color(1, 0.9, 0.7, 0.3), k)
+	AntArt.draw_profile(self, ground + Vector2(0, 0.6), sc * 1.14, art, body, acc, id, _t, 0.0, rim, _gait if walking else -1.0, flip)
 	draw_set_transform(Vector2.ZERO, ang)
-	AntArt.draw_profile(self, ground, sc, art, d["color"], d["accent"], id, _t, 1.0, Color.BLACK, _gait if walking else -1.0, flip)
+	AntArt.draw_profile(self, ground, sc, art, body, acc, id, _t, 1.0, Color.BLACK, _gait if walking else -1.0, flip)
 	draw_set_transform(Vector2.ZERO)
 	if _ant.carrying != "":
 		ResIcons.draw(self, _ant.carrying, Vector2(6.0 * (-1.0 if flip else 1.0), -3), 5)
-	if show_badge and id != "worker":
+	if show_badge and id != "worker" and callow < 0.2:
 		var z := maxf(0.5, get_viewport().get_canvas_transform().get_scale().x)
 		var r := maxf(3.0, 11.0 / z)
 		AntArt.draw_badge(self, Vector2(0, -7.0 - r + sin(_t * 3.0) * 0.6), id, r)

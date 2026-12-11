@@ -1,0 +1,321 @@
+class_name EconFrontier
+extends Node2D
+## "What lies beyond": ground the colony cannot reach because a layer it can't dig yet seals it off is
+## hidden under a thick, slowly churning veil (much darker than the dig fog). Only faint glints of what
+## is down there show through (EconTreasureGlow). When a Mandibles upgrade opens that layer, play()
+## sends a reveal front out from the break point: the veil burns away behind a glowing edge and the new
+## ground shows up in its own deeper palette (a multiply wash per opened tier).
+##
+## Sealed = not reachable from the nest by flooding through open/diggable cells; locked tiles that touch
+## reachable ground are visible (you can see the band) but nothing is seen through them.
+## Pure per-tier computation, so it is recomputed only when Game.dig_tier changes.
+##
+## One texel per tile in `_img`: R = sealed before the reveal, G = sealed after, B = tier that opened the
+## cell (x 85), drawn by two shader sprites. Reveal animation is a uniform (radius), no per-frame writes.
+
+signal reveal_finished
+
+const REVEAL_SPEED := 330.0 ## world px / s of the veil front
+const WASH := {1: Color(1.0, 0.86, 0.64), 2: Color(1.0, 0.9, 0.55), 3: Color(0.82, 0.78, 1.0)}
+
+const VEIL_SHADER := """
+shader_type canvas_item;
+uniform vec2 world_px;
+uniform vec2 origin;
+uniform float radius = -1.0;
+uniform vec4 veil_col : source_color;
+uniform vec4 edge_col : source_color;
+
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+void fragment() {
+	vec4 m = texture(TEXTURE, UV);
+	vec2 wp = UV * world_px;
+	float n = vn(wp * 0.045 + vec2(TIME * 0.12, -TIME * 0.05)) * 0.6 + vn(wp * 0.11 - vec2(TIME * 0.07, 0.0)) * 0.4;
+	float d = distance(wp, origin) + (n - 0.5) * 46.0;
+	float before = smoothstep(0.32, 0.68, m.r + (n - 0.5) * 0.22);
+	float after = smoothstep(0.32, 0.68, m.g + (n - 0.5) * 0.22);
+	float s = before;
+	float edge = 0.0;
+	if (radius >= 0.0) {
+		float k = smoothstep(radius - 26.0, radius + 6.0, d); // 0 inside the front, 1 outside
+		s = mix(after, before, k);
+		edge = (1.0 - smoothstep(0.0, 30.0, abs(d - radius))) * clamp(before - after, 0.0, 1.0);
+	}
+	vec3 col = veil_col.rgb * (0.7 + 0.6 * n);
+	// thin drifting wisps so the veil reads as murk, not a flat black cut-out
+	float wisp = smoothstep(0.62, 0.9, vn(wp * 0.03 + vec2(-TIME * 0.09, TIME * 0.03)));
+	col += vec3(0.10, 0.07, 0.05) * wisp;
+	float a = s * veil_col.a;
+	col = mix(col, edge_col.rgb, edge);
+	a = max(a, edge * edge_col.a);
+	COLOR = vec4(col, a);
+}
+"""
+
+const WASH_SHADER := """
+shader_type canvas_item;
+render_mode blend_mul;
+uniform vec2 world_px;
+uniform vec2 origin;
+uniform float radius = -1.0;
+uniform float strength = 1.0;
+uniform vec4 c1 : source_color;
+uniform vec4 c2 : source_color;
+uniform vec4 c3 : source_color;
+void fragment() {
+	vec4 m = texture(TEXTURE, UV);
+	vec2 wp = UV * world_px;
+	float tier = m.b * 3.0;
+	vec3 tint = tier < 1.5 ? c1.rgb : (tier < 2.5 ? c2.rgb : c3.rgb);
+	float w = smoothstep(0.1, 0.3, m.b);
+	if (radius >= 0.0) {
+		w *= 1.0 - smoothstep(radius - 40.0, radius, distance(wp, origin));
+	}
+	COLOR = vec4(mix(vec3(1.0), tint, w * strength), 1.0);
+}
+"""
+
+var world: WorldData
+var _tier := -1
+var _sealed := PackedByteArray()   ## 1 = sealed in the current (after) state
+var _opened := PackedByteArray()   ## tier that opened the cell (0 = always reachable)
+var _img: Image
+var _tex: ImageTexture
+var _veil: Sprite2D
+var _wash: Sprite2D
+var _veil_mat: ShaderMaterial
+var _wash_mat: ShaderMaterial
+var _radius := -1.0
+var _origin := Vector2.ZERO
+var _far := 0.0
+var _playing := false
+var _pending := false
+
+## Veil sprite goes above everything in the world (z 5); the wash sits just over the terrain (z 0, but
+## added before the ants in tree order so they are not tinted).
+func setup(wd: WorldData) -> void:
+	world = wd
+	_img = Image.create(wd.width, wd.height, false, Image.FORMAT_RGBA8)
+	_opened.resize(wd.width * wd.height)
+	_sealed = _compute(Game.dig_tier)
+	_tier = Game.dig_tier
+	for i in _sealed.size():
+		_write(i, _sealed[i], _sealed[i])
+	_tex = ImageTexture.create_from_image(_img)
+	var wpx := Vector2(wd.width, wd.height) * Tiles.TILE_SIZE
+
+	_wash = Sprite2D.new()
+	_wash.centered = false
+	_wash.texture = _tex
+	_wash.scale = Vector2.ONE * Tiles.TILE_SIZE
+	_wash.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_wash_mat = ShaderMaterial.new()
+	_wash_mat.shader = Shader.new()
+	_wash_mat.shader.code = WASH_SHADER
+	_wash_mat.set_shader_parameter("world_px", wpx)
+	_wash_mat.set_shader_parameter("c1", WASH[1])
+	_wash_mat.set_shader_parameter("c2", WASH[2])
+	_wash_mat.set_shader_parameter("c3", WASH[3])
+	_wash.material = _wash_mat
+	add_child(_wash)
+
+	_veil = Sprite2D.new()
+	_veil.centered = false
+	_veil.texture = _tex
+	_veil.scale = Vector2.ONE * Tiles.TILE_SIZE
+	_veil.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_veil.z_index = 5
+	_veil.z_as_relative = false
+	_veil_mat = ShaderMaterial.new()
+	_veil_mat.shader = Shader.new()
+	_veil_mat.shader.code = VEIL_SHADER
+	_veil_mat.set_shader_parameter("world_px", wpx)
+	_veil_mat.set_shader_parameter("veil_col", Color(0.045, 0.03, 0.025, 0.96))
+	_veil_mat.set_shader_parameter("edge_col", Color(1.0, 0.82, 0.45, 0.95))
+	_veil.material = _veil_mat
+	add_child(_veil)
+
+func _write(i: int, before: int, after: int) -> void:
+	var x := i % world.width
+	var y := i / world.width
+	_img.set_pixel(x, y, Color(float(before), float(after), _opened[i] / 3.0, 1.0))
+
+## Flood from the nest through open + diggable cells. Locked tiles touching that area are seen (so a
+## band is visible) and spread to connected locked tiles, but nothing is seen through them.
+func _compute(tier: int) -> PackedByteArray:
+	var w := world.width
+	var n := w * world.height
+	var reached := PackedByteArray()
+	reached.resize(n)
+	var q := PackedInt32Array()
+	var start := Game.nest_cell
+	if not world.in_bounds(start):
+		start = Vector2i(w / 2, world.surface_y)
+	q.append(world.idx(start))
+	reached[world.idx(start)] = 1
+	var head := 0
+	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	while head < q.size():
+		var i := q[head]
+		head += 1
+		var c := Vector2i(i % w, i / w)
+		var lc := _locked(world.tiles[i], tier)
+		for d: Vector2i in dirs:
+			var nc := c + d
+			if not world.in_bounds(nc):
+				continue
+			var ni := world.idx(nc)
+			if reached[ni] == 1:
+				continue
+			var t := world.tiles[ni]
+			if Tiles.hp(t) == INF:
+				continue
+			if lc and not _locked(t, tier):
+				continue
+			reached[ni] = 1
+			q.append(ni)
+	var sealed := PackedByteArray()
+	sealed.resize(n)
+	for i in n:
+		var t := world.tiles[i]
+		if reached[i] == 0 and Tiles.hp(t) < INF:
+			sealed[i] = 1
+	# undiggable border cells take the state of their neighbours so the veil reaches the world edge
+	for i in n:
+		if Tiles.hp(world.tiles[i]) == INF:
+			var c := Vector2i(i % w, i / w)
+			for d: Vector2i in dirs:
+				var nc := c + d
+				if world.in_bounds(nc) and Tiles.hp(world.get_tile(nc)) < INF and sealed[world.idx(nc)] == 1:
+					sealed[i] = 1
+					break
+	return sealed
+
+static func _locked(t: int, tier: int) -> bool:
+	return t != Tiles.AIR and Tiles.tier(t) > tier
+
+func is_sealed(c: Vector2i) -> bool:
+	return world != null and world.in_bounds(c) and _sealed[world.idx(c)] == 1
+
+## Sealed as currently drawn (before a pending reveal has played).
+func is_hidden(c: Vector2i) -> bool:
+	if world == null or not world.in_bounds(c):
+		return false
+	var i := world.idx(c)
+	if _sealed[i] == 1:
+		return true
+	if not (_pending or _playing) or _opened[i] != _tier:
+		return false
+	if _pending:
+		return true
+	return WorldData.cell_to_pos(c).distance_to(_origin) > _radius
+
+## World-space time offset (s) at which the veil front passes cell c during play(), -1 if not opening.
+func reveal_delay(c: Vector2i) -> float:
+	if world == null or not world.in_bounds(c) or _opened[world.idx(c)] != _tier or _tier <= 0:
+		return -1.0
+	return WorldData.cell_to_pos(c).distance_to(_origin) / REVEAL_SPEED
+
+func reveal_radius() -> float:
+	return _radius if _playing else (-1.0 if not _pending else 0.0)
+
+func reveal_origin() -> Vector2:
+	return _origin
+
+func busy() -> bool:
+	return _pending or _playing
+
+## The colony's tier went up: work out what opens (drawn as still sealed until play()).
+## Returns a summary of the opened ground: {cells, rect (Rect2i), res {id: tiles}, locked {id: tiles},
+## depth (mean row)}. Empty summary (cells = 0) when nothing new opens.
+func prepare(new_tier: int) -> Dictionary:
+	var out := {"cells": 0, "rect": Rect2i(), "res": {}, "locked": {}, "depth": 0.0}
+	if world == null or new_tier == _tier:
+		return out
+	var now := _compute(new_tier)
+	var rect := Rect2i()
+	var have := false
+	var rows := 0.0
+	for i in now.size():
+		if _sealed[i] == 1 and now[i] == 0:
+			_opened[i] = new_tier
+			_write(i, 1, 0)
+			var c := Vector2i(i % world.width, i / world.width)
+			var t := world.tiles[i]
+			if Tiles.hp(t) == INF:
+				continue
+			out.cells += 1
+			rows += c.y
+			rect = rect.expand(c) if have else Rect2i(c, Vector2i.ONE)
+			have = true
+			world.set_flag(c, WorldData.FLAG_DISCOVERED, true)
+			if Tiles.DROP.has(t):
+				var res: String = Tiles.DROP[t][0]
+				if Tiles.tier(t) <= new_tier:
+					out.res[res] = int(out.res.get(res, 0)) + 1
+				elif EconTreasureGlow.is_ore(t):
+					# treasure still out of reach: remember the tier it needs (barrier layers aren't news)
+					out.locked[res] = maxi(int(out.locked.get(res, 0)), Tiles.tier(t))
+	out.rect = rect
+	out.depth = rows / maxf(out.cells, 1.0)
+	_sealed = now
+	_tier = new_tier
+	_pending = out.cells > 0
+	if _pending:
+		_tex.update(_img)
+		_veil_mat.set_shader_parameter("radius", 0.0)
+		_veil_mat.set_shader_parameter("origin", Vector2(-9999, -9999))
+		_wash_mat.set_shader_parameter("radius", 0.0)
+		_wash_mat.set_shader_parameter("origin", Vector2(-9999, -9999))
+	return out
+
+## Centre of the opened (pending) cell nearest to p - where the veil starts burning.
+func nearest_opened(p: Vector2) -> Vector2:
+	var best := p
+	var bd := INF
+	for i in _opened.size():
+		if _opened[i] != _tier or _tier <= 0:
+			continue
+		var q := WorldData.cell_to_pos(Vector2i(i % world.width, i / world.width))
+		var d := q.distance_squared_to(p)
+		if d < bd:
+			bd = d
+			best = q
+	return best
+
+## Burn the veil away from `origin` (world px).
+func play(origin: Vector2) -> void:
+	if not _pending:
+		return
+	_pending = false
+	_playing = true
+	_origin = origin
+	_radius = 0.0
+	_far = 0.0
+	for i in _sealed.size():
+		if _opened[i] == _tier:
+			_far = maxf(_far, WorldData.cell_to_pos(Vector2i(i % world.width, i / world.width)).distance_to(origin))
+	for m in [_veil_mat, _wash_mat]:
+		m.set_shader_parameter("origin", origin)
+		m.set_shader_parameter("radius", 0.0)
+
+func _process(delta: float) -> void:
+	if not _playing:
+		return
+	# accelerate a little so far corners don't keep the reveal going for ages
+	_radius += REVEAL_SPEED * delta * (1.0 + _radius / 500.0)
+	_veil_mat.set_shader_parameter("radius", _radius)
+	_wash_mat.set_shader_parameter("radius", _radius)
+	if _radius > _far + 60.0:
+		_playing = false
+		for i in _sealed.size():
+			if _opened[i] == _tier:
+				_write(i, 0, 0)
+		_tex.update(_img)
+		_veil_mat.set_shader_parameter("radius", -1.0)
+		_wash_mat.set_shader_parameter("radius", -1.0)
+		reveal_finished.emit()

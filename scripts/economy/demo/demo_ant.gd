@@ -7,6 +7,8 @@ extends Ant
 const SCALE := 1.25
 
 var bite := 0.0       ## 0..1, set by the brain on each bite (decays here)
+var recoil := 0.0     ## 0..1, thrown back off the rock (decays)
+var strain := false   ## pushing against rock it can't bite: legs scrabble, body shoves and shudders
 var tint := Color("c2602e")
 var _walk := 0.0
 
@@ -32,11 +34,17 @@ func _process(delta: float) -> void:
 			arrived.emit()
 	if moving:
 		_walk += delta * 22.0
+	elif strain:
+		_walk += delta * 34.0
 	bite = maxf(bite - delta * 6.0, 0.0)
+	recoil = maxf(recoil - delta * 3.0, 0.0)
 	queue_redraw()
 
 func _draw() -> void:
 	var lunge := heading * bite * 1.6
+	if strain:
+		# shove forward on each bite, shudder while pushing
+		lunge = heading * (bite * 3.6 - recoil * 6.0) + Vector2(sin(_walk * 1.7), cos(_walk * 2.3)) * 0.6
 	draw_set_transform(lunge, heading.angle(), Vector2.ONE * SCALE)
 	var body := tint
 	var dark := tint.darkened(0.6)
@@ -45,7 +53,7 @@ func _draw() -> void:
 		var bx := -1.5 + i * 2.0
 		for side in [-1.0, 1.0]:
 			var ph := _walk + i * 2.1 + (PI if side > 0 else 0.0)
-			var sw := sin(ph) * 1.6 if moving else 0.0
+			var sw := sin(ph) * (1.6 if moving else 1.1) if (moving or strain) else 0.0
 			draw_line(Vector2(bx, 0), Vector2(bx + sw - 0.5 + i * 0.4, side * 4.2), dark, 0.8)
 	var ant_sw := sin(_walk * 0.5) * 0.6
 	draw_line(Vector2(5.2, -0.6), Vector2(7.8, -2.6 + ant_sw), dark, 0.6)

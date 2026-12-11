@@ -48,6 +48,7 @@ var _toast_label: Label
 var _toast_t := 0.0
 var _tip: PanelContainer
 var _tip_label: Label
+var _stats_t := 0.0   ## seconds until the HUD numbers refresh
 
 func setup(wd: WorldData, s: FluidSim, wx: FluidWeather) -> void:
 	world = wd
@@ -375,7 +376,9 @@ func _process(delta: float) -> void:
 	queue_redraw()
 	if _status and weather:
 		_status.text = "%s   rain %d%%" % [weather.state_name(), roundi(weather.intensity * 100.0)]
-		if Engine.get_process_frames() % 10 == 0:
+		_stats_t -= delta
+		if _stats_t <= 0.0:
+			_stats_t = 0.1
 			var under := sim.mass_underground()
 			_stats.text = "Tunnel water %d   flooded cells %d   drained %d" % [roundi(under), sim.flooded_count, roundi(sim.total_drained)]
 	if _buttons.has("storm"):

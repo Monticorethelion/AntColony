@@ -7,13 +7,15 @@ render_mode blend_mix;
 //   INSTANCE_CUSTOM.y = caste index + stride amount (fract, 0..0.98)
 //   INSTANCE_CUSTOM.z = carry slot + left antenna sweep (fract, encoded)
 //   INSTANCE_CUSTOM.w = groom level (int 0..15) + right antenna sweep (fract, encoded)
-//   COLOR             = per-ant tint (multiplies body colour)
+//   COLOR.rgb         = per-ant tint (multiplies the species colour)
+//   COLOR.a           = climb height 0..1 (ant walking over another: bigger shadow, offset)
 // Gait = alternating tripod: L1 R2 L3 swing while R1 L2 R3 push, then swap. Joints are solved per
 // vertex and passed to the fragment as flat varyings.
 
 uniform vec4 c_shape[8];   // head, mandible, gaster, leg length
 uniform vec4 c_shape2[8];  // thorax, antenna length, leg thickness, gaster banding
-uniform vec4 c_col[8];     // rgb body colour, a = sheen
+uniform vec4 c_col[8];     // rgb = subtle per-caste brightness on the ONE species colour, a = sheen
+uniform vec3 species = vec3(0.70, 0.29, 0.13);  // rust-red wood ant (head + thorax)
 uniform vec4 carry_pal[13];
 
 varying vec2 lp;
@@ -86,12 +88,12 @@ void vertex() {
 	vec2 hm = vec2(0.45 * tx, 0.7 * tx);
 	vec2 hr = vec2(-0.35 * tx, 0.6 * tx);
 	// tripod A = L-front, R-mid, L-rear (offset 0); tripod B = the other three (offset 0.5)
-	v_l0 = solve_leg(phase, 0.0, hf, vec2(3.9, -3.3), KF, -1.0, stride, ll);
-	v_l1 = solve_leg(phase, 0.5, hm, vec2(0.5, -4.3), KM, -1.0, stride, ll);
-	v_l2 = solve_leg(phase, 0.0, hr, vec2(-3.7, -3.9), KR, -1.0, stride, ll);
-	v_r0 = solve_leg(phase, 0.5, hf, vec2(3.9, -3.3), KF, 1.0, stride, ll);
-	v_r1 = solve_leg(phase, 0.0, hm, vec2(0.5, -4.3), KM, 1.0, stride, ll);
-	v_r2 = solve_leg(phase, 0.5, hr, vec2(-3.7, -3.9), KR, 1.0, stride, ll);
+	v_l0 = solve_leg(phase, 0.0, hf, vec2(3.7, -3.0), KF, -1.0, stride, ll);
+	v_l1 = solve_leg(phase, 0.5, hm, vec2(0.5, -3.9), KM, -1.0, stride, ll);
+	v_l2 = solve_leg(phase, 0.0, hr, vec2(-3.5, -3.5), KR, -1.0, stride, ll);
+	v_r0 = solve_leg(phase, 0.5, hf, vec2(3.7, -3.0), KF, 1.0, stride, ll);
+	v_r1 = solve_leg(phase, 0.0, hm, vec2(0.5, -3.9), KM, 1.0, stride, ll);
+	v_r2 = solve_leg(phase, 0.5, hr, vec2(-3.5, -3.5), KR, 1.0, stride, ll);
 	float hx = head_x(s);
 	// grooming: both forelegs reach up to the head and stroke the antennae
 	float gw = sin(TIME * 11.0 + cu.x) * 0.5 * groom;
@@ -136,7 +138,7 @@ void paint(inout vec4 acc, vec3 c, float a) {
 
 // thick dark outline band so the silhouette reads at small zoom on any background
 vec3 edge(vec3 c, float sd, float aa) {
-	return c * mix(0.3, 1.0, smoothstep(-0.55 - 0.9 * aa, -0.1, sd));
+	return c * mix(0.45, 1.0, smoothstep(-0.45 - 0.9 * aa, -0.1, sd));
 }
 
 void leg(inout vec4 acc, vec2 p, vec2 hip, vec4 l, float th, vec3 col, float aa) {
@@ -165,7 +167,9 @@ void fragment() {
 	vec4 s = c_shape[ci];
 	vec4 s2 = c_shape2[ci];
 	vec4 cc = c_col[ci];
-	vec3 base = cc.rgb * v_tint.rgb;
+	vec3 base = species * cc.rgb * v_tint.rgb;
+	vec3 gbase = base * vec3(0.58, 0.47, 0.45);   // same species: darker glossy chestnut gaster
+	float hgt = v_tint.a;
 	float sheen = cc.a;
 	float tx = s2.x;
 	float gs = s.z;
@@ -174,11 +178,11 @@ void fragment() {
 	vec4 acc = vec4(0.0);
 
 	// soft drop shadow under the body (offset down-right, as if lit from the viewer's upper left)
-	vec2 sp = p - vec2(0.5, 0.7);
+	vec2 sp = p - vec2(0.5, 0.7) - vec2(1.6, 2.2) * hgt;   // climbing ants cast a longer, offset shadow
 	float shd = min(sd_ell(sp, vec2(-1.6 - 1.6 * gs, 0.0), vec2(3.0 * gs, 2.4 * gs)), sd_ell(sp, vec2(1.6, 0.0), vec2(4.0 * hs, 1.9 * hs)));
-	acc.a = clamp(0.5 - shd / 1.6, 0.0, 1.0) * 0.35;
+	acc.a = clamp(0.5 - shd / (1.6 + hgt), 0.0, 1.0) * (0.4 + 0.15 * hgt);
 
-	vec3 leg_c = base * 0.5;
+	vec3 leg_c = base * 0.62;
 	float hx = head_x(s);
 
 	// --- legs (under the body)
@@ -193,7 +197,7 @@ void fragment() {
 	vec2 gr = vec2(2.55, 2.0) * gs;
 	vec2 gc = vec2(-1.75 * tx - gr.x + 0.2, 0.0);
 	float dg = sd_ell(p, gc, gr);
-	vec3 gcol = shade(p, gc, gr, base, sheen);
+	vec3 gcol = shade(p, gc, gr, gbase, sheen + 0.25);
 	vec2 gq = (p - gc) / gr;
 	gcol *= 1.0 - s2.w * 0.45 * smoothstep(0.6, 0.95, sin(gq.x * 7.0 + 1.0) * 0.5 + 0.5);
 	paint(acc, edge(gcol, dg, aa), cov(dg, aa));
@@ -201,7 +205,7 @@ void fragment() {
 	// --- petiole node (the "waist")
 	vec2 pc = vec2(-1.3 * tx, 0.0);
 	float dp = min(sd_ell(p, pc, vec2(0.6, 0.55) * tx), sd_cap(p, pc, vec2(-0.4 * tx, 0.0), 0.3));
-	paint(acc, edge(shade(p, pc, vec2(0.6) * tx, base, sheen), dp, aa), cov(dp, aa));
+	paint(acc, edge(shade(p, pc, vec2(0.6) * tx, base * 0.8, sheen), dp, aa), cov(dp, aa));
 
 	// --- mesosoma (thorax): pronotum bulge + narrower rear
 	vec2 tc = vec2(0.35 * tx, 0.0);
@@ -220,24 +224,26 @@ void fragment() {
 		vec2 a2 = mb + vec2(1.55 * ms, sd * 0.25 * ms);
 		dm = min(dm, min(sd_cap(p, a0, a1, 0.36 * sqrt(ms)), sd_cap(p, a1, a2, 0.22 * sqrt(ms))));
 	}
-	paint(acc, edge(base * 0.6, dm, aa), cov(dm, aa));
+	paint(acc, edge(base * 0.55, dm, aa), cov(dm, aa));
 
 	// --- carried item gripped in the jaws
 	float slot = v_a.z;
 	if (slot > 0.5) {
 		vec4 ic = carry_pal[int(slot + 0.5)];
 		vec2 cpos = mb + vec2(1.3 * ms + 1.0, 0.0);
-		float cr = 1.55;
-		float dc = sd_ell(p, cpos, vec2(cr, cr * 0.9));
-		vec3 icol = shade(p, cpos, vec2(cr), ic.rgb, 0.5);
-		paint(acc, icol * mix(0.45, 1.0, smoothstep(-0.7, -0.1, dc)), cov(dc, aa));
+		// big and bright, with a dark rim, so "laden in / empty out" reads at overview zoom
+		float cr = 2.05;
+		vec2 cpos2 = cpos + vec2(0.35, 0.0);
+		float dc = sd_ell(p, cpos2, vec2(cr, cr * 0.88));
+		vec3 icol = mix(ic.rgb, shade(p, cpos2, vec2(cr), ic.rgb, 0.6), 0.45);
+		paint(acc, icol * mix(0.4, 1.05, smoothstep(-0.5, -0.2, dc)), cov(dc, aa));
 	}
 
 	// --- head: slightly heart-shaped (wider at the back), eyes on the sides
 	vec2 hc = vec2(hx, 0.0);
 	vec2 hr = vec2(1.45, 1.3) * hs;
 	float dh = min(sd_ell(p, hc, hr), sd_ell(p, hc - vec2(0.45 * hs, 0.0), vec2(0.95, 1.38) * hs));
-	vec3 hcol = shade(p, hc, hr, base * (ci == 1 ? 0.78 : 0.95), sheen);
+	vec3 hcol = shade(p, hc, hr, base * (ci == 1 || ci == 2 ? 0.86 : 0.95), sheen);
 	paint(acc, edge(hcol, dh, aa), cov(dh, aa));
 	for (int k = 0; k < 2; k++) {
 		float sd = k == 0 ? -1.0 : 1.0;
@@ -250,7 +256,7 @@ void fragment() {
 
 	// --- antennae over everything
 	vec2 ab = vec2(hx + 0.85 * hs, 0.0);
-	vec3 an_c = base * 0.55;
+	vec3 an_c = base * 0.62;
 	antenna(acc, p, ab + vec2(0.0, -0.55 * hs), v_anl, s2.y, an_c, aa);
 	antenna(acc, p, ab + vec2(0.0, 0.55 * hs), v_anr, s2.y, an_c, aa);
 

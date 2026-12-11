@@ -7,6 +7,10 @@ var food_sources := {}   ## Vector2i -> {"kind": String, "amount": int, "max": i
 var store := {}          ## Vector2i -> Array[String] of stored item ids (piles on chamber floors)
 var spoil := {}          ## Vector2i -> int (dirt carried out by diggers)
 var brood: Array[Dictionary] = []  ## {pos: Vector2, kind: 0 egg / 1 larva / 2 pupa, ph: float}
+var queen_pos := Vector2(-1000, -1000)   ## where the queen rests (glow + court centre)
+var queen_eggs: Array[Vector2] = []      ## freshly laid eggs piled behind her, fetched by nurses
+var court_glow := true
+var _glow_tex: GradientTexture2D
 var _frame := 0
 var _t := 0.0
 
@@ -44,12 +48,33 @@ func add_spoil(c: Vector2i) -> void:
 
 func add_brood(pos: Vector2, kind: int) -> void:
 	brood.append({"pos": pos, "kind": kind, "ph": randf() * TAU})
+	# a full nursery matures: the oldest brood moves on a stage, hatched pupae leave the pile
+	if brood.size() > 54:
+		var b: Dictionary = brood[0]
+		brood.remove_at(0)
+		if int(b.kind) < 2:
+			b.kind = int(b.kind) + 1
+			brood.append(b)
 	queue_redraw()
+
+## The queen lays an egg at `p` (on the floor behind her gaster). Piles up to 8.
+func lay_egg(p: Vector2, qpos: Vector2) -> void:
+	queen_pos = qpos
+	if queen_eggs.size() < 8:
+		queen_eggs.append(p + Vector2((queen_eggs.size() % 4) * 2.6 - 4.0, -(queen_eggs.size() / 4) * 2.2))
+	queue_redraw()
+
+func take_queen_egg() -> bool:
+	if queen_eggs.is_empty():
+		return false
+	queen_eggs.pop_back()
+	queue_redraw()
+	return true
 
 func _process(dt: float) -> void:
 	_t += dt
 	_frame += 1
-	if _frame % 4 == 0 and not brood.is_empty():
+	if _frame % 4 == 0 and (not brood.is_empty() or queen_pos.x > -999.0):
 		queue_redraw()   # larvae squirm
 
 static func _h(c: Vector2i, i: int) -> float:
@@ -57,6 +82,29 @@ static func _h(c: Vector2i, i: int) -> float:
 
 func _draw() -> void:
 	var ts := float(Tiles.TILE_SIZE)
+	if court_glow and queen_pos.x > -999.0:
+		# warm light in the royal chamber: the colony's heart reads at any zoom
+		if _glow_tex == null:
+			_glow_tex = GradientTexture2D.new()
+			_glow_tex.fill = GradientTexture2D.FILL_RADIAL
+			_glow_tex.fill_from = Vector2(0.5, 0.5)
+			_glow_tex.fill_to = Vector2(1.0, 0.5)
+			var g := Gradient.new()
+			g.set_color(0, Color(1.0, 0.78, 0.42, 0.42))
+			g.set_color(1, Color(1.0, 0.6, 0.25, 0.0))
+			g.add_point(0.45, Color(1.0, 0.7, 0.35, 0.16))
+			_glow_tex.gradient = g
+			_glow_tex.width = 128
+			_glow_tex.height = 128
+		var pul := 1.0 + 0.04 * sin(_t * 1.3)
+		var sz := Vector2(150.0, 92.0) * pul
+		draw_texture_rect(_glow_tex, Rect2(queen_pos - sz * 0.5 + Vector2(0, -6), sz), false)
+	for e in queen_eggs:
+		draw_set_transform(e, 0.3, Vector2(0.8, 1.15))
+		draw_circle(Vector2.ZERO, 2.0, Color("d9cfb4"))
+		draw_circle(Vector2(-0.2, -0.2), 1.6, Color("fbf7ec"))
+		draw_circle(Vector2(-0.6, -0.7), 0.55, Color(1, 1, 1))
+		draw_set_transform(Vector2.ZERO)
 	for c: Vector2i in food_sources:
 		var f: Dictionary = food_sources[c]
 		var frac := clampf(f.amount / maxf(f.max, 1.0), 0.0, 1.0)

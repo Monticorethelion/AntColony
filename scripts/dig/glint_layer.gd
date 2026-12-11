@@ -30,7 +30,7 @@ func _process(delta: float) -> void:
 		var c: Vector2i = _ore_cells[_rng.randi() % _ore_cells.size()]
 		if world.get_tile(c) in ORES:
 			var p := Vector2(c) * Tiles.TILE_SIZE + Vector2(_rng.randf_range(2, 10), _rng.randf_range(2, 10))
-			_glints.append({"pos": p, "t": 0.0, "life": _rng.randf_range(0.5, 0.9), "col": GLINT_COL[world.get_tile(c)], "size": _rng.randf_range(2.5, 4.5)})
+			_glints.append({"pos": p, "t": 0.0, "life": _rng.randf_range(0.5, 0.9), "col": GLINT_COL[world.get_tile(c)], "size": _rng.randf_range(3.0, 5.5)})
 	for i in range(_glints.size() - 1, -1, -1):
 		_glints[i].t += delta
 		if _glints[i].t >= _glints[i].life:
@@ -48,7 +48,7 @@ func _scan() -> void:
 	for y in range(maxi(a.y, 0), mini(b.y + 1, world.height)):
 		for x in range(maxi(a.x, 0), mini(b.x + 1, world.width)):
 			var c := Vector2i(x, y)
-			if world.tiles[world.idx(c)] in ORES and (world.has_flag(c, WorldData.FLAG_DISCOVERED) or FogLayer.base_alpha(y - world.surface_y) < 0.45):
+			if world.tiles[world.idx(c)] in ORES:   # ore always glints, even through the fog: it's the lure
 				_ore_cells.append(c)
 
 func _draw() -> void:

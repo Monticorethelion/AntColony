@@ -37,7 +37,10 @@ func setup(sys: JobsSystem, b: JobsBar, s: JobsScenario = null) -> void:
 	Game.resources_changed.connect(func(id: String, _v: int): _bump[id] = _t)
 	Game.event.connect(_on_event)
 	if scen:
-		scen.finished.connect(func(_r: Dictionary): _result_t = 0.0)
+		scen.finished.connect(func(_r: Dictionary):
+			_result_t = 0.0
+			_toast_t = 99.0
+			js.select(null))
 
 func show_toast(text: String, kind: int) -> void:
 	_toast = text
@@ -81,24 +84,24 @@ func _draw() -> void:
 	var w := size.x
 	_draw_top(w)
 	var y := 74.0
+	if _result_t >= 0.0 and scen and not scen.result.is_empty():
+		# the result card owns the screen: no banners, toasts, inspector or hint around it
+		top_used = y
+		_draw_result(w)
+		return
 	if scen:
 		y = _draw_banner(w, y)
-	if _toast != "" and _toast_t < 3.4:
-		var a := clampf(minf(_toast_t / 0.15, (3.4 - _toast_t) / 0.4), 0.0, 1.0)
-		var col: Color = [Color("e8e2c8"), Color("ff8a6b"), COL_OK][_toast_kind]
-		var tw := font.get_string_size(_toast, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-		var r := Rect2((w - tw) * 0.5 - 16, y + 4 - 6 * (1.0 - a), tw + 32, 40)
-		JobsDef.draw_round_frame(self, r, 12, Color(0.1, 0.07, 0.06, 0.92 * a), Color(col, a), 2)
-		draw_string(font, r.position + Vector2(16, 28), _toast, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(col, a))
-		y += 48.0
 	top_used = y
 	var hy := size.y - JobsBar.PANEL_H - 54
 	var tgt := _inspect_target()
 	if tgt != null:
 		_draw_inspect(Rect2(10, hy - INSPECT_H - 8, w - 20, INSPECT_H), tgt)
-	_draw_hint(w, hy)
-	if _result_t >= 0.0 and scen and not scen.result.is_empty():
-		_draw_result(w)
+	# news ("Shaft sealed!") takes the hint pill's place for a moment instead of stacking under
+	# the threat banners
+	if _toast != "" and _toast_t < 3.0:
+		_draw_toast(w, hy)
+	else:
+		_draw_hint(w, hy)
 
 # ---------------------------------------------------------------- top bar
 
@@ -160,16 +163,21 @@ func _draw_banner(w: float, y: float) -> float:
 		var txt3 := "Raider: "
 		match r.state:
 			JobsRaider.S.FIGHT:
-				txt3 += "%d guard%s biting it" % [r.biters, "" if r.biters == 1 else "s"]
+				txt3 += "%d guards shove it back" % r.biters if r.biters >= 2 else "1 guard can't hold it!"
 			JobsRaider.S.STEAL:
 				txt3 += "stealing sugar!"
 			JobsRaider.S.ROUTED:
 				txt3 += "routed!"
+			JobsRaider.S.LEAVE when r.flooded_out:
+				txt3 = "Raider: flooded out, turning back"
 			JobsRaider.S.LEAVE:
 				txt3 += "escaping with %d sugar" % r.loot
 			_:
-				txt3 += "heading for the store" + ("" if js.count(JobsDef.GUARD) > 0 else " · no guards!")
-		lines.append(["raider", txt3, COL_OK if r.state == JobsRaider.S.ROUTED else COL_RAID, -1.0])
+				if r.wading:
+					txt3 += "held up by the flood"
+				else:
+					txt3 += "heading for the store" + ("" if js.count(JobsDef.GUARD) > 0 else " · no guards!")
+		lines.append(["raider", txt3, COL_OK if r.state == JobsRaider.S.ROUTED or r.flooded_out else COL_RAID, -1.0])
 	for l in lines:
 		var r2 := Rect2(8, y, w - 16, 44)
 		var col: Color = l[2]
@@ -266,26 +274,61 @@ func _draw_hint(w: float, hy: float) -> void:
 	JobsDef.draw_round_frame(self, hr, 21, Color(0.09, 0.07, 0.06, 0.9), Color(hc, 0.8), 2)
 	draw_string(font, hr.position + Vector2(18, 29), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, hc.lightened(0.2))
 
+func _draw_toast(w: float, hy: float) -> void:
+	var a := clampf(minf(_toast_t / 0.15, (3.0 - _toast_t) / 0.4), 0.0, 1.0)
+	var col: Color = [Color("e8e2c8"), Color("ff8a6b"), COL_OK][_toast_kind]
+	var fs := 22
+	var tw := font.get_string_size(_toast, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	if tw > w - 60:
+		fs = 20
+		tw = font.get_string_size(_toast, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var r := Rect2((w - tw) * 0.5 - 18, hy - 4 * (1.0 - a), tw + 36, 42)
+	JobsDef.draw_round_frame(self, r, 21, Color(0.1, 0.07, 0.06, 0.95 * a), Color(col, a), 3)
+	draw_string(font, r.position + Vector2(18, 29), _toast, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col.lightened(0.15), a))
+
 func _draw_result(w: float) -> void:
 	var res := scen.result
 	var a := clampf(_result_t / 0.4, 0.0, 1.0)
 	var good: bool = res.good
-	var col := COL_OK if good else Color("ffb347")
-	var r := Rect2(48, 300 - 30 * (1.0 - a), w - 96, 330)
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.35 * a))
-	JobsDef.draw_round_frame(self, r, 22, Color(0.08, 0.06, 0.05, 0.96 * a), Color(col, a), 4)
+	var lost: bool = res.title == "COLONY LOST"
+	var col := COL_OK if good else (Color("ff6b5b") if lost else Color("ffb347"))
+	var story: Array = res.story
+	var rows: Array = res.rows
+	var h := 150.0 + rows.size() * 40.0 + story.size() * 32.0 + 56.0
+	var r := Rect2(36, 250 - 30 * (1.0 - a), w - 72, h)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45 * a))
+	JobsDef.draw_round_frame(self, r, 22, Color(0.08, 0.06, 0.05, 0.97 * a), Color(col, a), 4)
 	var tw := font.get_string_size(res.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x
-	draw_string(font, Vector2(r.get_center().x - tw * 0.5, r.position.y + 66), res.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Color(col, a))
-	var rows := [["Ants", res.ants], ["Brood", res.brood], ["Raider", res.raider], ["Shaft", res.nest], ["Spillway", res.drain]]
+	draw_string(font, Vector2(r.get_center().x - tw * 0.5, r.position.y + 62), res.title, HORIZONTAL_ALIGNMENT_LEFT, -1, 44, Color(col, a))
+	# three stars: everyone alive, all brood alive, all sugar kept
+	for i in 3:
+		var c := Vector2(r.get_center().x + (i - 1) * 46, r.position.y + 100)
+		var on: bool = i < int(res.stars)
+		var pop := clampf((_result_t - 0.3 - i * 0.15) / 0.15, 0.0, 1.0) if on else 1.0
+		_star(c, 17.0 * (1.0 + 0.4 * (1.0 - pop) * (1.0 if on else 0.0)), Color("ffd45a", a * pop) if on else Color(1, 1, 1, 0.15 * a))
+	var y0 := r.position.y + 156
 	for i in rows.size():
-		var y: float = r.position.y + 118 + i * 40
-		draw_string(font, Vector2(r.position.x + 40, y), rows[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, 0.6 * a))
+		var y: float = y0 + i * 40
+		var ok: bool = rows[i][2]
+		draw_string(font, Vector2(r.position.x + 36, y), rows[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, 0.6 * a))
 		var v: String = rows[i][1]
 		var vw := font.get_string_size(v, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
-		draw_string(font, Vector2(r.end.x - 40 - vw, y), v, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, 0.95 * a))
+		var vc := Color(1, 1, 1, 0.95 * a) if ok else Color(Color("ff9a7a"), a)
+		draw_string(font, Vector2(r.end.x - 36 - vw, y), v, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, vc)
+	var sy: float = y0 + rows.size() * 40 + 4
+	draw_line(Vector2(r.position.x + 30, sy - 22), Vector2(r.end.x - 30, sy - 22), Color(1, 1, 1, 0.12 * a), 2.0)
+	for i in story.size():
+		draw_string(font, Vector2(r.position.x + 36, sy + 8 + i * 32), story[i], HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 60, 22, Color(col.lightened(0.35), 0.9 * a))
 	var tip := "tap to keep playing"
 	var pw := font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 	draw_string(font, Vector2(r.get_center().x - pw * 0.5, r.end.y - 18), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.45 * a))
+
+func _star(c: Vector2, r: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 10:
+		var rr := r if i % 2 == 0 else r * 0.45
+		pts.append(c + Vector2.from_angle(-PI * 0.5 + i * PI / 5.0) * rr)
+	draw_colored_polygon(pts, col)
 
 func _hint() -> String:
 	if bar.armed_job != "":

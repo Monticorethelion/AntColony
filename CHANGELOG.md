@@ -44,3 +44,11 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 | economy | NOT YET | 6/10 | The breakthrough opens an empty, already-visible dark room; nothing new is revealed. |
 | fluids | NOT YET | 5/10 | Settled water doesn't wake when neighbours drain; pockets stand as walls of water beside an empty shaft. |
 | evolution | NOT YET | 5/10 | Brood chamber payoff is weak: see-through cocoons, no crack/emerge moment, new soldier walks through pupae. |
+
+## Pass 3 — builders (final pass)
+- **dig:** breakthrough is one dominant moment: the slate breaks into a hidden, lit crystal cave (roof collapse, light rays, single caption); cave ore feeds Mandibles II, which then cracks amber; multi-load haulers clear the backlog; headline "DUG DEPTH"; distinct strata palettes; feedback on every failed tap; card relaid out.
+- **ants:** one species palette, castes by size and head shape; opaque bodies; no-overlap rule with queueing, antenna greetings, sidesteps and climbing over; stop-go gait rhythm; scent-dot trails that strengthen into amber highways; queen chamber as the colony's heart.
+- **jobs:** jobs readable at one-screen zoom (bigger ants, job-colour rims, always-on job badges, per-job props and poses, ants spread out); no-orders soft-lock fixed with COLONY LOST; outcomes from simulated consequences with stars; brood rescue as an alternative plan; air meter for drowning; staged beetle fight where guard count matters.
+- **economy:** ground past a locked layer hidden under a veil; buying burns it away to reveal a new layer with ore seams and a "New ground opened" card; staging lives in game code; full bank stays in the HUD; smaller deposit popups, bigger heaps; locked-band tooltip with a shortcut into the shop.
+- **fluids:** water beside draining space now pours in (dam-break and pocket-drain selftests); heavy flow drawn as a full column; fake spikes removed; drains draw as a funnel; slope catches the full stream; live HUD counts.
+- **evolution:** real brood chamber (niches, visible queen, opaque cocoons that crack, peel and release a pale adult that darkens), camera follows the soldier to its post where it throws back a raider; organic biome formations; tree with exclusive tier-III forks and better hit-testing.

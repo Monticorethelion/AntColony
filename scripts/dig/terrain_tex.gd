@@ -317,9 +317,9 @@ func _draw_iron(pc: PixCanvas, ox: int, oy: int) -> void:
 		for x in range(ox, ox + TEX):
 			var d := Vector2(x + 0.5, y + 0.5).distance_to(c0)
 			if d < 12.0:
-				pc.blend_px(x, y, Color("8a3c1c"), 0.4 * (1.0 - d / 12.0))
-	for i in rng.randi_range(3, 5):
-		var r := rng.randf_range(2.5, 4.5)
+				pc.blend_px(x, y, Color("a04a22"), 0.55 * (1.0 - d / 12.0))
+	for i in rng.randi_range(3, 4):
+		var r := rng.randf_range(3.2, 5.2)
 		var cx := ox + rng.randf_range(r + 1, TEX - r - 1)
 		var cy := oy + rng.randf_range(r + 1, TEX - r - 1)
 		var pts := PackedVector2Array()
@@ -342,9 +342,9 @@ func _draw_iron(pc: PixCanvas, ox: int, oy: int) -> void:
 					continue
 				var rel := (q - Vector2(cx, cy)) / r
 				var lit := clampf(-rel.dot(Vector2(0.7, 0.7)) * 0.9 + 0.35, 0.0, 1.0)
-				var col := Color("3a3438").lerp(Color("d8d8e4"), lit * lit)
-				if rel.dot(Vector2(0.7, 0.7)) > 0.45:
-					col = col.lerp(Color("b5522a"), 0.75)
+				var col := Color("4a4248").lerp(Color("f4f2ff"), lit * lit)
+				if rel.dot(Vector2(0.7, 0.7)) > 0.5:
+					col = col.lerp(Color("c8602e"), 0.7)
 				pc.set_px(x, y, col)
 		pc.blend_px(int(cx - r * 0.35), int(cy - r * 0.35), Color.WHITE, 1.0)
 

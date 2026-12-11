@@ -4,16 +4,16 @@ extends Node2D
 ## in its gallery (left: dug spoil + food, right: hard materials). Galleries only hold heaps for
 ## resources the colony actually has, so early on each heap gets lots of room; when a new resource
 ## arrives its heap slides into place beside the others.
-## Heaps grow one chunk per unit for the first 24 units (every single deposit visibly adds a chunk),
+## Heaps grow one chunk per unit for the first 30 units (every single deposit visibly adds a chunk),
 ## then slower. Chunk positions come from a deterministic "sand drop" so a heap never reshuffles.
 
 const MAX_CHUNKS := 64
-const LINEAR := 24
+const LINEAR := 30
 const ROWS := 4 ## gallery height in tiles
 const WIDTH := 9 ## gallery width in tiles
 const DROP_T := 0.24
-const NCOL := 7
-const COLW := 5.0
+const NCOL := 9
+const COLW := 5.5
 const GALLERY := {"dirt": 0, "clay": 0, "sugar": 0, "fungus": 0, "stone": 1, "iron": 1, "fiber": 1, "amber": 1}
 
 var world: WorldData
@@ -138,7 +138,7 @@ func _make_layout(res: String) -> Array:
 	h.resize(NCOL)
 	var out := []
 	for i in MAX_CHUNKS:
-		var cs := 9.5 * rng.randf_range(0.88, 1.12)
+		var cs := 12.0 * rng.randf_range(0.88, 1.12)
 		var col := clampi(roundi((NCOL - 1) * 0.5 + rng.randfn(0.0, 1.1)), 0, NCOL - 1)
 		for _s in 8: # roll downhill so the heap keeps a natural angle of repose
 			var best := col
@@ -260,8 +260,8 @@ func _draw_slot(res: String) -> void:
 	var bt: float = _time - _bump[res]
 	var squash := 0.0
 	if bt < 0.6:
-		squash = 0.16 * sin(bt * 26.0) * exp(-bt * 7.0)
-	var sw := 12.0 + 8.0 * minf(shown / 24.0, 1.0)
+		squash = 0.3 * sin(bt * 22.0) * exp(-bt * 6.0)
+	var sw := 14.0 + 14.0 * minf(shown / 30.0, 1.0)
 	draw_rect(Rect2(base.x - sw, base.y - 1.0, sw * 2.0, 1.0), Color(0, 0, 0, 0.35))
 	var m: PackedVector2Array = _mound.get(res, PackedVector2Array())
 	if m.size() >= 3:

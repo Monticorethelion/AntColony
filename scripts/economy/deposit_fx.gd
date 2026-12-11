@@ -4,12 +4,14 @@ extends Control
 ##   1. the load hops from the hauler onto its heap (world-anchored arc),
 ##   2. on touchdown the resource is credited (Economy.deposit loads) - so the heap, the top bar, the goal
 ##      chips and the shop all change in the same frame and never disagree,
-##   3. the heap bumps, sparks fly, and ONE merged popup per resource rises over the heap: "+3 Dirt"
-##      with the progress toward the current goal under it ("18 / 20 for Mandibles I").
-## Deposits of the same resource landing close together merge into the same growing popup.
+##   3. the heap bumps and sparks fly, a small "+3" pops just above the heap (merged per resource while
+##      loads keep landing), and a copy of the icon flies up to the resource's counter in the top bar;
+##      the bar's count ticks up when it arrives (EconHud.shown holds back what is still in flight).
+## Goal progress lives in the goal banner chips, so nothing big is drawn over the nest.
 
 const HOP_T := 0.32
-const POP_LIFE := 1.5
+const POP_LIFE := 1.0
+const UP_T := 0.55 ## heap -> top bar flight
 const MERGE_T := 1.1
 
 var storage: EconStorage
@@ -18,6 +20,8 @@ var goal: EconGoal
 var _flights: Array[Dictionary] = []
 var _pops := {}     ## res -> {amt, t0, last, punch}
 var _sparks: Array[Dictionary] = []
+var _ups: Array[Dictionary] = []   ## icons flying to the top bar
+var _inflight := {}                ## res -> amount credited but not yet shown in the bar
 var _time := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -53,8 +57,21 @@ func on_deposit(ant: Variant, res: String, amount: int, credit: bool) -> void:
 		_flights.append({"res": res, "amt": share, "t0": _time + k * 0.07, "from": from,
 			"credit": credit, "spin": _rng.randf_range(-1.0, 1.0)})
 
+func inflight(res: String) -> int:
+	return int(_inflight.get(res, 0))
+
 func _process(delta: float) -> void:
 	_time += delta
+	var arrived: Array[Dictionary] = []
+	for u in _ups:
+		if _time - u.t0 >= UP_T:
+			arrived.append(u)
+	for u in arrived:
+		_ups.erase(u)
+		_inflight[u.res] = maxi(int(_inflight.get(u.res, 0)) - int(u.amt), 0)
+		hud.land(u.res)
+		if goal != null:
+			goal.pulse(u.res)
 	var keep: Array[Dictionary] = []
 	for f in _flights:
 		if _time - f.t0 >= HOP_T:
@@ -77,11 +94,10 @@ func _land(f: Dictionary) -> void:
 	if f.credit:
 		Game.add_res(res, amt)
 	storage.land(res, amt, not f.credit)
-	hud.land(res)
-	if goal != null:
-		goal.pulse(res)
 	var p := storage.pile_top(res)
 	_burst(p, EconIcons.color(res), 7)
+	_inflight[res] = int(_inflight.get(res, 0)) + amt
+	_ups.append({"res": res, "amt": amt, "t0": _time, "from": p})
 	if _pops.has(res) and _time - _pops[res].last < MERGE_T:
 		_pops[res].amt += amt
 		_pops[res].last = _time
@@ -112,55 +128,31 @@ func _draw() -> void:
 		var col: Color = s.col
 		col.a = k
 		draw_circle(_w2s(s.w) + s.p, 2.0 + 3.5 * k, col)
-	var placed: Array[Rect2] = []
+	for u in _ups:
+		var k := clampf((_time - u.t0) / UP_T, 0.0, 1.0)
+		var e := k * k * (3.0 - 2.0 * k)
+		var a := _w2s(u.from)
+		var b := hud.slot_center(u.res)
+		# arc out sideways a little, then accelerate into the counter
+		var mid := a.lerp(b, 0.5) + Vector2((b.x - a.x) * -0.25, -60.0)
+		var q := a.lerp(mid, e).lerp(mid.lerp(b, e), e)
+		var sz := lerpf(9.0 * z, 30.0, e)
+		draw_circle(q, sz * 0.55, Color(EconIcons.color(u.res).darkened(0.5), 0.5 * e))
+		EconIcons.draw(self, u.res, q, sz, 0.0, 1.0)
+	var i := 0
 	for res: String in _pops:
-		placed.append(_draw_pop(res, _pops[res], placed))
+		_draw_pop(res, _pops[res], i)
+		i += 1
 
-## "+N Dirt" over the heap, with the goal progress for that resource under it.
-func _draw_pop(res: String, pop: Dictionary, placed: Array[Rect2]) -> Rect2:
+## Small "+N" just above the heap.
+func _draw_pop(res: String, pop: Dictionary, _i: int) -> void:
 	var age: float = _time - pop.t0
 	var since: float = _time - pop.last
-	var a := clampf((POP_LIFE - since) / 0.35, 0.0, 1.0) * clampf(age / 0.08, 0.0, 1.0)
-	var punch := exp(-(_time - pop.punch) * 10.0)
-	var rise := minf(age, 0.5) * 30.0
-	# float above the gallery ceiling so the heap itself stays visible
-	var at := _w2s(Vector2(storage.pile_top(res).x, storage.gallery_top(res))) + Vector2(0, -40.0 - rise)
-	var amt: int = pop.amt
-	var col := EconIcons.color(res).lightened(0.55)
+	var a := clampf((POP_LIFE - since) / 0.3, 0.0, 1.0) * clampf(age / 0.06, 0.0, 1.0)
+	var punch := exp(-(_time - pop.punch) * 12.0)
+	var rise := minf(age, 0.6) * 24.0
+	var at := _w2s(storage.pile_top(res)) + Vector2(0, -26.0 - rise)
+	var col := EconIcons.color(res).lightened(0.6)
 	col.a = a
-	var txt := "+%d %s" % [amt, EconIcons.LABEL.get(res, res)]
-	var fs := int(30 + mini(amt, 10) * 1.2 + 12.0 * punch)
-	var sub := goal.progress_line(res) if goal != null else ""
-	var tw := EconDraw.text_width(txt, fs)
-	var sw := EconDraw.text_width(sub, 22) if sub != "" else 0.0
-	var w := maxf(tw + 56.0, sw + 30.0)
-	var h := 50.0 + (30.0 if sub != "" else 0.0)
-	at.x = clampf(at.x, w * 0.5 + 8.0, size.x - w * 0.5 - 8.0)
-	at.y = maxf(at.y, 300.0)
-	var r := Rect2(at.x - w * 0.5, at.y - 25.0, w, h)
-	# stack above earlier popups instead of overlapping them; if that would run into the HUD, sit
-	# beside them instead
-	var r0 := r
-	var moved := true
-	while moved:
-		moved = false
-		for q in placed:
-			if q.grow(4.0).intersects(r):
-				r.position.y -= r.end.y - q.position.y + 8.0
-				moved = true
-	if r.position.y < 250.0:
-		r = r0
-		for q in placed:
-			if q.grow(4.0).intersects(r):
-				var left := q.position.x - 8.0 - r.size.x
-				r.position.x = left if left >= 8.0 else q.end.x + 8.0
-	at += r.position - r0.position
-	EconDraw.panel(self, r, Color(0.08, 0.05, 0.03, 0.78 * a), 16, Color(col.r, col.g, col.b, 0.55 * a), 2, 6)
-	EconIcons.draw(self, res, Vector2(r.position.x + 26, at.y), 30.0 * (1.0 + 0.3 * punch), 0.0, a)
-	EconDraw.text(self, Vector2(r.position.x + 46, at.y), txt, fs, col, 5, Color(0.08, 0.04, 0.02, 0.9 * a))
-	if sub != "":
-		var done := goal.res_done(res)
-		var sc := Color("9be07a") if done else Color(1, 0.88, 0.7)
-		sc.a = a
-		EconDraw.text_c(self, Vector2(at.x, at.y + 31), sub, 22, sc, 4, Color(0.08, 0.04, 0.02, 0.9 * a))
-	return r
+	var fs := int(26 + 8.0 * punch)
+	EconDraw.text_c(self, at, "+%d" % int(pop.amt), fs, col, 5, Color(0.08, 0.04, 0.02, 0.9 * a))

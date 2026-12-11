@@ -7,10 +7,10 @@ const METERS_PER_TILE := 0.1
 
 ## [start_depth_tiles, name, tint, gauge colour]. Tint is a multiplier around 0.5 = neutral (shader doubles it).
 const BANDS := [
-	[0, "Rootmat Loam", Color(0.54, 0.50, 0.44), Color("7a5232")],
-	[25, "Ochre Clayrun", Color(0.68, 0.52, 0.32), Color("b07a3a")],
-	[70, "Slatebone Deeps", Color(0.40, 0.48, 0.60), Color("5a6a84")],
-	[140, "Ember Gneiss", Color(0.58, 0.36, 0.42), Color("7a3e5a")],
+	[0, "Rootmat Loam", Color(0.47, 0.44, 0.42), Color("5e4434")],
+	[25, "Ochre Clayrun", Color(0.84, 0.62, 0.26), Color("c8902e")],
+	[70, "Slatebone Deeps", Color(0.36, 0.47, 0.68), Color("4f6690")],
+	[140, "Ember Gneiss", Color(0.64, 0.32, 0.38), Color("843c58")],
 ]
 
 ## Index of the band at a depth (tiles below surface).

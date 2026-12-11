@@ -1,20 +1,30 @@
 extends Node2D
 ## Dig showcase: the full Motherload-style loop on a real colony.
-##   mark earth -> digger ants bite it out -> spoil falls to the floor -> hauler ants carry each chunk up
-##   to its heap in the nest (Economy.deposit: stockpile grows, counter ticks) -> the Mandibles card fills
-##   and lights up -> buy (spends the banked resources) -> the slate shelf the diggers were bouncing off
-##   breaks, and the pocket you couldn't reach opens up.
-## By hand: MARK / ERASE / PAN tool bar (bottom right), drag to mark, tap the Mandibles card to buy.
-## With --autoplay: a scripted run with real touch events (Input.parse_input_event).
+##   mark earth -> digger ants bite it out -> spoil falls to the floor -> hauler ants carry it up to its
+##   heap in the nest (Economy.deposit: stockpile grows, counter ticks, the upgrade card fills) -> buy
+##   Mandibles I -> the slate shelf the diggers were bouncing off breaks, and they BREAK THROUGH into a
+##   sealed crystal cave: the roof caves in, light floods the hollow, its walls glitter with iron and
+##   sugar -> mark the veins -> the iron and stone hauled up from the cave fill the Mandibles II card.
+## By hand: MARK / ERASE / PAN tool bar (bottom right); drag to mark a box, tap an ore tile to mark its
+## whole vein; tap the Mandibles card to buy.
+## With --autoplay: a scripted run with real touch events (Input.parse_input_event), ~900 frames.
 
 const ZOOM := 2.6
+const CAVE_ZOOM := 2.5
 const NEST := Vector2i(30, 13)
-const SHAFT_X := 29
-const BAND_TOP := 22      ## slate shelf row (tier 1)
-const BAND_BOTTOM := 22
-const DIGGERS := 4
-const HAULERS := 9
-const START_STOCK := {"dirt": 14, "clay": 3}
+const SHAFT_X := 29       ## shaft is SHAFT_X .. SHAFT_X + 2
+const BAND := 22          ## slate shelf row (tier 1); the sealed cave lies right under it
+const CAVE_C := Vector2(30.5, 26.9)
+const CAVE_R := Vector2(9.6, 4.3)
+const CAVE_FLOOR := 30    ## lowest open row of the cave
+const PILLAR_X := 32      ## rock column under the breach that ants climb down
+const AMBER := Vector2i(40, 26)
+const BOULDER := [Vector2i(30, 30), Vector2i(31, 30), Vector2i(31, 29)]  ## iron lump at the pillar's foot
+const DIGGERS := 6
+const HAULERS := 12
+## The colony has already banked some stone and fiber up top; Mandibles I itself costs topsoil only.
+const START_STOCK := {"dirt": 17, "clay": 5, "stone": 21, "fiber": 8}
+const CAPTION_T := 2.4
 
 var terrain: TerrainView
 var econ: Economy
@@ -26,12 +36,14 @@ var hud: DepthHud
 var cam: CameraRig
 var card: DigUpgradeCard
 var tools: DigToolBar
+var cave: DigCaveBreach
 
 var _ui: CanvasLayer
 var _overlay: Control
 var _preview: Node2D
 var _drag_from := Vector2i(-1, -1)
 var _drag_to := Vector2i(-1, -1)
+var _press_pos := Vector2.ZERO
 var _marked_once := false
 var _finger := Vector2(-100, -100)
 var _finger_down := false
@@ -41,13 +53,21 @@ var _banner_t := -1.0
 var _banner_title := ""
 var _banner_sub := ""
 var _banner_col := Color(1, 0.85, 0.4)
+var _caption_t := -1.0                ## breakthrough caption clock (-1 = not shown)
+var _quiet := 0.0                     ## > 0: other UI chatter is held back (the breakthrough owns the screen)
+var _nope: Array[Dictionary] = []     ## "can't dig here" feedback at the finger
 var _frame := 0
 var _blocked_frames := 0
 var _cam_target := Vector2.ZERO
 var _cam_zoom := ZOOM
+var _zoom_punch := 0.0
 var _follow := true
 var _band_seen := 0
 var _unreach_warned := {}
+var _hollow := {}
+var _disguise := {}   ## solid cave features -> plain earth to paint while the cave is sealed
+var _roof: Array[Vector2i] = []
+var _tap_spots: Array[Vector2i] = []   ## one tile per cave deposit (autoplay taps them to mark veins)
 
 func _ready() -> void:
 	Game.reset()
@@ -60,12 +80,14 @@ func _ready() -> void:
 	terrain = TerrainView.new()
 	add_child(terrain)
 	terrain.setup(wd)
+	cave = DigCaveBreach.new()    # the seal sits over the terrain, under everything else
+	add_child(cave)
+	cave.setup(wd, terrain, _hollow, _roof, _disguise)
+	cave.opened.connect(_on_breakthrough)
 	econ = Economy.new()          # carves the nest hall + stockpile galleries, banks deposits, top HUD
 	add_child(econ)
-	econ.shop_button.visible = false   # the dig screen buys Mandibles from its own cost card
-	econ.goal.visible = false
-	econ.lock_overlay.visible = false  # locks are shown by the designation hatch, gauge and reject fx here
-	econ.toast.position.y = 860.0      # toasts sit just above the cost card, clear of the depth panel
+	_tame_economy()
+	econ.toast.position.y = 840.0      # toasts sit just above the cost card, clear of the depth panel
 	var light := DigFrontLight.new()   # under the ants
 	add_child(light)
 	colony = AntColony.new()
@@ -77,12 +99,14 @@ func _ready() -> void:
 	crew = DigCrew.new()
 	spoil.setup(crew)
 	light.setup(crew)
+	add_child(cave.light)         # cave light floods over the ants and spoil
 	_preview = Node2D.new()
 	_preview.draw.connect(_draw_preview)
 	add_child(_preview)
 	fx = DigFx.new()
 	add_child(fx)
 	fx.setup(wd)
+	fx.breakthrough_callouts = false   # the cave breach owns that moment
 
 	cam = CameraRig.new()
 	add_child(cam)
@@ -96,18 +120,23 @@ func _ready() -> void:
 
 	for i in DIGGERS:
 		var a := colony.spawn("worker", Vector2i(28 + i, NEST.y + 2))   # rust-red: reads on dark walls
-		a.stats = {"dig": 1.1, "speed": 2.6, "carry": 1, "swim": 0.0, "fight": 1.0}
+		a.stats = {"dig": 2.0, "speed": 3.4, "carry": 1, "swim": 0.0, "fight": 1.0}
 		crew.add(a, "dig")
-	var spots := [Vector2i(20, 18), Vector2i(23, 18), Vector2i(27, 15), Vector2i(33, 15), Vector2i(37, 18), Vector2i(40, 18), Vector2i(25, 18), Vector2i(35, 18), Vector2i(31, 15)]
+	var spots := [Vector2i(20, 18), Vector2i(23, 18), Vector2i(27, 15), Vector2i(33, 15), Vector2i(37, 18), Vector2i(40, 18), Vector2i(25, 18), Vector2i(35, 18), Vector2i(31, 15), Vector2i(29, 15)]
 	for i in HAULERS:
 		var a := colony.spawn("carrier", spots[i % spots.size()])
-		a.stats = {"dig": 1.0, "speed": 3.0, "carry": 1, "swim": 0.0, "fight": 1.0}
+		a.stats = {"dig": 1.0, "speed": 3.8, "carry": 1, "swim": 0.0, "fight": 1.0}
 		crew.add(a, "haul")
 
 	hud = DepthHud.new()
 	add_child(hud)
 	hud.setup(wd, cam)
 	_build_ui()
+	wd.tile_dug.connect(_on_tile_dug)
+	Game.event.connect(func(kind: String, data: Dictionary) -> void:
+		# the economy calls every locked tile a "Rock band"; for ore nodules let the padlock speak
+		if kind == "dig_rejected" and int(data.get("tile", Tiles.ROCK)) != Tiles.ROCK:
+			econ.toast.dismiss_prefix.call_deferred("Rock band"))
 	for arg in OS.get_cmdline_user_args():   # dev aid: --peek=row,zoom parks the camera to inspect strata
 		if arg.begins_with("--peek="):
 			var v := arg.substr(7).split(",")
@@ -119,13 +148,29 @@ func _ready() -> void:
 	if Game.autoplay:
 		_run_script()
 
+## The dig screen stages its own breakthrough at the moment the diggers actually bite through (not at
+## purchase), buys from its own card and shows locks with its own hatch. Turn off the economy's
+## equivalents so only one system speaks. Looked up by name: the economy piece is evolving.
+func _tame_economy() -> void:
+	for n: String in ["shop_button", "goal", "lock_overlay", "frontier", "treasure", "reveal_card"]:
+		var node: Variant = econ.get(n)
+		if node is CanvasItem:
+			(node as CanvasItem).visible = false
+	var stage: Variant = econ.get("stage")
+	if stage is Node:
+		(stage as Node).process_mode = Node.PROCESS_MODE_DISABLED
+	econ.set_process_unhandled_input(false)   # world taps mark digging here, not lock tooltips
+	var cb := Callable(econ, "_on_upgrade_bought")
+	if econ.has_method("_on_upgrade_bought") and Game.upgrade_bought.is_connected(cb):
+		Game.upgrade_bought.disconnect(cb)
+
 # ------------------------------------------------------------------ world
 
 func _build_world() -> WorldData:
 	var wd := WorldGen.generate()
 	var s := wd.surface_y
 	# above the shelf the showcase area is all starting-mandible earth: loam with a clay band
-	for y in range(s + 3, BAND_TOP):
+	for y in range(s + 3, BAND):
 		for x in range(14, 47):
 			var c := Vector2i(x, y)
 			var t := wd.get_tile(c)
@@ -134,22 +179,123 @@ func _build_world() -> WorldData:
 			if y >= 19 and y <= 20 and x >= 24 and x <= 36:
 				wd.tiles[wd.idx(c)] = Tiles.CLAY
 	# the slate shelf: a full-width band the starting mandibles can't bite, with an iron seam in it
-	for y in range(BAND_TOP, BAND_BOTTOM + 1):
-		for x in range(1, wd.width - 1):
-			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.ROCK
-	for c in [Vector2i(30, BAND_BOTTOM), Vector2i(29, BAND_BOTTOM), Vector2i(22, BAND_TOP), Vector2i(41, BAND_BOTTOM), Vector2i(18, BAND_BOTTOM), Vector2i(36, BAND_TOP)]:
-		wd.tiles[wd.idx(c)] = Tiles.ORE_IRON
-	# a glittering sugar pocket sealed under the shelf (visible, tempting, unreachable at tier 0)
-	for y in range(BAND_BOTTOM + 1, BAND_BOTTOM + 7):
-		for x in range(22, 40):
+	for x in range(1, wd.width - 1):
+		wd.tiles[wd.idx(Vector2i(x, BAND))] = Tiles.ROCK
+	for x in [18, 22, 29, 30, 36, 41]:
+		wd.tiles[wd.idx(Vector2i(x, BAND))] = Tiles.ORE_IRON
+	# plain earth around the cave so its deposits are the only treasure in sight
+	for y in range(BAND + 1, BAND + 13):
+		for x in range(14, 47):
 			var c := Vector2i(x, y)
-			var d := Vector2(x - 31.0, (y - BAND_BOTTOM - 3.5) * 1.7)
-			if d.length() < 3.0:
-				wd.tiles[wd.idx(c)] = Tiles.ORE_SUGAR
-			elif wd.get_tile(c) == Tiles.ROCK or wd.get_tile(c) == Tiles.ORE_SUGAR:
-				wd.tiles[wd.idx(c)] = Tiles.CLAY
-	wd.tiles[wd.idx(Vector2i(35, BAND_BOTTOM + 3))] = Tiles.ORE_AMBER
+			var t := wd.get_tile(c)
+			if Tiles.tier(t) > 0 or t == Tiles.ORE_SUGAR:
+				wd.tiles[wd.idx(c)] = Tiles.CLAY if (x + y) % 3 == 0 else Tiles.SOIL
+	_carve_cave(wd)
 	return wd
+
+## The sealed hollow under the shelf: an irregular lens with a flat floor. It is AIR in the world from
+## the start (DigCaveBreach hides it until the shelf is broken), lined with deposits worth hauling.
+func _carve_cave(wd: WorldData) -> void:
+	var n := FastNoiseLite.new()
+	n.seed = 5
+	n.frequency = 0.25
+	for y in range(BAND + 1, CAVE_FLOOR + 1):
+		for x in range(18, 44):
+			var d := Vector2((x - CAVE_C.x) / CAVE_R.x, (y - CAVE_C.y) / CAVE_R.y).length()
+			if d + n.get_noise_2d(x, y) * 0.16 < 1.0 or (y == BAND + 1 and absi(x - 30) <= 4):
+				var c := Vector2i(x, y)
+				_hollow[c] = wd.get_tile(c)
+				wd.tiles[wd.idx(c)] = Tiles.AIR
+	# the roof right under the shaft gives way when the hollow is breached
+	for x in range(25, 37):
+		if _hollow.has(Vector2i(x, BAND + 1)):
+			_roof.append(Vector2i(x, BAND))
+	# deposits on the walls: iron veins low on both sides plus an iron boulder on the floor, a rock floor
+	# (stone), sugar crystals up the walls and ceiling, roots hanging from the ceiling corners and one
+	# amber nodule (needs Mandibles II: the next lure)
+	for c: Vector2i in BOULDER:
+		_disguise[c] = _hollow[c]
+		_hollow.erase(c)
+		wd.tiles[wd.idx(c)] = Tiles.ORE_IRON
+	# a rock pillar right under the breach, floor to ceiling: the crew's ladder down into the cave
+	for y in range(BAND + 2, CAVE_FLOOR + 1):
+		var c := Vector2i(PILLAR_X, y)
+		_disguise[c] = _hollow.get(c, Tiles.SOIL)
+		_hollow.erase(c)
+		wd.tiles[wd.idx(c)] = Tiles.ROCK
+	var iron_l: Array[Vector2i] = []
+	var iron_r: Array[Vector2i] = []
+	var roots: Array[Vector2i] = []
+	for c: Vector2i in _wall_cells(wd):
+		var t := -1
+		if c.y == BAND or wd.get_tile(c) == Tiles.ORE_IRON:
+			continue
+		if c.x == PILLAR_X:
+			continue
+		if c.y > CAVE_FLOOR and c.x >= 25 and c.x <= 36:
+			t = Tiles.ROCK
+		elif c.x <= 23 and c.y >= 27 and iron_l.size() < 4:
+			t = Tiles.ORE_IRON
+			iron_l.append(c)
+		elif c.x >= 38 and c.y >= 27 and iron_r.size() < 3:
+			t = Tiles.ORE_IRON
+			iron_r.append(c)
+		elif c == AMBER or c == AMBER + Vector2i(0, 1):
+			t = Tiles.ORE_AMBER
+		elif c.y <= BAND + 1 and c.x >= 24 and c.x <= 25 or c == Vector2i(37, BAND + 1):
+			t = Tiles.ROOT
+			roots.append(c)
+		elif c.y <= 26 and (c.x <= 23 or c.x >= 38 or c.y == BAND + 1) and (c.x * 7 + c.y * 3) % 4 != 0:
+			t = Tiles.ORE_SUGAR
+		if t >= 0:
+			if t == Tiles.ROCK:
+				_disguise[c] = wd.get_tile(c)
+			wd.tiles[wd.idx(c)] = t
+	# autoplay taps one tile of each deposit (a tap marks the whole vein)
+	for group: Array[Vector2i] in [[BOULDER[0]] as Array[Vector2i], iron_r, iron_l, roots]:
+		if not group.is_empty():
+			_tap_spots.append(group[0])
+	if roots.size() > 2:
+		_tap_spots.append(roots[roots.size() - 1])
+	_tap_spots.append(AMBER)   # locked for now (red): the diggers bounce off it until Mandibles II
+
+func _wall_cells(wd: WorldData) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var seen := {}
+	for c: Vector2i in _hollow:
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nc := c + d
+			if not seen.has(nc) and not _hollow.has(nc) and wd.is_solid(nc):
+				seen[nc] = true
+				out.append(nc)
+	out.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y > b.y if a.y != b.y else a.x < b.x)
+	return out
+
+## The first shelf tile that gives way over the hollow is the breakthrough.
+func _on_tile_dug(c: Vector2i, _old: int) -> void:
+	if not cave.is_open and cave.contains(c + Vector2i(0, 1)):
+		cave.open(WorldData.cell_to_pos(c) + Vector2(0, 6))
+
+func _on_breakthrough(at: Vector2) -> void:
+	fx.hitstop = maxf(fx.hitstop, 0.2)
+	fx.punch(0.85, Vector2(0, 7))
+	fx.quiet = CAPTION_T            # no "Iron!" / "Stone" chatter over the moment
+	fx.sfx.play("fanfare", 1.0, 0.0)
+	fx.sfx.play("crunch", 0.55, 0.0)
+	_caption_t = 0.0
+	_quiet = CAPTION_T
+	_banner_t = -1.0
+	fx.clear_labels()
+	card.settle()
+	econ.toast.dismiss_prefix("")
+	econ.toast.visible = false
+	econ.fx.visible = false
+	_cam_target = cave.center() + Vector2(0, -10)
+	_cam_zoom = CAVE_ZOOM
+	_zoom_punch = 0.35
+	crew._reach_dirty = true
+	crew.rally = [Vector2i(33, CAVE_FLOOR), Vector2i(35, CAVE_FLOOR), Vector2i(33, BAND + 3), Vector2i(29, CAVE_FLOOR)]
+	crew.diggers_haul = false   # the crew holds at the breach (and digs what you mark) instead of wandering off
 
 # ------------------------------------------------------------------ ui
 
@@ -159,12 +305,12 @@ func _build_ui() -> void:
 	add_child(_ui)
 	card = DigUpgradeCard.new()
 	card.position = Vector2(14, 1128)
-	card.size = Vector2(436, 136)
+	card.size = Vector2(446, 136)
 	_ui.add_child(card)
 	card.bought.connect(_on_bought)
 	tools = DigToolBar.new()
-	tools.position = Vector2(462, 1128)
-	tools.size = Vector2(246, 136)
+	tools.position = Vector2(470, 1128)
+	tools.size = Vector2(238, 136)
 	_ui.add_child(tools)
 	tools.mode_changed.connect(func(m: int) -> void:
 		cam.drag_enabled = m == DigToolBar.PAN
@@ -175,24 +321,45 @@ func _build_ui() -> void:
 	_overlay.draw.connect(_draw_overlay)
 	_ui.add_child(_overlay)
 
-func _on_bought(lvl: int) -> void:
-	fx.sfx.play("fanfare")
-	fx.hitstop = 0.12
-	var opens := {1: "Slate, roots & iron can be bitten", 2: "Amber nodules can be cracked", 3: "Gneiss walls can be ground through"}
-	_banner_title = "MANDIBLES " + EconDraw.roman(lvl)
-	_banner_sub = opens.get(lvl, "")
-	_banner_col = EconLockOverlay.tier_color(lvl)
-	_banner_t = 0.0
+## A purchase is acknowledged on the card itself (it flips to "UNLOCKED"), with a chime and a small
+## punch; the world then shows what it opened (locked hatch turns gold, diggers bite through).
+func _on_bought(_lvl: int) -> void:
+	fx.sfx.play("fanfare", 1.3, -6.0)
+	fx.punch(0.25, Vector2.ZERO)
 
 func _draw_overlay() -> void:
 	var c := _overlay
 	# first-time hint, above the bottom bar and clear of the depth gauge; gone after the first mark
-	if not _marked_once and tools.mode == DigToolBar.MARK:
+	if not _marked_once and tools.mode == DigToolBar.MARK and _frame > 2 and not card.showing_need():
 		var hint := "Drag across earth to mark it for digging"
 		var w := EconDraw.text_width(hint, 24)
 		var r := Rect2(320 - w * 0.5 - 18, 1062, w + 36, 50)
 		EconDraw.panel(c, r, Color(0.05, 0.035, 0.025, 0.85), 14, Color(1, 0.8, 0.4, 0.5), 2)
 		EconDraw.text(c, Vector2(r.position.x + 18, r.get_center().y), hint, 24, Color(1, 0.92, 0.78), 3)
+	# "can't dig here" where a mark found nothing to dig
+	for n in _nope:
+		var k: float = n.t / 1.1
+		var a := 1.0 - maxf(k - 0.6, 0.0) / 0.4
+		var p: Vector2 = n.p + Vector2(sin(n.t * 50.0) * 6.0 * exp(-n.t * 8.0), -30.0 * minf(k * 3.0, 1.0))
+		p.y = clampf(p.y, 120.0, 1000.0)   # stay clear of the top bar and the bottom controls
+		var col := Color(1, 0.42, 0.32, a)
+		c.draw_line(p + Vector2(-14, -14), p + Vector2(14, 14), col, 6.0)
+		c.draw_line(p + Vector2(14, -14), p + Vector2(-14, 14), col, 6.0)
+		var tw := EconDraw.text_width(n.text, 24)
+		var tx := clampf(p.x - tw * 0.5, 12.0, 640.0 - tw)
+		EconDraw.panel(c, Rect2(tx - 12, p.y + 22, tw + 24, 40), Color(0.12, 0.03, 0.02, 0.85 * a), 12, Color(1, 0.42, 0.32, 0.8 * a), 2)
+		EconDraw.text(c, Vector2(tx, p.y + 42), n.text, 24, Color(1, 0.92, 0.86, a), 3, Color(0, 0, 0, a))
+	# the breakthrough caption: the one big message of the moment
+	if _caption_t >= 0.0 and _caption_t < CAPTION_T:
+		var t := _caption_t
+		var a2 := minf(t * 6.0, 1.0) * clampf((CAPTION_T - t) / 0.45, 0.0, 1.0)
+		var sc := 1.0 + 0.6 * exp(-t * 9.0) * cos(t * 26.0)
+		var y := 330.0
+		var fs := int(78 * sc)
+		var gold := Color(1, 0.86, 0.38, a2)
+		c.draw_rect(Rect2(0, y - 70, 720, 150), Color(0.05, 0.03, 0.02, 0.45 * a2))
+		EconDraw.text_c(c, Vector2(340, y - 6), "BREAKTHROUGH!", fs, gold, 12, Color(0.18, 0.07, 0.0, a2))
+		EconDraw.text_c(c, Vector2(340, y + 52), "A sealed crystal cave lies open", 30, Color(1, 0.96, 0.88, a2 * minf(t * 3.0, 1.0)), 6, Color(0, 0, 0, a2))
 	# autoplay finger
 	if _finger_fade > 0.0:
 		var a := _finger_fade
@@ -204,19 +371,15 @@ func _draw_overlay() -> void:
 			c.draw_circle(_finger2, 30, Color(1, 1, 1, 0.22 * a))
 			c.draw_arc(_finger2, 30, 0, TAU, 32, Color(1, 1, 1, 0.85 * a), 3.0)
 			c.draw_circle(_finger2, 12, Color(1, 1, 1, 0.85 * a))
-	# upgrade / stratum banner
-	if _banner_t >= 0.0 and _banner_t < 2.8:
+	# stratum banner (held back while something bigger is on screen)
+	if _banner_t >= 0.0 and _banner_t < 2.4 and _quiet <= 0.0:
 		var t := _banner_t
-		var a2 := minf(t * 5.0, 1.0) * (1.0 - maxf(t - 2.3, 0.0) / 0.5)
-		var sc := 1.0 + 0.25 * maxf(0.0, 1.0 - t * 5.0)
-		var y := 900.0
+		var a2 := minf(t * 5.0, 1.0) * (1.0 - maxf(t - 1.9, 0.0) / 0.5)
+		var y := 880.0
 		var col := _banner_col
-		c.draw_rect(Rect2(0, y - 74, 720, 136), Color(0.08, 0.05, 0.03, 0.82 * a2))
-		c.draw_rect(Rect2(0, y - 74, 720, 4), Color(col, a2))
-		c.draw_rect(Rect2(0, y + 58, 720, 4), Color(col, a2))
-		var fs := int(54 * sc)
-		EconDraw.text_c(c, Vector2(360, y - 14), _banner_title, fs, Color(col.lightened(0.3), a2), 8, Color(0, 0, 0, a2))
-		EconDraw.text_c(c, Vector2(360, y + 34), _banner_sub, 26, Color(1, 0.95, 0.85, a2), 4, Color(0, 0, 0, a2))
+		EconDraw.panel(c, Rect2(110, y - 50, 500, 100), Color(0.07, 0.05, 0.035, 0.85 * a2), 18, Color(col, a2), 3)
+		EconDraw.text_c(c, Vector2(360, y - 14), _banner_title, 40, Color(col.lightened(0.3), a2), 6, Color(0, 0, 0, a2))
+		EconDraw.text_c(c, Vector2(360, y + 24), _banner_sub, 24, Color(1, 0.95, 0.85, a2), 4, Color(0, 0, 0, a2))
 
 # ------------------------------------------------------------------ designation input
 
@@ -229,9 +392,15 @@ func _unhandled_input(e: InputEvent) -> void:
 				return
 			_drag_from = _screen_to_cell(e.position)
 			_drag_to = _drag_from
+			_press_pos = e.position
 			_preview.queue_redraw()
 		elif _drag_from.x >= 0:
-			_apply_rect(_drag_from, _screen_to_cell(e.position), tools.mode == DigToolBar.MARK)
+			# a tap (finger barely moved) is judged where it went down, even if the camera drifted
+			var to := _drag_from if e.position.distance_to(_press_pos) < 24.0 else _screen_to_cell(e.position)
+			var n := _apply_rect(_drag_from, to, tools.mode == DigToolBar.MARK)
+			if n == 0:
+				_nope.append({"p": e.position, "t": 0.0, "text": _why_not(_drag_from, to)})
+				fx.sfx.play("clink", 0.7, -8.0)
 			_drag_from = Vector2i(-1, -1)
 			_preview.queue_redraw()
 		get_viewport().set_input_as_handled()
@@ -246,34 +415,83 @@ func _screen_to_cell(p: Vector2) -> Vector2i:
 func _cell_to_screen(c: Vector2i) -> Vector2:
 	return get_viewport().canvas_transform * WorldData.cell_to_pos(c)
 
-func _apply_rect(a: Vector2i, b: Vector2i, on: bool) -> void:
+## Can this cell take a mark (or an erase)?
+func _markable(c: Vector2i) -> bool:
 	var wd := Game.world
+	return c.y >= wd.surface_y and wd.is_solid(c) and wd.get_tile(c) != Tiles.BEDROCK and not (cave.contains(c) and not cave.is_open)
+
+func _why_not(a: Vector2i, b: Vector2i) -> String:
+	if tools.mode == DigToolBar.ERASE:
+		return "Nothing marked there"
+	if maxi(a.y, b.y) < Game.world.surface_y:
+		return "Can't dig the sky"
+	return "Nothing to dig there"
+
+## Mark (or erase) every diggable tile in the box. A plain tap on ore or root marks its whole vein.
+func _apply_rect(a: Vector2i, b: Vector2i, on: bool) -> int:
+	var wd := Game.world
+	var targets: Array[Vector2i] = []
+	if a == b and on and wd.get_tile(a) in [Tiles.ORE_SUGAR, Tiles.ORE_IRON, Tiles.ORE_AMBER, Tiles.ROOT]:
+		targets = _vein(a)
+	else:
+		for y in range(mini(a.y, b.y), maxi(a.y, b.y) + 1):
+			for x in range(mini(a.x, b.x), maxi(a.x, b.x) + 1):
+				targets.append(Vector2i(x, y))
 	var n := 0
-	for y in range(mini(a.y, b.y), maxi(a.y, b.y) + 1):
-		for x in range(mini(a.x, b.x), maxi(a.x, b.x) + 1):
-			var c := Vector2i(x, y)
-			if y < wd.surface_y or not wd.is_solid(c) or wd.get_tile(c) == Tiles.BEDROCK:
-				continue
-			wd.set_flag(c, WorldData.FLAG_DESIGNATED, on)
-			n += 1
-			if on and not crew.designated.has(c):
-				crew.designated.append(c)
-			elif not on:
-				crew.designated.erase(c)
+	for c in targets:
+		if not _markable(c):
+			continue
+		if not on and not wd.has_flag(c, WorldData.FLAG_DESIGNATED):
+			continue
+		wd.set_flag(c, WorldData.FLAG_DESIGNATED, on)
+		n += 1
+		if on and not crew.designated.has(c):
+			crew.designated.append(c)
+		elif not on:
+			crew.designated.erase(c)
 	if on and n > 0:
 		_marked_once = true
 		fx.sfx.play("clink", 1.6, -12.0)
 	crew._reach_dirty = true
+	return n
+
+## Connected tiles of the same deposit (8-way), capped so a tap never marks half the map.
+func _vein(start: Vector2i) -> Array[Vector2i]:
+	var wd := Game.world
+	var t := wd.get_tile(start)
+	var out: Array[Vector2i] = [start]
+	var seen := {start: true}
+	var head := 0
+	while head < out.size() and out.size() < 24:
+		var c := out[head]
+		head += 1
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var nc := c + Vector2i(dx, dy)
+				if not seen.has(nc) and wd.get_tile(nc) == t:
+					seen[nc] = true
+					out.append(nc)
+	return out
 
 func _draw_preview() -> void:
 	if _drag_from.x < 0:
 		return
 	var ts := float(Tiles.TILE_SIZE)
-	var a := Vector2(mini(_drag_from.x, _drag_to.x), mini(_drag_from.y, _drag_to.y)) * ts
-	var b := Vector2(maxi(_drag_from.x, _drag_to.x) + 1, maxi(_drag_from.y, _drag_to.y) + 1) * ts
+	var lo := Vector2i(mini(_drag_from.x, _drag_to.x), mini(_drag_from.y, _drag_to.y))
+	var hi := Vector2i(maxi(_drag_from.x, _drag_to.x), maxi(_drag_from.y, _drag_to.y))
 	var col: Color = DigToolBar.COLORS[tools.mode]
-	_preview.draw_rect(Rect2(a, b - a), Color(col, 0.18))
-	_preview.draw_rect(Rect2(a, b - a), col, false, 1.5)
+	var any := false
+	for y in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			if _markable(Vector2i(x, y)):
+				any = true
+				_preview.draw_rect(Rect2(Vector2(x, y) * ts, Vector2(ts, ts)), Color(col, 0.22))
+	var box := Rect2(Vector2(lo) * ts, Vector2(hi - lo + Vector2i.ONE) * ts)
+	if not any:
+		col = Color(1, 0.35, 0.28)   # nothing here can be dug: say so while dragging
+		_preview.draw_line(box.position, box.end, Color(col, 0.7), 1.5)
+		_preview.draw_line(Vector2(box.end.x, box.position.y), Vector2(box.position.x, box.end.y), Color(col, 0.7), 1.5)
+	_preview.draw_rect(box, col, false, 1.5)
 
 # ------------------------------------------------------------------ simulation
 
@@ -285,6 +503,9 @@ func _physics_process(delta: float) -> void:
 	colony.set_process(not frozen)
 	crew.tick(delta)
 	terrain.designation.unreachable = crew.unreachable
+	hud.reach(crew.deepest_reach)
+	if _frame % 20 == 0:
+		crew.wanted = EconUpgrades.missing(EconUpgrades.next_cost("mandibles")) if not EconUpgrades.is_maxed("mandibles") else {}
 	_warn_unreachable()
 	_blocked_frames = _blocked_frames + 1 if crew.all_blocked() else 0
 	_watch_strata()
@@ -312,27 +533,44 @@ func _watch_strata() -> void:
 		_banner_t = 0.0
 		fx.sfx.play("chime", 0.7, -2.0)
 
-## While autoplaying, the camera eases toward the dig front (the deepest tile being worked).
+## While autoplaying, the camera eases toward the dig front (the deepest tile being worked); once the
+## cave is open it frames the cave and the haul route up to the nest.
 func _follow_front(delta: float) -> void:
 	if not Game.autoplay or not _follow:
 		return
-	var front := -1.0
-	for a in crew.ants:
-		var s: Dictionary = crew.st[a]
-		if s.role == "dig" and (s.target as Vector2i).x >= 0:
-			front = maxf(front, s.target.y)
 	var ts := float(Tiles.TILE_SIZE)
-	if front > 0:
-		_cam_target.y = maxf(26.0 * ts, (front - 3.0) * ts)
-	_cam_target.x = 30.5 * ts
-	cam.position = cam.position.lerp(_cam_target, minf(delta * 1.6, 1.0))
-	var z := lerpf(cam.zoom.x, _cam_zoom, minf(delta * 1.5, 1.0))
+	if not cave.is_open:
+		var front := -1.0
+		for a in crew.ants:
+			var s: Dictionary = crew.st[a]
+			if s.role == "dig" and (s.target as Vector2i).x >= 0:
+				front = maxf(front, s.target.y)
+		if front > 0:
+			_cam_target.y = maxf(26.0 * ts, (front - 3.0) * ts)
+		_cam_target.x = 30.5 * ts
+	_zoom_punch = maxf(_zoom_punch - delta * 0.9, 0.0)
+	cam.position = cam.position.lerp(_cam_target, minf(delta * 1.8, 1.0))
+	var z := lerpf(cam.zoom.x, _cam_zoom + _zoom_punch * _zoom_punch * 1.2, minf(delta * 2.0, 1.0))
 	cam.set_zoom_level(z)
 	cam.clamp_to_bounds()
 
 func _process(delta: float) -> void:
-	if fx.hitstop <= 0.0 and _banner_t >= 0.0:
-		_banner_t += delta
+	if fx.hitstop <= 0.0:
+		if _banner_t >= 0.0:
+			_banner_t += delta
+		if _caption_t >= 0.0:
+			_caption_t += delta
+			if _caption_t > CAPTION_T:
+				_caption_t = -1.0
+	if _quiet > 0.0:
+		_quiet -= delta
+		if _quiet <= 0.0:
+			econ.toast.visible = true
+			econ.fx.visible = true
+	for i in range(_nope.size() - 1, -1, -1):
+		_nope[i].t += delta
+		if _nope[i].t > 1.1:
+			_nope.remove_at(i)
 	if not _finger_down:
 		_finger_fade = maxf(_finger_fade - delta * 3.0, 0.0)
 	_overlay.queue_redraw()
@@ -341,35 +579,30 @@ func _process(delta: float) -> void:
 
 func _run_script() -> void:
 	await _wait(15)
-	# 1. the shaft, straight down through the slate shelf
-	await _drag(Vector2i(SHAFT_X, NEST.y + 3), Vector2i(SHAFT_X + 2, BAND_BOTTOM), 14)
-	await _wait(10)
-	# 2. the sugar pocket sealed under the slate: marked, but no way in yet
-	await _drag(Vector2i(27, BAND_BOTTOM + 1), Vector2i(35, BAND_BOTTOM + 4), 12)
-	# 3. diggers reach the shelf and bounce off while the haulers bank the spoil; buy once both happened
-	while _frame < 560 and not (card.affordable() and _blocked_frames > 30):
+	# 1. the shaft, straight down to (and into) the slate shelf
+	await _drag(Vector2i(SHAFT_X, NEST.y + 3), Vector2i(SHAFT_X + 2, BAND), 14)
+	# 2. diggers reach the shelf and bounce off while the haulers bank the spoil; buy once both happened
+	while _frame < 420 and not (card.affordable() and _blocked_frames > 20):
 		await get_tree().physics_frame
 	await _wait(6)
 	await _tap(card.center_global())
-	# 4. once the pocket is open, push the shaft on down toward the next stratum
-	while _frame < 600 and hud.deepest_row() < BAND_BOTTOM + 2:
+	# 3. they bite through the shelf -> breakthrough (the cave breach plays itself)
+	while _frame < 560 and not cave.is_open:
 		await get_tree().physics_frame
-	await _wait(20)
-	await _drag(Vector2i(SHAFT_X + 1, BAND_BOTTOM + 5), Vector2i(SHAFT_X + 2, BAND_BOTTOM + 18), 14)
-	# 5. survey what lies below like a player would: PAN tool, pinch out, swipe down the strata, back
-	await _wait(30)
-	await _tap(tools.seg_center_global(DigToolBar.PAN))
-	await _wait(10)
-	await _pinch(Vector2(330, 640), 420.0, 160.0, 26)
-	await _wait(10)
-	for i in 2:
-		await _swipe(Vector2(330, 980), Vector2(330, 260), 22)
-		await _wait(6)
-	await _wait(70)
-	for i in 2:
-		await _swipe(Vector2(330, 260), Vector2(330, 980), 18)
+	await _wait(int(CAPTION_T * 60.0) - 50)
+	# 4. mark the cave's riches: tap each iron vein, the hanging roots, drag across the rock floor
+	for v: Vector2i in _tap_spots:
+		if not Game.world.is_solid(v):
+			continue
+		await _tap(_cell_to_screen(v))
 		await _wait(4)
-	await _tap(tools.seg_center_global(DigToolBar.MARK))  # back to work: the camera rejoins the dig front
+	await _drag(Vector2i(28, CAVE_FLOOR + 1), Vector2i(36, CAVE_FLOOR + 1), 12)
+	# 5. the cave's iron and stone stream up and fill the Mandibles II card; buy it when it lights up
+	while _frame < 900 and not card.affordable():
+		await get_tree().physics_frame
+	if card.affordable():
+		await _wait(8)
+		await _tap(card.center_global())
 
 func _wait(frames: int) -> void:
 	for i in frames:
@@ -406,32 +639,6 @@ func _drag_event(p: Vector2, rel: Vector2, index := 0) -> void:
 	d.position = p
 	d.relative = rel
 	Input.parse_input_event(d)
-
-## One-finger swipe (pans the camera in PAN mode).
-func _swipe(a: Vector2, b: Vector2, frames: int) -> void:
-	_touch(a, true)
-	var last := a
-	for i in frames:
-		await get_tree().physics_frame
-		var p := a.lerp(b, float(i + 1) / frames)
-		_drag_event(p, p - last)
-		last = p
-		_finger = p
-	_touch(b, false)
-
-## Two-finger pinch around a centre, from finger distance d0 to d1.
-func _pinch(c: Vector2, d0: float, d1: float, frames: int) -> void:
-	_touch(c - Vector2(d0 * 0.5, 0), true, 0)
-	_touch(c + Vector2(d0 * 0.5, 0), true, 1)
-	for i in frames:
-		await get_tree().physics_frame
-		var d := lerpf(d0, d1, float(i + 1) / frames)
-		_drag_event(c - Vector2(d * 0.5, 0), Vector2.ZERO, 0)
-		_drag_event(c + Vector2(d * 0.5, 0), Vector2.ZERO, 1)
-		_finger = c - Vector2(d * 0.5, 0)
-		_finger2 = c + Vector2(d * 0.5, 0)
-	_touch(c - Vector2(d1 * 0.5, 0), false, 0)
-	_touch(c + Vector2(d1 * 0.5, 0), false, 1)
 
 func _tap(p: Vector2) -> void:
 	_touch(p, true)

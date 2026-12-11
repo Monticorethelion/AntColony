@@ -1,7 +1,8 @@
 class_name DepthHud
 extends CanvasLayer
-## Depth meter: depth readout + strata name + the next lock below you (top right, under the resource
-## bar), and a strata gauge on the right edge with the camera window, the deepest tunnel and a padlock
+## Depth meter: the colony's dig depth as the headline number (deepest cell an ant can reach; it rolls
+## up with a pop each time the dig goes deeper), the stratum it is in and the next lock below it (top
+## right, under the resource bar), and a strata gauge on the right edge with the camera window, the deepest tunnel and a padlock
 ## at the first depth of every material your mandibles can't bite yet (in its tier colour).
 ## When diggers actually bounce off a hard layer, its top edge is flagged across the screen.
 
@@ -25,6 +26,8 @@ var _t := 0.0
 var _reject_row := -1                 ## row of the last tile an ant bounced off
 var _reject_t := -100.0
 var _reject_tier := 0
+var _pop_t := -10.0                   ## when the dig depth last grew (number pops)
+var _gain := 0.0                      ## how much it grew by (shown as "+0.8 m")
 
 func setup(wd: WorldData, cam: Camera2D) -> void:
 	world = wd
@@ -37,7 +40,8 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 	_ctl.draw.connect(_draw_hud)
 	add_child(_ctl)
 	_deepest = wd.surface_y
-	wd.tile_dug.connect(func(c: Vector2i, _o: int) -> void: _deepest = maxi(_deepest, c.y))
+	_shown_depth = 0.0
+	wd.tile_dug.connect(func(c: Vector2i, _o: int) -> void: _grow(c.y))
 	Game.event.connect(func(kind: String, data: Dictionary) -> void:
 		if kind == "dig_rejected" and data.has("cell"):
 			_reject_row = (data.cell as Vector2i).y
@@ -48,6 +52,24 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 func deepest_row() -> int:
 	return _deepest
 
+## Report the deepest row the colony can walk to (e.g. a hollow just broken into counts as reached).
+func reach(row: int) -> void:
+	_grow(row)
+
+func _grow(row: int) -> void:
+	if row <= _deepest:
+		return
+	var before := _deepest
+	_deepest = row
+	if _t - _pop_t > 0.5:
+		_gain = 0.0
+	_gain += Strata.meters(row - before)
+	_pop_t = _t
+
+## Dig depth in tiles (the cell row reached counts as fully dug).
+func dig_depth() -> float:
+	return float(_deepest - world.surface_y + 1)
+
 func _process(delta: float) -> void:
 	if world == null:
 		return
@@ -55,8 +77,8 @@ func _process(delta: float) -> void:
 	_scan_t -= delta
 	if _scan_t <= 0.0:
 		_scan()
-	var d := cam_depth()
-	_shown_depth = lerpf(_shown_depth, d, minf(delta * 8.0, 1.0))
+	# the headline rolls up toward the real dig depth
+	_shown_depth = move_toward(_shown_depth, dig_depth(), delta * maxf(8.0, (dig_depth() - _shown_depth) * 5.0))
 	_ctl.queue_redraw()
 
 ## Depth (tiles below the surface) at the centre of the camera.
@@ -128,19 +150,25 @@ func _row_to_gauge(row: float) -> float:
 
 func _draw_hud() -> void:
 	var c := _ctl
-	var depth := _shown_depth
 	var cam_row := cam_depth() + world.surface_y
 	_strata_marks(c)
-	# ---- readout panel
+	# ---- readout panel: DUG <depth> (headline), stratum of the dig front, next lock below it
 	var panel := PANEL
-	EconDraw.panel(c, panel, Color(0.07, 0.05, 0.04, 0.86), 16, Color(1, 0.8, 0.45, 0.35), 2, 6)
+	var pk := exp(-(_t - _pop_t) * 4.0)
+	EconDraw.panel(c, panel, Color(0.07, 0.05, 0.04, 0.88), 16, Color(1, 0.8, 0.45, 0.35 + 0.5 * pk), 2 + int(pk * 2.0), 6)
 	var px := panel.position.x + 18
-	_txt(c, Vector2(px, panel.position.y + 30), "DEPTH", 22, Color(0.85, 0.78, 0.66))
-	var meters := maxf(Strata.meters(depth), 0.0)
-	_txt_r(c, Vector2(panel.end.x - 16, panel.position.y + 34), "best %.1f m" % Strata.meters(float(_deepest - world.surface_y + 1)), 22, Color(0.75, 0.7, 0.62))
-	_txt(c, Vector2(px, panel.position.y + 78), "%.1f m" % meters, 46, Color(1, 0.97, 0.9))
-	var band_col: Color = Strata.BANDS[Strata.band_at(maxf(depth, 0.0))][3]
-	_txt(c, Vector2(px, panel.position.y + 112), Strata.name_at(depth), 24, band_col.lightened(0.6))
+	_txt(c, Vector2(px, panel.position.y + 30), "DUG DEPTH", 22, Color(0.85, 0.78, 0.66))
+	var meters := Strata.meters(_shown_depth)
+	var big := "%.1f m" % meters
+	var fs := int(50 + 14 * pk)
+	var hc := Color(1, 0.97, 0.9).lerp(Color(1, 0.82, 0.35), pk)
+	_txt(c, Vector2(px, panel.position.y + 80 + 4 * pk), big, fs, hc)
+	if _t - _pop_t < 1.6 and _gain > 0.04:
+		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)
+		_txt_r(c, Vector2(panel.end.x - 16, panel.position.y + 78 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 26, Color(0.6, 1, 0.5, ga))
+	var front_d := dig_depth() - 1.0
+	var band_col: Color = Strata.BANDS[Strata.band_at(maxf(front_d, 0.0))][3]
+	_txt(c, Vector2(px, panel.position.y + 112), Strata.name_at(front_d), 24, band_col.lightened(0.6))
 	# ---- strata gauge
 	var gx := GAUGE_X
 	c.draw_rect(Rect2(gx - 4, GAUGE_TOP - 4, GAUGE_W + 8, GAUGE_BOTTOM - GAUGE_TOP + 8), Color(0.05, 0.04, 0.03, 0.8))
@@ -226,7 +254,9 @@ func _world_line(c: Control, row: int, need: int, a: float) -> void:
 		c.draw_line(Vector2(x, y), Vector2(x + 18, y), Color(col, 0.6 * a), 3.0)
 		x += 30
 	var tag := "NEEDS MANDIBLES %s" % _roman(need)
-	var r := Rect2(14, y - 44, _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 60, 36)
+	# tag hugs the gauge on the right, under the line: clear of the nest heaps and their "+N" pops
+	var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 60
+	var r := Rect2(GAUGE_X - 30 - tw, y + 8, tw, 36)
 	c.draw_rect(r, Color(0.2, 0.06, 0.02, 0.85 * a))
 	c.draw_rect(r, Color(col, a), false, 2.0)
 	_lock(c, Vector2(r.position.x + 22, r.position.y + 18), Color(col, a))

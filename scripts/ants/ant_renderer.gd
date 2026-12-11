@@ -35,6 +35,8 @@ func _init() -> void:
 	mat.set_shader_parameter("c_shape2", sh2)
 	mat.set_shader_parameter("c_col", col)
 	mat.set_shader_parameter("carry_pal", pal)
+	var sp: Color = AntCastes.SPECIES
+	mat.set_shader_parameter("species", Vector3(sp.r, sp.g, sp.b))
 	material = mat
 	ensure_capacity(64)
 

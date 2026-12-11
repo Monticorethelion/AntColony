@@ -43,6 +43,7 @@ const FILM_DRY := 0.15       ## mass per sim-second a film loses once the rain h
 const SEEP_RATE := 1.2      ## mass per sim-second an open-air pond loses into the ground (after rain)
 const LEVEL_RATE := 0.6      ## share of the gap to its run's mean a surface cell closes per step
 const FRONT_FRAC := 0.3      ## run-end cells under this share of the mean are a spreading front
+const UNSUPPORTED := 0.2     ## share of an unsupported neighbour's mass that resists sideways inflow
 
 const K_NONE := 0
 const K_GUTTER_R := 1
@@ -75,6 +76,7 @@ var _stamp := 1
 var _next := PackedInt32Array()
 var _rain_cell := PackedInt32Array()
 var _ground := PackedInt32Array()   ## per column: first solid row from the top
+var _under := PackedInt32Array()    ## per column: first row that counts as underground
 var _rain_acc := 0.0
 var _acc := 0.0
 var _scan_row := 0
@@ -99,6 +101,7 @@ func setup(wd: WorldData) -> void:
 	rain_profile.fill(1.0)
 	_rain_cell.resize(_w)
 	_ground.resize(_w)
+	_under.resize(_w)
 	_refresh_rain_cells()
 	world.tile_changed.connect(_on_tile_changed)
 	add_to_group("fluid_sim")
@@ -174,25 +177,18 @@ func mass_below(y0: int) -> float:
 	return s
 
 ## A cell inside the ground (a tunnel), as opposed to open sky over the surface.
-## Narrow shafts count as underground below the ground level of their neighbours.
+## A column is underground below its own roof, and a narrow shaft is underground once
+## it is below the ground on both sides (within a few columns). Lake water lying on a
+## stepped valley floor is not.
 func is_underground(x: int, y: int) -> bool:
-	if y < world.surface_y:
-		return false
-	var g := _ground[x]
-	if x > 0:
-		g = mini(g, _ground[x - 1])
-	if x < _w - 1:
-		g = mini(g, _ground[x + 1])
-	return y >= g
+	return y >= world.surface_y and y >= _under[x]
 
 ## Water mass inside tunnels (excludes surface puddles and lakes).
 func mass_underground() -> float:
 	var s := 0.0
 	var m := world.water
 	for x in range(1, _w - 1):
-		var g := _ground[x]
-		g = mini(g, mini(_ground[x - 1], _ground[x + 1]))
-		for y in range(maxi(g, world.surface_y), _h):
+		for y in range(maxi(_under[x], world.surface_y), _h):
 			s += m[y * _w + x]
 	return s
 
@@ -354,9 +350,10 @@ func step(dt: float) -> void:
 						if f > EPS:
 							touched.append(j)
 							moved = true
-				# channel end blocked (wall or full): the overflow spills down past it,
-				# so a gutter never dams the water above it
-				if rem > 0.0 and (t[j] != air or m[j] >= 1.1) and y < h - 1:
+				# channel end runs into a wall: the overflow spills down off its end. Where it
+				# feeds a tunnel, a full tunnel backs water up over the trough instead (the
+				# trough is a floor across the shaft), so a slope never leaks past itself
+				if rem > 0.0 and t[j] != air and y < h - 1:
 					var b := i + w
 					if t[b] == air:
 						var f := clampf(_stable(rem + m[b]) - m[b], 0.0, rem) * 0.5
@@ -373,14 +370,23 @@ func step(dt: float) -> void:
 				var mi: float = m[i]
 				var fl := 0.0
 				var fr := 0.0
+				# a neighbour with nothing holding it up (open air or a falling stream below)
+				# pushes back with almost no pressure: water beside an emptying shaft pours
+				# into it instead of standing as a wall next to the falling column
 				if x > 0:
 					var l := i - 1
 					if t[l] == air and kind[l] != K_GUTTER_R:
-						fl = (mi - m[l]) * SIDE_RATE - (hf[l] * 0.5 + (hf[l - 1] + hf[i]) * 0.25) * MOMENTUM
+						var ml: float = m[l]
+						if y < h - 1 and t[l + w] == air and m[l + w] < 0.95:
+							ml *= UNSUPPORTED
+						fl = (mi - ml) * SIDE_RATE - (hf[l] * 0.5 + (hf[l - 1] + hf[i]) * 0.25) * MOMENTUM
 				if x < w - 1:
 					var r := i + 1
 					if t[r] == air and kind[r] != K_GUTTER_L:
-						fr = (mi - m[r]) * SIDE_RATE + (hf[i] * 0.5 + (hf[i - 1] + hf[r]) * 0.25) * MOMENTUM
+						var mr: float = m[r]
+						if y < h - 1 and t[r + w] == air and m[r + w] < 0.95:
+							mr *= UNSUPPORTED
+						fr = (mi - mr) * SIDE_RATE + (hf[i] * 0.5 + (hf[i - 1] + hf[r]) * 0.25) * MOMENTUM
 				fl = maxf(fl, 0.0)
 				fr = maxf(fr, 0.0)
 				var tot := fl + fr
@@ -697,15 +703,32 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 					_unflood(i)
 				continue
 			var on_floor := y < _h - 1 and t[i + w] != Tiles.AIR
+			# safety net: a sleeping cell next to room it could flow into is woken, so
+			# no wall of water can stand beside open air whatever put it to sleep
+			if not on_floor and y < _h - 1 and nw[i + w] < 0.95:
+				touched.append(i)
+			elif (t[i - 1] == Tiles.AIR and nw[i - 1] < v - 0.05) or (t[i + 1] == Tiles.AIR and nw[i + 1] < v - 0.05):
+				touched.append(i)
 			if on_floor:
 				var take := 0.0
 				if v < FILM_MASS:
 					# a last thin film on a floor dries off instead of lingering as a sheen
 					take = minf(v, FILM_DRY * sdt * (1.0 if rain_rate < 0.05 else 0.2))
 				elif rain_rate < 0.05 and not is_underground(x, y) and t[i + w] != Tiles.BUILT_WALL and t[i + w] != Tiles.BEDROCK:
-					# open-air ponds soak into the ground once the rain stops
-					take = minf(v, SEEP_RATE * sdt)
+					# open-air ponds soak into the ground once the rain stops. The loss is
+					# taken off the top of the column, so the pond's level sinks smoothly
+					# instead of a hole opening at its floor (which read as falling water)
 					wet[i + w] = 1.0
+					var top := i
+					while top - w >= 0 and t[top - w] == Tiles.AIR and nw[top - w] > 0.004:
+						top -= w
+					if top != i:
+						var tk := minf(nw[top], SEEP_RATE * sdt)
+						nw[top] -= tk
+						total_absorbed += tk
+						touched.append(top)
+						continue
+					take = minf(v, SEEP_RATE * sdt)
 				if take > 0.0:
 					nw[i] -= take
 					v -= take
@@ -740,6 +763,8 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 					_emit("flooded", {"cell": Vector2i(x, y), "depth": depth_at_mass(nw, x, y)})
 				elif flooded[i] == 1 and v < FLOOD_OFF:
 					_unflood(i)
+			elif flooded[i] == 1:
+				_unflood(i)   # a roof was dug away: this is open-air water now
 
 ## The Game autoload, looked up dynamically so the sim also runs in bare test harnesses.
 static func _game() -> Node:
@@ -783,6 +808,15 @@ func _refresh_rain_cells() -> void:
 		y = mini(y - 1, world.surface_y - 1)
 		if y >= 0:
 			_rain_cell[x] = y * _w + x
+	for x in _w:
+		var lo_l := _h
+		var lo_r := _h
+		for d in range(1, 5):
+			if x - d >= 0:
+				lo_l = mini(lo_l, _ground[x - d])
+			if x + d < _w:
+				lo_r = mini(lo_r, _ground[x + d])
+		_under[x] = mini(_ground[x], maxi(lo_l, lo_r))
 
 func _wake(i: int) -> void:
 	if i >= 0 and i < _mark.size() and _mark[i] != _stamp:

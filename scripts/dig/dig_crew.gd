@@ -4,15 +4,18 @@ extends RefCounted
 ## through the core Ant API in two roles:
 ##  - "dig":   picks the best exposed designated tile, walks beside it and bites it in a heavy rhythm
 ##             (WorldData.apply_dig). Too-hard tiles get pecked anyway: DigFx.reject -> the ant recoils.
-##  - "haul":  takes the nearest loose spoil (Game.pickups), carries it up to its heap at the nest and
-##             hands it in with Economy.deposit (which banks it + plays the deposit juice).
+##  - "haul":  takes loose spoil (Game.pickups) - what the next upgrade needs first, then ore, then the
+##             nearest - scoops up to SCOOP pieces of it lying together, carries the load up to its heap
+##             at the nest and hands it in with Economy.deposit (which banks it + plays the deposit juice).
 ## Dug spoil falls to the tunnel floor (see settle()), so haulers walk down to the dig front for it.
 
 const BITE := 0.18          ## seconds between bites
 const BITE_DMG := 0.8       ## damage per bite at dig_power 1 (soil 2 bites, clay 4, slate 8)
 const REJECT_GAP := 0.6
 const NONE := Vector2i(-1, -1)
+const TOSS := 4.5           ## haulers toss their load onto the heap from this many tiles away
 const ORES := ["sugar", "iron", "amber"]
+const SCOOP := 4            ## pieces of the same spoil one hauler gathers from a pile in one trip
 
 var ants: Array[ColonyAnt] = []
 var st := {}                ## ColonyAnt -> state Dictionary
@@ -23,6 +26,10 @@ var frozen := false         ## hit-stop: skip ticks
 var _reach := {}            ## walkable cells reachable from the nest (refreshed when the world changes)
 var _reach_dirty := true
 var _tier := -1
+var deepest_reach := 0      ## deepest row any ant can currently walk to (the colony's real dig depth)
+var rally: Array[Vector2i] = []  ## where idle haulers wait for loads (empty = at the nest)
+var diggers_haul := true   ## idle diggers lend a hand hauling when nothing is marked
+var wanted := {}            ## res -> true: what the next upgrade still needs (haulers fetch it first)
 
 func _init() -> void:
 	Game.world.tile_changed.connect(func(_c: Vector2i) -> void: _reach_dirty = true)
@@ -77,6 +84,7 @@ func _refresh_reach() -> void:
 			if not _reach.has(n) and Game.nav.is_walkable(n):
 				_reach[n] = true
 				q.append(n)
+				deepest_reach = maxi(deepest_reach, n.y)
 	_update_unreachable()
 
 ## A marked region (4-connected marked tiles the colony can bite now) is workable if any of its tiles
@@ -147,6 +155,12 @@ func tick(dt: float) -> void:
 		if Game.world.is_open(designated[i]):
 			designated.remove_at(i)
 	_refresh_reach()
+	# drop stale claims (an ant that wandered off to haul, or whose target changed, no longer holds it)
+	for c: Vector2i in claimed.keys():
+		var holder: ColonyAnt = claimed[c]
+		var hs: Dictionary = st.get(holder, {})
+		if hs.is_empty() or not (hs.state == "to_dig" or hs.state == "dig") or hs.target != c:
+			claimed.erase(c)
 	if frozen:
 		return
 	for a in ants:
@@ -168,6 +182,12 @@ func tick(dt: float) -> void:
 				if not Game.pickups.items.has(s.item):
 					a.stop()
 					s.state = "idle"
+			"to_drop":
+				# close enough to the heap: toss the load on (Economy's hop arcs it the rest of the way),
+				# so the gallery mouth doesn't jam with ants queueing in and out
+				if Vector2(a.cell - Economy.drop_cell_for(a.carrying)).length() <= TOSS:
+					a.stop()
+					_deposit(a, s)
 			"drop_retry":
 				if s.wait <= 0.0:
 					s.state = "to_drop"
@@ -201,12 +221,13 @@ func _next_dig(a: ColonyAnt, s: Dictionary) -> void:
 			continue
 		var ok := w.can_dig(c, Game.dig_tier)
 		has_open = has_open or ok
-		# top-down, near first; locked tiles only when nothing else is open (they get pecked + rejected)
-		var score := c.y * 1.0 + Vector2(stand - a.cell).length() * 0.3 + (0.0 if ok else 60.0)
+		# near first (no long walks between bites), then top-down; locked tiles only when nothing else
+		# is open (they get pecked + rejected)
+		var score := Vector2(stand - a.cell).length() * 1.0 + c.y * 0.35 + (0.0 if ok else 60.0)
 		opts.append([score, c, stand])
 	if opts.is_empty():
 		s.wait = 0.25
-		if s.role == "dig" and Game.pickups.items.size() > 0:
+		if s.role == "dig" and diggers_haul and Game.pickups.items.size() > 0:
 			_next_haul(a, s) # nothing to dig: lend a hand hauling
 		return
 	opts.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
@@ -278,15 +299,18 @@ func _next_haul(a: ColonyAnt, s: Dictionary) -> void:
 	for it in Game.pickups.items:
 		if it.claimed or not _reach.has(it.cell):
 			continue
-		# heavier ore first, then nearest
-		var d := Vector2(it.cell - a.cell).length() - (8.0 if ORES.has(it.res) else 0.0)
+		# what the next upgrade still needs first, then heavier ore, then nearest
+		var d := Vector2(it.cell - a.cell).length() - (8.0 if ORES.has(it.res) else 0.0) - (14.0 if wanted.has(it.res) else 0.0)
 		if d < bd:
 			bd = d
 			best = it
 	if best.is_empty():
 		s.wait = 0.2
-		if s.role == "haul" and Vector2(a.cell - Game.nest_cell).length() > 4.0 and not a.moving:
-			_go(a, Game.nest_cell) # wait at the nest for the next load
+		var home := Game.nest_cell
+		if not rally.is_empty():
+			home = rally[ants.find(a) % rally.size()]
+		if s.role == "haul" and Vector2(a.cell - home).length() > 3.0 and not a.moving:
+			_go(a, home) # wait where the next load will turn up
 		return
 	best.claimed = true
 	s.item = best
@@ -298,13 +322,24 @@ func _next_haul(a: ColonyAnt, s: Dictionary) -> void:
 		best.claimed = false
 		s.wait = 0.4
 
+## Take the claimed piece plus up to SCOOP-1 more of the same spoil lying on or beside that cell.
 func _pick_up(a: ColonyAnt, s: Dictionary) -> void:
 	var it: Dictionary = s.item
+	var amount: int = it.amount
+	var n := 1
+	var cell: Vector2i = it.cell
 	Game.pickups.take(it)
+	for other in Game.pickups.items.duplicate():
+		if n >= SCOOP:
+			break
+		if not other.claimed and other.res == it.res and absi((other.cell as Vector2i).x - cell.x) <= 1 and absi((other.cell as Vector2i).y - cell.y) <= 1:
+			amount += int(other.amount)
+			n += 1
+			Game.pickups.take(other)
 	a.carrying = it.res
-	a.carry_amount = it.amount
+	a.carry_amount = amount
 	a.work_t = 0.25
-	Game.emit_event("pickup", {"ant": a, "res": it.res, "amount": it.amount, "cell": it.cell})
+	Game.emit_event("pickup", {"ant": a, "res": it.res, "amount": amount, "cell": it.cell})
 	s.state = "to_drop"
 	if not _go(a, Economy.drop_cell_for(it.res)):
 		s.state = "drop_retry"
@@ -324,12 +359,16 @@ func _on_arrived(a: ColonyAnt) -> void:
 			else:
 				s.state = "idle"
 		"to_drop":
-			Economy.deposit(a, a.carrying, a.carry_amount)
-			a.carrying = ""
-			a.carry_amount = 0
-			s.item = {}
-			s.state = "idle"
-			s.wait = 0.1
+			_deposit(a, s)
+
+func _deposit(a: ColonyAnt, s: Dictionary) -> void:
+	Economy.deposit(a, a.carrying, a.carry_amount)
+	a.carrying = ""
+	a.carry_amount = 0
+	a.work_t = 0.2
+	s.item = {}
+	s.state = "idle"
+	s.wait = 0.1
 
 ## Every busy digger is stuck on a locked tile and nothing diggable is waiting.
 func all_blocked() -> bool:

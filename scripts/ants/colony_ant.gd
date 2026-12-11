@@ -9,6 +9,10 @@ extends Ant
 ##  - tripod gait phase advances with distance walked, so feet don't slide
 ##  - stop-and-sniff pauses, antenna sweeps, greeting drums, grooming, work lunges
 ##  - `sep_target` / `block` are set by AntColony's crowd pass (separation, queueing)
+##  - ants never overlap: AntColony projects bodies apart every frame (`push`); ants meeting head-on
+##    stop, touch antennae, then one sidesteps across the tunnel (`dodge`) or, with no room, climbs
+##    over the other (`height` > 0: drawn bigger, on top, with a longer shadow)
+##  - stop-go rhythm: short bursts of running separated by split-second halts, like real ants
 
 const STRIDE_PX := 8.4     ## body travel per gait cycle at size 1 (= 4 x shader foot reach A)
 const ANT_MIN := -1.2      ## antenna sweep encoding range (see ant_body.gdshader)
@@ -38,6 +42,14 @@ var look := Vector2.ZERO           ## when idle/working, turn to face this world
 var sep := Vector2.ZERO            ## crowd separation offset (px), smoothed; never into the surface
 var sep_target := Vector2.ZERO
 var block := 1.0                   ## crowd speed factor (queueing behind a slower ant)
+var push := Vector2.ZERO           ## hard non-overlap correction (written by AntColony, relaxes back)
+var dodge := Vector2.ZERO          ## sidestep offset while letting an oncoming ant pass
+var dodge_t := 0.0
+var height := 0.0                  ## 0 = on the ground, 1 = on top of another ant (climbing over)
+var climb_t := 0.0
+var climb_over: ColonyAnt = null   ## the ant being climbed over (no collision with it meanwhile)
+var meet_with: ColonyAnt = null    ## current head-on partner (so one meeting is resolved once)
+var trail_acc := 0.0               ## px walked since the last scent mark
 ## ambient-life bookkeeping (used by AntLife when job == "idle")
 var role := ""
 var errand := ""
@@ -60,6 +72,9 @@ var _time := 0.0
 var _next_sniff := 2.0
 var _snap := Vector2.ZERO          ## smoothed pull from the path line onto the nearest surface
 var _yaw := 0.0                    ## extra head-swing yaw during sniffs (radians)
+var _vel := 0.0                    ## actual ground speed (accelerates/brakes quickly, never teleports)
+var _burst := 0.0                  ## time left in the current running burst
+var _halt := 0.0                   ## split-second halt between bursts
 
 func _init() -> void:
 	speed = 66.0
@@ -108,6 +123,7 @@ func go_to(target: Vector2i, nav: ColonyNav) -> bool:
 func stop() -> void:
 	super.stop()
 	_pts.clear()
+	_vel = 0.0
 
 ## A* happily cuts diagonally across an inside corner (wall -> floor) through open air. Real ants
 ## follow the surface into the corner, so for every diagonal step insert the orthogonal in-between
@@ -160,23 +176,46 @@ func tick(dt: float, t: float) -> void:
 	greet_cd -= dt
 	if moving and _pts.is_empty():
 		_build_pts()   # someone filled `path` directly through the base API
-	var spd := 0.0
+	var want := 0.0
 	if moving:
 		if pause_t > 0.0:
 			pause_t -= dt
 		elif greet_t <= 0.0:
-			var j := 1.0 + 0.12 * sin(t * _jf + _seed) + 0.06 * sin(t * _jf * 2.9 + _seed * 3.0)
-			spd = speed * stats.speed * _speed_mul * j * block
-			if carrying != "":
-				spd *= 0.85   # laden ants are a little slower
-			_advance(spd * dt)
+			# stop-go: run in short bursts with split-second halts in between (real ant rhythm)
+			_burst -= dt
+			if _halt > 0.0:
+				_halt -= dt
+			elif _burst <= 0.0:
+				_halt = randf_range(0.06, 0.17)
+				_burst = randf_range(0.4, 1.25)
+			if _halt <= 0.0:
+				var j := 1.0 + 0.1 * sin(t * _jf + _seed)
+				want = speed * stats.speed * _speed_mul * j * block * 1.12
+				if carrying != "":
+					want *= 0.85   # laden ants are a little slower
 			_next_sniff -= dt
 			if _next_sniff <= 0.0:
 				# stop-and-sniff: brief halt, antennae flick, head swings to test the air
 				pause_t = randf_range(0.18, 0.5)
 				_next_sniff = randf_range(1.6, 4.5)
+		# quick but finite acceleration: starts and stops read as deliberate, never as teleports
+		_vel = move_toward(_vel, want, dt * (900.0 if want > _vel else 1400.0))
+		if _vel > 0.0:
+			_advance(_vel * dt)
+	else:
+		_vel = 0.0
+	var spd := _vel if moving else 0.0
 	if greet_t > 0.0:
 		greet_t -= dt
+	dodge_t -= dt
+	climb_t -= dt
+	height = move_toward(height, 1.0 if climb_t > 0.0 else 0.0, dt * 5.0)
+	if dodge_t <= 0.0:
+		dodge = Vector2.ZERO
+	if climb_t <= 0.0 and height <= 0.0:
+		climb_over = null
+	if dodge_t <= 0.0 and climb_t <= 0.0 and greet_t <= 0.0:
+		meet_with = null
 	cur_speed = spd
 	if moving:
 		idle_t = 0.0
@@ -195,7 +234,9 @@ func tick(dt: float, t: float) -> void:
 		stride_amt = move_toward(stride_amt, 0.15, dt * 10.0)
 	else:
 		gait += spd * dt / (STRIDE_PX * _leg_len * size) * TAU
-		stride_amt = move_toward(stride_amt, 1.0 if spd > 0.0 else 0.0, dt * 8.0)
+		# a split-second halt keeps the feet planted mid-stride (no sliding back to rest)
+		var striding := spd > 0.0 or (moving and _halt > 0.0)
+		stride_amt = move_toward(stride_amt, 1.0 if striding else 0.0, dt * 8.0)
 	gait = fmod(gait, TAU * 64.0)
 	_animate_antennae(t, spd > 0.0)
 	_sync_visual(dt)
@@ -290,17 +331,20 @@ func _sync_visual(dt: float) -> void:
 		var k := diff * (1.0 - exp(-dt * 16.0))
 		var lim := TURN_RATE * dt
 		body_rot = wrapf(body_rot + clampf(k, -lim, lim), -PI, PI)
-	# crowding spreads ants ALONG the surface; they may only lift ~2 px off it (never float, never sink)
+	# crowding spreads ants ALONG the surface; they may only lift ~2 px off it (never sink), except
+	# while sidestepping an oncoming ant: then they step out across the tunnel floor/glass
 	var st := sep_target
 	var off := st.dot(up)
-	st += up * (clampf(off, 0.0, 2.0) - off)
-	sep = sep.move_toward(st, dt * 16.0)
+	var cap := 2.0 if dodge_t <= 0.0 else dodge.length() + 1.0
+	st += up * (clampf(off, 0.0, cap) - off)
+	sep = sep.move_toward(st, dt * 30.0)
+	push = push.move_toward(Vector2.ZERO, dt * (6.0 + push.length() * 2.5))
 	var sn := _surface_pull(line_pos)
 	_snap = sn if dt <= 0.0 else _snap.move_toward(sn, dt * 220.0)
 	var lunge := 0.0
 	if work_t > 0.0:
 		lunge = maxf(sin(_time * 13.0 + _seed), 0.0) * 1.3
-	position = line_pos + _snap + sep + Vector2.from_angle(body_rot) * lunge
+	position = line_pos + _snap + sep + push + Vector2.from_angle(body_rot) * lunge
 
 ## Guarantee feet on the ground: wherever the smoothed path line drifts off a surface (stair-stepped
 ## diagonal tunnels, corner cuts), pull the body back so its centre sits ~3 px from the nearest solid.

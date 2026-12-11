@@ -14,7 +14,7 @@ var world: WorldData
 var sim: FluidSim
 
 const VIS := 0.012
-const SURF := Color(0.33, 0.66, 0.86, 0.80)
+const SURF := Color(0.33, 0.66, 0.86, 0.88)
 const DEEP := Color(0.04, 0.16, 0.38, 0.93)
 const STREAM := Color(0.62, 0.84, 0.97, 0.82)
 const DEPTH_PX := 110.0
@@ -68,7 +68,9 @@ func _process(delta: float) -> void:
 		var v := _p_vel[i] + Vector2(0, 520) * delta
 		var p := _p_pos[i] + v * delta
 		var c := WorldData.pos_to_cell(p)
-		if world.is_solid(c) or (world.in_bounds(c) and world.water[world.idx(c)] > 0.6 and v.y > 0):
+		# droplets die on rock or once back in the water (never left drifting inside a lake)
+		var wm := world.water[world.idx(c)] if world.in_bounds(c) else 0.0
+		if world.is_solid(c) or wm > 0.6 or (wm > 0.25 and v.y > 0):
 			continue
 		_p_pos[j] = p
 		_p_vel[j] = v
@@ -96,12 +98,30 @@ func _rect(r: Rect2, c: Color) -> void:
 
 ## Water in the column just above a drain is a pool being sucked down, not a stream.
 func _over_drain(i: int) -> bool:
+	if sim.drains.is_empty():
+		return false
 	var w := world.width
-	for k in range(1, 9):
+	for k in range(0, 9):
 		var j := i + k * w
-		if sim.drains.has(j) or sim.drains.has(j - 1) or sim.drains.has(j + 1):
-			return true
+		for dx in range(-2, 3):
+			if sim.drains.has(j + dx):
+				return true
 	return false
+
+## Drains working this frame: Vector4(centre x px, floor y px, strength 0..1, row).
+var _drain_fx: Array[Vector4] = []
+
+## How far (px) a pool's surface is pulled down at x_px by drains under that pool:
+## the surface sags into a funnel over each working grate.
+func _drain_dip(x_px: float, ytop: int, ybot: int) -> float:
+	var d := 0.0
+	for e in _drain_fx:
+		if ybot < int(e.w) - 1 or ytop > int(e.w):
+			continue
+		var f := 1.0 - absf(x_px - e.x) / (Tiles.TILE_SIZE * 5.0)
+		if f > 0.0:
+			d = maxf(d, e.z * Tiles.TILE_SIZE * 1.1 * f * f)
+	return d
 
 ## Pixel y of the free surface of the pool containing (col, row); NAN if no pooled water there.
 func _surf_y(col: int, row: int) -> float:
@@ -132,6 +152,12 @@ func _draw() -> void:
 	if world == null:
 		return
 	var t_start := Time.get_ticks_usec()
+	_drain_fx.clear()
+	for di in sim.drains:
+		var st := clampf(sim.drain_flow.get(di, 0.0) / 3.0, 0.0, 1.0)
+		if st > 0.05:
+			var dc := Vector2i(di % world.width, di / world.width)
+			_drain_fx.append(Vector4((dc.x + 0.5) * Tiles.TILE_SIZE, (dc.y + 1) * Tiles.TILE_SIZE, st, dc.y))
 	_pts = PackedVector2Array()
 	_cols = PackedColorArray()
 	_idx = PackedInt32Array()
@@ -162,6 +188,7 @@ func _draw() -> void:
 	var yb := mini(y1 + 2, h - 1)
 	var kind := sim._kind
 	var vf := sim.vflow
+	var has_drains := not sim.drains.is_empty()
 	for y in range(yb, ya - 1, -1):
 		var row := y * w
 		if water.slice(row + x0, row + x1 + 1).count(0.0) == span:
@@ -181,21 +208,43 @@ func _draw() -> void:
 			var c := 2
 			if y >= h - 1 or tiles[b] != Tiles.AIR:
 				c = 1
+			elif (kind[b] == FluidSim.K_GUTTER_L or kind[b] == FluidSim.K_GUTTER_R) and vf[i] <= 0.12:
+				c = 1   # standing on a slope plank (a floor across the shaft), not falling
 			elif vf[i] > 0.12 and not _over_drain(i):
 				c = 2   # it is pouring down out of this cell: a stream, however heavy
 			elif y == yb:
 				c = 1 if water[b] >= 0.9 else 2
-			elif cls[b] == 1 and (water[b] >= 0.9 or (m < 0.15 and water[b] >= 0.5 and vf[i] < 0.02)):
+			elif cls[b] == 1 and (water[b] >= 0.9 or (water[b] >= 0.4 and vf[i] <= 0.12)):
+				# resting on pool water (a part-drained top row still counts): this is the
+				# pool's surface layer settling, not a spout of water standing on it
 				c = 1
+			if c == 2 and has_drains and water[b] >= 0.2 and cls[b] == 1 and _over_drain(i):
+				c = 1   # a pool being sucked down into a grate: still pool water, never a spout
 			cls[i] = c
 			if c == 2:
 				any_fall = true
 		if any_fall:
-			# a hole sucked out of a pool (drain below) is still pool water
-			for x in range(maxi(x0, 1), mini(x1, w - 2) + 1):
+			# water over a hole in a pool's floor (a shaft mouth, a drain) is still pool
+			# water: a short run of falling cells with pool on both sides is drawn as
+			# lake, and the stream starts below it.
+			# Otherwise the lake would show a dark box with thin ribbons in it.
+			var x := maxi(x0, 1)
+			var xe := mini(x1, w - 2)
+			while x <= xe:
 				var i := row + x
-				if cls[i] == 2 and cls[i - 1] == 1 and cls[i + 1] == 1 and water[i - 1] >= 0.85 and water[i + 1] >= 0.85:
-					cls[i] = 1
+				if cls[i] != 2:
+					x += 1
+					continue
+				var xa := x
+				while x <= xe and cls[row + x] == 2:
+					x += 1
+				var lf := row + xa - 1
+				var rt := row + x
+				var lp := cls[lf] == 1 and water[lf] >= 0.6
+				var rp := cls[rt] == 1 and water[rt] >= 0.6
+				if x - xa <= 4 and lp and rp:
+					for k in range(xa, x):
+						cls[row + k] = 1
 	_cls = cls
 
 	# --- water, column by column (streams are queued and drawn over the pools)
@@ -229,7 +278,8 @@ func _draw() -> void:
 					else:
 						break
 				y = last + 1
-				streams.append(Vector4(x, ytop, last, sum / maxf(cnt, 1)))
+				# mean over the whole run, packet gaps included: the real density of the flow
+				streams.append(Vector4(x, ytop, last, sum / float(last - ytop + 1)))
 				continue
 			# a run of pooled cells
 			var ytop := y
@@ -320,10 +370,11 @@ func _draw_stream(x: int, ytop: int, ybot: int, m: float) -> void:
 	var w := world.width
 	var air := Tiles.AIR
 	# stream width follows the flow, smoothed over frames (the sim moves water in packets)
-	var target := clampf(sqrt(minf(m, 1.0)) * ts * 1.2 + 1.2, 1.6, ts * 0.92)
+	# width tracks the mass actually falling: a shaft running full reads as full
+	var target := clampf(minf(m, 1.0) * ts * 1.1 + 1.2, 1.6, ts)
 	if _t - _sw_t[x] > 0.25:
 		_sw[x] = target
-	_sw[x] = lerpf(_sw[x], target, 0.2)
+	_sw[x] = lerpf(_sw[x], target, 0.35)
 	_sw_t[x] = _t
 	var w0 := _sw[x]
 	var top := ytop * ts
@@ -367,11 +418,24 @@ func _draw_stream(x: int, ytop: int, ybot: int, m: float) -> void:
 	var height := land - top
 	if height <= 0.5:
 		return
+	# a heavy flow fills its shaft: the column itself reads as churning water, with the
+	# ribbon's streaks on top, so a shaft running full never looks empty
+	if m > 0.3 and ybot > ytop:
+		var a := clampf((m - 0.3) * 1.3, 0.0, 0.75)
+		var ct := Color(0.3, 0.6, 0.85, a * 0.8)
+		var cb := Color(0.12, 0.32, 0.6, a)
+		_quad(Vector2(x * ts, top), Vector2((x + 1) * ts, top), Vector2((x + 1) * ts, land), Vector2(x * ts, land), ct, ct, cb, cb)
 	var loose := src == 0 and not above_falls and not (ytop > 0 and world.tiles[(ytop - 1) * w + x] == air and world.water[(ytop - 1) * w + x] > 0.02)
 	var nb_l := not loose and x > 0 and _cls[ytop * w + x - 1] == 2
 	var nb_r := not loose and x < w - 1 and _cls[ytop * w + x + 1] == 2
-	# a single cell of water heaved up beside a stream: churn, drawn as spray and foam only
-	var skip_body := loose and ybot == ytop
+	# a short packet of water with nothing feeding it (sloshed up, or the last of a
+	# spill): a soft rounded blob settling back, never a spike standing on the surface
+	if loose and ybot - ytop <= 1:
+		var bm := clampf(m * float(ybot - ytop + 1), 0.0, 1.5)
+		var bc := Vector2((x + 0.5) * ts, minf((ybot + 1) * ts - bm * ts * 0.5, land - 1.0))
+		_fan(bc, Vector2(ts * 0.5, maxf(bm * ts * 0.45, 1.5)), Color(SURF, 0.85), Color(SURF, 0.0), 10)
+		return
+	var skip_body := false
 	var segs := maxi(2, int(height / 6.0))
 	var edge_c := Color(STREAM, 0.45)
 	var core_c := Color(0.78, 0.92, 1.0, 0.9)
@@ -387,8 +451,8 @@ func _draw_stream(x: int, ytop: int, ybot: int, m: float) -> void:
 		var d := yy - top
 		var thin := lerpf(1.0, 0.55, clampf(d / (ts * 9.0), 0.0, 1.0))
 		if loose:
-			# water thrown up with nothing feeding it from above: a tapering spout, not a slab
-			thin *= clampf(d / (ts * 0.9), 0.15, 1.0)
+			# a falling packet: rounded leading top, not a sharp spout
+			thin *= clampf(0.55 + d / (ts * 0.8), 0.55, 1.0)
 		var hw := w0 * 0.5 * thin
 		var wob := sin(yy * 0.23 - _t * 17.0 + x * 1.7) * 0.7 * clampf(d / ts, 0.0, 1.0)
 		var cxx := cx + wob
@@ -482,6 +546,10 @@ func _draw_run(x: int, ytop: int, ybot: int, free_top: bool) -> void:
 		var amp := clampf(mt * 3.0, 0.0, 1.0) * clampf(float(ybot - ytop + 1) * 0.6, 0.35, 1.0)
 		yl += _wave(xl) * amp
 		yr += _wave(xr) * amp
+	if free_top and not _drain_fx.is_empty():
+		yl += _drain_dip(xl, ytop, ybot)
+		yr += _drain_dip(xr, ytop, ybot)
+		hi = (ybot + 1) * ts - 1.0
 	yl = clampf(yl, lo, hi)
 	yr = clampf(yr, lo, hi)
 	var bottom := (ybot + 1) * ts

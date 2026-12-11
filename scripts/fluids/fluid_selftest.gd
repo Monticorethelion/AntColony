@@ -8,6 +8,9 @@ func _initialize() -> void:
 	ok = _test_ubend() and ok
 	ok = _test_drain() and ok
 	ok = _test_gutter() and ok
+	ok = _test_dam_break() and ok
+	ok = _test_pocket_drains() and ok
+	ok = _test_slope_catches() and ok
 	print("FLUID SELFTEST ", "PASS" if ok else "FAIL")
 	quit(0 if ok else 1)
 
@@ -117,3 +120,108 @@ func _test_gutter() -> bool:
 	print("gutter: floor left of gutter end %.2f, right %.2f" % [left, right])
 	s.free()
 	return right > left * 5.0
+
+## Mean free-surface height (rows counted up from the floor) over columns x0..x1.
+func _level(s: FluidSim, wd: WorldData, x0: int, x1: int) -> float:
+	var tot := 0.0
+	for x in range(x0, x1 + 1):
+		for y in range(1, wd.height - 1):
+			tot += minf(s.water_at(Vector2i(x, y)), 1.0)
+	return tot / float(x1 - x0 + 1)
+
+## Remove a dam with deep water on one side and dry floor on the other: both sides
+## must reach one shared level within 2 seconds of game time (240 steps at 2x).
+func _test_dam_break() -> bool:
+	var wd := _box(40, 16)
+	for y in range(1, 15):
+		wd.tiles[wd.idx(Vector2i(20, y))] = Tiles.BUILT_WALL
+	var s := _sim(wd)
+	for x in range(1, 20):
+		for y in range(3, 15):
+			s.add_water(Vector2i(x, y), 1.0)
+	for i in 120:
+		s.step(1.0 / 60.0)
+	for k in range(1, 15):
+		wd.set_tile(Vector2i(20, k), Tiles.AIR)
+	var n := 0
+	var gap := 99.0
+	while n < 240:
+		s.step(1.0 / 60.0)
+		n += 1
+		gap = absf(_level(s, wd, 2, 8) - _level(s, wd, 32, 38))
+		if n > 30 and gap < 0.35:
+			break
+	print("dam break: sides within %.2f rows after %d steps" % [gap, n])
+	s.free()
+	return gap < 0.35
+
+## A full side gallery beside a full shaft: when the shaft empties (its floor is
+## opened onto a big dry basin) the gallery must pour out into it, not stand full.
+func _test_pocket_drains() -> bool:
+	var wd := WorldData.new(40, 32, 2)
+	for i in wd.tiles.size():
+		wd.tiles[i] = Tiles.ROCK
+	for y in range(2, 21):
+		for x in range(9, 11):
+			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.AIR   # shaft
+	for y in range(6, 9):
+		for x in range(11, 20):
+			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.AIR   # side gallery
+	for y in range(22, 31):
+		for x in range(1, 39):
+			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.AIR   # dry basin, sealed off by row 21
+	var s := _sim(wd)
+	for y in range(2, 21):
+		for x in range(9, 20):
+			s.add_water(Vector2i(x, y), 1.0)
+	for i in 120:
+		s.step(1.0 / 60.0)
+	var pocket0 := _region(s, 11, 6, 19, 8)
+	wd.set_tile(Vector2i(9, 21), Tiles.AIR)
+	wd.set_tile(Vector2i(10, 21), Tiles.AIR)
+	var n := 0
+	var pocket := pocket0
+	while n < 360:
+		s.step(1.0 / 60.0)
+		n += 1
+		pocket = _region(s, 11, 6, 19, 8)
+		if pocket < pocket0 * 0.05:
+			break
+	print("pocket beside shaft: %.1f -> %.2f after %d steps" % [pocket0, pocket, n])
+	s.free()
+	return pocket < pocket0 * 0.05
+
+func _region(s: FluidSim, x0: int, y0: int, x1: int, y1: int) -> float:
+	var t := 0.0
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			t += s.water_at(Vector2i(x, y))
+	return t
+
+## A slope across a shaft, feeding a side tunnel: while the tunnel still has room,
+## nothing may leak down the shaft past the slope.
+func _test_slope_catches() -> bool:
+	var wd := WorldData.new(30, 34, 2)
+	for i in wd.tiles.size():
+		wd.tiles[i] = Tiles.ROCK
+	for y in range(2, 32):
+		for x in range(5, 7):
+			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.AIR   # shaft
+	for y in range(12, 15):
+		for x in range(7, 25):
+			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.AIR   # side tunnel, floor at row 15
+	var s := _sim(wd)
+	s.add_gutter(Vector2i(5, 14), 1)
+	s.add_gutter(Vector2i(6, 14), 1)
+	var poured := 0.0
+	var n := 0
+	while _region(s, 7, 12, 24, 14) < 18.0 * 3.0 * 0.85 and n < 3000:
+		s.add_water(Vector2i(5, 3), 0.3)
+		s.add_water(Vector2i(6, 3), 0.3)
+		poured += 0.6
+		s.step(1.0 / 60.0)
+		n += 1
+	var leaked := _region(s, 5, 15, 6, 31)
+	print("slope: tunnel %.1f after pouring %.1f, leaked below slope %.2f" % [_region(s, 7, 12, 24, 14), poured, leaked])
+	s.free()
+	return leaked < 0.5 and n < 3000

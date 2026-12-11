@@ -29,6 +29,11 @@ var _raider_done := false
 var _raider_outcome := ""
 var _ants_total := 0
 var _peak_water := 0.0
+var _peak_rows := 0            ## deepest the hall flooded, in tile rows from the floor
+var _sugar_start := 0
+var _storm_end_t := -1.0
+var _sealed_before_storm := false
+const GIVE_UP_AFTER := 25.0   ## hard stop: seconds after the storm ends, whatever the raider does
 
 func setup(sys: JobsSystem, s: FluidSim, wx: FluidWeather, r: JobsRaider) -> void:
 	js = sys
@@ -41,8 +46,13 @@ func setup(sys: JobsSystem, s: FluidSim, wx: FluidWeather, r: JobsRaider) -> voi
 	for c in JobsStormLevel.BROOD_CELLS:
 		for k in 2:
 			var p := WorldData.cell_to_pos(c) + Vector2(-2.5 + k * 5.0 + rng.randf_range(-0.8, 0.8), Tiles.TILE_SIZE * 0.5 - 2.4)
-			brood.append({"pos": p, "cell": c, "kind": (k + c.x) % 3, "health": 1.0, "lost": false, "ph": rng.randf() * TAU})
-	weather.storm_ended.connect(func(): _storm_over = true)
+			brood.append({"pos": p, "cell": c, "kind": (k + c.x) % 3, "health": 1.0, "lost": false, "ph": rng.randf() * TAU,
+				"carrier": null, "claim": null, "moved": false})
+	js.brood = brood
+	_sugar_start = Game.get_res("sugar")
+	weather.storm_ended.connect(func():
+		_storm_over = true
+		_storm_end_t = t)
 	raider.routed.connect(func():
 		_raider_done = true
 		_raider_outcome = "routed")
@@ -125,6 +135,7 @@ func _physics_process(dt: float) -> void:
 	t += dt
 	if not _storm_started and t >= storm_at:
 		_storm_started = true
+		_sealed_before_storm = sealed
 		weather.start_storm(storm_len, storm_buildup)
 		js.toast.emit("The storm breaks!" if sealed else "The storm breaks, and the shaft is open!", 1)
 	if not _raider_out and t >= raider_at:
@@ -132,6 +143,7 @@ func _physics_process(dt: float) -> void:
 		raider.emerge()
 		js.toast.emit("A raider beetle is in the east tunnel!", 1)
 	_peak_water = maxf(_peak_water, nest_water())
+	_peak_rows = maxi(_peak_rows, flood_rows())
 	for b in brood:
 		if b.lost:
 			continue
@@ -143,19 +155,96 @@ func _physics_process(dt: float) -> void:
 				js.floater.emit("brood lost!", b.pos + Vector2(0, -6), Color("ff8a6b"), null)
 		else:
 			b.health = minf(1.0, b.health + dt * 0.05)
-	if result.is_empty() and _storm_over and _raider_done:
-		_finish()
+	if result.is_empty():
+		var timed_out := _storm_over and _raider_out and t - _storm_end_t > GIVE_UP_AFTER
+		if (_storm_over and _raider_done) or js.ants.is_empty() or timed_out:
+			_finish()
 
+## How many rows of the hall (counted up from the floor) are at least half full of water.
+func flood_rows() -> int:
+	var ch := JobsStormLevel.CHAMBER
+	var n := 0
+	for y in range(ch.end.y - 1, ch.position.y - 1, -1):
+		var m := 0.0
+		var cells := 0
+		for x in range(ch.position.x, ch.end.x):
+			var c := Vector2i(x, y)
+			if js.world.is_open(c):
+				m += js.water_at(c)
+				cells += 1
+		if cells == 0 or m / cells < 0.5:
+			break
+		n += 1
+	return n
+
+static func flood_words(rows: int) -> String:
+	match rows:
+		0: return "stayed dry"
+		1: return "ankle-deep"
+		2, 3: return "half the hall"
+		4: return "chest-deep"
+	return "to the roof"
+
+## The verdict comes only from what actually happened in the simulation: who is alive, what is
+## dry, what is left in the store. Any plan that gets there counts (wall, drain, haul the brood up,
+## flood the raider out, more guards or fewer).
 func _finish() -> void:
 	var ants_now := js.ants.size()
-	var ok := ants_now == _ants_total and brood_alive() == brood.size() and _raider_outcome == "routed"
+	var brood_now := brood_alive()
+	var sugar_now := Game.get_res("sugar")
+	var sugar_kept := mini(sugar_now, _sugar_start)
+	var stars := 0
+	if ants_now == _ants_total:
+		stars += 1
+	if brood_now == brood.size():
+		stars += 1
+	if sugar_kept >= _sugar_start:
+		stars += 1
+	var title := "COLONY SAFE" if stars == 3 else "COLONY HURT"
+	if brood_now == 0 or ants_now * 2 < _ants_total:
+		title = "COLONY LOST"
+	var raider_how := "still lurking"
+	if _raider_outcome == "routed":
+		raider_how = "driven off"
+	elif _raider_outcome == "escaped":
+		raider_how = "flooded out" if raider.flooded_out else "escaped"
+	# a few plain sentences about cause and effect
+	var story: Array[String] = []
+	if _peak_rows == 0:
+		if _sealed_before_storm:
+			story.append("The wall kept the rain out: the hall stayed dry.")
+		elif drained:
+			story.append("Rain got in, but ran off down the sinkhole.")
+		else:
+			story.append("The wall went up in time: the hall stayed dry.")
+	elif drained:
+		story.append("Water rose %s, then drained to the cave." % flood_words(_peak_rows))
+	else:
+		story.append("The hall flooded %s." % flood_words(_peak_rows))
+	if js.brood_saved > 0:
+		story.append("Haulers carried %d brood to dry ground." % js.brood_saved)
+	if js.lost > 0:
+		story.append("%d ant%s drowned." % [js.lost, "" if js.lost == 1 else "s"])
+	match raider_how:
+		"driven off":
+			story.append("Guards drove the raider back down its hole.")
+		"flooded out":
+			story.append("The flood turned the raider back.")
+		"escaped":
+			story.append("The raider got away with %d sugar." % maxi(0, _sugar_start - sugar_now))
+		_:
+			story.append("The raider is still out there.")
 	result = {
-		"title": "COLONY SAFE" if ok else ("COLONY HURT" if ants_now > 0 else "COLONY LOST"),
-		"good": ok,
-		"ants": "%d / %d" % [ants_now, _ants_total],
-		"brood": "%d / %d" % [brood_alive(), brood.size()],
-		"raider": "driven off" if _raider_outcome == "routed" else "escaped",
-		"nest": "sealed" if sealed else "left open",
-		"drain": "open" if drained else "not dug",
+		"title": title,
+		"good": stars == 3,
+		"stars": stars,
+		"rows": [
+			["Ants", "%d / %d" % [ants_now, _ants_total], ants_now == _ants_total],
+			["Brood", "%d / %d" % [brood_now, brood.size()], brood_now == brood.size()],
+			["Sugar", "%d / %d" % [sugar_kept, _sugar_start], sugar_kept >= _sugar_start],
+			["Flood", flood_words(_peak_rows), _peak_rows <= 1],
+		],
+		"story": story,
+		"raider": raider_how,
 	}
 	finished.emit(result)

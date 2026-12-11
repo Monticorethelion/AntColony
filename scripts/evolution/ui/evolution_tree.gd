@@ -1,8 +1,9 @@
 class_name EvolutionTree
 extends Control
-## Full-screen evolution tree. The worker branches into four castes; each caste continues down into a
-## chain of two traits (tier II, tier III). Every node shows one consistent state everywhere (node ring,
-## detail tag, button): EVOLVED / READY / NEEDS RESOURCES / LOCKED. Tapping a node opens its details
+## Full-screen evolution tree. The worker branches into four castes. Below them, the focused caste's
+## trait path: one tier II trait, then a fork of two tier III traits that exclude each other (choose a
+## path; the other closes for good). Every node shows one consistent state everywhere (node ring,
+## detail tag, button): EVOLVED / READY / NEEDS RESOURCES / LOCKED / PATH CLOSED. Tapping a node opens its details
 ## (portrait, stat bars with the gain previewed, cost with shortfalls in red); the button spends the
 ## resources and plays the unlock (energy runs down the branch, the node bursts into colour).
 
@@ -10,11 +11,12 @@ signal closed
 signal caste_unlocked(id: String)
 
 const CASTE_R := 50.0
-const TRAIT_R := 34.0
-const ROW_Y := [290.0, 420.0, 560.0, 676.0]
+const TRAIT_R := 44.0
+const ROW_Y := [266.0, 396.0, 540.0, 676.0]
+const FORK_X := 150.0            ## tier III nodes sit this far left / right of the centre
 const PANEL := Rect2(16, 772, 688, 496)
-const STATE_TAG := {"unlocked": "EVOLVED", "ready": "READY TO EVOLVE", "short": "NEEDS RESOURCES", "locked": "LOCKED"}
-const STATE_COL := {"unlocked": Color(0.55, 0.88, 0.45), "ready": Color(1, 0.8, 0.3), "short": Color(1, 0.5, 0.36), "locked": Color(0.62, 0.57, 0.52)}
+const STATE_TAG := {"unlocked": "EVOLVED", "ready": "READY TO EVOLVE", "short": "NEEDS RESOURCES", "locked": "LOCKED", "excluded": "PATH CLOSED"}
+const STATE_COL := {"unlocked": Color(0.55, 0.88, 0.45), "ready": Color(1, 0.8, 0.3), "short": Color(1, 0.5, 0.36), "locked": Color(0.62, 0.57, 0.52), "excluded": Color(0.5, 0.46, 0.43)}
 
 var selected := "soldier"
 var last_unlocked := ""     ## most recent unlock since the tree was opened (for a toast on close)
@@ -31,6 +33,8 @@ var _unlock_t := 99.0
 var _parts: Array[Dictionary] = []
 var _down_pos := Vector2.ZERO
 var _deny_t := 99.0
+var _focus_caste := "soldier"    ## caste whose trait path is shown under the caste row
+var _branch_t := 1.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -41,9 +45,9 @@ func _ready() -> void:
 	for i in castes.size():
 		var x := 90.0 + i * 180.0
 		_pos[castes[i]] = Vector2(x, ROW_Y[1])
-		var tr := Castes.traits_of(castes[i])
-		for k in tr.size():
-			_pos[tr[k]] = Vector2(x, ROW_Y[2 + k])
+		for t in Castes.traits_of(castes[i]):
+			var tier: int = Castes.TRAITS[t]["tier"]
+			_pos[t] = Vector2(360.0 + FORK_X * float(Castes.TRAITS[t].get("side", 0)), ROW_Y[tier])
 	res_bar = ResBar.new()
 	res_bar.ids = ["amber", "sugar", "fungus", "fiber", "iron", "clay"]
 	res_bar.position = Vector2(0, 132)
@@ -71,6 +75,7 @@ func open(focus := "") -> void:
 	evolve_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	if focus != "":
 		selected = focus
+		_set_branch(Castes.caste_of(focus))
 	last_unlocked = ""
 	_refresh_button()
 
@@ -81,28 +86,57 @@ func close() -> void:
 	evolve_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	closed.emit()
 
+## True while the tree is open or opening (false as soon as it starts closing).
+func is_shown() -> bool:
+	return _opening
+
 func node_center(id: String) -> Vector2:
 	return global_position + _pos[id]
 
 func _radius(id: String) -> float:
 	return TRAIT_R if Castes.is_trait(id) else CASTE_R
 
+## Nodes on screen now: worker, the four castes, and the focused caste's trait path.
+func _visible_ids() -> Array[String]:
+	var out: Array[String] = ["worker"]
+	out.append_array(Castes.children_of("worker"))
+	out.append_array(Castes.traits_of(_focus_caste))
+	return out
+
+## Generous hit test: the nearest visible node to the finger, within its radius plus a margin.
+func _hit(p: Vector2) -> String:
+	var best := ""
+	var bd := INF
+	for id in _visible_ids():
+		var d := p.distance_to(_pos[id])
+		if d < _radius(id) + 40.0 and d < bd:
+			bd = d
+			best = id
+	return best
+
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		if e.pressed:
 			_down_pos = e.position
 		else:
-			for id in _pos:
-				var r := _radius(id)
-				if e.position.distance_to(_pos[id]) < r + 22 and _down_pos.distance_to(_pos[id]) < r + 36:
-					_select(id)
+			var id := _hit(e.position)
+			if id != "" and _hit(_down_pos) == id:
+				_select(id)
 		accept_event()
 
 func _select(id: String) -> void:
 	if id != selected:
 		selected = id
 		_sel_t = 0.0
+	if id != "worker":
+		_set_branch(Castes.caste_of(id))
 	_refresh_button()
+
+func _set_branch(caste: String) -> void:
+	if caste == "worker" or caste == _focus_caste:
+		return
+	_focus_caste = caste
+	_branch_t = 0.0
 
 func _refresh_button() -> void:
 	var st := Castes.ui_state(selected)
@@ -118,6 +152,10 @@ func _refresh_button() -> void:
 		"locked":
 			evolve_button.text = "Unlock %s first" % Castes.display_name(Castes.parent_of(selected))
 			evolve_button.enabled = false
+		"excluded":
+			evolve_button.text = "Path closed: you chose %s" % Castes.display_name(Castes.rival_of(selected))
+			evolve_button.enabled = false
+			evolve_button.icon = ""
 		"short":
 			var miss := Castes.shortfall(Castes.cost(selected))
 			var parts: Array[String] = []
@@ -141,14 +179,18 @@ func _process(dt: float) -> void:
 	_t += dt
 	_deny_t += dt
 	_sel_t = minf(1.0, _sel_t + dt * 4.0)
+	_branch_t = minf(1.0, _branch_t + dt * 3.5)
 	_open = move_toward(_open, 1.0 if _opening else 0.0, dt / 0.28)
 	if _open <= 0.0 and not _opening:
 		visible = false
-	modulate.a = _open
+	# reach full opacity fast so the world/HUD never ghosts through the tree as a double image
+	modulate.a = clampf(_open * 3.0, 0.0, 1.0)
 	var prev := _unlock_t
 	_unlock_t += dt
 	if prev < 0.45 and _unlock_t >= 0.45:
 		_burst(_pos[_unlock_id], Castes.info(Castes.caste_of(_unlock_id))["accent"])
+		if not Castes.is_trait(_unlock_id):
+			_burst(_pos[_unlock_id], Color(1, 0.95, 0.75))
 	for i in range(_parts.size() - 1, -1, -1):
 		var p := _parts[i]
 		p["v"] *= 0.94
@@ -179,25 +221,26 @@ func _draw() -> void:
 	draw_set_transform(Vector2(0, (1.0 - o) * 40.0))
 	UiKit.text(self, Vector2(40, 74), "EVOLUTION", 44, Color(1, 0.86, 0.55), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
 	UiKit.text(self, Vector2(42, 112), "Breed castes, then deepen them with traits", 22, Color(0.85, 0.78, 0.68))
-	# tier guide on the right edge of each row
-	for i in 3:
-		UiKit.text(self, Vector2(8, ROW_Y[i + 1] + 8), ["I", "II", "III"][i], 22, Color(0.85, 0.7, 0.5, 0.35), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-	for id in _pos:
+	var ids := _visible_ids()
+	_path_backdrop()
+	for id in ids:
 		var par := Castes.parent_of(id)
 		if par != "":
 			_branch(par, id)
-	for id in _pos:
+	_fork_caption()
+	for id in ids:
 		if Castes.is_trait(id):
 			_trait_node(id)
 		else:
 			_caste_node(id)
+	_unlock_wave()
 	_detail()
 	if _unlock_t < 2.2 and _unlock_id != "":
 		var a := clampf((_unlock_t - 0.45) * 4.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 2.0, 0.0, 1.0)
 		var s := 1.0 + 0.3 * maxf(0.0, 1.0 - (_unlock_t - 0.45) * 3.0)
 		var acc: Color = Castes.info(Castes.caste_of(_unlock_id))["accent"]
 		var msg := ("%s GAINED!" if Castes.is_trait(_unlock_id) else "%s EVOLVED!") % Castes.display_name(_unlock_id).to_upper()
-		draw_set_transform(Vector2(360, PANEL.position.y - 2), 0.0, Vector2(s, s))
+		draw_set_transform(Vector2(360, PANEL.position.y - 36), 0.0, Vector2(s, s))
 		var mw := UiKit.text_width(msg, 36, true) + 60
 		UiKit.panel(self, Rect2(-mw * 0.5, -30, mw, 58), Color(0.08, 0.05, 0.04, 0.95 * a), 29, Color(acc, a), 3, 10)
 		UiKit.text(self, Vector2(-340, 12), msg, 36, Color(acc.lightened(0.3), a), HORIZONTAL_ALIGNMENT_CENTER, 680, true, 8)
@@ -213,9 +256,53 @@ func _bez(a: Vector2, b: Vector2, u: float) -> Vector2:
 	var q := 1.0 - u
 	return a * q * q * q + p1 * 3.0 * q * q * u + p2 * 3.0 * q * u * u + b * u * u * u
 
+## Soft panel behind the focused caste's trait path, with a tab pointing up at its caste node.
+func _path_backdrop() -> void:
+	var acc: Color = Castes.info(_focus_caste)["accent"]
+	var k := UiKit.ease_out_back(_branch_t)
+	var r := Rect2(16, ROW_Y[2] - 54, 688, ROW_Y[3] - ROW_Y[2] + 118)
+	UiKit.panel(self, r, Color(acc.darkened(0.75), 0.45 * k), 26, Color(acc, 0.25 * k), 2)
+	var cx: float = _pos[_focus_caste].x
+	draw_colored_polygon(PackedVector2Array([Vector2(cx - 16, r.position.y + 1), Vector2(cx, r.position.y - 14), Vector2(cx + 16, r.position.y + 1)]), Color(acc, 0.3 * k))
+	UiKit.text(self, r.position + Vector2(20, 36), "%s PATH" % Castes.display_name(_focus_caste).to_upper(), 22, Color(acc, 0.85 * k), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+
+## "Choose one" between the two branches of the fork, and an OR badge between its nodes.
+func _fork_caption() -> void:
+	var k := clampf(_branch_t * 1.5 - 0.3, 0.0, 1.0)
+	var tr := Castes.traits_of(_focus_caste)
+	if tr.size() < 3 or k <= 0.0:
+		return
+	var taken := Castes.is_unlocked(tr[1]) or Castes.is_unlocked(tr[2])
+	var y: float = ROW_Y[3]
+	draw_circle(Vector2(360, y), 26, Color(0.08, 0.06, 0.05, k))
+	draw_arc(Vector2(360, y), 26, 0, TAU, 32, Color(1, 0.85, 0.5, 0.6 * k), 2, true)
+	UiKit.text(self, Vector2(330, y + 8), "OR", 22, Color(1, 0.9, 0.7, k), HORIZONTAL_ALIGNMENT_CENTER, 60, true)
+	var cap := "PATH CHOSEN" if taken else "CHOOSE ONE"
+	UiKit.text(self, Vector2(260, y - 58), cap, 22, Color(1, 0.85, 0.5, 0.8 * k), HORIZONTAL_ALIGNMENT_CENTER, 200, true)
+
+## Big shockwave + flash when a caste evolves (traits get the smaller burst).
+func _unlock_wave() -> void:
+	if _unlock_id == "" or _unlock_t < 0.45 or _unlock_t > 1.6:
+		return
+	var u := (_unlock_t - 0.45) / 1.15
+	var acc: Color = Castes.info(Castes.caste_of(_unlock_id))["accent"]
+	var c: Vector2 = _pos[_unlock_id]
+	var big := not Castes.is_trait(_unlock_id)
+	var R := (420.0 if big else 200.0) * (1.0 - pow(1.0 - u, 3.0))
+	draw_arc(c, R, 0, TAU, 64, Color(acc, (1.0 - u) * 0.9), 10.0 * (1.0 - u) + 2.0, true)
+	draw_arc(c, R * 0.7, 0, TAU, 64, Color(1, 0.95, 0.8, (1.0 - u) * 0.6), 4, true)
+	if big and u < 0.3:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(acc, 0.22 * (1.0 - u / 0.3)))
+		draw_circle(c, 70.0 + u * 120.0, Color(1, 0.95, 0.8, 0.5 * (1.0 - u / 0.3)))
+
 func _branch(par: String, id: String) -> void:
 	var a: Vector2 = _pos[par] + Vector2(0, _radius(par) + 3)
 	var b: Vector2 = _pos[id] - Vector2(0, _radius(id) + 3)
+	if Castes.is_trait(id):
+		if not Castes.is_trait(par):
+			a = _pos[par] + Vector2(0, _radius(par) + 30)   # leave room for the caste's name
+		var k := clampf(_branch_t * 1.6, 0.0, 1.0)
+		b = a.lerp(b, k)
 	var st := Castes.ui_state(id)
 	var acc: Color = Castes.info(Castes.caste_of(id))["accent"]
 	var anim := id == _unlock_id and _unlock_t < 0.45
@@ -230,6 +317,8 @@ func _branch(par: String, id: String) -> void:
 			draw_circle(_bez(a, b, u), 4, Color(1, 0.95, 0.75, 0.9))
 		return
 	var col := Color(acc, 0.8) if st == "ready" else (Color(acc, 0.4) if st == "short" else Color(0.42, 0.38, 0.34, 0.45))
+	if st == "excluded":
+		col = Color(0.3, 0.27, 0.25, 0.4)
 	var w := 4.0 if st != "locked" else 3.0
 	for i in 10:
 		var u0 := i / 10.0
@@ -247,7 +336,9 @@ func _branch(par: String, id: String) -> void:
 func _node_anim(id: String, tier: int) -> Array:
 	var st := Castes.ui_state(id)
 	var s := UiKit.ease_out_back(clampf(_open * 2.2 - tier * 0.25, 0.0, 1.0))
-	var reveal: float = {"unlocked": 1.0, "ready": 0.85, "short": 0.6, "locked": 0.32}[st]
+	if tier >= 2:
+		s *= UiKit.ease_out_back(clampf(_branch_t * 2.0 - (tier - 2) * 0.4, 0.0, 1.0))
+	var reveal: float = {"unlocked": 1.0, "ready": 0.85, "short": 0.6, "locked": 0.32, "excluded": 0.15}[st]
 	if id == _unlock_id and _unlock_t < 1.0:
 		reveal = lerpf(0.85, 1.0, clampf((_unlock_t - 0.45) / 0.45, 0.0, 1.0))
 		s *= 1.0 + 0.25 * sin(clampf((_unlock_t - 0.45) / 0.5, 0.0, 1.0) * PI)
@@ -276,9 +367,13 @@ func _ring(id: String, c: Vector2, r: float, acc: Color) -> void:
 			for k in 16:
 				var a0 := TAU * k / 16.0 + _t * 0.3
 				draw_arc(c, r, a0, a0 + TAU / 32.0, 4, Color(acc, 0.7), 3, true)
+		"excluded":
+			# path not taken: dim ring struck through
+			draw_arc(c, r, 0, TAU, 48, Color(0.3, 0.27, 0.25), 3, true)
+			draw_line(c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(r * 0.6, r * 0.6), Color(0.55, 0.5, 0.46, 0.8), 4, true)
 		_:
 			draw_arc(c, r, 0, TAU, 48, Color(0.36, 0.33, 0.3), 3, true)
-			UiKit.lock_icon(self, c + Vector2(r * 0.7, -r * 0.62), 28, Color(0.68, 0.63, 0.56))
+			UiKit.lock_icon(self, c + Vector2(r * 0.68, -r * 0.62), 24, Color(0.68, 0.63, 0.56))
 
 func _caste_node(id: String) -> void:
 	var c: Vector2 = _pos[id]
@@ -312,6 +407,18 @@ func _caste_node(id: String) -> void:
 		UiKit.text(self, c + Vector2(r + 18, 10), d["name"], 26, name_col, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
 	else:
 		UiKit.text(self, c + Vector2(-90, r + 30), d["name"], 24, name_col, HORIZONTAL_ALIGNMENT_CENTER, 180, true, 4)
+		# pips: traits gained on this caste's path (tier II, tier III)
+		var tr := Castes.traits_of(id)
+		var n := 0
+		for t in tr:
+			if Castes.is_unlocked(t):
+				n += 1
+		for k in 2:
+			var pc := c + Vector2((k - 0.5) * 16.0, -r - 10)
+			if k < n:
+				draw_circle(pc, 5, acc)
+			else:
+				draw_arc(pc, 4.5, 0, TAU, 12, Color(acc, 0.35), 1.5, true)
 
 func _trait_node(id: String) -> void:
 	var c: Vector2 = _pos[id]
@@ -331,8 +438,13 @@ func _trait_node(id: String) -> void:
 	var gcol := Color(0.5, 0.46, 0.42).lerp(acc.lightened(0.25), reveal)
 	EvoGlyphs.draw(self, Castes.TRAITS[id]["glyph"], c, r * 1.15, gcol)
 	_ring(id, c, r, acc)
-	var name_col := Color(1, 0.95, 0.85) if st != "locked" else Color(0.62, 0.57, 0.52)
-	UiKit.text(self, c + Vector2(-90, r + 26), Castes.display_name(id), 22, name_col, HORIZONTAL_ALIGNMENT_CENTER, 180, true, 4)
+	var name_col := Color(1, 0.95, 0.85) if st != "locked" and st != "excluded" else Color(0.62, 0.57, 0.52)
+	# labels sit beside the node (left of the left fork, right otherwise) so rows stay compact
+	var side := int(Castes.TRAITS[id].get("side", 0))
+	if side < 0:
+		UiKit.text(self, Vector2(c.x - r - 172, c.y + 8), Castes.display_name(id), 24, name_col, HORIZONTAL_ALIGNMENT_RIGHT, 160, true, 4)
+	else:
+		UiKit.text(self, Vector2(c.x + r + 14, c.y + 8), Castes.display_name(id), 24, name_col, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
 
 func _detail() -> void:
 	var id := selected
@@ -364,6 +476,8 @@ func _detail() -> void:
 		UiKit.lock_icon(self, pb.get_center() + Vector2(0, -10), 50, Color(0.75, 0.7, 0.62, 0.9))
 	# name, state tag, role
 	var tier_txt := ("%s trait %s" % [d["name"], ["", "", "II", "III"][Castes.TRAITS[id]["tier"]]]) if Castes.is_trait(id) else ("Caste" if caste != "worker" else "Founding caste")
+	if Castes.rival_of(id) != "" and st != "excluded" and st != "unlocked":
+		tier_txt = "or %s" % Castes.display_name(Castes.rival_of(id))
 	UiKit.text(self, Vector2(298 + slide, 826), Castes.display_name(id), 36, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
 	var tag: String = "ACTIVE" if st == "unlocked" and Castes.is_trait(id) else STATE_TAG[st]
 	var tag_col: Color = STATE_COL[st]

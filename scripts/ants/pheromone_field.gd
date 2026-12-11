@@ -6,10 +6,10 @@ extends Node2D
 ## Channels: R = "home"/exploration trail, G = food trail (laden ants).
 
 const RES := 0.5                 ## map texels per world pixel
-const DOT_R := 3.2               ## stamp radius, world px
+const DOT_R := 2.6               ## stamp radius, world px
 
-var fade_every := 8              ## frames between one-step fades (~35 s from full to empty)
-var strength := 12.0 / 255.0     ## stamp intensity per deposit
+var fade_every := 10             ## frames between one-step fades (~40 s from full to empty)
+var strength := 26.0 / 255.0     ## stamp intensity per deposit (one mark every ~3 px walked)
 var gain := 1.0                  ## display brightness
 
 var _vp: SubViewport

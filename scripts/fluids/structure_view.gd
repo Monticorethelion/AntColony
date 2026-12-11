@@ -65,12 +65,12 @@ func _draw_slope(a: Vector2i, b: Vector2i, dir: int) -> void:
 	var xr := (b.x + 1) * ts + 1.5
 	var yl := ea.x
 	var yr := eb.y
-	var th := 4.0
+	var th := 5.5
 	# support brackets pinned into the walls at both ends
 	var wood := Color("9b7445")
 	var dark := Color("5a3f22")
-	draw_rect(Rect2(xl - 2, yl - 1, 4, th + 6), dark)
-	draw_rect(Rect2(xr - 2, yr - 1, 4, th + 6), dark)
+	draw_rect(Rect2(xl - 2.5, yl - 2, 5, th + 8), dark)
+	draw_rect(Rect2(xr - 2.5, yr - 2, 5, th + 8), dark)
 	# the trough: plank, dark underside, raised side lip, bright top edge
 	draw_colored_polygon(PackedVector2Array([Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, yr + th), Vector2(xl, yl + th)]), wood)
 	draw_line(Vector2(xl, yl + th), Vector2(xr, yr + th), dark, 1.5)
@@ -122,6 +122,8 @@ func _draw_drain(c: Vector2i, flow: float) -> void:
 	while y >= 0 and world.is_open(Vector2i(c.x, y)) and world.water[world.idx(Vector2i(c.x, y))] > 0.05:
 		surf = (y + 1 - minf(world.water[world.idx(Vector2i(c.x, y))], 1.0)) * ts
 		y -= 1
+	# FluidWaterView sags the pool surface into a funnel over a working grate: follow it
+	surf = minf(surf + strength * ts * 1.1, floor_y - 3.0)
 	var depth := floor_y - 3.0 - surf
 	if depth < 2.0:
 		return

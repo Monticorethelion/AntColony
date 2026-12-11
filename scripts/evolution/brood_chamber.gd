@@ -1,58 +1,96 @@
 class_name BroodChamber
 extends Node2D
-## Brood chamber: the queen lays an egg for the chosen caste, which visibly grows egg -> larva -> pupa
-## (the pupa shows the caste's body shape and darkens as it hardens) -> adult. The adult is a core Ant
-## with the caste applied and a CasteMarker, and it walks out to exit_cell.
+## The brood chamber: a domed, clay-plastered room with brood niches dug into its floor and the queen
+## at the far end. The queen lays an egg for the chosen caste; it grows egg -> larva -> (spins a
+## cocoon) -> pupa inside an opaque papery cocoon. When it is ready the cocoon trembles, cracks along
+## its back, the lid peels open and the adult pushes out, pale (a "callow"). The real Ant is spawned
+## where the drawn one stands, so the hand-off is seamless; its colour then floods in (CasteMarker
+## callow) before it walks out of the door to work.
+##
+## The chamber shape comes from `rect` (open interior cells): a half-ellipse dome standing on the floor
+## row rect.end.y. The demo carves exactly that dome; this node paints the plaster lining over the
+## carved edge so the room reads as built, not as a hole.
 
 signal queued(caste: String)
-signal hatching(pos: Vector2)   ## a player-raised pupa is about to crack open (camera close-up cue)
-signal emerged(ant: Ant)
+signal hatching(pos: Vector2)   ## a player-raised cocoon starts to crack (camera close-up cue)
+signal callow(ant: Ant)         ## the pale adult is out and standing (camera hand-off cue)
+signal emerged(ant: Ant)        ## the adult has coloured in and is free to work
 
-const STAGES := [["Egg", 0.22], ["Larva", 0.55], ["Pupa", 1.0]]
+const STAGES := [["Egg", 0.18], ["Larva", 0.5], ["Pupa", 1.0]]
+const SPIN := 0.22               ## share of the pupa stage the larva spends spinning its cocoon
+const HATCH_AT := 1.0            ## growth done; the hatch timeline (seconds) takes over
 const LAY_TIME := 0.55
-const HATCH_AT := 0.86            ## pupa progress where the cocoon starts to split
-const STEP_OUT := 1.1             ## seconds a new adult stands at its cocoon before walking off
+## hatch timeline, seconds after growth completes
+const H_TREMBLE := 0.75
+const H_CRACK := 1.1
+const H_PEEL := 1.5
+const H_OUT := 2.35
+const CALLOW_TIME := 1.1         ## the adult darkens to its caste colour over this long
+
+const PALE := Color(0.95, 0.89, 0.76)
+const SILK := Color(0.86, 0.75, 0.55)
+const SILK_DARK := Color(0.55, 0.42, 0.28)
 
 var world: WorldData
 var rect: Rect2i                ## open interior cells of the chamber
 var exit_cell := Vector2i.ZERO
 var ants_parent: Node           ## where new adults are added
-var speed := 1.0                ## brood growth multiplier (demo acceleration)
-var items: Array[Dictionary] = [] ## {caste, t, slot, lay, player}
-var slots: Array[Vector2] = []
+var speed := 1.0                ## brood growth multiplier
+var items: Array[Dictionary] = [] ## {caste, t, slot, lay, player, h}
+var slots: Array[Vector2] = []    ## niche centres on the floor line, door side first
 var queen_ground := Vector2.ZERO
-var _fx: Array[Dictionary] = []   ## shell fragments / sparkles
+var floor_y := 0.0
+var dome_c := Vector2.ZERO
+var dome_r := Vector2.ZERO
+var door_h := 26.0                ## the lining leaves the door (lower left wall) open
+
+var _fx: Array[Dictionary] = []
 var _rings: Array[Dictionary] = []
+var _shells: Array[Dictionary] = []   ## empty cocoons left in their niches
+var _holding: Array = []              ## [ant, marker, seconds left, total]
 var _t := 0.0
 var _lay_pulse := 0.0
-var _holding: Array = []          ## [ant, seconds left] newly emerged adults finding their feet
-var _halves: Array[Dictionary] = [] ## falling cocoon halves
 
-func setup(wd: WorldData, interior: Rect2i, exit: Vector2i, parent_for_ants: Node, nslots := 6) -> void:
+func setup(wd: WorldData, interior: Rect2i, exit: Vector2i, parent_for_ants: Node, nslots := 4) -> void:
 	world = wd
 	rect = interior
 	exit_cell = exit
 	ants_parent = parent_for_ants
 	var ts := float(Tiles.TILE_SIZE)
-	var floor_y := rect.end.y * ts
-	queen_ground = Vector2(rect.position.x * ts + 24.0, floor_y)
-	var x0 := rect.position.x * ts + 54.0
-	var x1 := rect.end.x * ts - 10.0
+	floor_y = rect.end.y * ts
+	dome_c = Vector2((rect.position.x + rect.size.x * 0.5) * ts, floor_y)
+	dome_r = Vector2(rect.size.x * 0.5 * ts, rect.size.y * ts)
+	queen_ground = Vector2(rect.end.x * ts - 30.0, floor_y)
+	var x0 := rect.position.x * ts + 30.0
+	var x1 := queen_ground.x - 44.0
 	slots.clear()
 	for i in nslots:
 		slots.append(Vector2(lerpf(x0, x1, float(i) / maxf(1.0, nslots - 1)), floor_y))
 
+## Carve the dome described by `interior` into a world (cells whose centre lies inside the half-ellipse).
+static func carve(wd: WorldData, interior: Rect2i, floor_tile: int) -> void:
+	var cx := interior.position.x + interior.size.x * 0.5
+	var fy := float(interior.end.y)
+	var rx := interior.size.x * 0.5
+	var ry := float(interior.size.y)
+	for y in range(interior.position.y - 1, interior.end.y):
+		for x in range(interior.position.x - 1, interior.end.x + 1):
+			var dx := (x + 0.5 - cx) / rx
+			var dy := (y + 0.5 - fy) / ry
+			if dx * dx + dy * dy <= 1.0:
+				wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.AIR
+	for x in range(interior.position.x - 1, interior.end.x + 1):
+		wd.tiles[wd.idx(Vector2i(x, interior.end.y))] = floor_tile
+
+## Niche nearest the queen first: new eggs land right in front of her.
 func free_slot() -> int:
-	# prefer the middle of the chamber (away from the queen and the door) so new brood is easy to see
-	var order: Array[int] = []
-	for i in slots.size():
-		order.append(i)
-	var mid := (slots.size() - 1) * 0.5
-	order.sort_custom(func(a, b): return absf(a - mid) < absf(b - mid))
-	for i in order:
+	for i in range(slots.size() - 1, -1, -1):
 		var used := false
 		for it in items:
 			if it["slot"] == i:
+				used = true
+		for sh in _shells:
+			if sh["slot"] == i and sh["t"] < 3.0:
 				used = true
 		if not used:
 			return i
@@ -65,17 +103,18 @@ func queue(caste: String, player := true, pay := true) -> bool:
 		return false
 	if pay and not Game.spend(Castes.brood_cost(caste)):
 		return false
-	items.append({"caste": caste, "t": 0.0, "slot": s, "lay": 0.0, "player": player})
+	_clear_shell(s)
+	items.append({"caste": caste, "t": 0.0, "slot": s, "lay": 0.0, "player": player, "h": 0.0})
 	_lay_pulse = 1.0
 	queued.emit(caste)
 	Game.emit_event("brood_queued", {"caste": caste})
 	return true
 
-## Seed brood already growing (no cost, no laying animation).
-func add_existing(caste: String, t: float) -> void:
-	var s := free_slot()
+## Seed brood already growing (no cost, no laying animation). slot < 0 picks a free one.
+func add_existing(caste: String, t: float, slot := -1) -> void:
+	var s := slot if slot >= 0 else free_slot()
 	if s >= 0:
-		items.append({"caste": caste, "t": t, "slot": s, "lay": 1.0, "player": false})
+		items.append({"caste": caste, "t": t, "slot": s, "lay": 1.0, "player": false, "h": 0.0})
 
 static func stage_of(t: float) -> int:
 	for i in STAGES.size():
@@ -88,12 +127,35 @@ static func stage_u(t: float) -> float:
 	var a: float = 0.0 if i == 0 else STAGES[i - 1][1]
 	return clampf((t - a) / (STAGES[i][1] - a), 0.0, 1.0)
 
+## Stage name for UI.
+static func stage_name(it: Dictionary) -> String:
+	if it["lay"] < 1.0:
+		return "Egg being laid"
+	if it["t"] >= HATCH_AT:
+		return "Hatching!"
+	var st := stage_of(it["t"])
+	if st == 2 and stage_u(it["t"]) < SPIN:
+		return "Spinning cocoon"
+	return STAGES[st][0]
+
 ## The most recent player-queued item still growing (for HUD status), or {}.
 func tracked() -> Dictionary:
 	for i in range(items.size() - 1, -1, -1):
 		if items[i]["player"]:
 			return items[i]
 	return {}
+
+## Cocoon half-size for a caste (in px): roughly the adult's body with legs tucked in.
+static func cocoon_r(caste: String) -> Vector2:
+	var d := Castes.info(caste)
+	var span := AntArt.span_x(d["art"])
+	var len := (span.y - span.x) * CasteMarker.SCALE * float(d.get("size", 1.0)) * 0.5
+	return Vector2(len * 0.92, len * 0.44)
+
+func _cocoon_c(slot: int, caste: String) -> Vector2:
+	return slots[slot] + Vector2(0, -cocoon_r(caste).y * 0.45)
+
+# --- simulation ---------------------------------------------------------------------------------
 
 func _process(dt: float) -> void:
 	_t += dt
@@ -103,53 +165,68 @@ func _process(dt: float) -> void:
 		if it["lay"] < 1.0:
 			it["lay"] = minf(1.0, it["lay"] + dt / LAY_TIME)
 			if it["lay"] >= 1.0:
-				_ring(slots[it["slot"]] + Vector2(0, -3), Color(1, 0.95, 0.8), 10.0)
+				_ring(slots[it["slot"]] + Vector2(0, -3), Color(1, 0.95, 0.8), 9.0)
+				_dust(slots[it["slot"]], 4, Color(0.8, 0.65, 0.45))
 			continue
-		var before := stage_of(it["t"])
-		var t_before: float = it["t"]
-		if it["player"] and t_before >= HATCH_AT:
-			it["t"] += dt * (1.0 - HATCH_AT) / 1.3   # the hatch itself always plays at a watchable pace
-		else:
-			it["t"] += dt * speed * float(it.get("boost", 1.0)) / float(Castes.info(it["caste"])["brood_time"])
-		if it["player"] and t_before < HATCH_AT and it["t"] >= HATCH_AT:
-			hatching.emit(slots[it["slot"]] + Vector2(0, -6))
-		if stage_of(it["t"]) != before and it["t"] < 1.0:
-			_ring(slots[it["slot"]] + Vector2(0, -4), Castes.info(it["caste"])["accent"], 12.0)
-		if it["t"] >= 1.0:
+		if it["t"] < HATCH_AT:
+			var before := stage_of(it["t"])
+			var spun: bool = before == 2 and stage_u(it["t"]) >= SPIN
+			it["t"] = minf(HATCH_AT, it["t"] + dt * speed * float(it.get("boost", 1.0)) / float(Castes.info(it["caste"])["brood_time"]))
+			if stage_of(it["t"]) != before:
+				_ring(_cocoon_c(it["slot"], it["caste"]), Castes.info(it["caste"])["accent"], 10.0)
+			if before == 2 and not spun and stage_u(it["t"]) >= SPIN:
+				_ring(_cocoon_c(it["slot"], it["caste"]), SILK.lightened(0.3), 12.0)
+			if it["t"] >= HATCH_AT and it["player"]:
+				hatching.emit(_cocoon_c(it["slot"], it["caste"]))
+			continue
+		# hatch timeline (seed brood hatches a bit faster: nobody is watching it closely)
+		var h0: float = it["h"]
+		it["h"] += dt * (1.0 if it["player"] else 1.6)
+		var h: float = it["h"]
+		var cc := _cocoon_c(it["slot"], it["caste"])
+		var rr := cocoon_r(it["caste"])
+		if h0 < H_TREMBLE and h >= H_TREMBLE:
+			_dust(cc + Vector2(0, rr.y), 5, SILK)
+		if h0 < H_CRACK and h >= H_CRACK:
+			_flakes(cc + Vector2(-rr.x * 0.3, -rr.y), 8)
+		if h0 < H_PEEL and h >= H_PEEL:
+			_flakes(cc + Vector2(-rr.x * 0.8, -rr.y * 0.3), 6)
+		if h >= H_OUT:
 			items.remove_at(i)
-			_emerge(it)
+			_spawn_adult(it)
 	for i in range(_holding.size() - 1, -1, -1):
-		var h: Array = _holding[i]
-		h[1] -= dt
-		var ant: Ant = h[0]
+		var hd: Array = _holding[i]
+		var ant: Ant = hd[0]
+		var mk: CasteMarker = hd[1]
+		hd[2] -= dt
 		if not is_instance_valid(ant):
 			_holding.remove_at(i)
 			continue
-		# shake off the silk: little side-to-side wiggle, then walk out
-		ant.heading = Vector2.from_angle(sin(h[1] * 18.0) * 0.25)
-		if h[1] <= 0.0:
+		var u: float = clampf(hd[2] / hd[3], 0.0, 1.0)
+		mk.callow = u
+		# shudders the silk off while colour floods in from the head back
+		ant.heading = Vector2.from_angle(PI + sin(hd[2] * 22.0) * 0.12 * u)
+		if randf() < dt * 10.0 * u:
+			_fx.append({"p": ant.position + Vector2(randf_range(-8, 8), -randf_range(2, 9)), "v": Vector2(randf_range(-8, 8), randf_range(4, 14)),
+				"life": randf_range(0.5, 0.9), "c": PALE, "s": randf_range(0.4, 0.8)})
+		if hd[2] <= 0.0:
 			_holding.remove_at(i)
-			ant.heading = Vector2.RIGHT
+			mk.callow = 0.0
+			var acc: Color = Castes.info(ant.caste)["accent"]
+			_ring(ant.position + Vector2(0, 1), acc, 15.0)
+			_ring(ant.position + Vector2(0, 1), Color(1, 1, 1, 0.8), 9.0)
 			ant.z_as_relative = true
 			ant.z_index = 0
 			if Game.nav != null:
 				ant.go_to(exit_cell, Game.nav)
 			emerged.emit(ant)
-	for i in range(_halves.size() - 1, -1, -1):
-		var hv := _halves[i]
-		hv["t"] += dt
-		hv["v"] += Vector2(0, 90) * dt
-		hv["p"] += hv["v"] * dt
-		hv["rot"] += hv["spin"] * dt
-		if hv["p"].y > hv["floor"]:
-			hv["p"].y = hv["floor"]
-			hv["v"] = Vector2(hv["v"].x * 0.5, 0)
-			hv["spin"] *= 0.5
-		if hv["t"] > 1.6:
-			_halves.remove_at(i)
+	for sh in _shells:
+		sh["t"] += dt
+	_shells = _shells.filter(func(sh): return sh["t"] < 6.0)
 	for i in range(_fx.size() - 1, -1, -1):
 		var f := _fx[i]
-		f["v"] += Vector2(0, 160) * dt
+		f["v"] += Vector2(0, 70) * dt
+		f["v"] *= 1.0 - dt * 2.0
 		f["p"] += f["v"] * dt
 		f["life"] -= dt
 		if f["life"] <= 0.0:
@@ -163,180 +240,401 @@ func _process(dt: float) -> void:
 func _ring(p: Vector2, col: Color, r: float) -> void:
 	_rings.append({"p": p, "c": col, "r": r, "t": 0.0})
 
-func _emerge(it: Dictionary) -> void:
-	var g: Vector2 = slots[it["slot"]]
-	var acc: Color = Castes.info(it["caste"])["accent"]
-	# the cocoon splits in two halves that tumble aside; a few silk flakes drift down
-	for side in [-1.0, 1.0]:
-		_halves.append({"p": g + Vector2(side * 3.0, -5.0), "v": Vector2(side * randf_range(14, 22), -26), "rot": 0.0,
-			"spin": side * randf_range(2.0, 3.5), "side": side, "t": 0.0, "floor": g.y - 2.0})
-	for k in 8:
-		var a := -PI * randf()
-		_fx.append({"p": g + Vector2(0, -5), "v": Vector2.from_angle(a) * randf_range(12, 30), "life": randf_range(0.6, 1.1),
-			"c": Color(0.97, 0.93, 0.82), "s": randf_range(0.5, 0.9)})
-	_ring(g + Vector2(0, -5), acc, 16.0)
-	var ant := Ant.new()
-	Castes.apply(ant, it["caste"])
-	ant.add_child(CasteMarker.new())
-	ants_parent.add_child(ant)
-	ant.place(WorldData.pos_to_cell(g + Vector2(0, -6)))
-	ant.position = g + Vector2(0, -5)
-	ant.z_as_relative = false
-	ant.z_index = 6   # in front of the brood while it steps out of its cocoon
-	ant.heading = Vector2.RIGHT
-	_holding.append([ant, STEP_OUT if it["player"] else 0.2])
-	Game.emit_event("ant_emerged", {"caste": it["caste"]})
+func _dust(p: Vector2, n: int, col: Color) -> void:
+	for k in n:
+		_fx.append({"p": p + Vector2(randf_range(-6, 6), 0), "v": Vector2(randf_range(-14, 14), -randf_range(6, 16)),
+			"life": randf_range(0.4, 0.8), "c": col, "s": randf_range(0.5, 1.0)})
 
-# --- drawing ---------------------------------------------------------------------------
+func _flakes(p: Vector2, n: int) -> void:
+	for k in n:
+		_fx.append({"p": p + Vector2(randf_range(-4, 4), randf_range(-2, 2)), "v": Vector2.from_angle(-PI * randf()) * randf_range(10, 26),
+			"life": randf_range(0.7, 1.2), "c": SILK.lightened(randf_range(0.0, 0.3)), "s": randf_range(0.5, 1.1)})
+
+func _clear_shell(slot: int) -> void:
+	_shells = _shells.filter(func(sh): return sh["slot"] != slot)
+
+## Where the freshly hatched adult stands: on the floor just in front (door side) of its cocoon.
+func _out_pos(it: Dictionary) -> Vector2:
+	var rr := cocoon_r(it["caste"])
+	return Vector2(slots[it["slot"]].x - rr.x * 1.25, floor_y - 5.5)
+
+func _spawn_adult(it: Dictionary) -> void:
+	var caste: String = it["caste"]
+	_shells.append({"slot": it["slot"], "caste": caste, "t": 0.0})
+	var ant := Ant.new()
+	Castes.apply(ant, caste)
+	var mk := CasteMarker.new()
+	mk.callow = 1.0
+	ant.add_child(mk)
+	ants_parent.add_child(ant)
+	var p := _out_pos(it)
+	ant.place(WorldData.pos_to_cell(p))
+	ant.position = p
+	ant.heading = Vector2.LEFT
+	ant.z_as_relative = false
+	ant.z_index = 6
+	var dur := CALLOW_TIME if it["player"] else 0.5
+	_holding.append([ant, mk, dur, dur])
+	Game.emit_event("ant_emerged", {"caste": caste})
+	callow.emit(ant)
+
+# --- drawing -------------------------------------------------------------------------------------
 
 func _zoom() -> float:
 	return maxf(0.5, get_viewport().get_canvas_transform().get_scale().x)
 
+func _dome_pts(grow: float, n := 40) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in n + 1:
+		var a := PI + PI * i / n
+		pts.append(dome_c + Vector2(cos(a) * (dome_r.x + grow), sin(a) * (dome_r.y + grow)))
+	return pts
+
 func _draw() -> void:
-	var ts := float(Tiles.TILE_SIZE)
-	var r := Rect2(Vector2(rect.position) * ts, Vector2(rect.size) * ts)
-	# warm brood-light glow and a silk-lined floor
-	var c := r.get_center() + Vector2(0, 8)
-	for k in 6:
-		draw_circle(c, r.size.x * (0.55 - k * 0.07), Color(1.0, 0.75, 0.45, 0.035))
-	draw_line(Vector2(r.position.x + 4, r.end.y - 0.5), Vector2(r.end.x - 4, r.end.y - 0.5), Color(0.93, 0.86, 0.7, 0.55), 2.0)
-	for k in 9:
-		var x := r.position.x + 10 + k * (r.size.x - 20) / 8.0
-		draw_arc(Vector2(x, r.end.y), 5.0, PI, TAU, 6, Color(0.93, 0.86, 0.7, 0.25), 1.0)
+	_draw_room()
+	for i in slots.size():
+		_draw_niche(slots[i], i)
 	_draw_queen()
-	# clutch of spare eggs tucked behind the queen
-	for k in 5:
-		var e := queen_ground + Vector2(-14 + k * 2.6, -2.2 - (k % 2) * 2.0)
-		_egg(e, 0.75, 0.0)
+	# clutch of spare eggs between the queen's forelegs
+	for k in 6:
+		_egg(queen_ground + Vector2(-26 + k * 2.4 - (k / 3) * 1.2, -2.4 - (k % 3) * 1.8 - (k / 3) * 0.6), 0.72, 0.0)
+	for sh in _shells:
+		_draw_shell(sh)
 	for it in items:
 		_draw_item(it)
-	for hv in _halves:
-		_draw_half(hv)
 	for f in _fx:
 		draw_circle(f["p"], f["s"], Color(f["c"], clampf(f["life"] * 2.0, 0.0, 1.0)))
 	for rg in _rings:
 		var u: float = rg["t"] / 0.6
-		draw_arc(rg["p"], rg["r"] * (0.3 + u), 0, TAU, 24, Color(rg["c"], 1.0 - u), 1.6, true)
+		draw_arc(rg["p"], rg["r"] * (0.3 + u), 0, TAU, 28, Color(rg["c"], (1.0 - u) * rg["c"].a), 1.4, true)
 	var tr := tracked()
 	if not tr.is_empty():
 		_draw_label(tr)
+
+## Room: warm interior, plastered clay lining (open at the door), silk swags, packed floor.
+func _draw_room() -> void:
+	var inner := _dome_pts(0.0)
+	var room := inner.duplicate()
+	room.append(dome_c + Vector2(dome_r.x, 0))
+	draw_colored_polygon(room, Color(0.16, 0.105, 0.075))
+	# brood warmth: soft glow pooled over the niches and the queen
+	for k in 7:
+		var r := dome_r.x * (0.95 - k * 0.11)
+		draw_colored_polygon(_glow_pts(dome_c + Vector2(10, -4), r, dome_r.y * (0.95 - k * 0.11)), Color(1.0, 0.68, 0.38, 0.045))
+	# lining: thick plaster band outside the dome curve, skipping the door on the lower left
+	var band_out := _dome_pts(9.0)
+	var band_in := _dome_pts(-1.0)
+	var col_out := Color(0.36, 0.23, 0.14)
+	var col_in := Color(0.6, 0.42, 0.27)
+	for i in band_in.size() - 1:
+		var a := band_in[i]
+		if a.x < dome_c.x and a.y > floor_y - door_h:
+			continue
+		var quad := PackedVector2Array([band_out[i], band_out[i + 1], band_in[i + 1], band_in[i]])
+		draw_colored_polygon(quad, col_out.lerp(col_in, 0.25 + 0.2 * sin(i * 1.7)))
+	var rim := PackedVector2Array()
+	var edge := PackedVector2Array()
+	for i in band_in.size():
+		if band_in[i].x < dome_c.x and band_in[i].y > floor_y - door_h:
+			continue
+		rim.append(band_in[i])
+		edge.append(band_out[i])
+	draw_polyline(edge, Color(0.2, 0.12, 0.07, 0.9), 1.6, true)
+	draw_polyline(rim, col_in.lightened(0.25), 1.4, true)
+	# trowel marks pressed into the plaster
+	for i in range(3, band_in.size() - 3, 3):
+		var a := band_in[i]
+		if a.x < dome_c.x and a.y > floor_y - door_h - 6:
+			continue
+		var nrm := (band_out[i] - band_in[i]).normalized()
+		var tg := Vector2(-nrm.y, nrm.x)
+		var m := band_in[i].lerp(band_out[i], 0.5)
+		draw_line(m - tg * 2.5, m + tg * 2.5 + nrm, Color(0.25, 0.15, 0.09, 0.6), 0.8, true)
+	# silk swags strung across the upper corners
+	for s in [-1.0, 1.0]:
+		var a := dome_c + Vector2(s * dome_r.x * 0.82, -dome_r.y * 0.5)
+		var b := dome_c + Vector2(s * dome_r.x * 0.4, -dome_r.y * 0.93)
+		for k in 3:
+			var sag := 5.0 + k * 3.0 + sin(_t * 0.8 + k) * 0.4
+			var pts := PackedVector2Array()
+			for j in 9:
+				var u := j / 8.0
+				pts.append(a.lerp(b, u) + Vector2(0, sin(u * PI) * sag))
+			draw_polyline(pts, Color(1, 0.95, 0.85, 0.16), 0.6, true)
+	# packed floor: a lighter trodden band with silk bedding
+	var fl := Rect2(dome_c.x - dome_r.x - 2, floor_y - 0.5, dome_r.x * 2 + 4, 4.5)
+	draw_rect(fl, Color(0.55, 0.38, 0.24))
+	draw_line(Vector2(fl.position.x, floor_y - 0.3), Vector2(fl.end.x, floor_y - 0.3), Color(0.82, 0.66, 0.46), 1.0)
+	draw_rect(Rect2(fl.position.x, fl.end.y, fl.size.x, 2.5), Color(0.3, 0.19, 0.11, 0.7))
+
+func _glow_pts(c: Vector2, rx: float, ry: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 21:
+		var a := PI + PI * i / 20.0
+		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
+	return pts
+
+## A brood niche: a cup scooped out of the floor, lined with silk.
+func _draw_niche(g: Vector2, i: int) -> void:
+	var w := 15.0
+	var d := 7.5
+	var pts := PackedVector2Array()
+	for k in 17:
+		var a := PI * k / 16.0
+		pts.append(g + Vector2(cos(a) * w, sin(a) * d - 0.5))
+	draw_colored_polygon(pts, Color(0.12, 0.075, 0.05))
+	var inner := PackedVector2Array()
+	for k in 17:
+		var a := PI * k / 16.0
+		inner.append(g + Vector2(cos(a) * (w - 1.5), sin(a) * (d - 1.6) - 0.5))
+	draw_polyline(inner, Color(0.9, 0.82, 0.66, 0.35), 0.8, true)   # silk bedding
+	draw_polyline(pts, Color(0.72, 0.52, 0.32), 1.0, true)          # lit lip of the cut
+	# little spoil crumbs heaped either side of the cut
+	for s in [-1.0, 1.0]:
+		draw_circle(g + Vector2(s * (w + 1.5), -0.8), 1.4, Color(0.6, 0.42, 0.26))
+		draw_circle(g + Vector2(s * (w + 3.5), -0.4), 0.9, Color(0.52, 0.36, 0.22))
 
 func _draw_queen() -> void:
 	var pulse := _lay_pulse
 	var art := AntArt.QUEEN_ART.duplicate()
 	art["gaster"] = art["gaster"] * (1.0 + 0.12 * sin(pulse * PI * 3.0) * pulse)
-	AntArt.draw_profile(self, queen_ground, 10.0, art, Color("6a2e1c"), Color("e8b04a"), "queen", _t, 1.0, Color.BLACK, -1.0, true)
+	# soft rim of light so her dark body separates from the chamber
+	AntArt.draw_profile(self, queen_ground + Vector2(0, 0.5), 10.8, art, Color(1, 0.8, 0.5, 0.35), Color(1, 0.8, 0.5, 0.35), "queen", _t, 1.0, Color.BLACK, -1.0, true)
+	AntArt.draw_profile(self, queen_ground, 10.0, art, Color("7a321c"), Color("e8b04a"), "queen", _t, 1.0, Color.BLACK, -1.0, true)
 
 func _egg(p: Vector2, s: float, wob: float) -> void:
-	var pts := AntArt.ellipse_pts(p, 2.3 * s, 3.2 * s, wob, 14)
+	var pts := AntArt.ellipse_pts(p, 3.2 * s, 2.3 * s, wob, 14)
 	draw_colored_polygon(pts, Color(0.97, 0.95, 0.88))
-	draw_circle(p + Vector2(-0.6, -1.0) * s, 0.7 * s, Color(1, 1, 1, 0.9))
+	draw_circle(p + Vector2(-0.9, -0.7) * s, 0.7 * s, Color(1, 1, 1, 0.9))
+	pts.append(pts[0])
+	draw_polyline(pts, Color(0.7, 0.6, 0.45, 0.6), 0.4, true)
 
 func _draw_item(it: Dictionary) -> void:
 	var g: Vector2 = slots[it["slot"]]
-	var d := Castes.info(it["caste"])
-	var acc: Color = d["accent"]
 	if it["lay"] < 1.0:
-		# egg arcing from the queen's abdomen to its slot
+		# egg flicked from the queen's abdomen tip in an arc over her back into the niche
 		var u: float = it["lay"]
-		var from := queen_ground + Vector2(26, -8)
-		var p := from.lerp(g + Vector2(0, -3), u) + Vector2(0, -sin(u * PI) * 14.0)
-		_egg(p, 1.1, u * 6.0)
+		var from := queen_ground + Vector2(22, -6)
+		var e := u * u * (3.0 - 2.0 * u)
+		var p := from.lerp(g + Vector2(0, -2.5), e) + Vector2(0, -sin(e * PI) * 26.0)
+		_egg(p, 1.0, u * 8.0)
+		draw_circle(p, 4.0, Color(1, 0.95, 0.8, 0.15))
 		return
-	var st := stage_of(it["t"])
-	var u := stage_u(it["t"])
-	if it["player"] and it["t"] < HATCH_AT:
-		# small marker on the floor under the brood you are raising (no glow over the body itself)
-		var bob := sin(_t * 4.0) * 0.6
-		draw_colored_polygon(PackedVector2Array([g + Vector2(-3, 3.5 + bob), g + Vector2(3, 3.5 + bob), g + Vector2(0, 1 + bob)]), acc)
+	var t: float = it["t"]
+	var st := stage_of(t)
+	var u := stage_u(t)
+	var caste: String = it["caste"]
+	if t >= HATCH_AT:
+		_draw_hatch(it)
+		return
 	match st:
 		0:
-			_egg(g + Vector2(0, -3.5), 1.0 + u * 0.3, sin(_t * 2.0 + it["slot"]) * 0.08)
+			_egg(g + Vector2(0, -2.5), 1.0 + u * 0.25, sin(_t * 2.0 + it["slot"]) * 0.06)
 		1:
-			_larva(g, u, it)
+			_larva(g, lerpf(0.55, 1.0, u), it["slot"], caste)
 		2:
-			_pupa(g, u, it)
+			if u < SPIN:
+				# the larva straightens out and wraps itself in silk; strands thicken into a cocoon
+				var k := u / SPIN
+				_larva(g, 1.0, it["slot"], caste, k)
+				_cocoon(_cocoon_c(it["slot"], caste), cocoon_r(caste), caste, 0.0, k)
+			else:
+				var ripe := (u - SPIN) / (1.0 - SPIN)
+				_cocoon(_cocoon_c(it["slot"], caste), cocoon_r(caste), caste, 0.0, 1.0, ripe)
 
-func _larva(g: Vector2, u: float, it: Dictionary) -> void:
-	var L := lerpf(4.5, 8.0, u)
-	var acc: Color = Castes.info(it["caste"])["accent"]
-	var body := Color(0.96, 0.91, 0.78).lerp(acc, 0.15)
-	var wig := sin(_t * 4.0 + it["slot"] * 1.7) * 0.25
-	var c := g + Vector2(0, -L * 0.75)
-	var n := 7
+## Pale C-shaped grub; `straight` 0..1 uncurls it while it spins.
+func _larva(g: Vector2, s: float, slot: int, caste: String, straight := 0.0) -> void:
+	var rr := cocoon_r(caste) * s
+	var c := g + Vector2(0, -rr.y * 0.55)
+	var wig := sin(_t * 3.5 + slot * 1.7) * 0.2 * (1.0 - straight)
+	var body := Color(0.96, 0.92, 0.8)
+	var n := 8
 	for i in n:
-		var a := PI * 0.15 + (PI * 1.5) * i / (n - 1) + wig
-		var p := c + Vector2(cos(a), sin(a)) * L * 0.6
-		var rr := L * (0.34 - 0.025 * absf(i - 3))
-		draw_circle(p, rr, body.darkened(0.06 * (i % 2)))
-	var head := c + Vector2.from_angle(PI * 0.15 + wig) * L * 0.6
-	draw_circle(head, L * 0.18, Color(0.72, 0.55, 0.35))
-	draw_circle(c + Vector2(-L * 0.2, -L * 0.35), L * 0.12, Color(1, 1, 1, 0.5))
+		var v := float(i) / (n - 1)
+		var a := lerpf(PI * 0.2, PI * 1.75, v) + wig
+		var curled := c + Vector2(cos(a) * rr.x * 0.55, sin(a) * rr.y * 0.9)
+		var flat := c + Vector2(lerpf(-rr.x * 0.75, rr.x * 0.75, v), 0)
+		var p := curled.lerp(flat, straight)
+		var rad := rr.y * (0.62 - 0.05 * absf(i - 4.5))
+		draw_circle(p, rad, body.darkened(0.07 * (i % 2)))
+	var head := c + Vector2(cos(PI * 0.2 + wig) * rr.x * 0.55, sin(PI * 0.2 + wig) * rr.y * 0.9).lerp(c + Vector2(-rr.x * 0.82, 0), straight)
+	draw_circle(head, rr.y * 0.38, Color(0.78, 0.6, 0.4))
+	draw_circle(c + Vector2(-rr.x * 0.1, -rr.y * 0.45), rr.y * 0.2, Color(1, 1, 1, 0.45))
 
-func _pupa(g: Vector2, u: float, it: Dictionary) -> void:
-	var d := Castes.info(it["caste"])
-	var hu := clampf((it["t"] - HATCH_AT) / (1.0 - HATCH_AT), 0.0, 1.0)
-	var twitch := sin(_t * 30.0) * (0.6 * maxf(0.0, u - 0.8) * 5.0 + hu * 0.8)
-	var pale := Color(0.94, 0.88, 0.74)
-	# body hardens: pale cream darkens to the caste colour as it matures; while hatching the adult's
-	# real colours come through and it strains against the silk
-	var sil := pale.lerp(d["color"], u * 0.8)
-	AntArt.draw_profile(self, g + Vector2(twitch - 1.0 + hu * 1.5, 0), 4.6 + hu * 0.6, d["art"], d["color"], d["accent"], it["caste"], _t * (0.2 + hu * 3.0), hu * 0.85, sil, -1.0, false)
-	# silk cocoon thins as it ripens, revealing the shape; when hatching it splits into two halves
-	# that are pushed apart by the adult inside
-	var cc := g + Vector2(-0.5, -5.0)
-	var silk_a := lerpf(0.4, 0.1, u) + hu * 0.3
-	if hu <= 0.0:
-		var coc := AntArt.ellipse_pts(cc, 9.6, 5.6, -0.08, 20)
-		draw_colored_polygon(coc, Color(0.95, 0.9, 0.78, silk_a))
-		var cl := coc.duplicate()
-		cl.append(coc[0])
-		draw_polyline(cl, Color(1, 0.97, 0.9, lerpf(0.5, 0.2, u)), 0.6, true)
-		return
-	var push := hu * hu * 3.5
-	for side in [-1.0, 1.0]:
-		var pts := PackedVector2Array()
-		for i in 11:
-			var ang := -PI * 0.5 + PI * i / 10.0
-			pts.append(Vector2(cos(ang) * 9.6 * side, sin(ang) * 5.6))
-		var xf := Transform2D(side * hu * 0.35, cc + Vector2(side * push, -hu * 0.8))
-		var tp := xf * pts
-		draw_colored_polygon(tp, Color(0.95, 0.9, 0.78, silk_a))
-		draw_polyline(tp, Color(1, 0.97, 0.9, 0.75), 0.7, true)
-	# torn silk fibres stretching across the split
-	for k in 3:
-		var y := cc.y - 3.0 + k * 3.0
-		draw_line(Vector2(cc.x - push, y), Vector2(cc.x + push, y + sin(_t * 20.0 + k) * 0.5), Color(1, 0.97, 0.9, 0.6 * (1.0 - hu)), 0.4)
-
-func _draw_half(hv: Dictionary) -> void:
-	var side: float = hv["side"]
-	var a := clampf((1.6 - hv["t"]) * 1.5, 0.0, 1.0)
-	draw_set_transform(hv["p"], hv["rot"])
+func _cocoon_poly(cc: Vector2, rr: Vector2, a0: float, a1: float, n := 18) -> PackedVector2Array:
 	var pts := PackedVector2Array()
-	for i in 11:
-		var ang := -PI * 0.5 + side * PI * i / 10.0
-		pts.append(Vector2(absf(cos(ang)) * 4.8 * side, sin(ang) * 5.6))
-	draw_colored_polygon(pts, Color(0.95, 0.9, 0.78, 0.85 * a))
-	var ol := pts.duplicate()
-	draw_polyline(ol, Color(1, 0.97, 0.9, a), 0.6, true)
+	for i in n + 1:
+		var a := lerpf(a0, a1, float(i) / n)
+		# slightly egg-shaped: fuller at the head end (-x)
+		var bulge := 1.0 + 0.08 * -cos(a)
+		pts.append(cc + Vector2(cos(a) * rr.x, sin(a) * rr.y * bulge))
+	return pts
+
+## Opaque papery cocoon. spin < 1 = still being spun (see-through strands), ripe darkens it slightly.
+func _cocoon(cc: Vector2, rr: Vector2, caste: String, rot: float, spin := 1.0, ripe := 0.0) -> void:
+	var acc: Color = Castes.info(caste)["accent"]
+	var base := SILK.lerp(acc, 0.12).darkened(ripe * 0.12)
+	draw_set_transform(cc, rot)
+	var o := Vector2.ZERO
+	if spin < 1.0:
+		# loose silk strands wrapping around, gradually closing up
+		for k in int(4 + spin * 14):
+			var a := k * 2.39996
+			var p0 := Vector2(cos(a) * rr.x, sin(a) * rr.y)
+			var p1 := Vector2(cos(a + 2.2) * rr.x * 0.9, sin(a + 2.2) * rr.y)
+			draw_line(p0, p1, Color(SILK.lightened(0.2), 0.5), 0.5, true)
+		var shell := _cocoon_poly(o, rr, 0.0, TAU, 28)
+		draw_colored_polygon(shell, Color(base, spin * spin))
+		draw_set_transform(Vector2.ZERO)
+		return
+	var shell := _cocoon_poly(o, rr, 0.0, TAU, 28)
+	draw_colored_polygon(shell, base.darkened(0.18))
+	# lit upper body and shadowed belly give it volume
+	draw_colored_polygon(_cocoon_poly(o + Vector2(-rr.x * 0.04, -rr.y * 0.16), rr * Vector2(0.9, 0.74), 0.0, TAU, 24), base)
+	draw_colored_polygon(_cocoon_poly(o + Vector2(-rr.x * 0.18, -rr.y * 0.48), rr * Vector2(0.5, 0.22), 0.0, TAU, 16), base.lightened(0.28))
+	# papery silk fibres running along the length
+	for k in 3:
+		var y := (k - 1) * rr.y * 0.42
+		var pts := PackedVector2Array()
+		var span := rr.x * sqrt(maxf(0.0, 1.0 - pow(y / rr.y, 2))) * 0.85
+		for j in 7:
+			var v := j / 6.0
+			pts.append(Vector2(lerpf(-span, span, v), y + sin(v * PI) * rr.y * 0.1 * (k - 1)))
+		draw_polyline(pts, Color(base.darkened(0.3), 0.5), 0.45, true)
+	# meconium: the dark spot at the tail end every real ant cocoon has
+	draw_colored_polygon(AntArt.ellipse_pts(Vector2(rr.x * 0.8, rr.y * 0.1), rr.x * 0.14, rr.y * 0.32, 0.0, 12), Color(0.3, 0.2, 0.13, 0.85))
+	shell.append(shell[0])
+	draw_polyline(shell, SILK_DARK, 0.6, true)
+	draw_set_transform(Vector2.ZERO)
+
+## Hatch: tremble -> crack runs along the back -> lid peels open -> pale adult pushes out.
+func _draw_hatch(it: Dictionary) -> void:
+	var caste: String = it["caste"]
+	var d := Castes.info(caste)
+	var h: float = it["h"]
+	var cc := _cocoon_c(it["slot"], caste)
+	var rr := cocoon_r(caste)
+	var acc: Color = d["accent"]
+	var base := SILK.lerp(acc, 0.12).darkened(0.12)
+	var trem := clampf(h / H_TREMBLE, 0.0, 1.0)
+	var shake := 1.0 - clampf((h - H_PEEL) / 0.4, 0.0, 1.0)
+	var rot := (sin(_t * 41.0) * 0.07 + sin(_t * 23.0) * 0.04) * trem * shake
+	var jx := sin(_t * 57.0) * 0.6 * trem * shake
+	cc += Vector2(jx, -absf(sin(_t * 19.0)) * 0.8 * trem * shake)
+	var crack := clampf((h - H_TREMBLE) / (H_CRACK - H_TREMBLE), 0.0, 1.0)
+	var peel := clampf((h - H_CRACK) / (H_PEEL - H_CRACK), 0.0, 1.0)
+	peel = 1.0 - pow(1.0 - peel, 2.0)
+	var out := clampf((h - H_PEEL + 0.15) / (H_OUT - H_PEEL + 0.15), 0.0, 1.0)
+	if peel <= 0.0:
+		_cocoon(cc, rr, caste, rot, 1.0, 1.0)
+		if crack > 0.0:
+			_crack_line(cc, rr, rot, crack)
+		return
+	# opened: dark hollow, the adult, the lower shell in front of it, and the peeled-back lid
+	draw_set_transform(cc, rot)
+	var o := Vector2.ZERO
+	var cut := -rr.y * 0.12
+	draw_colored_polygon(_cocoon_poly(o, rr * 0.94, 0.0, TAU, 24), Color(0.22, 0.15, 0.09))
+	draw_set_transform(Vector2.ZERO)
+	_draw_emerging(it, cc, rr, out)
+	draw_set_transform(cc, rot)
+	var lower := _cocoon_poly(o, rr, asin(clampf(cut / rr.y, -1, 1)), PI - asin(clampf(cut / rr.y, -1, 1)), 18)
+	draw_colored_polygon(lower, base.darkened(0.1))
+	draw_colored_polygon(_cocoon_poly(o + Vector2(0, rr.y * 0.2), rr * Vector2(0.8, 0.45), 0.2, PI - 0.2, 12), base.darkened(0.25))
+	draw_polyline(lower, SILK_DARK, 0.6, true)
+	# torn ragged edge along the cut
+	var rag := PackedVector2Array()
+	for j in 9:
+		var x := lerpf(-rr.x * 0.95, rr.x * 0.95, j / 8.0)
+		rag.append(Vector2(x, cut + (0.7 if j % 2 == 0 else -0.5)))
+	draw_polyline(rag, SILK.lightened(0.35), 0.7, true)
+	draw_colored_polygon(AntArt.ellipse_pts(Vector2(rr.x * 0.8, rr.y * 0.25), rr.x * 0.13, rr.y * 0.25, 0.0, 10), Color(0.3, 0.2, 0.13, 0.85))
+	# the lid hinges at the tail end and swings up and back
+	var hinge := Vector2(rr.x * 0.82, cut)
+	var lid := _cocoon_poly(o, rr, PI + asin(clampf(-cut / rr.y, -1, 1)), TAU - asin(clampf(-cut / rr.y, -1, 1)), 16)
+	var xf := Transform2D(peel * 2.05, hinge) * Transform2D(0.0, -hinge)
+	var lp := xf * lid
+	var inside := peel > 0.45
+	draw_colored_polygon(lp, base.lightened(0.15) if inside else base)
+	if inside:
+		draw_colored_polygon(xf * _cocoon_poly(o + Vector2(0, -rr.y * 0.1), rr * Vector2(0.82, 0.55), PI + 0.3, TAU - 0.3, 10), Color(0.92, 0.86, 0.74))
+	lp.append(lp[0])
+	draw_polyline(lp, SILK_DARK, 0.6, true)
+	# silk threads stretched between lid and shell, snapping as it opens
+	if peel < 0.9:
+		for k in 3:
+			var a := Vector2(-rr.x * (0.7 - k * 0.25), cut)
+			var b := xf * (a + Vector2(0, -0.5))
+			draw_line(a, b, Color(1, 0.97, 0.9, 0.7 * (1.0 - peel)), 0.4, true)
+	draw_set_transform(Vector2.ZERO)
+
+func _crack_line(cc: Vector2, rr: Vector2, rot: float, k: float) -> void:
+	draw_set_transform(cc, rot)
+	var cut := -rr.y * 0.12
+	var pts := PackedVector2Array()
+	var n := 12
+	for j in int(ceil(n * k)) + 1:
+		var v := minf(float(j) / n, k)
+		var x := lerpf(-rr.x * 0.98, rr.x * 0.8, v)
+		pts.append(Vector2(x, cut + (1.0 if j % 2 == 0 else -1.0) * 0.9 - sin(v * PI) * 0.6))
+	if pts.size() >= 2:
+		draw_polyline(pts, Color(1, 0.96, 0.85, 0.8), 1.6, true)
+		draw_polyline(pts, Color(0.18, 0.1, 0.06), 0.8, true)
+	draw_set_transform(Vector2.ZERO)
+
+## The adult inside: curled in the cocoon, then pushing out head-first onto the floor, pale.
+func _draw_emerging(it: Dictionary, cc: Vector2, rr: Vector2, out: float) -> void:
+	var caste: String = it["caste"]
+	var d := Castes.info(caste)
+	var art: Dictionary = d["art"]
+	var span := AntArt.span_x(art)
+	var full: float = CasteMarker.SCALE * float(d.get("size", 1.0))
+	var e := out * out * (3.0 - 2.0 * out)
+	var sc := full * lerpf(0.84, 1.0, e)
+	var stand := _out_pos(it)
+	# CasteMarker draws a left-facing ant with its ground point offset by cx from the ant position
+	var cx := (span.x + span.y) * 0.5 * full
+	var from := Vector2(cc.x + cx * 0.3, cc.y + rr.y * 0.55)
+	var to := stand + Vector2(cx, 5.5)
+	var p := from.lerp(to, e) + Vector2(0, -sin(e * PI) * 3.0)
+	var wr := sin(_t * 26.0) * 0.6 * (1.0 - e)
+	var gait := (_t * 9.0) if out > 0.05 and out < 0.98 else -1.0
+	AntArt.draw_profile(self, p + Vector2(0, 0.5), sc * 1.12, art, Color(1, 0.9, 0.7, 0.3), Color(1, 0.9, 0.7, 0.3), caste, _t, 1.0, Color.BLACK, gait, true)
+	AntArt.draw_profile(self, p + Vector2(wr, 0), sc, art, PALE, PALE.lerp(d["accent"], 0.25), caste, _t * 3.0, 1.0, Color.BLACK, gait, true)
+
+func _draw_shell(sh: Dictionary) -> void:
+	var caste: String = sh["caste"]
+	var cc := _cocoon_c(sh["slot"], caste)
+	var rr := cocoon_r(caste)
+	var a := clampf((6.0 - sh["t"]) / 1.5, 0.0, 1.0)
+	var base := SILK.darkened(0.15)
+	var cut := -rr.y * 0.12
+	draw_set_transform(cc, 0.0)
+	var lower := _cocoon_poly(Vector2.ZERO, rr, asin(clampf(cut / rr.y, -1, 1)), PI - asin(clampf(cut / rr.y, -1, 1)), 18)
+	draw_colored_polygon(lower, Color(base, a))
+	draw_polyline(lower, Color(SILK_DARK, a), 0.6, true)
+	var hinge := Vector2(rr.x * 0.82, cut)
+	var lid := _cocoon_poly(Vector2.ZERO, rr, PI + asin(clampf(-cut / rr.y, -1, 1)), TAU - asin(clampf(-cut / rr.y, -1, 1)), 16)
+	var lp := (Transform2D(2.05, hinge) * Transform2D(0.0, -hinge)) * lid
+	draw_colored_polygon(lp, Color(base, a))
+	lp.append(lp[0])
+	draw_polyline(lp, Color(SILK_DARK, a), 0.6, true)
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_label(it: Dictionary) -> void:
 	var g: Vector2 = slots[it["slot"]]
 	var z := _zoom()
 	var s := 1.0 / z
-	var top := g + Vector2(0, -22.0 - 18.0 * s)
+	var top := Vector2(g.x + 10.0, floor_y - 14.0 - 92.0 * s)
 	draw_set_transform(top, 0.0, Vector2(s, s))
 	var name: String = Castes.display_name(it["caste"])
-	var stage: String = "Egg" if it["lay"] < 1.0 else STAGES[stage_of(it["t"])][0]
-	var label := "%s %s" % [name, stage.to_lower()]
+	var label := "%s %s" % [name, BroodChamber.stage_name(it).to_lower()]
 	if it["t"] >= HATCH_AT:
 		label = "%s hatching!" % name
 	var w := UiKit.text_width(label, 22, true) + 64.0
 	UiKit.panel(self, Rect2(-w * 0.5, -26, w, 46), Color(0.1, 0.07, 0.05, 0.88), 23, Castes.info(it["caste"])["accent"], 2)
 	AntArt.draw_badge(self, Vector2(-w * 0.5 + 24, -3), it["caste"], 14)
 	UiKit.text(self, Vector2(-w * 0.5 + 44, 5), label, 22, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-	# progress bar under the pill
 	var p: float = it["t"] if it["lay"] >= 1.0 else 0.0
 	UiKit.panel(self, Rect2(-w * 0.5 + 10, 24, w - 20, 8), Color(0, 0, 0, 0.6), 4)
 	UiKit.panel(self, Rect2(-w * 0.5 + 10, 24, (w - 20) * p, 8), Castes.info(it["caste"])["accent"], 4)

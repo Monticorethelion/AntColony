@@ -128,6 +128,8 @@ func _process(_d: float) -> void:
 
 func _physics_process(_d: float) -> void:
 	_frame += 1
+	if _frame == _cam_frame:
+		_debug_cam()
 	if _profile:
 		_prof += Vector3(sim.frame_usec, water.draw_usec, 1)
 		if _frame % 100 == 0:
@@ -135,6 +137,10 @@ func _physics_process(_d: float) -> void:
 			_prof = Vector3.ZERO
 	if _probe and _frame % 10 == 0:
 		_print_probe()
+	if _dam_test:
+		_dam_script()
+	if _log and _frame % 10 == 0:
+		print("f%d under %.1f bottomR %.1f bottomL %.1f gallery %.1f mid %.1f shaft %.1f lake %.1f" % [_frame, sim.mass_underground(), _region(24, 39, 38, 44), _region(11, 39, 22, 45), _region(16, 21, 28, 23), _region(31, 27, 47, 33), _region(29, 15, 30, 38), _region(1, 0, 58, 14)])
 	if not Game.autoplay:
 		return
 	match _frame:
@@ -148,32 +154,60 @@ func _physics_process(_d: float) -> void:
 			Capture.shot("fluids_seal_preview")
 		122:
 			_tap_world(BOTTOM_SEAL)    # second tap builds it
-		160:
-			Capture.shot("fluids_pour")
-		172:
+		138:
 			_tap(tools.button_center("slope"))
-		186:
-			_tap_world(SLOPE_TAP)
-		225:
+		150:
+			_tap_world(SLOPE_TAP)      # the trough across the shaft turns the stream aside
+		196:
 			Capture.shot("fluids_diverted")
-		235:
+		206:
 			_tap(tools.button_center("seal"))
-		248:
+		216:
 			_tap_world(ENTRANCE)
-		266:
+		230:
 			_tap_world(ENTRANCE)
-		288:
+		252:
 			_tap(tools.button_center("drain"))
-		300:
+		264:
 			_tap_world(TUNNEL_DRAIN)
-		316:
+		278:
 			_tap_world(CISTERN_FLOOR)
-		332:
+		292:
 			_tap_world(POCKET_FLOOR)
-		365:
+		306:
+			_tap_world(SUMP_FLOOR)     # the puddle that got in before the seal went up
+		340:
 			Capture.shot("fluids_draining")
 		600:
 			Capture.shot("fluids_fixed")
+
+var _cam_frame := -1
+var _log := OS.get_cmdline_user_args().has("--fluid-log")
+var _dam_test := OS.get_cmdline_user_args().has("--fluid-dam")
+## Dev aid (critic repro): seal the bottom tunnel, let the storm flood, then break the dam.
+func _dam_script() -> void:
+	match _frame:
+		20:
+			tools.tool = "seal"
+			tools.apply_tool(BOTTOM_SEAL)
+			tools.apply_tool(BOTTOM_SEAL)
+			tools.tool = ""
+		440:
+			if OS.get_cmdline_user_args().has("--dry"):
+				weather.stop_storm()
+		510:
+			tools.tool = "seal"
+			tools.apply_tool(BOTTOM_SEAL)
+			tools.tool = ""
+	if _frame >= 500 and _frame <= 700 and _frame % 10 == 0:
+		print("dam f%d under %.1f gallery %.1f midtunnel %.1f shaft %.1f" % [_frame, sim.mass_underground(), _region(16, 21, 28, 23), _region(31, 27, 47, 31), _region(29, 15, 30, 38)])
+
+func _region(x0: int, y0: int, x1: int, y1: int) -> float:
+	var s := 0.0
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			s += sim.water_at(Vector2i(x, y))
+	return s
 
 func _tap_world(c: Vector2i) -> void:
 	_tap(get_viewport().get_canvas_transform() * WorldData.cell_to_pos(c))
@@ -192,11 +226,14 @@ func _tap(p: Vector2) -> void:
 	up.pressed = false
 	Input.parse_input_event(up)
 
-## Dev aid: `--fluid-cam=x,y,zoom` (cell coords) frames a close-up for screenshots.
+## Dev aid: `--fluid-cam=x,y,zoom[,frame]` (cell coords) frames a close-up for screenshots.
 func _debug_cam() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--fluid-cam="):
 			var v := a.substr(12).split(",")
+			if v.size() > 3 and _frame < int(v[3]):
+				_cam_frame = int(v[3])   # 4th value: frame the close-up from this physics frame on
+				return
 			cam.set_zoom_level(float(v[2]))
 			cam.position = Vector2(float(v[0]), float(v[1])) * Tiles.TILE_SIZE
 			cam.clamp_to_bounds()

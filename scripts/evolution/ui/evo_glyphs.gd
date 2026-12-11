@@ -53,5 +53,33 @@ static func draw(ci: CanvasItem, glyph: String, c: Vector2, s: float, col: Color
 			for k in 4:
 				var p := c + Vector2(-r * 0.5 + k * r * 0.22, -r * 0.4 + k * r * 0.22)
 				ci.draw_line(p, p + Vector2(r * 0.22, -r * 0.22), Color(col, 0.7), lw * 0.6, true)
+		"scent":
+			# alarm musk: a gland drop with waves spreading out
+			ci.draw_circle(c + Vector2(-r * 0.4, r * 0.3), r * 0.22, col)
+			for k in 3:
+				var y := -r * 0.35 + k * r * 0.32
+				var pts := PackedVector2Array()
+				for i in 7:
+					var u := i / 6.0
+					pts.append(c + Vector2(lerpf(-r * 0.1, r * 0.75, u), y + sin(u * TAU) * r * 0.1))
+				ci.draw_polyline(pts, Color(col, 1.0 - k * 0.2), lw, true)
+		"rock":
+			# a cracked boulder
+			var pts := PackedVector2Array([c + Vector2(-r * 0.7, r * 0.5), c + Vector2(-r * 0.55, -r * 0.2), c + Vector2(-r * 0.1, -r * 0.6),
+				c + Vector2(r * 0.5, -r * 0.4), c + Vector2(r * 0.7, r * 0.5)])
+			ci.draw_colored_polygon(pts, col)
+			ci.draw_polyline(PackedVector2Array([c + Vector2(-r * 0.05, -r * 0.55), c + Vector2(r * 0.1, -r * 0.1), c + Vector2(-r * 0.1, r * 0.15), c + Vector2(r * 0.05, r * 0.5)]), Color(0, 0, 0, 0.55), lw, true)
+		"honeypot":
+			# a swollen round barrel belly
+			ci.draw_circle(c + Vector2(0, r * 0.12), r * 0.62, col)
+			for k in 3:
+				ci.draw_arc(c + Vector2(0, r * 0.12), r * (0.25 + k * 0.17), PI * 0.15, PI * 0.85, 10, Color(0, 0, 0, 0.3), lw * 0.6, true)
+			ci.draw_circle(c + Vector2(-r * 0.22, -r * 0.15), r * 0.12, Color(1, 1, 1, 0.45))
+		"lung":
+			# a big air bubble with a diving arrow
+			ci.draw_arc(c + Vector2(-r * 0.15, -r * 0.1), r * 0.48, 0, TAU, 24, col, lw, true)
+			ci.draw_circle(c + Vector2(-r * 0.32, -r * 0.3), r * 0.1, col)
+			ci.draw_line(c + Vector2(r * 0.45, -r * 0.2), c + Vector2(r * 0.45, r * 0.7), col, lw, true)
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.25, r * 0.45), c + Vector2(r * 0.65, r * 0.45), c + Vector2(r * 0.45, r * 0.8)]), col)
 		_:
 			ci.draw_circle(c, r * 0.4, col)

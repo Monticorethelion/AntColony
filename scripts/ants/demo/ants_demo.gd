@@ -12,7 +12,8 @@ extends Node2D
 @onready var hint: Label = $UI/Hint
 @onready var toast: Label = $UI/Toast
 
-const OVERVIEW_POS := Vector2(318, 336)
+const OVERVIEW_POS := Vector2(360, 336)
+const QUEEN_C := Vector2(39.5, 34.0)       ## royal chamber centre (cells)
 const OVERVIEW_ZOOM := 2.0
 
 var terrain: TerrainView
@@ -48,7 +49,8 @@ func _ready() -> void:
 	colony.pheromones.setup(Vector2(wd.width, wd.height) * Tiles.TILE_SIZE)
 	_populate(areas)
 	var ts := Tiles.TILE_SIZE
-	cam.bounds = Rect2(0, -400, wd.width * ts, wd.height * ts + 400)
+	# frame the nest, not the whole 220-row world: a pinch-out stops with the colony filling the screen
+	cam.bounds = Rect2(4 * ts, -260, (wd.width - 8) * ts, 66 * ts + 260)
 	cam.set_zoom_level(OVERVIEW_ZOOM)
 	cam.position = OVERVIEW_POS
 	cam.clamp_to_bounds()
@@ -63,16 +65,16 @@ func _carve(wd: WorldData) -> Dictionary:
 	var k := AntsNestCarver.new(wd)
 	var a := {}
 	var shaft := k.tunnel([Vector2(30.5, 13), Vector2(31, 19), Vector2(29.5, 26), Vector2(30.5, 34), Vector2(31.5, 41), Vector2(31.5, 49)], 1.05)
-	var entrance_b := k.tunnel([Vector2(14.5, 11), Vector2(15.5, 16), Vector2(17, 21), Vector2(17.5, 24)], 0.95)
+	var entrance_b := k.tunnel([Vector2(16.5, 11), Vector2(17.5, 16), Vector2(18.5, 21), Vector2(19, 24)], 0.95)
 	var to_store := k.tunnel([Vector2(29.5, 22.5), Vector2(26, 24.5)], 1.0)
 	a.food_store = k.chamber(Vector2(21, 24), 5.5, 2.7)
-	var gallery := k.tunnel([Vector2(30.5, 28), Vector2(35, 30), Vector2(38, 32.5)], 1.0)
-	a.queen = k.chamber(Vector2(42, 33), 5.5, 2.7)
-	var to_brood := k.tunnel([Vector2(29.5, 34), Vector2(25.5, 36.5), Vector2(23.5, 38.5)], 1.0)
-	a.brood = k.chamber(Vector2(19, 39), 5.5, 2.7)
+	var gallery := k.tunnel([Vector2(30.5, 28), Vector2(33.5, 30.5), Vector2(35.5, 33.0)], 1.0)
+	a.queen = k.chamber(QUEEN_C, 5.6, 2.9)
+	var to_brood := k.tunnel([Vector2(29.5, 34), Vector2(26.5, 36.5), Vector2(25.0, 38.5)], 1.0)
+	a.brood = k.chamber(Vector2(21, 39), 5.5, 2.7)
 	a.deep = k.chamber(Vector2(31, 51), 6.5, 2.6)
 	var dig := k.tunnel([Vector2(36, 52), Vector2(41, 56), Vector2(44, 60)], 0.95)
-	var loop := k.tunnel([Vector2(14.5, 40), Vector2(12.5, 46), Vector2(17, 51), Vector2(25, 51)], 0.9)
+	var loop := k.tunnel([Vector2(16.5, 40), Vector2(15.5, 46), Vector2(19, 51), Vector2(25, 51)], 0.9)
 	k.smooth(shaft)
 	a.dig = dig.slice(maxi(dig.size() - 14, 0))
 	a.tunnels = shaft + entrance_b + to_store + gallery + to_brood + dig + loop
@@ -86,17 +88,23 @@ func _carve(wd: WorldData) -> Dictionary:
 		surf.append(Vector2i(x, wd.surface_y - 1))
 	a.surface = surf
 	a.chamber = a.food_store + a.queen + a.brood + a.deep
+	# the court: royal-chamber cells around (not on) the queen's own spot, where attendants gather
+	var court := []
+	for c: Vector2i in a.queen:
+		if absf(c.x + 0.5 - QUEEN_C.x) > 2.6:
+			court.append(c)
+	a.court = court
 	return a
 
 func _populate(a: Dictionary) -> void:
-	for s in ["food_store", "queen", "brood", "dig", "entrance", "surface", "chamber", "tunnels"]:
+	for s in ["food_store", "queen", "court", "brood", "dig", "entrance", "surface", "chamber", "tunnels"]:
 		colony.add_site(s, a[s])
 	colony.midden_cell = Vector2i(38, Game.world.surface_y - 1)
 	colony.ambient_digging = true
 	var props := colony.props
-	props.add_food_source(Vector2i(46, 11), "sugar", 260)
-	props.add_food_source(Vector2i(8, 11), "seed", 200)
-	props.add_food_source(Vector2i(22, 11), "leaf", 90)
+	props.add_food_source(Vector2i(42, 11), "sugar", 260)
+	props.add_food_source(Vector2i(10, 11), "seed", 200)
+	props.add_food_source(Vector2i(21, 11), "leaf", 90)
 	for c in colony.floor_sites["food_store"]:
 		var n := randi() % 6
 		for i in n:
@@ -112,18 +120,22 @@ func _populate(a: Dictionary) -> void:
 			props.add_brood(Vector2((c.x + 0.5) * ts, (c.y + 1) * ts - 5.5), randi() % 3)
 	# the queen holds court; everybody else starts mid-errand somewhere in the nest
 	if Game.autoplay:
-		_star = colony.spawn("worker", Vector2i(39, 11), "forager")
+		_star = colony.spawn("worker", Vector2i(34, 11), "forager")
 		_star.job = "showcase"    # parked (grooming) until the tour sends it home with its load
 		_star.carrying = "sugar"
-	var q := colony.spawn("queen", colony.pick("queen", true))
-	q.dwell = 2.0
-	var mix := {"worker": 48, "carrier": 18, "nurse": 16, "digger": 12, "soldier": 8, "diver": 6, "scout": 4}
+	var q := colony.spawn("queen", Vector2i(int(QUEEN_C.x), int(QUEEN_C.y + 2.9 * 0.55)))
+	q.body_rot = PI   # faces the gallery the nurses come in by
+	q.dwell = 0.5
+	props.queen_pos = q.line_pos
+	for i in 5:
+		props.lay_egg(q.line_pos + Vector2(12.0 * q.size, 3.5), q.line_pos)
+	var mix := {"worker": 40, "carrier": 16, "nurse": 18, "digger": 10, "soldier": 7, "diver": 4, "scout": 3}
 	var starts := ["tunnels", "tunnels", "chamber", "surface", "food_store", "entrance"]
 	for caste in mix:
 		for i in mix[caste]:
 			var site: String = starts[randi() % starts.size()]
 			if caste == "nurse":
-				site = "brood" if randf() < 0.7 else "queen"
+				site = "brood" if randf() < 0.55 else "court"
 			elif caste == "digger":
 				site = "dig" if randf() < 0.5 else "tunnels"
 			var ant := colony.spawn(caste, colony.pick(site))
@@ -157,10 +169,9 @@ func _tap_dirt(c: Vector2i, world_pos: Vector2) -> void:
 		return
 	var sent := colony.request_dig(c, 3)
 	if sent == 0:
-		# not reachable from any tunnel: still answer the finger
-		w.apply_dig(c, 0.01, Game.dig_tier)
-		_ring(world_pos, Color(0.9, 0.7, 0.5, 0.9))
-		_show_toast("Dig next to a tunnel")
+		# no tunnel touches it, so no ant can reach it: answer the finger, leave the dirt untouched
+		_ring(world_pos, Color(0.95, 0.45, 0.35, 0.9))
+		_show_toast("No tunnel there - tap dirt beside a tunnel")
 		return
 	w.set_flag(c, WorldData.FLAG_DESIGNATED, true)
 	_ring(WorldData.cell_to_pos(c), Color(1.0, 0.75, 0.4, 0.95))
@@ -210,14 +221,14 @@ func _physics_process(_d: float) -> void:
 	_frame += 1
 	if _follow != null:
 		cam.position = cam.position.lerp(_follow.position, 0.12)
-	if _frame == 240 and not Game.autoplay:
+	if _frame == (110 if Game.autoplay else 300):
 		var tw := create_tween()
-		tw.tween_property(hint, "modulate:a", 0.0, 1.0)
+		tw.tween_property(hint, "modulate:a", 0.0, 0.8)
 	if not Game.autoplay:
 		return
 	match _frame:
 		90:
-			_tap_world(Vector2(24.5 * 12, 11.5 * 12))   # drop a food pile on the surface by the entrance
+			_tap_world(Vector2(26.5 * 12, 11.5 * 12))   # drop a food pile on the surface by the entrance
 		150:
 			_tap_world(Vector2(27.5 * 12, 25.5 * 12))   # dig out the dirt beside the food store
 		250:
@@ -230,8 +241,15 @@ func _physics_process(_d: float) -> void:
 		420:
 			Capture.shot("anatomy_closeup")
 		470:
+			# the colony's heart: queen laying, nurses ferrying eggs to the brood pile
 			_follow = null
+			_move_cam(Vector2((QUEEN_C.x - 2.5) * 12.0, (QUEEN_C.y + 1.0) * 12.0), 3.2, 1.3)
+		570:
+			Capture.shot("queen_court")
+		650:
 			_move_cam(OVERVIEW_POS, OVERVIEW_ZOOM, 1.4)
+		780:
+			Capture.shot("colony_overview")
 
 func _zoom_cam(z: float, dur: float) -> void:
 	if _cam_tween:

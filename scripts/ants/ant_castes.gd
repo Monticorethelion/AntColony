@@ -24,8 +24,8 @@ const SHAPE := [
 	Vector4(1.65, 1.75, 0.95, 1.0),  # soldier: huge square head + jaws
 	Vector4(1.25, 1.5, 1.1, 0.85),   # digger: heavy, short legs, big jaws
 	Vector4(0.85, 0.75, 0.9, 1.05),  # nurse: small, delicate
-	Vector4(1.0, 1.15, 1.25, 1.3),   # carrier: long legs, big crop
-	Vector4(0.95, 0.9, 1.0, 1.2),    # diver: sleek, long legs
+	Vector4(1.0, 1.15, 1.25, 1.12),  # carrier: longer legs, big crop
+	Vector4(0.95, 0.9, 1.0, 1.1),    # diver: sleek, longer legs
 	Vector4(1.15, 1.1, 1.55, 1.05),  # queen: enormous gaster
 	Vector4(1.0, 1.0, 1.0, 1.0),     # fallback
 ]
@@ -40,20 +40,22 @@ const SHAPE2 := [
 	Vector4(1.45, 1.0, 1.2, 0.6),
 	Vector4(1.0, 1.0, 1.0, 0.0),
 ]
-## Body colour (rgb) + sheen (a). Kept fairly light/saturated: the tunnel back-wall is dark, so a
-## near-black ant would vanish; the shader's dark outline band supplies the contrast instead.
+## ONE species for the whole colony: a rust-red wood ant (red head + thorax, dark glossy gaster is
+## derived in the shader). Castes differ by SIZE and HEAD/JAW shape, never by hue: each entry is only
+## a subtle brightness multiplier on the species colour (rgb) + sheen (a).
+const SPECIES := Color(0.70, 0.29, 0.13)
 const COLOR := [
-	Color(0.74, 0.30, 0.13, 0.5),    # worker: rust red
-	Color(0.50, 0.14, 0.10, 0.7),    # soldier: dark blood red
-	Color(0.62, 0.50, 0.33, 0.25),   # digger: dusty earth brown
-	Color(0.98, 0.84, 0.58, 0.55),   # nurse: pale cream
-	Color(0.95, 0.56, 0.14, 0.5),    # carrier: orange
-	Color(0.32, 0.50, 0.72, 0.9),    # diver: steel blue, glossy
-	Color(0.62, 0.24, 0.12, 0.8),    # queen
-	Color(0.55, 0.50, 0.45, 0.3),    # fallback: neutral grey-brown
+	Color(1.0, 1.0, 1.0, 0.55),      # worker
+	Color(0.86, 0.84, 0.84, 0.65),   # soldier: a shade darker, heavier armour
+	Color(0.94, 0.94, 0.92, 0.45),   # digger: dusty, less glossy
+	Color(1.08, 1.06, 1.04, 0.55),   # nurse: young callow, a touch paler
+	Color(1.02, 1.0, 0.98, 0.55),    # carrier
+	Color(0.96, 0.96, 0.98, 0.85),   # diver: same ant, waxier sheen
+	Color(0.92, 0.9, 0.9, 0.8),      # queen
+	Color(1.0, 1.0, 1.0, 0.5),       # fallback (any caste string another piece invents)
 ]
 ## Visual scale and speed multiplier.
-const SIZE := [1.15, 1.4, 1.3, 1.0, 1.22, 1.1, 1.8, 1.15]
+const SIZE := [1.1, 1.38, 1.24, 0.92, 1.18, 1.05, 2.9, 1.1]
 const SPEED := [1.0, 0.85, 0.8, 0.9, 1.1, 1.1, 0.3, 1.0]
 
 ## Carried-item palette: resource id -> (colour, palette slot). Slot 0 = nothing.

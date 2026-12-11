@@ -21,6 +21,8 @@ static var _reject_last := {}
 var world: WorldData
 var sfx: DigSfx
 var shake_scale := 1.0
+var breakthrough_callouts := true   ## world "BREAKTHROUGH!" shout when a once-rejected tile breaks
+var quiet := 0.0            ## > 0: ore callouts are held back (a bigger moment owns the screen)
 var hitstop := 0.0          ## > 0: the scene should freeze its ants (a felt "thunk" on hard breaks)
 var _kick := Vector2.ZERO   ## directional camera punch (world px), decays fast
 var _stage := {}            ## cell -> last crack stage seen (stage changes knock chips loose)
@@ -99,7 +101,7 @@ func _on_dug(c: Vector2i, old: int) -> void:
 	# a tile the colony once bounced off finally gives way: that's a breakthrough, make it land
 	if _reject_last.has(c):
 		_reject_last.erase(c)
-		if _time - _last_breakthrough > 3.0:
+		if breakthrough_callouts and _time - _last_breakthrough > 3.0:
 			_last_breakthrough = _time
 			callout(WorldData.cell_to_pos(c) + Vector2(0, -14), "BREAKTHROUGH!", Color(1, 0.86, 0.4))
 			_trauma = minf(_trauma + 0.55, 0.8)
@@ -136,7 +138,8 @@ func _on_dug(c: Vector2i, old: int) -> void:
 				_spawn(GEM, center, Vector2(_rng.randf_range(-55, 55), _rng.randf_range(-150, -90)), col, _rng.randf_range(1.6, 2.6), _rng.randf_range(1.0, 1.5))
 			for i in 8:
 				_spawn(SPARK, center, _rand_dir() * _rng.randf_range(40, 110), col.lightened(0.4), 1.0, _rng.randf_range(0.25, 0.45))
-			_add_label(center + Vector2(0, -8), res, amt, col)
+			if quiet <= 0.0:
+				_add_label(center + Vector2(0, -8), res, amt, col)
 			sfx.play("chime", 1.0 if res == "sugar" else (0.8 if res == "iron" else 1.15), -4.0)
 
 ## "Found it" callouts when ore breaks ("Sugar!"); nearby repeats re-pop one label instead of stacking.
@@ -223,8 +226,18 @@ func _spawn_shard(pos: Vector2, vel: Vector2, col: Color, size: float) -> void:
 
 # ------------------------------------------------------------------ simulation
 
+## Drop every floating callout (a bigger moment is about to own the screen).
+func clear_labels() -> void:
+	_labels.clear()
+
+## A big directional jolt for scripted moments (e.g. a breakthrough): trauma 0..1 + a camera kick.
+func punch(trauma: float, kick: Vector2) -> void:
+	_trauma = minf(maxf(_trauma, trauma), 1.0)
+	_kick += kick
+
 func _process(delta: float) -> void:
 	_time += delta
+	quiet = maxf(quiet - delta, 0.0)
 	if hitstop > 0.0:
 		hitstop -= delta
 		_apply_shake(delta)
@@ -286,7 +299,7 @@ func _apply_shake(delta: float) -> void:
 	if cam == null:
 		return
 	var k := _trauma * _trauma * 7.0 * shake_scale
-	_kick = _kick.lerp(Vector2.ZERO, minf(delta * 16.0, 1.0)).limit_length(6.0)
+	_kick = _kick.lerp(Vector2.ZERO, minf(delta * 16.0, 1.0)).limit_length(9.0)
 	cam.offset = Vector2(sin(_time * 71.0), cos(_time * 63.0)) * k + _kick * shake_scale
 
 # ------------------------------------------------------------------ drawing

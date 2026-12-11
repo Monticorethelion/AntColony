@@ -75,13 +75,15 @@ func compute() -> Dictionary:
 		var n := int(_broken.get(tier, 0))
 		return {"key": "break%d" % tier, "kind": "break", "text": "Smash into the %s!" % layer,
 			"prog": float(n) / BREAK_N, "detail": "%d / %d tiles broken" % [n, BREAK_N],
-			"done": "%s%s broken open!" % [layer.left(1).to_upper(), layer.substr(1)]}
+			"done": "%s%s broken open!" % [layer.left(1).to_upper(), layer.substr(1)],
+			"done_detail": "Haul the new finds up to the nest"}
 	if m < 3:
 		var nm := EconUpgrades.tier_name(m + 1)
 		var cost := EconUpgrades.cost("mandibles", m + 1)
 		if Game.can_afford(cost):
 			return {"key": "ready%d" % m, "kind": "ready", "text": "%s is ready - tap UPGRADES!" % nm, "prog": 1.0,
-				"cost": cost, "done": "%s bought!" % nm, "m": m}
+				"cost": cost, "done": "%s bought!" % nm, "m": m,
+				"done_detail": "Watch the %s crack open" % str(LAYER.get(m + 1, "layer"))}
 		var have := 0.0
 		var need := 0.0
 		for k: String in cost:
@@ -151,6 +153,12 @@ func _draw() -> void:
 			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
 	elif g.has("detail") and not showing_done:
 		EconDraw.text(self, Vector2(x, by), g.detail, 24, Color(1, 0.9, 0.75), 3)
+	elif showing_done and g.get("kind", "") == "need" and g.has("cost"):
+		# all the chips, now green: what was collected
+		for k: String in g.cost:
+			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
+	elif showing_done and g.has("done_detail"):
+		EconDraw.text(self, Vector2(x, by), g.done_detail, 24, Color("c9f0b0"), 3)
 	# thin progress bar along the bottom edge
 	var bar := Rect2(r.position.x + 16, r.end.y - 9, r.size.x - 32, 5)
 	draw_rect(bar, Color(0, 0, 0, 0.5))

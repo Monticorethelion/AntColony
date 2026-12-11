@@ -34,9 +34,22 @@ func setup(wd: WorldData, ov: EconLockOverlay) -> void:
 func hit(cell: Vector2i) -> void:
 	_hits[cell] = _time
 
+## A bite that skids off a locked tile: a couple of bright chips fly back toward the ant.
+func scrape(cell: Vector2i, from: Vector2) -> void:
+	var p := WorldData.cell_to_pos(cell)
+	var contact := p + (from - p).limit_length(Tiles.TILE_SIZE * 0.5)
+	var base := Tiles.BASE_COLOR.get(world.get_tile(cell), Color("5d5a57")) as Color
+	var away := (from - p).normalized()
+	for i in 2:
+		var v := (away * _rng.randf_range(40, 90)).rotated(_rng.randf_range(-1.0, 1.0)) + Vector2(0, -50)
+		_bits.append({"p": contact, "v": v, "t0": _time, "life": _rng.randf_range(0.25, 0.4), "r": 0.0,
+			"w": _rng.randf_range(-15, 15), "col": base.lightened(0.45) if i == 0 else Color(1, 0.85, 0.5), "s": _rng.randf_range(1.0, 1.8)})
+	queue_redraw()
+
 ## Collect the tiles around the view that `new_tier` opened. They stay drawn as locked until start().
 ## Returns how many tiles opened.
-func reveal(old_tier: int, new_tier: int, origin: Vector2) -> int:
+## `skip(cell) -> bool` leaves out cells (e.g. ones still hidden under the frontier veil).
+func reveal(old_tier: int, new_tier: int, origin: Vector2, skip := Callable()) -> int:
 	var r := EconLockOverlay.visible_cells(self, world, 12)
 	_cells.clear()
 	_badges.clear()
@@ -48,6 +61,8 @@ func reveal(old_tier: int, new_tier: int, origin: Vector2) -> int:
 			var t := world.get_tile(c)
 			var tt := Tiles.tier(t)
 			if t == Tiles.AIR or tt <= old_tier or tt > new_tier or Tiles.hp(t) == INF:
+				continue
+			if skip.is_valid() and skip.call(c):
 				continue
 			_cells.append(c)
 			if EconLockOverlay.is_badge(world, c, old_tier):
