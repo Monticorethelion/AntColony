@@ -96,3 +96,13 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - **economy:** input locked during the reveal (shop and Menu included); camera ends framing the new ground and next barrier; one count everywhere; deny feedback on the card; thinned lock badges.
 - **fluids:** water drawn per connected body with depth-from-surface colour, so a flooded shaft matches its tunnels, with hysteresis against flicker; drains have finite soak tanks and can't go on open ground; slopes snap to floors with a flow preview; ponds soak away faster.
 - **evolution:** Shield Head payoff staged at close zoom (plug, thud, snap, flip); caste traits now act in the main game (Shield Head bounces raiders, divers can't drown); Rustvein shows banded iron veins and pale clay lenses; sharper terrain at high zoom; tree layout fixes.
+
+### Pass 4 — critic verdicts
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 5/10 | Progression is a tiny diorama: each upgrade opens one thin band a few rows down; never a real descent. |
+| ants | NOT YET | 5/10 | Crowds still read as stacked cutouts (workers drawn across the queen, piles at brood and shaft). |
+| jobs | NOT YET | 5/10 | The trap that punishes the obvious plan is a nearly invisible 1 px trickle; clever plans earn nothing extra over brute force. |
+| economy | NOT YET | 4/10 | No steady income: buying Bigger Loads first soft-locks the demo; dirt/clay income stops after Mandibles I. |
+| fluids | NOT YET | 6/10 | The slope never visibly diverts water, and confirming its placement is confusing; two water looks in the main game. |
+| evolution | NOT YET | 6/10 | Biomes are painted backdrops: their resources are never mined or hauled, so biome → resource → caste is only text. |
