@@ -168,7 +168,10 @@ func _draw_tool(r: Rect2, id: String) -> void:
 	fill = fill.lerp(Color(1, 1, 1, 0.35), fl)
 	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.25), 3 if on else 2)
 	var icon_col := col if on else Color(col, 0.75)
-	JobsDef.draw_icon(self, id, r.position + Vector2(r.size.x * 0.5, 30), 32, icon_col)
+	# the paint tools draw what they leave on the map (a hatched / dashed tile), not the job's icon,
+	# so "Mark" and the Dig card never read as the same thing twice
+	var icon: String = {JobsDef.TOOL_DIG: "mark", JobsDef.TOOL_BUILD: "wall_mark"}.get(id, id)
+	JobsDef.draw_icon(self, icon, r.position + Vector2(r.size.x * 0.5, 30), 32, icon_col)
 	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95 if on else 0.7))
 
 func _draw_extra(r: Rect2, e: Dictionary) -> void:
@@ -239,7 +242,7 @@ func _draw_card(r: Rect2, job: String) -> void:
 	var ifs := 22
 	while ifs > 15 and font.get_string_size(info[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ifs).x > r.size.x - 10:
 		ifs -= 1
-	_text_c(info[0], Vector2(r.get_center().x, r.position.y + 108), ifs, info[2] if info[1] else Color(1, 1, 1, 0.55))
+	_text_c(info[0], Vector2(r.get_center().x, r.position.y + 108), ifs, info[2] if info[1] else (col.lightened(0.45) if info[2] == LIVE else Color(1, 1, 1, 0.55)))
 	# − / + buttons
 	var bh := 52.0
 	var by := r.end.y - bh - 6
@@ -258,47 +261,125 @@ func _pm_button(r: Rect2, s: String, fill: Color, tc: Color) -> void:
 	JobsDef.draw_round_rect(self, r, 11, fill)
 	_text_c(s, Vector2(r.get_center().x, r.get_center().y + 12), 36, tc)
 
-## [text, needs_attention, colour]
+## What the ants on a job are doing right now: {state name -> count} (see _activity).
+func _activity(job: String) -> Dictionary:
+	var out := {}
+	for a in js.ants:
+		if a.job != job:
+			continue
+		var k: String = _activity_of(a)
+		out[k] = int(out.get(k, 0)) + 1
+	return out
+
+func _activity_of(a: Ant) -> String:
+	var b: JobsBrain = js.brains[a]
+	if b.state == JobsBrain.S.FLEE:
+		return "flee"
+	if b.brood_held != null or (b.state == JobsBrain.S.WALK and b.arrive_state == JobsBrain.S.BROOD_GET):
+		return "brood"
+	if b.state == JobsBrain.S.FIGHT:
+		return "fight" if b.foe != null and is_instance_valid(b.foe) and a.position.distance_to(b.foe.position) <= JobsRaider.REACH + 4.0 else "charge"
+	if b.helping == JobsDef.HAUL:
+		return "help"
+	if b.state == JobsBrain.S.DIG:
+		return "dig"
+	if b.state == JobsBrain.S.BUILD:
+		return "build"
+	if a.carrying != "" and a.moving:
+		return "carry"
+	if b.state == JobsBrain.S.WALK and b.arrive_state == JobsBrain.S.PICKUP:
+		return "fetch"
+	if b.state == JobsBrain.S.WALK and (b.arrive_state == JobsBrain.S.DIG or b.arrive_state == JobsBrain.S.BUILD or b.arrive_state == JobsBrain.S.FETCH):
+		return "go"
+	if a.job == JobsDef.GUARD:
+		return "post" if b.on_post() else "go"
+	return "wait"
+
+const LIVE := Color(1, 1, 1, 1)   ## card-text colour marker: "the ants are doing this" (drawn in the job colour)
+
+## [text, needs_attention, colour]: always what the ants on the card are DOING, never "all clear"
+## while they stand about.
 func _card_info(job: String, cnt: int) -> Array:
 	var warn := Color("ffb347")
+	var calm := Color(1, 1, 1, 0.55)
+	var act := _activity(job)
+	var n := func(k: String) -> int: return int(act.get(k, 0))
 	match job:
 		JobsDef.DIG:
 			var s := js.dig_summary()
 			if s.live == 0 and s.hard > 0:
+				# the marks left are rock: what the diggers need is more earth marked
+				if cnt > 0 and js.dig_nudge and fmod(_t, 4.0) < 2.5:
+					return ["mark earth!", true, warn]
 				return ["%d too hard" % s.hard, true, Color("ff6b6b")]
 			if s.stranded > 0 and (s.face == 0 or fmod(_t, 4.0) < 2.0):
 				return ["%d unreachable" % s.stranded, true, Color("ff6b6b")]
 			if s.live > 0 and s.face == 0 and s.no_path > 0:
 				return ["%d no path" % s.no_path, true, Color("ff6b6b")]
-			if s.live > 0 and cnt == 0:
+			if s.live == 0:
+				if cnt > 0 and js.dig_nudge and not js.alerts_off:
+					return ["mark earth!", true, warn]
+				return ["all dug" if cnt > 0 else "no marks", false, calm]
+			if cnt == 0:
 				return ["%d to dig" % (s.live - s.stranded), true, warn]
-			if s.live > 0 and cnt > s.face * JobsSystem.DIGGERS_PER_TILE and s.face > 0:
-				return ["face full", false, warn]
-			return ["%d to dig" % (s.live - s.stranded) if s.live > 0 else "no marks", false, warn]
+			if n.call("dig") > 0:
+				return ["%d digging" % n.call("dig"), false, LIVE]
+			if n.call("help") > 0:
+				return ["face full: hauling", false, LIVE]
+			return ["%d to dig" % (s.live - s.stranded), false, warn]
 		JobsDef.HAUL:
+			var soaked := 0
+			if not js.alerts_off:
+				for b in js.brood:
+					if not b.lost and b.carrier == null and js.water_at(b.cell) > 0.25:
+						soaked += 1
+			if soaked > 0 and n.call("brood") == 0:
+				return ["brood wet!", true, Color("ff6b6b")]
+			if n.call("brood") > 0:
+				return ["brood → flag" if js.haul_flag != JobsSystem.NO_CELL and js.water_at(js.haul_flag) < 0.05 else "saving brood", false, LIVE]
 			var p := js.unclaimed_pickups()
+			var moving: int = n.call("carry") + n.call("fetch")
 			if p > 0 and (cnt == 0 or p > cnt * 3):
 				return ["%d loose" % p, true, warn]
-			return ["%d loose" % p if p > 0 else "all clear", false, warn]
+			if n.call("carry") > 0:
+				return ["carrying %d" % n.call("carry"), false, LIVE]
+			if moving > 0:
+				return ["fetching %d" % moving, false, LIVE]
+			if cnt == 0:
+				return ["%d loose" % p if p > 0 else "none", false, warn]
+			if js.haul_flag != JobsSystem.NO_CELL and not js.brood.is_empty():
+				return ["brood at flag", false, LIVE]
+			return ["standing by", false, calm]
 		JobsDef.BUILD:
 			var s := js.build_marks.size()
-			if s > 0 and js.material_stock() == 0 and js.unclaimed_pickups() == 0:
-				return ["need dirt", true, warn]
+			var short := js.wall_dirt_short()
+			if s > 0 and short > 0:
+				return ["need %d dirt" % short, true, warn]
 			if s > 0 and cnt == 0:
 				return ["%d to wall" % s, true, warn]
+			if n.call("build") > 0:
+				return ["%d walling" % n.call("build"), false, LIVE]
 			return ["%d to wall" % s if s > 0 else "no walls", false, warn]
 		JobsDef.GUARD:
-			var threat := js.raider_near(js.depot, 99.0) != null
+			var threat := not js.alerts_off and js.raider_near(js.depot, 99.0) != null
 			if threat and cnt == 0:
 				return ["raider!", true, Color("ff6b6b")]
-			if threat:
-				return ["fighting", false, warn]
-			if js.guard_flag == JobsSystem.NO_CELL:
-				return ["at store" if cnt > 0 else "no flag", false, warn]
-			return ["on flag" if cnt > 0 else "flag set", false, warn]
+			if n.call("fight") > 0:
+				return ["%d fighting" % n.call("fight"), true, Color("ff6b6b")]
+			if n.call("charge") > 0:
+				return ["%d charging" % n.call("charge"), true, warn]
+			if cnt == 0:
+				return ["flag set" if js.guard_flag != JobsSystem.NO_CELL else "no flag", false, calm]
+			if n.call("flee") > 0 or js.is_dangerous(js.rally_cell()):
+				return ["flood at flag", true, Color("8fd0ff")]
+			if n.call("go") > 0:
+				return ["to %s" % ("flag" if js.guard_flag != JobsSystem.NO_CELL else "store"), false, LIVE]
+			return ["%d on post" % n.call("post") if n.call("post") > 0 else "on post", threat, warn if threat else LIVE]
 		JobsDef.IDLE:
+			if n.call("help") > 0:
+				return ["%d helping" % n.call("help"), false, LIVE]
 			var work := js.unclaimed_pickups() > 0 or not js.build_marks.is_empty() or js.dig_marks.size() > js.rejected.size()
-			return ["ready" if cnt > 0 else "none", cnt > 0 and work, Color("e8e2c8")]
+			return ["resting" if cnt > 0 else "none", cnt > 0 and work, Color("e8e2c8")]
 	return ["", false, warn]
 
 func _text_c(s: String, p: Vector2, fs: int, col: Color) -> void:

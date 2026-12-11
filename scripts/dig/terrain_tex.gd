@@ -382,8 +382,9 @@ func _gen_cracks() -> void:
 			for s in steps:
 				var q := p + Vector2.from_angle(ang) * rng.randf_range(1.5, 2.6)
 				q = q.clamp(Vector2(1, 1), Vector2(TEX - 2, TEX - 2))
-				pc.line(p + Vector2(0, 1), q + Vector2(0, 1), 1.0, Color("e8c8a0"), 0.35)
-				pc.line(p, q, 1.0, Color("0c0603"), 0.95)
+				var wdt := 1.0 + stage * 0.3   # cracks widen as the tile weakens
+				pc.line(p + Vector2(0, 1), q + Vector2(0, 1), wdt, Color("f0d4ac"), 0.5)
+				pc.line(p, q, wdt, Color("0c0603"), 1.0)
 				p = q
 				ang += rng.randf_range(-0.7, 0.7)
 			tips.append(p)

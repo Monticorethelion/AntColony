@@ -6,7 +6,7 @@ extends Node2D
 ##   hauler  - a big clod (or a brood larva) held up in the jaws
 ##   builder - a brick in the jaws with a count; while laying, mortar flecks fly onto the wall
 ##   guard   - raised, open red sickle jaws and splayed fore-legs; sparks where it bites
-##   idle    - a slow "z" drifting up while it grooms
+##   idle    - nothing: a plain ant with a pale rim
 ## The job-colour rim under each body is drawn by JobsOverlay (below the ants).
 
 var js: JobsSystem
@@ -86,6 +86,8 @@ func _draw_ant(a: Ant) -> void:
 	var head := head_of(a)
 	# anything held is drawn out in front of the jaws, lifted a little off the surface
 	var hold := head + fwd * 2.6 * s + up * 1.4 * s
+	if a.job != JobsDef.IDLE:
+		_draw_vest(a, fwd, up, rot, s)
 	if b.brood_held != null:
 		_draw_brood_held(hold, rot)
 		return
@@ -103,8 +105,22 @@ func _draw_ant(a: Ant) -> void:
 		_:
 			if a.carrying != "":
 				_draw_clod(hold, a.carrying, s, a.carry_amount)
-			elif not a.moving:
-				_draw_z(a, head + up * 6.0)
+			# idle ants carry no marker at all: a plain, unlit ant IS the idle look (less clutter)
+
+## Lemmings-style job colours ON the ant: its gaster is painted in the job colour (with a dark rim and
+## a glint), so a crew reads by body colour at one-screen zoom: orange diggers, cyan haulers, green
+## builders, red guards; idle ants stay plain brown.
+func _draw_vest(a: Ant, fwd: Vector2, up: Vector2, rot: float, s: float) -> void:
+	var col: Color = JobsDef.COLOR[a.job]
+	var g := a.position - fwd * GASTER_BACK * s + up * GASTER_UP * s
+	draw_set_transform(g, rot, Vector2(1.0, 0.72))
+	draw_circle(Vector2.ZERO, 2.9 * s, Color(0.06, 0.04, 0.03, 0.9))
+	draw_circle(Vector2.ZERO, 2.35 * s, col)
+	draw_circle(Vector2(0.4 * s, -0.9 * s), 0.9 * s, col.lightened(0.45))
+	draw_set_transform(Vector2.ZERO)
+
+const GASTER_BACK := 4.3
+const GASTER_UP := 2.1
 
 func _draw_lamp(a: Ant, b: JobsBrain, head: Vector2, fwd: Vector2, up: Vector2, s: float) -> void:
 	var lamp := head - fwd * 1.2 * s + up * 1.6 * s
@@ -162,14 +178,6 @@ func _draw_jaws(a: Ant, b: JobsBrain, head: Vector2, fwd: Vector2, side: Vector2
 		var k0: Vector2 = a.position + fwd * 2.0 * s + side * sd * 1.5 * s
 		var k1: Vector2 = k0 + (side * sd * 1.2 - fwd * 0.2).normalized() * 3.2 * s
 		draw_line(k0, k1, Color(col, 0.75), 0.9)
-
-func _draw_z(a: Ant, p: Vector2) -> void:
-	var ph := fmod(_t * 0.45 + js.ant_number(a) * 0.37, 1.0)
-	var al := sin(ph * PI) * 0.8
-	var c := p + Vector2(2.0 + ph * 3.0, -ph * 9.0)
-	var h := 1.6 + ph * 1.0
-	draw_polyline(PackedVector2Array([c + Vector2(-h, -h), c + Vector2(h, -h), c + Vector2(-h, h), c + Vector2(h, h)]),
-		Color(0.85, 0.82, 0.78, al), 0.9)
 
 func _draw_brood_held(p: Vector2, rot: float) -> void:
 	draw_set_transform(p, rot, Vector2(1.6, 1.0))

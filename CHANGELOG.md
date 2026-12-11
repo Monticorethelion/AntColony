@@ -88,3 +88,63 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - **Cave ore pops:** `SliceOreHighlight` gives exposed ore a bright rim, a glow and twinkling nuggets.
 - **Pacing bot:** `-- --pacing-bot [--pacing-lazy]`, off by default, no cheats. Run 5: Mandibles I 1:27, breakthrough 1:46, Mandibles II 4:25, deep layer 4:39, first caste 5:31. The lazy run, keeping the opening job split and never digging over to a vein: Mandibles II 4:13, deep layer 4:34.
 - Dev aids for screenshots: `--cam-cell=x,y`, `--cam-zoom=z`, `--storm-at=s`.
+
+## Pass 4 — builders (extra round 1 of up to 3, requested by Monti)
+- **dig:** shared `DigDeposits` gives every stratum its own ore pockets, richer and worth more with depth (also used by the main game's world); ore halos visible through fog; in-world "NEEDS MANDIBLES N" gate tags; demo is now a ladder with a gate at every boundary; Strong Jaws as a second upgrade axis; subtler mark hatch and clearer cracks; camera follows the dig front, DIG FRONT button.
+- **ants:** ants held to surfaces (floating 38 → 0 per sample), two-way lanes, queues and walk-overs instead of heaps, reserved resting/feeding spots, continuous glowing trails, zoomed-out contrast rim, food rush; crowd metric tool (`--crowd-metric`).
+- **jobs:** Storm Night redesigned as a puzzle: no starting dirt, a second inlet so the obvious wall floods the brood, several distinct 3-star plans; banner hints at threats not answers; briefing and retry; badge grouping, fewer labels, one raider status line; builder logistics fixes used by the main game.
+- **economy:** input locked during the reveal (shop and Menu included); camera ends framing the new ground and next barrier; one count everywhere; deny feedback on the card; thinned lock badges.
+- **fluids:** water drawn per connected body with depth-from-surface colour, so a flooded shaft matches its tunnels, with hysteresis against flicker; drains have finite soak tanks and can't go on open ground; slopes snap to floors with a flow preview; ponds soak away faster.
+- **evolution:** Shield Head payoff staged at close zoom (plug, thud, snap, flip); caste traits now act in the main game (Shield Head bounces raiders, divers can't drown); Rustvein shows banded iron veins and pale clay lenses; sharper terrain at high zoom; tree layout fixes.
+
+### Pass 4 — critic verdicts
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 5/10 | Progression is a tiny diorama: each upgrade opens one thin band a few rows down; never a real descent. |
+| ants | NOT YET | 5/10 | Crowds still read as stacked cutouts (workers drawn across the queen, piles at brood and shaft). |
+| jobs | NOT YET | 5/10 | The trap that punishes the obvious plan is a nearly invisible 1 px trickle; clever plans earn nothing extra over brute force. |
+| economy | NOT YET | 4/10 | No steady income: buying Bigger Loads first soft-locks the demo; dirt/clay income stops after Mandibles I. |
+| fluids | NOT YET | 6/10 | The slope never visibly diverts water, and confirming its placement is confusing; two water looks in the main game. |
+| evolution | NOT YET | 6/10 | Biomes are painted backdrops: their resources are never mined or hauled, so biome → resource → caste is only text. |
+
+## Pass 5 — builders (extra round 2)
+- **dig:** demo is a real descent (29 m world; loam → slate shelf → crystal cave → 9 m of Ochre Clayrun → amber crust → Slatebone Deeps → gneiss); soft earth slumps in cascades so the front plunges; gauge rolls "+9.0 m OPEN" on each upgrade; gold sweep no longer washes out the breakthrough; stale padlocks and clipped callouts fixed.
+- **ants:** ants redrawn side-on (ant-farm glass view) with feet on surfaces and tapered legs; back/front draw layers so ants pass behind the queen and brood; queen's court attendants; trophallaxis; no more climbing over; trail bug fixed (stamps were dropped on unrendered ticks), so trails are continuous lines.
+- **jobs:** Storm Night's trap is visible before the storm (glistening crack, damp stain, drips); "BROOD DROWNING" alarm; third star needs a lean crew (≤4) and no fighting, so the clever moat plan is the only perfect night; job-coloured abdomens; fast-forward button; result card wraps.
+- **economy:** always-on income in the demo (tunnelers, smarter haulers using carry capacity); no purchase order can strand you; band smashed in one go; crisp veil burn and tile-shaped seam highlights; income check script for the main game.
+- **fluids:** slope works live during the storm and visibly turns the waterfall into a side tunnel; same-spot second tap confirms; bigger plank and clearer preview; steady single-sheet waterfalls; dam-break surge foam; more even water colour in the main game.
+- **evolution:** biomes pay out (`BiomeYield`: specialty ore ×2 inside its biome, also in the main game); demo dig sites with crews that chip, haul and fly resources to the HUD; "saving for" goal pill; Soldier reachable early (sugar + fungus); brood taps queue with feedback.
+
+### Pass 5 — critic verdicts
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 4/10 | Digging has no felt weight and isn't in the player's hands; pace collapses after the first plunge; main game hauls only 8/20 dirt in 60 s. |
+| ants | NOT YET | 4/10 | At play zoom the colony is sparse brown specks; up close ants still fuse/pass through each other; trails look like UI outlines. |
+| jobs | NOT YET | 5/10 | Haul and Guard act as standby modes: assigned ants visibly do nothing until a trigger, so the plan isn't seen being carried out. |
+| economy | NOT YET | 5/10 | Loop ends after the first upgrade: Mandibles II opens nothing, amber never dug, Mandibles III soft-locked. |
+| fluids | NOT YET | 5/10 | In the main game a flood clears itself in ~10 s by uniform "evaporation", so the player's fixes don't matter. |
+| evolution | NOT YET | 5/10 | The trait payoff is a canned cutscene the player has no part in; shield barely visible; camera lock hides the biome crews. |
+
+## Pass 6 — builders (extra round 3, last; focused on the real game)
+- **dig:** player strike: tap the dig face and your own jaws bite the tile (energy pips, timing ring for PERFECT double hits, thud + shake scaled to hardness, TOO HARD clank on gated rock); every tile break splits into textured quarters; DIG FRONT jump button in main; "HAULED IN" cash-in tally; demo Mandibles card only sold at the wall.
+- **ants:** dark ants with a light rim readable at play zoom; per-caste colours; 16 background nest-life ants in main (surface foragers, brood nurses, gallery workers); mint scent-bead trails; faster recruit rush to dropped food; 3-pass separation; queen court and egg heap reworked.
+- **jobs:** Haul and Guard are real orders (tap card, then an ant or a spot to plant a flag; haulers carry at once, guards form a posted line); cards say what ants are doing; idle ants help haul; "mark earth to dig" nudges; mark drags paint 2-wide tunnels; Mandibles I reachable in ~1–1.5 min by hand; raider no longer self-solves on a flood.
+- **economy:** every Mandibles tier stages its own reveal at the real gate (crack, veil burn, reveal card, smash-through, new heap); "Dig down to the amber seam – N tiles to go" goal with pointer; cards show what they open; unaffordable cards shake and list the shortfall; next tier slides in after purchase; costs re-tuned (Mandibles I 14 dirt / 4 clay).
+- **fluids:** main-game evaporation hack removed; water flows to natural sumps at low points and soaks away slowly (~2 min for the mild first storm); flooded food heaps spoil; first-storm 45 s warning with a seal coach; drain rate/tank labels and a flood status chip; water drawn inside the brood dome; one preview-confirm tap rule for every tool, removal needs a confirm; fixed a ripple NaN that hid pooled water.
+- **evolution:** Shield Head is playable in main: tap the soldier, tap a tunnel, a large chitin plate locks across it and a real raider party piles up and is routed; no camera lock ("Watch hatch" opt-in); costs read "Need 10 more sugar"; HUD pins the next evolution's currencies; sugar/iron art redone.
+- **lead:** shortened the Menu > Evolve subtitle so it no longer clips.
+
+### Pass 6 — critic verdicts (critics weighted the real game, main.tscn, at least as heavily as the demos)
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 5/10 | Descent in main is slow (3.7 m after ~140 s); the player's tap-to-bite is far faster than the colony but the UI steers you to mark-and-wait; bites hidden under ants and badges. |
+| ants | NOT YET | 4/10 | In main the colony reads as ~10–15 job badges, not ants; thin dark bodies on dark soil; HUD leaves a narrow band of world. Demo much stronger. |
+| jobs | NOT YET | 5/10 | Main game is a +/- counter grind with no setups: 1-wide faces queue diggers, coach points at the wrong lever. Storm Night demo near the bar (~7). |
+| economy | NOT YET | 6/10 | The cash-in and crash-through moments in main are buried under overlapping toasts, panels and chips; banking happens off-screen. |
+| fluids | NOT YET | 5/10 | In main the brood dome's water sits ~3 tiles below the connected shaft's level (clipped overlay); storm barely visible at play framing. Demo strong. |
+| evolution | NOT YET | 5/10 | Evolved castes change nothing in main: Dig/Guard "+" pick the nearest worker regardless of caste, and hatched specialists idle. Demo ~7. |
+
+**After 3 extra passes (6 total), no piece reached WOW.** Common blocker across every critic: the real game's screen is overloaded (stacked "mark earth to dig" labels, toasts over the depth panel, job badges over every ant), so the strong demo moments don't come through in main.tscn.
+
+## Final whole-game gauntlet (after pass 6)
+**NOT YET, 4/10.** Biggest flaw: the colony only moves while the player keeps painting tiles, so a normal player sees long stalls (by hand: nothing changed from 3:20 to 6:00 after the cave breakthrough, 7 of 14 ants resting; the lazy pacing bot runs out of things to do after 7:34). Great = idle ants explore and forage on their own, ore next to tunnels pulls diggers automatically, and the next goal is always one obvious drag away. Other notes: storm warning asks you to tap the nest mouth while the camera is parked deep after a reveal; top-of-screen clutter (tags, toasts, biome card); job control is counts, not tactics. Strongest parts: fluids in the open cave, the shop, the evolution tree, and the crystal-cave breakthrough.

@@ -44,7 +44,13 @@ var _slots := {}              ## guard Ant -> offset cell it attacks from
 var _knock := Vector2.ZERO    ## drawn offset after a knock-back (decays to 0)
 var _sparks: Array = []       ## {p (world), t}
 var _spark_cd := {}           ## guard Ant -> seconds to its next spark
-const WADE_GIVE_UP := 5.0     ## seconds held up by deep water before it turns back
+var wade_give_up := 5.0       ## seconds held up by deep water before it turns back
+## Where deep water stops the beetle (its own low tunnel). Empty = anywhere. Outside it the heavy
+## beetle wades on through, slowed: a flooded hall does not send it home, only a flooded burrow.
+var fear_zone := Rect2i()
+## When true deep water only slows it, it never turns back (a scenario turns this off when a torrent
+## is let into its tunnel).
+var swims := false
 ## Sides a guard can attack from: either flank on the floor, then from the roof above it.
 const SLOTS: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(-1, -1), Vector2i(1, -1),
 	Vector2i(-2, 0), Vector2i(2, 0)]
@@ -76,23 +82,30 @@ func visible_in_world() -> bool:
 func hp_frac() -> float:
 	return clampf(hp / MAX_HP, 0.0, 1.0)
 
-func describe() -> String:
+## What the beetle is doing, in a few words. The ONE source for the banner, the inspector and the
+## toasts, so they can never contradict each other.
+func status_line() -> String:
 	match state:
-		S.EMERGE, S.ADVANCE:
-			return "Raider beetle: waiting for the flood to drop" if wading else "Raider beetle: heading for the sugar store"
+		S.EMERGE:
+			return "climbing out of its burrow"
+		S.ADVANCE:
+			return "stuck at the water's edge" if wading else "heading for the sugar store"
 		S.FIGHT:
 			if biters >= 2:
-				return "Raider beetle: surrounded, being shoved back"
-			return "Raider beetle: dragging 1 guard toward the store"
+				return "%d guards are shoving it back" % biters
+			return "dragging a lone guard toward the store"
 		S.STEAL:
-			return "Raider beetle: stealing sugar (%d taken)" % loot
+			return "stealing sugar (%d taken)" % loot
 		S.ROUTED:
-			return "Raider beetle: routed, fleeing home"
+			return "routed, fleeing home"
 		S.LEAVE when flooded_out:
-			return "Raider beetle: flooded out, turning back"
+			return "its tunnel flooded: turning back"
 		S.LEAVE:
-			return "Raider beetle: escaping with %d sugar" % loot
-	return "Raider beetle"
+			return "escaping with %d sugar" % loot
+	return "gone"
+
+func describe() -> String:
+	return "Raider beetle: " + status_line()
 
 static func _floor_pos(c: Vector2i) -> Vector2:
 	return WorldData.cell_to_pos(c) + Vector2(0, Tiles.TILE_SIZE * 0.5 - 4.5 * DRAW_SCALE)
@@ -119,7 +132,10 @@ func _physics_process(dt: float) -> void:
 			if _count_biters() > 0:
 				state = S.FIGHT
 				_moving = false
-				js.toast.emit("Guards caught the raider!", 2)
+				if biters >= 2:
+					js.toast.emit("%d guards caught the raider!" % biters, 2)
+				else:
+					js.toast.emit("A lone guard caught the raider: it can't hold it alone!", 1)
 			elif _move(dt, SPEED):
 				state = S.STEAL
 				_steal_t = 0.4
@@ -270,10 +286,14 @@ func _move(dt: float, spd: float) -> bool:
 		return true
 	# beetles hate deep water: it waits at the edge of a flood (unless it is running for home), and
 	# if the water doesn't drop it gives up and goes home: flooding its tunnel is a defence too
-	if (state == S.ADVANCE or state == S.FIGHT) and (js.water_at(_path[0]) >= 0.6 or js.water_at(cell) >= 0.75):
+	var deep := js.water_at(_path[0]) >= 0.6 or js.water_at(cell) >= 0.75
+	if deep and (swims or (fear_zone.size != Vector2i.ZERO and not (fear_zone.has_point(cell) or fear_zone.has_point(_path[0])))):
+		deep = false
+		spd *= 0.45   # wading through a flooded hall: slow, but on it comes
+	if (state == S.ADVANCE or state == S.FIGHT) and deep:
 		wading = true
 		_wade_t += dt
-		if _wade_t >= WADE_GIVE_UP:
+		if _wade_t >= wade_give_up:
 			_give_up()
 		return false
 	wading = false

@@ -33,3 +33,12 @@ func _draw() -> void:
 		UiKit.panel(self, r, Color(0.17, 0.12, 0.09).lerp(Color(0.5, 0.38, 0.15), fl * 0.6), r.size.y * 0.5, Color(ResIcons.color(id), 0.35 + fl * 0.6), 2)
 		ResIcons.draw(self, id, Vector2(r.position.x + r.size.y * 0.5 + 2, r.get_center().y), r.size.y * (0.66 + fl * 0.2))
 		UiKit.text(self, Vector2(r.position.x + r.size.y + 4, r.get_center().y + 10), str(roundi(_shown[id])), 28, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+
+## Screen position of a resource's icon on this bar (where flying chunks land).
+func chip_center(id: String) -> Vector2:
+	var i := ids.find(id)
+	if i < 0:
+		return global_position + Vector2(size.x * 0.5, size.y * 0.5)
+	var w := (size.x - 16) / ids.size()
+	var r := Rect2(8 + i * w + 4, 12, w - 8, size.y - 24)
+	return global_position + Vector2(r.position.x + r.size.y * 0.5 + 2, r.get_center().y)

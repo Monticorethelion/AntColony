@@ -196,16 +196,54 @@ func _draw_depot() -> void:
 		draw_circle(p + Vector2(x, y), 1.5, Color("d8b27a"))
 
 func _draw_flag() -> void:
+	_draw_haul_flag()
 	if js.guard_flag == JobsSystem.NO_CELL:
 		return
 	var c := WorldData.cell_to_pos(js.guard_flag)
-	draw_arc(c, (JobsSystem.GUARD_RADIUS + 0.5) * TS, 0, TAU, 48, Color(JobsDef.COLOR[JobsDef.GUARD], 0.35), 1.0)
+	# the shield wall the guards will form: one small post mark per guard slot, filled once a guard
+	# stands on it (so the player sees the line being taken up)
+	var gcol: Color = JobsDef.COLOR[JobsDef.GUARD]
+	for a in js.ants:
+		if a.job != JobsDef.GUARD:
+			continue
+		var p := js.guard_post(a)
+		var pc := WorldData.cell_to_pos(p) + AntSurface.grip(p) * (TS * 0.5 - 1.0)
+		var held: bool = js.brains[a].on_post()
+		draw_circle(pc, 3.2, Color(gcol, 0.9 if held else 0.35))
+		if not held:
+			draw_arc(pc, 4.2, 0, TAU, 16, Color(gcol, 0.8), 1.0)
+	_pennant(c, JobsDef.COLOR[JobsDef.GUARD], 0.0)
+
+## The haul flag: a blue pennant with a sack, and a soft ring showing the "clear here first" zone.
+func _draw_haul_flag() -> void:
+	if js.haul_flag == JobsSystem.NO_CELL:
+		return
+	var col: Color = JobsDef.COLOR[JobsDef.HAUL]
+	var c := WorldData.cell_to_pos(js.haul_flag)
+	if js.brood.is_empty():
+		draw_arc(c, JobsSystem.HAUL_FLAG_R * TS, 0, TAU, 56, Color(col, 0.22), 1.0)
+	_pennant(c, col, 1.0)
+	# a little bed where the brood will be laid
+	if not js.brood.is_empty():
+		draw_set_transform(c + Vector2(0, TS * 0.5), 0.0, Vector2(1.0, 0.25))
+		draw_circle(Vector2.ZERO, TS * 2.2, Color(col, 0.18))
+		draw_set_transform(Vector2.ZERO)
+
+## A flag on a pole planted at cell centre c, sized to the ants (big ants, big flags), with a dark
+## outline so it reads on any soil.
+func _pennant(c: Vector2, col: Color, ph: float) -> void:
+	var k := maxf(1.0, js.visual_scale)
 	var base := c + Vector2(-2, TS * 0.5)
-	var top := base + Vector2(0, -22)
-	draw_line(base, top, Color("e8dcc8"), 1.4)
-	var w := sin(_t * 6.0) * 1.5
-	draw_colored_polygon(PackedVector2Array([top, top + Vector2(11, 3 + w), top + Vector2(0, 8)]), JobsDef.COLOR[JobsDef.GUARD])
-	draw_circle(base, 1.8, Color("e8dcc8"))
+	var top := base + Vector2(0, -24) * k
+	var w := sin(_t * 6.0 + ph) * 1.5 * k
+	var cloth := PackedVector2Array([top, top + Vector2(13 * k, (3.5 * k) + w), top + Vector2(0, 9 * k)])
+	draw_line(base, top, Color(0, 0, 0, 0.6), 3.2)
+	draw_line(base, top, Color("efe4d0"), 1.6)
+	var ol := cloth.duplicate()
+	ol.append(cloth[0])
+	draw_colored_polygon(cloth, col)
+	draw_polyline(ol, Color(0, 0, 0, 0.55), 1.2)
+	draw_circle(base, 2.2, Color("efe4d0"))
 
 func _draw_ants(vis: Rect2) -> void:
 	var tethers := PackedVector2Array()
@@ -220,10 +258,15 @@ func _draw_ants(vis: Rect2) -> void:
 		var s := ca.size if ca != null else 1.2
 		var rot := ca.draw_rot() if ca != null else a.heading.angle()
 		var rim := col if a.job != JobsDef.IDLE else Color("d8d0c4")
-		draw_set_transform(a.position, rot, Vector2(1.0, 0.5))
-		draw_circle(Vector2(-0.6 * s, 0), 8.0 * s, Color(rim, 0.18))
-		draw_circle(Vector2(-0.6 * s, 0), 6.0 * s, Color(rim.lightened(0.15), 0.85 if a.job != JobsDef.IDLE else 0.45))
-		draw_set_transform(Vector2.ZERO)
+		# a crisp rim, not a glow: the body stays solid (no "ghost" bubble), the outline lifts it off
+		# the dark soil. Workers get the job colour; idle ants a thin pale line.
+		# Working ants carry their job in the body tint + one crew badge: no extra ring (rings, badges
+		# and tints together smeared into stripes in a crowd). Only idle ants, untinted, get a faint
+		# pale outline so they don't vanish into dark soil.
+		if a.job == JobsDef.IDLE and b.helping == "":
+			draw_set_transform(a.position, rot, Vector2(1.0, 0.5))
+			draw_arc(Vector2(-0.6 * s, 0), 6.2 * s, 0, TAU, 24, Color(rim, 0.35), 1.2)
+			draw_set_transform(Vector2.ZERO)
 		if b.target != JobsSystem.NO_CELL:
 			tethers.append(a.position)
 			tethers.append(WorldData.cell_to_pos(b.target))
@@ -248,39 +291,54 @@ func _draw_burrow() -> void:
 	for i in 5:
 		draw_circle(p + Vector2(-TS * 0.6 - i * 1.6, TS * 0.42 - absf(i - 2.0) * 0.6), 1.3, Color("6b4a2b"))
 
+const BROOD_S := 1.75   ## brood are drawn big: they are what the night is about
+
 func _draw_brood() -> void:
+	# a pale nursery bed under the brood pile, so the brood corner reads at a glance
+	var cells: Array[Vector2i] = JobsStormLevel.BROOD_CELLS
+	var bed0 := WorldData.cell_to_pos(cells[0]) + Vector2(-TS * 0.6, TS * 0.5)
+	var bed1 := WorldData.cell_to_pos(cells[cells.size() - 1]) + Vector2(TS * 0.6, TS * 0.5)
+	draw_set_transform((bed0 + bed1) * 0.5, 0.0, Vector2(1.0, 0.22))
+	draw_circle(Vector2.ZERO, (bed1.x - bed0.x) * 0.55, Color(1.0, 0.92, 0.7, 0.16))
+	draw_set_transform(Vector2.ZERO)
+	draw_line(bed0 + Vector2(2, -0.5), bed1 + Vector2(-2, -0.5), Color("c9a86a"), 1.4)
 	for b in scen.brood:
 		if b.carrier != null:
 			continue    # drawn in the hauler's jaws by JobsProps
 		var p: Vector2 = b.pos
 		var wet := clampf(js.water_at(b.cell) * 2.0, 0.0, 1.0)
+		var S := BROOD_S
 		if b.lost:
-			draw_set_transform(p + Vector2(0, 1.2), 0.0, Vector2(1.6, 0.5))
-			draw_circle(Vector2.ZERO, 1.8, Color("6d6a5e"))
+			draw_set_transform(p + Vector2(0, 1.2), 0.0, Vector2(1.6, 0.5) * S)
+			draw_circle(Vector2.ZERO, 1.8, Color("4d4a44"))
 			draw_set_transform(Vector2.ZERO)
 			continue
 		var tint := Color(1, 1, 1).lerp(Color(0.55, 0.65, 0.8), wet)
+		var outline := Color(0.12, 0.08, 0.05, 0.95)
 		match int(b.kind):
-			0:
-				draw_set_transform(p, 0.3, Vector2(0.8, 1.15))
+			0:   # egg
+				draw_set_transform(p, 0.3, Vector2(0.8, 1.15) * S)
+				draw_circle(Vector2.ZERO, 2.5, outline)
 				draw_circle(Vector2.ZERO, 1.9, Color("e9e0c8") * tint)
 				draw_circle(Vector2(-0.2, -0.2), 1.5, Color("f8f4ea") * tint)
 				draw_circle(Vector2(-0.6, -0.7), 0.5, Color(1, 1, 1))
 				draw_set_transform(Vector2.ZERO)
-			1:
+			1:   # larva, curling
 				var wv := sin(_t * 2.3 + b.ph) * 0.35
 				var pts := PackedVector2Array()
 				for k in 7:
 					var a := -0.4 + k * 0.62 + wv
-					pts.append(p + Vector2(cos(a), sin(a) * 0.9) * 2.4)
-				draw_polyline(pts, Color("d8c79c") * tint, 3.0, true)
-				draw_polyline(pts, Color("f3e9cc") * tint, 1.9, true)
-			_:
-				draw_set_transform(p, b.ph * 0.2, Vector2(1.5, 0.85))
+					pts.append(p + Vector2(cos(a), sin(a) * 0.9) * 2.4 * S)
+				draw_polyline(pts, outline, 3.0 * S + 1.4, true)
+				draw_polyline(pts, Color("d8c79c") * tint, 3.0 * S, true)
+				draw_polyline(pts, Color("f3e9cc") * tint, 1.9 * S, true)
+			_:   # pupa
+				draw_set_transform(p, b.ph * 0.2, Vector2(1.5, 0.85) * S)
+				draw_circle(Vector2.ZERO, 2.7, outline)
 				draw_circle(Vector2.ZERO, 2.2, Color("c9a574") * tint)
 				draw_circle(Vector2(-0.3, -0.4), 1.6, Color("e2c79a") * tint)
 				draw_set_transform(Vector2.ZERO)
 		if wet > 0.3:
 			# air bubbles rising off drowning brood
 			var k2 := fmod(_t * 1.5 + b.ph, 1.0)
-			draw_arc(p + Vector2(sin(b.ph * 3.0) * 1.5, -2.0 - k2 * 7.0), 0.9, 0, TAU, 8, Color(0.85, 0.95, 1.0, 0.8 * (1.0 - k2)), 0.6)
+			draw_arc(p + Vector2(sin(b.ph * 3.0) * 2.5, -4.0 - k2 * 9.0), 1.3, 0, TAU, 8, Color(0.85, 0.95, 1.0, 0.9 * (1.0 - k2)), 0.8)

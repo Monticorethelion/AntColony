@@ -1,8 +1,13 @@
 extends Node2D
 ## Fluids demo: a pre-dug tunnel network under a shallow valley. A storm rolls in, runoff
-## pours down the entrance shaft and floods the lowest tunnels first. With --autoplay
-## the scripted player then seals the entrance and drops a drain into the sump, using
-## real touch events on the toolbar and the world, and the water recedes.
+## pours down the entrance shaft and the lowest tunnels flood first. With --autoplay the
+## scripted player then (all with real touch events), while the shaft is still pouring,
+## taps a slope high in the shaft: its ghost snaps down to the mid tunnel's floor, and a
+## second tap on the same spot builds it, so the falling sheet lands on it and turns into
+## the side tunnel and its deep cistern while the tunnels below stop filling. Then it
+## seals the entrance (the rest of the storm pools as a surface lake) and drops drains
+## (each piped to a soak tank that can fill up) into the low spots to empty them.
+## Dev aids: --fluid-dam (dam-break repro), --fluid-log, --fluid-probe, --fluid-cam=x,y,zoom.
 
 @onready var cam: CameraRig = $Camera
 
@@ -19,11 +24,11 @@ var _probe := OS.get_cmdline_user_args().has("--fluid-probe")  # sim usec sum, d
 
 const ENTRANCE := Vector2i(29, 15)
 const SUMP_FLOOR := Vector2i(13, 45)
-const SLOPE_TAP := Vector2i(29, 31)
+const SLOPE_TAP := Vector2i(29, 25)       ## high in the shaft: the slope snaps down to the mid tunnel (tapped twice)
+const SURFACE_TAP := Vector2i(20, 11)
 const BOTTOM_SEAL := Vector2i(23, 40)
-const ROCK_TAP := Vector2i(24, 35)
 const TUNNEL_DRAIN := Vector2i(32, 41)
-const CISTERN_FLOOR := Vector2i(44, 33)
+const CISTERN_FLOOR := Vector2i(47, 48)
 const POCKET_FLOOR := Vector2i(36, 44)
 
 func _ready() -> void:
@@ -35,6 +40,9 @@ func _ready() -> void:
 	add_child(sim)
 	sim.setup(world)
 	sim.time_scale = 2.0
+	sim.rain_soak = 0.2   # open ground drinks a little of the rain; ponds soak away after it
+	sim.sump_rate = 0.3   # tunnel water only soaks away slowly, at the lowest point of each pool
+	sim.open_seep_rate = 0.5   # a lake on the valley floor sinks into the ground slowly, level and flat
 	weather = FluidWeather.new()
 	weather.name = "Weather"
 	add_child(weather)
@@ -61,6 +69,7 @@ func _ready() -> void:
 	tools = FluidTools.new()
 	add_child(tools)
 	tools.setup(world, sim, weather)
+	tools.status_rect = Rect2(14, 124, 460, 70)
 	_mod = CanvasModulate.new()
 	add_child(_mod)
 	move_child(cam, -1)
@@ -72,7 +81,8 @@ func _ready() -> void:
 	cam.clamp_to_bounds()
 	_debug_cam()
 	if Game.autoplay:
-		weather.start_storm(4.6, 0.8)
+		weather.max_rain_rate = 1.1
+		weather.start_storm(6.5, 0.8)
 	else:
 		# hand play: a storm now, then more every so often
 		weather.auto_cycle = true
@@ -99,7 +109,7 @@ func _shape_world(wd: WorldData) -> void:
 	_box(wd, 16, 21, 28, 23)       # upper gallery
 	_box(wd, 13, 19, 19, 23)       # dry nest chamber
 	_box(wd, 31, 29, 44, 31)       # mid tunnel
-	_box(wd, 41, 27, 47, 33)       # mid chamber with a dip
+	_box(wd, 41, 27, 51, 48)       # deep cistern off the mid tunnel: where a slope can send the runoff
 	_box(wd, 14, 39, 36, 41)       # bottom tunnel
 	_box(wd, 11, 39, 16, 45)       # sump: the lowest point
 	_box(wd, 34, 39, 38, 44)       # small pocket
@@ -113,6 +123,9 @@ func _shape_world(wd: WorldData) -> void:
 ## First solid row of the demo's surface at column x.
 static func ground_row(x: int) -> int:
 	var d := absf(x - 29.5)
+	# ridges just inside the view's edges hold the valley's lake on screen
+	if d >= 19.0 and d <= 22.0:
+		return 6 if d >= 20.0 else 7
 	return clampi(15 - int((d - 1.5) / 3.0), 8, 15)
 
 func _box(wd: WorldData, x0: int, y0: int, x1: int, y1: int) -> void:
@@ -140,46 +153,77 @@ func _physics_process(_d: float) -> void:
 	if _dam_test:
 		_dam_script()
 	if _log and _frame % 10 == 0:
-		print("f%d under %.1f bottomR %.1f bottomL %.1f gallery %.1f mid %.1f shaft %.1f lake %.1f" % [_frame, sim.mass_underground(), _region(24, 39, 38, 44), _region(11, 39, 22, 45), _region(16, 21, 28, 23), _region(31, 27, 47, 33), _region(29, 15, 30, 38), _region(1, 0, 58, 14)])
+		print("f%d under %.1f bottomR %.1f bottomL %.1f gallery %.1f mid %.1f shaft %.1f lake %.1f" % [_frame, sim.mass_underground(), _region(24, 39, 38, 44), _region(11, 39, 22, 45), _region(16, 21, 28, 23), _region(39, 27, 51, 48), _region(29, 15, 30, 38), _region(1, 0, 58, 14)])
 	if not Game.autoplay:
 		return
 	match _frame:
-		70:
-			_tap(tools.button_center("seal"))
-		84:
-			_tap_world(ROCK_TAP)       # a miss: the tool says why
-		100:
-			_tap_world(BOTTOM_SEAL)    # first tap previews the cut across the tunnel
-		110:
-			Capture.shot("fluids_seal_preview")
-		122:
-			_tap_world(BOTTOM_SEAL)    # second tap builds it
-		138:
+		# act 1 (0-190): the storm's runoff pours down the shaft; the lowest tunnels flood
+		# first, then the shaft starts filling from the bottom up
+		160:
+			Capture.shot("fluids_rising")
+		# act 2: while the shaft is still pouring, a slope tapped high in the shaft snaps
+		# down to the mid tunnel's floor (ghost + arrow + water path); tapping the same spot
+		# again builds it, and the falling sheet now lands on it and turns into the side
+		# tunnel and its cistern, so nothing more reaches the flooded tunnels below
+		164:
+			_cam_to(Vector2(35, 30), 2.3, 0.5)
+		190:
 			_tap(tools.button_center("slope"))
-		150:
-			_tap_world(SLOPE_TAP)      # the trough across the shaft turns the stream aside
-		196:
-			Capture.shot("fluids_diverted")
-		206:
-			_tap(tools.button_center("seal"))
+		198:
+			_tap_world(SLOPE_TAP)
 		216:
+			Capture.shot("fluids_slope_preview")
+		226:
+			_tap_world(SLOPE_TAP)       # the same spot: the ghost snapped below it, still builds
+		290:
+			Capture.shot("fluids_slope_turns")
+		294:
+			_cam_to(Vector2(30, 32), 1.42, 0.4)
+		# act 3: seal the entrance (preview, then build): the rest of the storm's runoff
+		# pools on the surface as a lake instead of pouring in
+		322:
+			_tap(tools.button_center("seal"))
+		330:
 			_tap_world(ENTRANCE)
-		230:
+		348:
+			Capture.shot("fluids_seal_preview")
+		356:
 			_tap_world(ENTRANCE)
-		252:
+		# act 4: drains in the low spots; each pipes down to a soak tank in the rock
+		384:
 			_tap(tools.button_center("drain"))
-		264:
+		394:
+			_tap_world(SURFACE_TAP)    # a miss: drains are for tunnel floors, not open ground
+		# (each drain: the first tap shows the ghost grate, the second builds it)
+		404:
+			_tap_world(SUMP_FLOOR)
+		412:
+			_tap_world(SUMP_FLOOR)
+		422:
 			_tap_world(TUNNEL_DRAIN)
-		278:
-			_tap_world(CISTERN_FLOOR)
-		292:
+		430:
+			_tap_world(TUNNEL_DRAIN)
+		440:
 			_tap_world(POCKET_FLOOR)
-		306:
-			_tap_world(SUMP_FLOOR)     # the puddle that got in before the seal went up
-		340:
-			Capture.shot("fluids_draining")
+		448:
+			_tap_world(POCKET_FLOOR)
+		458:
+			_tap_world(CISTERN_FLOOR)
+		466:
+			_tap_world(CISTERN_FLOOR)
 		600:
+			Capture.shot("fluids_draining")
+		860:
 			Capture.shot("fluids_fixed")
+
+## Autoplay camera move: glide to a cell-space point and zoom.
+func _cam_to(c: Vector2, z: float, dur: float) -> void:
+	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	var p0 := cam.position
+	var z0 := cam.zoom.x
+	tw.tween_method(func(k: float) -> void:
+		cam.position = p0.lerp(c * Tiles.TILE_SIZE, k)
+		cam.set_zoom_level(lerpf(z0, z, k)), 0.0, 1.0, dur)
 
 var _cam_frame := -1
 var _log := OS.get_cmdline_user_args().has("--fluid-log")
@@ -197,7 +241,8 @@ func _dam_script() -> void:
 				weather.stop_storm()
 		510:
 			tools.tool = "seal"
-			tools.apply_tool(BOTTOM_SEAL)
+			tools.apply_tool(BOTTOM_SEAL)   # marks the seal for removal
+			tools.apply_tool(BOTTOM_SEAL)   # confirms
 			tools.tool = ""
 	if _frame >= 500 and _frame <= 700 and _frame % 10 == 0:
 		print("dam f%d under %.1f gallery %.1f midtunnel %.1f shaft %.1f" % [_frame, sim.mass_underground(), _region(16, 21, 28, 23), _region(31, 27, 47, 31), _region(29, 15, 30, 38)])
@@ -219,7 +264,8 @@ func _tap(p: Vector2) -> void:
 	down.position = p
 	down.pressed = true
 	Input.parse_input_event(down)
-	await get_tree().create_timer(0.08).timeout
+	for _k in 4:   # counted in physics frames, so the script's timing holds under load
+		await get_tree().physics_frame
 	var up := InputEventScreenTouch.new()
 	up.index = 0
 	up.position = p

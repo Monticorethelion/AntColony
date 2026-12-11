@@ -75,7 +75,11 @@ func _banner(r: Rect2, a: float) -> void:
 		UiKit.panel(self, cr, Color(0.18, 0.13, 0.1, a), 20, Color(ResIcons.color(id), 0.6 * a), 2)
 		ResIcons.draw(self, id, cr.position + Vector2(22, 20), 28, a)
 		UiKit.text(self, cr.position + Vector2(42, 28), ResIcons.label(id), fs, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-		_pips(cr.position + Vector2(w - 50, 12), biome.weights[id], a)
+		if biome.index > 0 and int(biome.weights[id]) >= 3:
+			# deep-biome specialty: every tile of it dug here yields double (BiomeYield)
+			UiKit.text(self, cr.position + Vector2(w - 54, 29), "x2", fs, Color(1, 0.85, 0.4, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		else:
+			_pips(cr.position + Vector2(w - 50, 12), biome.weights[id], a)
 		x += w + 10
 	var sweep := clampf(_t / 0.8, 0.0, 1.0)
 	if sweep < 1.0:

@@ -48,7 +48,11 @@ func _draw() -> void:
 		var f: float = _flash.get(c, 0.0)
 		var jitter := Vector2(sin(_time * 90.0), cos(_time * 77.0)) * (f * 6.0)
 		var r := Rect2(Vector2(c) * ts + jitter, Vector2(ts, ts))
-		draw_rect(r, Color(0, 0, 0, dmg * 0.22))
+		# each stage darkens the tile a step and the cracks widen; the last stage also loosens its
+		# edge (dark seam all round) so "one more bite" reads before it breaks
+		draw_rect(r, Color(0, 0, 0, 0.08 + stage * 0.1))
 		draw_texture_rect(tex.crack_tex[stage], r, false)
+		if stage >= 2:
+			draw_rect(r.grow(-0.6), Color(0.05, 0.02, 0.0, 0.25 * (stage - 1)), false, 1.2)
 		if f > 0.0:
 			draw_rect(r, Color(1, 0.95, 0.85, f * 3.5))

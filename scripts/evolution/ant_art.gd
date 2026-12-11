@@ -4,6 +4,10 @@ class_name AntArt
 ## a distinct silhouette (soldier = huge head + shears, digger = stocky + scoop jaws, carrier = swollen
 ## gaster on stilts, diver = sleek with an air film). draw_badge(): small round caste glyph.
 
+## Extra transform applied under every profile (draw_profile sets its own transform, which would
+## otherwise replace a caller's draw_set_transform). Set it, draw, then reset to IDENTITY.
+static var base_xf := Transform2D.IDENTITY
+
 const QUEEN_ART := {"head": 0.30, "jaw": 0.16, "jaw_curve": 0.5, "thorax": 0.80, "gaster": 0.80, "legs": 0.62, "bulk": 1.15, "stance": 0.50}
 
 static func ellipse_pts(c: Vector2, rx: float, ry: float, rot := 0.0, n := 24, ex := 2.0) -> PackedVector2Array:
@@ -45,14 +49,22 @@ static func _tapered(a: Vector2, ctrl: Vector2, b: Vector2, w0: float, w1: float
 
 static func draw_caste(ci: CanvasItem, ground: Vector2, s: float, id: String, t := 0.0, reveal := 1.0, sil := Color(0.08, 0.06, 0.06), walk := -1.0, flip := false) -> void:
 	var d := Castes.info(id)
-	draw_profile(ci, ground, s, d["art"], d["color"], d["accent"], id, t, reveal, sil, walk, flip)
+	draw_profile(ci, ground, s, art_for(id), d["color"], d["accent"], id, t, reveal, sil, walk, flip)
+
+## Art proportions of a caste including visible trait features (Shield Head adds the face plate).
+static func art_for(id: String) -> Dictionary:
+	var art: Dictionary = Castes.info(id)["art"]
+	if id == "soldier" and Castes.is_unlocked("shield_head"):
+		art = art.duplicate()
+		art["shield"] = true
+	return art
 
 ## ground: point on the floor under the thorax. s: pixels per ant unit (~body length 2.6 units).
 ## reveal 0 = flat silhouette (locked), 1 = full colour. walk < 0 = idle pose, else gait phase (radians).
 static func draw_profile(ci: CanvasItem, ground: Vector2, s: float, art: Dictionary, base: Color, accent: Color,
 		kind: String, t := 0.0, reveal := 1.0, sil := Color(0.08, 0.06, 0.06), walk := -1.0, flip := false) -> void:
 	var xf := Transform2D(0.0, Vector2(-s if flip else s, s), 0.0, ground)
-	ci.draw_set_transform_matrix(xf)
+	ci.draw_set_transform_matrix(base_xf * xf)
 	var col := sil.lerp(base, reveal)
 	var far := sil.lerp(base.darkened(0.35), reveal)
 	var line := sil.lerp(base.darkened(0.7), reveal)
@@ -107,6 +119,8 @@ static func draw_profile(ci: CanvasItem, ground: Vector2, s: float, art: Diction
 	_blob(ci, ellipse_pts(hc, hr * 1.04, hr * 0.86, 0.22, 30, hex), col, line, ow)
 	if kind == "soldier":
 		ci.draw_arc(hc + Vector2(-hr * 0.35, 0.0), hr * 0.75, -PI * 0.45, PI * 0.1, 10, Color(line, 0.55), 0.03, true)
+		if art.get("shield", false):
+			_shield_plate(ci, hc, hr, col, accent, line, reveal)
 	ci.draw_colored_polygon(ellipse_pts(hc + Vector2(-hr * 0.12, -hr * 0.5), hr * 0.5, hr * 0.15, 0.0, 14), hi)
 	var eye := hc + Vector2(hr * 0.3, -hr * 0.16)
 	ci.draw_circle(eye, maxf(0.06, hr * 0.17), sil.lerp(Color(0.06, 0.04, 0.04), reveal))
@@ -131,6 +145,24 @@ static func draw_profile(ci: CanvasItem, ground: Vector2, s: float, art: Diction
 			ci.draw_arc(bp, 0.05 + 0.03 * float(i % 2), 0, TAU, 10, Color(accent, (1.0 - ph) * reveal), 0.022, true)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 
+## Shield Head trait: the front of the soldier's head is a flat, thick armoured disc (seen edge-on in
+## profile) with a bright rim and ridges, so it reads as a door that plugs a tunnel mouth.
+static func _shield_plate(ci: CanvasItem, hc: Vector2, hr: float, col: Color, accent: Color, line: Color, reveal: float) -> void:
+	var x0 := hc.x + hr * 0.62
+	var x1 := hc.x + hr * 1.02
+	var y0 := hc.y - hr * 1.12
+	var y1 := hc.y + hr * 0.78
+	var plate := PackedVector2Array([Vector2(x0, y0 + hr * 0.12), Vector2(x0 + hr * 0.12, y0), Vector2(x1, y0 + hr * 0.08),
+		Vector2(x1 + hr * 0.05, (y0 + y1) * 0.5), Vector2(x1, y1 - hr * 0.08), Vector2(x0 + hr * 0.12, y1), Vector2(x0, y1 - hr * 0.12)])
+	var fill := col.darkened(0.25).lerp(accent.darkened(0.45), 0.35 * reveal)
+	_blob(ci, plate, fill, line, 0.03)
+	# polished rim along the outer face and two growth ridges
+	ci.draw_line(Vector2(x1 - hr * 0.02, y0 + hr * 0.12), Vector2(x1 + hr * 0.02, y1 - hr * 0.12), Color(accent.lightened(0.35), 0.9 * reveal), 0.045, true)
+	for k in 2:
+		var xx := lerpf(x0, x1, 0.35 + k * 0.25)
+		ci.draw_line(Vector2(xx, y0 + hr * 0.2), Vector2(xx, y1 - hr * 0.2), Color(line, 0.55), 0.022, true)
+	ci.draw_circle(Vector2(lerpf(x0, x1, 0.6), y0 + hr * 0.35), hr * 0.07, Color(1, 1, 1, 0.45 * reveal))
+
 ## Curved tergite seams across the gaster.
 static func _bands(ci: CanvasItem, gc: Vector2, rx: float, ry: float, col: Color, w: float) -> void:
 	for k in 3:
@@ -153,7 +185,7 @@ static func _jaw(ci: CanvasItem, hc: Vector2, hr: float, art: Dictionary, col: C
 		_blob(ci, poly, col, line, 0.025)
 		ci.draw_line(tip + Vector2(-L * 0.12, -L * 0.04), tip + Vector2(L * 0.08, L * 0.02), line, 0.03, true)
 		return
-	var open := 0.07 * sin(t * 1.7) if kind == "soldier" else 0.0
+	var open: float = art.get("jaw_open", 0.07 * sin(t * 1.7)) if kind == "soldier" else 0.0
 	var tip2 := b + Vector2(L * (1.0 - 0.3 * cv), L * (0.12 + 0.5 * cv) + open)
 	var ctrl := b + Vector2(L * 0.9, -L * 0.18 + open)
 	_blob(ci, _tapered(b, ctrl, tip2, 0.05 + L * 0.2, 0.012, 12), col, line, 0.022)

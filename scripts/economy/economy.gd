@@ -13,7 +13,8 @@ extends Node2D
 ##   emits:   Game.event "spawn_ants" {count} (Brood Chamber)
 ##            Game.event "breakthrough" {tier, origin, count, summary} at the CRACK of the staged
 ##            breakthrough (EconRevealStage: push-in, crack, veil lifts, new ground framed + named) -
-##            diggers can react to it. Economy.is_staging() is true while the camera is borrowed.
+##            diggers can react to it. Economy.is_staging() is true from the purchase of a tier until
+##            the camera is handed back (all input is locked for that span).
 ##   Economy.is_hidden(cell)            - true while a cell is still under the frontier veil
 
 static var instance: Economy
@@ -64,7 +65,7 @@ static func deposit(ant: Node, res: String, amount: int) -> void:
 		Game.emit_event("deposit", {"ant": ant, "res": res, "amount": amount})
 
 static func is_staging() -> bool:
-	return instance != null and instance.stage != null and instance.stage.is_playing()
+	return instance != null and instance.stage != null and instance.stage.is_busy()
 
 static func is_hidden(c: Vector2i) -> bool:
 	return instance != null and instance.frontier != null and instance.frontier.is_hidden(c)
@@ -125,6 +126,7 @@ func setup() -> void:
 	ui.add_child(toast)
 	reveal_card = EconRevealCard.new()
 	ui.add_child(reveal_card)
+	toast.hold_while = reveal_card.showing
 	lock_tip = EconLockTip.new()
 	ui.add_child(lock_tip)
 	lock_tip.open_shop.connect(func() -> void:
@@ -217,7 +219,8 @@ func _on_event(kind: String, data: Dictionary) -> void:
 				return
 			lock_fx.hit(c)
 			_last_reject = c
-			_toast_once("Rock band: needs " + EconUpgrades.tier_name(tier), "lock", EconLockOverlay.tier_color(tier), 8.0)
+			var layer := str(EconGoal.LAYER.get(tier, "rock band"))
+			_toast_once("%s%s: needs %s" % [layer.left(1).to_upper(), layer.substr(1), EconUpgrades.tier_name(tier)], "lock", EconLockOverlay.tier_color(tier), 8.0)
 
 func _toast_once(text: String, kind: String, col: Color, gap: float) -> void:
 	if _time - float(_toast_times.get(text, -100.0)) < gap:
@@ -227,7 +230,8 @@ func _toast_once(text: String, kind: String, col: Color, gap: float) -> void:
 
 func _on_purchased(id: String) -> void:
 	toast.dismiss_prefix("Need ")
-	toast.dismiss_prefix("Rock band")
+	for l: String in EconGoal.LAYER.values():
+		toast.dismiss_prefix(l.left(1).to_upper() + l.substr(1))
 	if id == "mandibles":
 		shop.close_after(0.4) # get out of the way: the breakthrough plays in the world
 	elif id == "brood":
@@ -235,19 +239,10 @@ func _on_purchased(id: String) -> void:
 	else:
 		toast.show_toast("%s %s" % [EconUpgrades.title(id), EconDraw.roman(Game.level(id))], "up", Color("8fe07a"))
 
-func _on_denied(_id: String, missing: Dictionary) -> void:
+## The card itself shakes and spells out what is missing (EconShopCard.deny_text); a toast would sit
+## under the sheet and pop up stale after it closes.
+func _on_denied(_id: String, _missing: Dictionary) -> void:
 	toast.dismiss_prefix("Need ")
-	# name every missing resource: "Need 10 more dirt & 6 clay"
-	var parts: Array[String] = []
-	var first := ""
-	for k: String in missing:
-		if first == "":
-			first = k
-		parts.append("%d %s" % [missing[k], str(EconIcons.LABEL.get(k, k)).to_lower()])
-	if parts.is_empty():
-		return
-	var txt := parts[0] if parts.size() == 1 else ", ".join(parts.slice(0, parts.size() - 1)) + " & " + parts[-1]
-	toast.show_toast("Need %s more" % txt if parts.size() == 1 else "Need %s" % txt, first, Color("ff8a70"), 1.8, true)
 
 ## Any tier increase (shop or elsewhere) arms the breakthrough; it is staged once the shop is closed.
 func _on_upgrade_bought(_id: String) -> void:
@@ -255,12 +250,26 @@ func _on_upgrade_bought(_id: String) -> void:
 		return
 	var old := _known_tier
 	_known_tier = Game.dig_tier
-	var origin := _reveal_origin()
+	# every tier is staged the same way: find the gate (the first tile of the new layer on the colony's
+	# way into the ground it opens), crack it, burn the veil off what lies beyond and name it
+	var hint := _reveal_origin()
+	var pv := frontier.preview(Game.dig_tier, hint)
+	var origin := hint
+	if pv.get("gate", Vector2i(-1, -1)).x >= 0:
+		origin = WorldData.cell_to_pos(pv.gate)
+	elif _last_reject.x >= 0 and Tiles.tier(Game.world.get_tile(_last_reject)) == Game.dig_tier:
+		origin = WorldData.cell_to_pos(_last_reject)
 	var n := lock_fx.reveal(old, Game.dig_tier, origin, frontier.is_sealed)
-	var summary := frontier.prepare(Game.dig_tier)
+	var summary := frontier.prepare(Game.dig_tier, hint)
+	if int(summary.cells) == 0:
+		summary = _unlocked_summary(Game.dig_tier, origin)
+	goal.set_gate(Game.dig_tier, summary.get("gate", Vector2i(-1, -1)), int(summary.get("earth", 0)))
 	_pending_reveal = {"tier": Game.dig_tier, "origin": origin, "count": n, "summary": summary}
-	if not shop.is_open():
+	if not shop.is_open() and not shop.visible:
 		_fire_reveal()
+	else:
+		stage.hold(true)   # lock input while the shop slides away; the reveal starts when it's gone
+		shop.close_after(0.4)
 
 func _on_shop_closed() -> void:
 	if not _pending_reveal.is_empty():
@@ -276,10 +285,53 @@ func _fire_reveal() -> void:
 func _on_cracked(origin: Vector2) -> void:
 	var pr := _staged
 	lock_fx.start(origin)
-	if int(pr.summary.get("cells", 0)) == 0:
+	_quiet_dig_shouts(8.0)
+	if not EconRevealStage._framed(pr.summary):
 		var nm := EconUpgrades.tier_name(pr.tier)
 		toast.show_toast("%s: %s" % [nm, EconUpgrades.desc("mandibles", pr.tier)], "check", EconLockOverlay.tier_color(pr.tier), 2.6, true)
 	Game.emit_event("breakthrough", pr)
+
+## The staged crack + reveal card already are the breakthrough: keep the dig piece's world-space
+## "BREAKTHROUGH!" shout (fired when a once-rejected tile finally breaks) from piling onto the card.
+func _quiet_dig_shouts(secs: float) -> void:
+	var d: Variant = DigFx.instance
+	if d == null or not is_instance_valid(d) or not ("breakthrough_callouts" in d):
+		return
+	var was: bool = d.breakthrough_callouts
+	if not was:
+		return
+	d.breakthrough_callouts = false
+	get_tree().create_timer(secs).timeout.connect(func() -> void:
+		if is_instance_valid(d):
+			d.breakthrough_callouts = true)
+
+## Nothing sealed opens at this tier: the card lists what the colony can now bite in the ground it
+## already sees (e.g. amber nodules), framed around those tiles.
+func _unlocked_summary(tier: int, origin: Vector2) -> Dictionary:
+	var out := {"cells": 0, "rect": Rect2i(), "res": {}, "locked": {}, "depth": 0.0, "unlocked": true,
+		"gate": Vector2i(-1, -1), "earth": 0}
+	var w := Game.world
+	var rect := Rect2i()
+	var have := false
+	var rows := 0.0
+	var n := 0
+	for i in w.tiles.size():
+		var t := w.tiles[i]
+		if Tiles.tier(t) != tier or Tiles.hp(t) == INF or not Tiles.DROP.has(t):
+			continue
+		var c := Vector2i(i % w.width, i / w.width)
+		if frontier.is_sealed(c):
+			continue
+		var res: String = Tiles.DROP[t][0]
+		out.res[res] = int(out.res.get(res, 0)) + 1
+		if WorldData.cell_to_pos(c).distance_to(origin) < 600.0:
+			rect = rect.expand(c) if have else Rect2i(c, Vector2i.ONE)
+			have = true
+			rows += c.y
+			n += 1
+	out.rect = rect
+	out.depth = rows / maxf(n, 1.0)
+	return out
 
 ## Wave starts where the colony was last blocked (if on screen), else the view centre.
 func _reveal_origin() -> Vector2:

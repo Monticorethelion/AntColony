@@ -73,8 +73,10 @@ func _draw() -> void:
 		draw_arc(sp, r + 2.0 * pulse, 0, TAU, 40, Color(1, 1, 1, 0.9), 2.5)
 		draw_arc(sp, r + 6.0 + 2.0 * pulse, 0, TAU, 40, Color(1, 1, 1, 0.25), 2.0)
 	# --- job badges + air meters + grouped status bubbles
+	# Idle ants wear no badge (their pale, unlit body says it). Working ants close together on the
+	# same job share ONE badge with a count, so a crew reads as "3 diggers here", not a heap of icons.
 	var groups: Array = []
-	var badges: Array[Vector2] = []
+	var crews: Array = []    # {icon, job, pos, n, b}
 	var order := js.ants.duplicate()
 	order.sort_custom(func(x, y): return x.position.x < y.position.x)
 	for a in order:
@@ -82,19 +84,49 @@ func _draw() -> void:
 		if not vr.grow(40).has_point(sp):
 			continue
 		var b: JobsBrain = js.brains[a]
-		var pp := _badge_spot(sp + Vector2(0, -8.0 * zoom - 8), badges)
-		badges.append(pp)
-		_draw_badge(pp, a.job if b.helping == "" else b.helping, a.job, b)
+		var icon: String = a.job if b.helping == "" else b.helping
+		var top := sp + Vector2(0, -8.0 * zoom - 8)
+		if a.job != JobsDef.IDLE or a == sel or b.helping != "":
+			var joined := false
+			if b.submerged <= 0.05 and a != sel:
+				for c in crews:
+					if c.icon != icon or c.job != a.job or c.b.submerged > 0.05:
+						continue
+					# join when near ANY member, so a line of workers makes one crew, not a chain
+					var near := false
+					for q in c.members:
+						if (q as Vector2).distance_to(top) < CREW_R:
+							near = true
+							break
+					if near:
+						c.n += 1
+						c.members.append(top)
+						# the crew badge floats over the crew's top edge, centred
+						c.pos = Vector2(lerpf(c.pos.x, top.x, 1.0 / c.n), minf(c.pos.y, top.y))
+						joined = true
+						break
+			if not joined:
+				crews.append({"icon": icon, "job": a.job, "pos": top, "n": 1, "b": b, "members": [top]})
 		if b.warn and b.status != "":
 			var merged := false
 			for g in groups:
-				if g.text == b.status and g.anchor.distance_to(pp) < 110.0:
+				if g.text == b.status and g.anchor.distance_to(top) < 110.0:
 					g.n += 1
-					g.anchor = g.anchor.lerp(pp, 1.0 / g.n)
+					g.anchor = g.anchor.lerp(top, 1.0 / g.n)
 					merged = true
 					break
 			if not merged:
-				groups.append({"text": b.status, "anchor": pp, "n": 1})
+				groups.append({"text": b.status, "anchor": top, "n": 1})
+	var badges: Array[Vector2] = []
+	for c in crews:
+		var pp := _badge_spot(c.pos, badges)
+		badges.append(pp)
+		_draw_badge(pp, c.icon, c.job, c.b)
+		if c.n > 1:
+			var t := "%d" % c.n
+			var q: Vector2 = pp + Vector2(BADGE_R * 0.95, BADGE_R * 0.55)
+			draw_circle(q, 9.0, Color(0.05, 0.04, 0.03, 0.95))
+			draw_string(font, q + Vector2(-5.5, 6.5), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.95))
 	for g in groups:
 		var txt: String = g.text + ("  ×%d" % g.n if g.n > 1 else "")
 		var col := Color("ffb347")
@@ -102,6 +134,8 @@ func _draw() -> void:
 			col = Color("8fd0ff") if g.text.begins_with("flood") else Color("ff8a8a")
 		elif g.text.begins_with("too hard") or g.text.begins_with("can't") or g.text.begins_with("no path"):
 			col = Color("ff6b6b")
+		elif g.text.begins_with("mark earth"):
+			col = Color("ffd37a")   # a prompt, not a fault: "give us something to dig"
 		items.append({"prio": 1, "text": txt, "anchor": g.anchor + Vector2(0, -8), "col": col, "fs": BUBBLE_FS, "kind": "bubble", "alpha": 1.0})
 	# --- raider: name + hp bar
 	for r in js.raiders:
@@ -128,6 +162,7 @@ func _draw() -> void:
 	_layout_and_draw(items, maxf(TOP_SAFE, hud.top_used + 8.0) if hud else TOP_SAFE, bottom_safe)
 
 const BADGE_R := 11.0
+const CREW_R := 48.0     ## screen px: same-job ants this close share one badge
 
 ## Nudge a badge sideways (then up) until it clears the badges already placed.
 func _badge_spot(p: Vector2, placed: Array[Vector2]) -> Vector2:
@@ -184,6 +219,8 @@ func _layout_and_draw(items: Array, top: float, bottom: float) -> void:
 		if up.position.y < top:
 			up = _resolve(r, placed, 1)
 		r = _clamp_y(up, top, bottom)
+		if it.kind == "float" and absf(r.end.y - anchor.y) > 36.0:
+			continue   # no room near its ant: a floater shoved far away would only mislead
 		placed.append(r.grow(2.0))
 		var a: float = it.alpha
 		if (r.get_center() + Vector2(0, size.y * 0.5)).distance_to(anchor) > 10.0 and it.kind != "float":

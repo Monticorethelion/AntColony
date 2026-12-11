@@ -1,11 +1,12 @@
 extends Node2D
-## Demo scene for the jobs piece: "Storm Night". One screen, twelve real ants, two threats.
-## A storm is coming and the nest shaft is open; a raider beetle is digging toward the sugar store.
+## Demo scene for the jobs piece: "Storm Night". One screen, eight real ants, two threats, no dirt.
+## A storm is coming (the crater feeds the open shaft; an old root crack takes the overflow) and a
+## raider beetle is digging toward the sugar store. See JobsStormLevel for the ways to win.
 ## The player only gives orders (wall here, dig there, rally there, N ants on each job); the brains
 ## do the rest, including reflexes (flee water, scatter from / charge the raider).
-## With --autoplay a scripted player uses REAL input events (Input.parse_input_event): walls the
-## shaft, marks a drain into the old cave, staffs the jobs, plants a rally flag in the east tunnel and
-## inspects a few ants. Rain still gets in before the wall closes; the drain and the guards save it.
+## With --autoplay a scripted player uses REAL input events (Input.parse_input_event) to play the
+## clever line: cut the sill into the beetle's hollow and wall the shaft with the spoil. No guards.
+## "--orders=<plan> [--real] [--delay=s] [--trace]" runs other plans headless and prints the result.
 
 var js: JobsSystem
 var bar: JobsBar
@@ -15,20 +16,24 @@ var scen: JobsScenario
 var weather: FluidWeather
 var sim: FluidSim
 var finger: Node2D
+var storm_fx: JobsStormFx
 var _mod: CanvasModulate
 var _finger_pos := Vector2(-100, -100)
 var _finger_down := false
 var _finger_t := 9.0
+const ANTS := 8
+const RAIN := 0.22
+const AUTO_CLOCK := {"storm_at": 7.2, "buildup": 1.2, "len": 3.0, "raider_at": 8.6, "wade": 1.8, "rain": 0.5, "speed": 96.0}
 
 func _ready() -> void:
 	Game.reset()
+	Engine.time_scale = 1.0       # a fast-forwarded night must not carry into the retry
 	seed(4242)                    # ant animation jitter uses the global RNG: keep runs repeatable
 	var wd := JobsStormLevel.build()
 	Game.setup_world(wd)
 	Game.nest_cell = JobsStormLevel.DEPOT
 	Game.dig_power = 2.4          # demo pacing: a colony with a couple of dig upgrades
-	Game.add_res("dirt", 3)
-	Game.add_res("sugar", 6)
+	Game.add_res("sugar", 6)          # no dirt in store: every wall has to be dug for first
 
 	sim = FluidSim.new()
 	sim.name = "FluidSim"
@@ -37,7 +42,10 @@ func _ready() -> void:
 	sim.time_scale = 1.4
 	weather = FluidWeather.new()
 	weather.name = "Weather"
-	weather.max_rain_rate = 0.4
+	weather.max_rain_rate = RAIN
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--rain="):
+			weather.max_rain_rate = float(arg.trim_prefix("--rain="))
 	add_child(weather)
 	weather.setup(sim)
 
@@ -59,7 +67,7 @@ func _ready() -> void:
 	var colony := AntColony.new()
 	colony.name = "Colony"
 	colony.ambient = false               # job brains drive every ant, idle ones included
-	colony.greet_chance = 0.12           # fewer antenna-greeting stops in the busy corridor
+	colony.greet_chance = 0.05           # fewer antenna-greeting stops in the busy corridor
 	add_child(colony)
 
 	js = JobsSystem.new()
@@ -67,10 +75,13 @@ func _ready() -> void:
 	add_child(js)
 	js.setup(wd, colony)
 	js.sim = sim
-	js.visual_scale = 1.8
-	js.spawn_ants(12)
+	js.visual_scale = 1.6
+	js.rest_spot = JobsStormLevel.REST     # idlers rest by the brood, out of the work traffic
+	js.dig_nudge = false                   # a finished cut is a finished order here, not a stall
+	js.idle_help = false                   # resting ants are the "par" measure: they stay off work
+	js.spawn_ants(ANTS)
 	for a in js.ants:
-		a.speed = 64.0                     # demo pacing
+		a.speed = 84.0                     # demo pacing: a quick crew on a small map
 	var raider := JobsRaider.new()
 	raider.name = "Raider"
 	add_child(raider)
@@ -84,6 +95,8 @@ func _ready() -> void:
 	var water := FluidWaterView.new()
 	add_child(water)
 	water.setup(wd, sim)
+	storm_fx = JobsStormFx.new()
+	add_child(storm_fx)
 	var rain := FluidRainView.new()
 	add_child(rain)
 	rain.setup(wd, weather)
@@ -99,15 +112,24 @@ func _ready() -> void:
 	add_child(scen)
 	# test hook: "--orders=none|haul|guards" runs the autoplay clock with a different (or no) plan
 	var plan := ""
+	var real := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--orders="):
 			plan = arg.trim_prefix("--orders=")
-	if Game.autoplay or plan != "":
-		scen.storm_at = 2.6
-		scen.storm_buildup = 1.6
-		scen.storm_len = 6.0
-		scen.raider_at = 5.2
+		real = real or arg == "--real"
+	if (Game.autoplay or plan != "") and not real:
+		# the critic's 15-second cut: same level and rules, a faster clock
+		scen.storm_at = AUTO_CLOCK.storm_at
+		scen.storm_buildup = AUTO_CLOCK.buildup
+		scen.storm_len = AUTO_CLOCK.len
+		scen.raider_at = AUTO_CLOCK.raider_at
+		raider.wade_give_up = AUTO_CLOCK.wade
+		weather.max_rain_rate = AUTO_CLOCK.rain
+		for a in js.ants:
+			a.speed = AUTO_CLOCK.speed
 	scen.setup(js, sim, weather, raider)
+	storm_fx.setup(js, scen, weather)
+	scen.started = Game.autoplay or plan != ""   # hand play opens on the briefing card
 	overlay.scen = scen
 	overlay.setup(js)
 
@@ -129,6 +151,9 @@ func _ready() -> void:
 	hud = JobsHud.new()
 	ui.add_child(hud)
 	hud.setup(js, bar, scen)
+	hud.retry_tip = "tap to try another plan"
+	hud.show_ff = true
+	hud.result_dismissed.connect(func(): get_tree().reload_current_scene())
 
 	var labels_layer := CanvasLayer.new()
 	labels_layer.layer = 5
@@ -140,9 +165,16 @@ func _ready() -> void:
 	var input := JobsInput.new()
 	add_child(input)
 	input.setup(js, bar, cam)
+	input.wide_brush = false             # the puzzle wants tile-exact marks (a two-tile sill)
 	input.hud = hud
 	overlay.input = input
 
+	if OS.get_cmdline_user_args().has("--trace"):
+		Game.event.connect(func(k: String, d: Dictionary):
+			if k in ["built", "drain_open", "raider_flooded_out", "raider_routed", "ant_lost"]:
+				print("  EV t=%.1f %s %s" % [scen.t, k, d.get("cell", "")]))
+	if OS.get_cmdline_user_args().has("--builders"):
+		_trace_builders()
 	if plan != "":
 		_test_plan(plan)
 	elif Game.autoplay:
@@ -226,75 +258,156 @@ func _drag_cells(cells: Array, frames: int) -> void:
 	_touch(last, false)
 	await _frames(3)
 
-func _ant_screen(job: String, prefer_right := true) -> Vector2:
-	var best: Ant = null
-	for a in js.ants:
-		if a.job == job and (best == null or (a.position.x > best.position.x) == prefer_right):
-			best = a
-	return get_viewport().get_canvas_transform() * best.position if best else Vector2.ZERO
-
 func _autoplay() -> void:
 	await _frames(12)
-	# 1) Storm first: wall the shaft at the crater lip, put two builders on it.
+	var L := JobsStormLevel
+	# 1) No dirt in the store, two threats. The clever read: the beetle's tunnel dips lower than
+	#    the hall floor, and only a two-tile sill keeps them apart. Cut it: the spoil is wall dirt,
+	#    and any water that gets in will run off into the beetle's hollow.
+	await _tap_ui("tool", JobsDef.TOOL_DIG)
+	await _drag_cells([L.SILL[0], L.SILL[1]], 6)
+	for i in 2:
+		await _tap_ui("plus", JobsDef.DIG)
+	# 2) Those two clods wall the shaft where it meets the hall roof (the short climb).
 	await _tap_ui("tool", JobsDef.TOOL_BUILD)
-	var seal := JobsStormLevel.seal_cells()
-	await _drag_cells([seal[0], seal[seal.size() - 1]], 8)
+	var foot := L.shaft_foot_cells()
+	await _drag_cells([foot[0], foot[foot.size() - 1]], 6)
 	for i in 2:
 		await _tap_ui("plus", JobsDef.BUILD)
-	# 2) A spillway from the chamber floor into the old sinkhole, so whatever gets in runs off to the
-	#    cave. Four diggers: two can bite each tile from different sides.
-	await _tap_ui("tool", JobsDef.TOOL_DIG)
-	await _drag_cells([Vector2i(JobsStormLevel.SPILL_X1, JobsStormLevel.SPILL_Y1), Vector2i(JobsStormLevel.SPILL_X0, JobsStormLevel.SPILL_Y1)], 8)
-	await _drag_cells([Vector2i(JobsStormLevel.SPILL_X0, JobsStormLevel.SPILL_Y0), Vector2i(JobsStormLevel.SPILL_X1, JobsStormLevel.SPILL_Y0)], 8)
-	for i in 4:
-		await _tap_ui("plus", JobsDef.DIG)
-	# 3) Lemmings-style: arm Haul and tap two ants by the store.
-	await _tap_ui("card", JobsDef.HAUL)
-	for i in 2:
-		await _frames(3)
-		await _tap(_ant_screen(JobsDef.IDLE, true))
-	await _tap_ui("card", JobsDef.HAUL)
-	Capture.shot("jobs_orders")
-	# 4) Something is digging in the east: rally flag in that tunnel, two guards.
-	await _tap_ui("tool", JobsDef.TOOL_FLAG)
-	await _tap(_cell_screen(Vector2i(21, 21)))
-	for i in 2:
-		await _tap_ui("plus", JobsDef.GUARD)
-	# 5) Look mode: inspect a digger.
 	await _tap_ui("tool", JobsDef.TOOL_LOOK)
-	await _frames(20)
-	await _tap(_ant_screen(JobsDef.DIG, false))
-	await _frames(120)
+	Capture.shot("jobs_orders")
+	# 3) Inspect a builder on its way up with sill dirt.
+	await _frames(150)
+	var b := _ant_with(func(a: Ant): return a.job == JobsDef.BUILD and a.carrying != "")
+	if b != null:
+		await _tap(_screen(b.position))
+	while scen.storm_in() > -1.6:
+		await _frames(5)
 	Capture.shot("jobs_storm")
-	# 6) The raider shows up: inspect it, then a guard.
+	# 4) The raider climbs out into its own flooded tunnel: inspect it.
 	while not scen.raider_active():
 		await _frames(5)
 	await _frames(40)
-	await _tap(get_viewport().get_canvas_transform() * scen.raider.position)
-	await _frames(70)
-	Capture.shot("jobs_fight")
-	await _tap(_ant_screen(JobsDef.GUARD, false))
-	await _frames(120)
-	Capture.shot("jobs_drain")
+	if scen.raider.visible_in_world():
+		await _tap(_screen(scen.raider.position))
+	await _frames(30)
+	Capture.shot("jobs_raider")
 	while scen.result.is_empty():
-		await _frames(10)
-	await _frames(40)
+		await _frames(5)
+	await _frames(70)          # let all three stars pop in
 	Capture.shot("jobs_result")
 
+func _trace_builders() -> void:
+	while true:
+		await _frames(30)
+		for a in js.ants:
+			if a.job == JobsDef.BUILD:
+				var b: JobsBrain = js.brains[a]
+				print("  t=%.1f B%d %s st=%s carry=%s:%d cell=%s dest=%s tgt=%s loose=%d" % [scen.t, js.ant_number(a), JobsBrain.S.keys()[b.state], b.status,
+					a.carrying, a.carry_amount, a.cell, b.dest, b.target, js.loose_material()])
 
+func _screen(p: Vector2) -> Vector2:
+	return get_viewport().get_canvas_transform() * p
 
-## Alternative plans for testing the outcome model (no scripted taps, orders given directly).
+func _ant_with(pred: Callable) -> Ant:
+	for a in js.ants:
+		if pred.call(a):
+			return a
+	return null
+
+## Alternative plans for testing the outcome model (no scripted taps: orders given directly, a few
+## seconds in, as a quick player would). "--real" keeps the hand-play clock.
 func _test_plan(plan: String) -> void:
-	await _frames(10)
+	var delay := PLAN_DELAY
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--delay="):
+			delay = float(arg.trim_prefix("--delay="))
+	await _frames(int(60 * delay))
+	var L := JobsStormLevel
 	match plan:
+		"naive", "thorough":   # dig some dirt, wall the shaft (and the crack), hold the tunnel
+			for x in range(15, 19):
+				js.designate_dig(Vector2i(x, 16))
+			for c in L.seal_cells():
+				js.designate_build(c)
+			if plan == "thorough":
+				js.designate_build(Vector2i(8, 16))
+			js.set_guard_flag(Vector2i(21, 20))
+			_staff({JobsDef.DIG: 2, JobsDef.BUILD: 3, JobsDef.GUARD: 3})
+		"lean_wall":   # brute force on a budget: wall both ways in, two guards
+			for x in range(15, 18):
+				js.designate_dig(Vector2i(x, 16))
+			for c in L.shaft_foot_cells():
+				js.designate_build(c)
+			js.designate_build(Vector2i(8, 16))
+			js.set_guard_flag(Vector2i(21, 20))
+			_staff({JobsDef.DIG: 1, JobsDef.BUILD: 1, JobsDef.GUARD: 2})
+		"moat", "moat_only", "moat_low":   # cut the sill, wall the shaft with its two clods
+			for c in L.SILL:
+				js.designate_dig(c)
+			if plan == "moat_low":
+				for c in L.shaft_foot_cells():
+					js.designate_build(c)
+				_staff({JobsDef.DIG: 2, JobsDef.BUILD: 2})
+			elif plan == "moat":
+				for c in L.seal_cells():
+					js.designate_build(c)
+				_staff({JobsDef.DIG: 2, JobsDef.BUILD: 2})
+			else:
+				_staff({JobsDef.DIG: 2})
+		"spill":
+			for c in L.spill_cells():
+				js.designate_dig(c)
+			js.set_guard_flag(Vector2i(21, 20))
+			_staff({JobsDef.DIG: 3, JobsDef.GUARD: 3})
 		"haul":       # no wall, no drain: just haulers, who carry the brood to dry ground
-			for i in 4:
-				js.assign_nearest(JobsDef.HAUL)
-			for i in 3:
-				js.assign_nearest(JobsDef.GUARD)
-		"guards":     # guards only, at the store
-			for i in 4:
-				js.assign_nearest(JobsDef.GUARD)
+			_staff({JobsDef.HAUL: 4, JobsDef.GUARD: 3})
+		"haul_flag", "haul_guard":   # haulers carry the brood up to the hall's west roof at once
+			js.set_haul_flag(Vector2i(7, 17))
+			if plan == "haul_guard":
+				js.set_guard_flag(Vector2i(19, 21))
+				_staff({JobsDef.HAUL: 4, JobsDef.GUARD: 3})
+			else:
+				_staff({JobsDef.HAUL: 4})
+		"guards":
+			_staff({JobsDef.GUARD: 3})
+		"ui":         # UI check: marks along the bottom of the view, under the hint pill
+			for x in range(2, 26):
+				js.designate_dig(Vector2i(x, 35))
+			_staff({JobsDef.DIG: 1})
+		"m_crack", "m_shaft":   # measurement: one inlet pre-walled at once
+			var cells: Array[Vector2i] = L.seal_cells() if plan == "m_crack" else [Vector2i(8, 16)]
+			for c in cells:
+				js.world.set_tile(c, Tiles.BUILT_WALL)
 	while scen.result.is_empty():
-		await _frames(10)
-	print("RESULT ", scen.result.title, " ", scen.result.rows, " ", scen.result.story, " t=", scen.t)
+		await _frames(60)
+		if OS.get_cmdline_user_args().has("--trace"):
+			print("t=%.0f hall=%.1f rows=%d U=%.1f rained=%.1f raider=%s" % [scen.t, scen.nest_water(), scen.flood_rows(),
+				_region_water(Rect2i(22, 21, 5, 5)), sim.total_rained, JobsRaider.S.keys()[scen.raider.state]])
+			if OS.get_cmdline_user_args().has("--builders"):
+				for a in js.ants:
+					if a.job == JobsDef.BUILD:
+						var b: JobsBrain = js.brains[a]
+						print("    B%d %s st=%s carry=%s:%d cell=%s tgt=%s dirt=%d loose=%d" % [js.ant_number(a), JobsBrain.S.keys()[b.state], b.status,
+							a.carrying, a.carry_amount, a.cell, b.target, Game.get_res("dirt"), js.unclaimed_pickups()])
+	if plan == "retry":
+		hud.dismiss_result()
+		return
+	print("RESULT %s stars=%d %s %s t=%.1f sealed=%s moat=%s drained=%s peak=%d" % [plan, scen.result.stars,
+		scen.result.rows, scen.result.story, scen.t, scen.sealed_inlets.keys(), scen.moat, scen.drained, scen._peak_rows])
+	if not OS.get_cmdline_user_args().has("--hold"):   # --hold keeps the result card up (screenshots)
+		get_tree().quit()
+
+const PLAN_DELAY := 6.0
+
+func _region_water(r: Rect2i) -> float:
+	var m := 0.0
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			m += js.water_at(Vector2i(x, y))
+	return m
+
+func _staff(n: Dictionary) -> void:
+	for job in n:
+		for i in int(n[job]):
+			js.assign_nearest(job)

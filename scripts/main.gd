@@ -15,11 +15,13 @@ extends Node2D
 ## `--autoplay` runs SliceAutoplay (scripted real input events) for critics; otherwise fully hand-played.
 
 const PLAY_ZOOM := 2.2
-const SEEP_PER_COL := 0.45         ## water mass per second each flooded tunnel column loses after a storm
+const SUMP_RATE := 0.3             ## water mass per sim-second each body of tunnel water soaks away at its low point
 const REPLACE_BELOW := 10           ## lost workers are re-laid while the roster is under this
 const FIRST_STORM := 150.0          ## seconds of fair weather before the first storm (hand play)
 const STORM_GAP := Vector2(150, 230)
 const STORM_WARN := 20.0
+const FIRST_WARN := 45.0            ## the first storm is announced early, with a nudge to seal the nest mouth
+const SOAK_EVERY := 8.0             ## seconds between losses from a food heap standing in water
 const RAID_DELAY := 75.0            ## first raider this long after the first upgrade
 const RAID_GAP := Vector2(140, 200)
 const START_ANTS := 12
@@ -37,6 +39,7 @@ var weather: FluidWeather
 var water_tools: FluidTools
 var brood: BroodChamber
 var fx: DigFx
+var strike: DigStrike
 var hud: DepthHud
 var cam: CameraRig
 var bar: JobsBar
@@ -54,7 +57,8 @@ var time := 0.0
 var storm_clock := FIRST_STORM
 var _storm_warned := false
 var _storms := 0
-var _seep_t := 0.0
+var _soak_t := 0.0
+var _soak_told := false
 var raid_clock := -1.0
 var raider: JobsRaider
 var _pending_workers := 0
@@ -92,6 +96,7 @@ func _ready() -> void:
 	sim.setup(world)
 	sim.time_scale = 1.4
 	sim.rain_soak = 0.4      # open ground drinks most of the rain: a film runs to the openings, no sky-high sea
+	sim.sump_rate = SUMP_RATE   # water that gets in stays until it runs to a low point and slowly soaks away there
 	weather = FluidWeather.new()
 	weather.name = "Weather"
 	weather.max_rain_rate = 0.45
@@ -132,6 +137,10 @@ func _ready() -> void:
 	brood = BroodChamber.new()
 	brood.z_index = 1
 	add_child(brood)
+	var room_water := FluidRoomWater.new()   # water in the brood dome, drawn over its art and clipped to it
+	room_water.z_index = 1
+	add_child(room_water)
+	room_water.setup(world, sim)
 	colony = AntColony.new()
 	colony.name = "Colony"
 	colony.ambient = false                 # job brains drive every ant
@@ -150,6 +159,7 @@ func _ready() -> void:
 		Castes.apply(a, "worker")
 		a.stats.speed = Game.rng.randf_range(0.95, 1.08)
 	brood.setup(world, SliceWorld.CHAMBER, SliceWorld.BROOD_EXIT, colony)
+	room_water.add_dome(brood.dome_c, brood.dome_r)
 	brood.spawn_hook = _hatch
 	brood.add_existing("worker", 0.55, 0)
 	brood.add_existing("worker", 0.15, 1)
@@ -171,10 +181,25 @@ func _ready() -> void:
 	add_child(water_tools)
 	water_tools.setup(world, sim, weather)
 	water_tools.set_screen_margins(190.0, JobsBar.PANEL_H)
+	water_tools.status_rect = Rect2(14, 196, 440, 70)   # nest-water chip, left of the DUG DEPTH panel
+	# the scripted drivers (scripts/slice) still remove a seal with one tap; players confirm
+	water_tools.single_tap_remove = Game.autoplay or OS.get_cmdline_user_args().has("--pacing-bot")
 	fx = DigFx.new()
 	add_child(fx)
 	fx.setup(world)
 	fx.shake_scale = 0.6
+	# the player's own mandible: tap the dig face to strike it (dig piece)
+	strike = DigStrike.new()
+	add_child(strike)
+	strike.setup(world, fx)
+	strike.allow = func() -> bool:
+		return not input.blocked and bar.armed_job == "" and (bar.tool == JobsDef.TOOL_DIG or bar.tool == JobsDef.TOOL_LOOK)
+	strike.screen_ok = func(p: Vector2) -> bool:
+		return p.y > 190.0 and p.y < 1280.0 - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not hud.jump_hit(p) and not hud.panel_rect.has_point(p)
+	strike.sealed = func(c: Vector2i) -> bool: return not cave.is_open and cave.contains(c)
+	strike.on_strike = func(c: Vector2i) -> void:
+		if not world.has_flag(c, WorldData.FLAG_DESIGNATED):
+			js.designate_dig(c)   # the diggers follow up where you bit
 	_mod = CanvasModulate.new()
 	add_child(_mod)
 
@@ -182,7 +207,7 @@ func _ready() -> void:
 	cam = CameraRig.new()
 	add_child(cam)
 	var ts := float(Tiles.TILE_SIZE)
-	cam.bounds = Rect2(0, -220, world.width * ts, world.height * ts + 220 + JobsBar.PANEL_H / PLAY_ZOOM)
+	cam.bounds = Rect2(0, -220, world.width * ts + 22.0, world.height * ts + 220 + JobsBar.PANEL_H / PLAY_ZOOM)   # +22: the rightmost columns can be panned out from under the depth gauge
 	cam.set_zoom_level(PLAY_ZOOM)
 	cam.position = Vector2(30.5 * ts, 27.0 * ts)
 	cam.clamp_to_bounds()
@@ -206,6 +231,8 @@ func _ready() -> void:
 	hud.gauge_bottom = 1280.0 - JobsBar.PANEL_H - 70.0
 	hud.marks_top = 200.0
 	hud.marks_bottom = 1280.0 - JobsBar.PANEL_H - 60.0
+	hud.haul_tally = true    # "HAULED IN +n" tally every few seconds of hauling (the cash-in beat)
+	hud.jump_button = true   # DIG FRONT: glides back to the live dig front whenever it is off screen
 	add_child(hud)
 	hud.setup(world, cam)
 	econ.toast.position.y = 112.0   # toasts sit just under the DUG DEPTH panel
@@ -332,13 +359,18 @@ func _on_event(kind: String, data: Dictionary) -> void:
 			econ.toast.show_toast("Storm! Rain pours into the nest", "info", Color("8fd0ff"), 2.6, true)
 		"storm_end":
 			if sim.mass_underground() > 6.0:
-				econ.toast.show_toast("Tunnels flooded! Drain it (Menu > Water) or wait", "info", Color("8fd0ff"), 4.0, true)
+				econ.toast.show_toast("Flooded! It only soaks away slowly: Menu > Water > Drain", "info", Color("8fd0ff"), 4.5, true)
 			else:
 				econ.toast.show_toast("The storm has passed", "check", Color("9be07e"), 2.0)
 		"fluid_build":
 			fx.sfx.play("clink", 1.2, -6.0)
 			if str(data.get("tool", "")) == "seal" and _neck_sealed():
 				econ.toast.show_toast("Nest mouth sealed!", "check", Color("9be07e"), 2.0, true)
+			elif str(data.get("tool", "")) == "drain":
+				econ.toast.show_toast("Drain built: it swallows water into its soak tank", "check", Color("8fd0ff"), 2.2)
+		"fluid_removed":
+			fx.sfx.play("crunch", 1.3, -8.0)
+			econ.toast.show_toast("%s removed" % str(data.get("tool", "")).capitalize(), "info", Color("e8e2c8"), 1.6)
 
 ## Eggs and pupae already in the brood chamber (they will join the roster).
 func brood_pending() -> int:
@@ -449,7 +481,7 @@ func _refresh_menu_info() -> void:
 			ready_evo = id
 			break
 	var miss := Castes.shortfall(Castes.cost("soldier"))
-	var evo_sub := "Soldier needs %s" % ", ".join(miss.keys().map(func(k): return "%d %s" % [miss[k], k])) if not Castes.is_unlocked("soldier") and not miss.is_empty() else "Castes & traits"
+	var evo_sub := "Soldier: %s more" % " ".join(miss.keys().map(func(k): return "%d %s" % [miss[k], k])) if not Castes.is_unlocked("soldier") and not miss.is_empty() else "Castes & traits"
 	if ready_evo != "":
 		evo_sub = "%s ready!" % Castes.display_name(ready_evo)
 	info["evolve"] = {"sub": evo_sub, "badge": ready_evo != ""}
@@ -465,7 +497,7 @@ func _refresh_menu_info() -> void:
 			raisable = true
 	info["brood"] = {"sub": bsub, "badge": raisable}
 	var wsub := "Seal, Drain, Slope"
-	if weather.state != FluidWeather.State.CLEAR or (storm_clock > 0 and storm_clock < STORM_WARN):
+	if weather.state != FluidWeather.State.CLEAR or (storm_clock > 0 and storm_clock < _warn_time()):
 		wsub = "Storm! Seal the nest mouth" if not _neck_sealed() else "Nest mouth sealed"
 	info["water"] = {"sub": wsub, "badge": weather.state != FluidWeather.State.CLEAR and not _neck_sealed()}
 	menu.info = info
@@ -491,7 +523,7 @@ func _process(delta: float) -> void:
 		_refresh_menu_info()
 	_tick_brood_queue()
 	_tick_weather(delta)
-	_tick_seep(delta)
+	_tick_flood_costs(delta)
 	_tick_raids(delta)
 	_tick_camera(delta)
 	_tick_coach(delta)
@@ -520,9 +552,10 @@ func _tick_weather(delta: float) -> void:
 	if weather.state != FluidWeather.State.CLEAR:
 		return
 	storm_clock -= delta
-	if storm_clock <= STORM_WARN and not _storm_warned:
+	if storm_clock <= _warn_time() and not _storm_warned:
 		_storm_warned = true
-		econ.toast.show_toast("Storm coming! Menu > Water > Seal the nest", "info", Color("8fd0ff"), 3.5, true)
+		if not _neck_sealed():
+			econ.toast.show_toast("Storm coming! Menu > Water > Seal the nest mouth", "info", Color("8fd0ff"), 4.0, true)
 	if storm_clock <= 0.0:
 		# The first storm is a short shower to teach sealing; later ones grow heavier.
 		_storms += 1
@@ -532,28 +565,28 @@ func _tick_weather(delta: float) -> void:
 		storm_clock = Game.rng.randf_range(STORM_GAP.x, STORM_GAP.y)
 		_storm_warned = false
 
-## After a storm the deep soil slowly soaks up water left standing in the tunnels, so a flood
-## the player could not drain is a setback (lost ants, a wait) rather than a dead colony.
-## Takes from the top of each underground pool, a column at a time, twice a second.
-func _tick_seep(delta: float) -> void:
-	_seep_t -= delta
-	if _seep_t > 0.0 or weather.state != FluidWeather.State.CLEAR:
+## Seconds before a storm that it is announced (the first one early, so there is time to seal).
+func _warn_time() -> float:
+	return FIRST_WARN if _storms == 0 else STORM_WARN
+
+## A flooded nest costs something until it is drained: food heaps standing in water spoil
+## (sugar dissolves, fungus rots) a unit at a time. Ants flee, drown and stop work on their own.
+func _tick_flood_costs(delta: float) -> void:
+	_soak_t -= delta
+	if _soak_t > 0.0:
 		return
-	_seep_t = 0.5
-	var wd := Game.world
-	var w := wd.width
-	var water := wd.water
-	for x in range(1, w - 1):
-		var top := -1
-		for y in range(wd.surface_y, wd.height):
-			var m := water[y * w + x]
-			if m > 0.05 and sim.is_underground(x, y):
-				if top < 0:
-					top = y
-			elif top >= 0:
-				break
-		if top >= 0:
-			sim.add_water(Vector2i(x, top), -minf(water[top * w + x], SEEP_PER_COL * 0.5))
+	_soak_t = SOAK_EVERY
+	for res: String in ["sugar", "fungus"]:
+		if Game.get_res(res) <= 0:
+			continue
+		var c := econ.storage.drop_cell(res)
+		if sim.water_at(c) < 0.4:
+			continue
+		Game.add_res(res, -1)
+		js.floater.emit("-1 %s (%s)" % [res, "dissolving" if res == "sugar" else "rotting"], WorldData.cell_to_pos(c) + Vector2(0, -10), Color("9fd4ff"), null)
+		if not _soak_told:
+			_soak_told = true
+			econ.toast.show_toast("Water is spoiling the %s stores! Drain the gallery" % res, "lock", Color("ff9a7a"), 3.5, true)
 
 func _tick_raids(delta: float) -> void:
 	if raider != null and is_instance_valid(raider) and raider.state == JobsRaider.S.GONE:
@@ -624,8 +657,14 @@ func _next_coach() -> void:
 
 func _coach_text() -> Array:   ## [text, target screen point or Vector2(-1,-1)]
 	# rain beats every other hint: an unsealed nest mouth floods the colony
-	if weather.state != FluidWeather.State.CLEAR and not _neck_sealed() and not Economy.is_staging():
-		return ["Rain! Menu > Water > Seal the nest mouth", bar.button_center("extra", "menu")]
+	var coming := weather.state == FluidWeather.State.CLEAR and storm_clock > 0.0 and storm_clock < _warn_time() and not Game.autoplay
+	if (coming or weather.state != FluidWeather.State.CLEAR) and not _neck_sealed() and not Economy.is_staging():
+		var head := "Storm in %ds!" % ceili(storm_clock) if coming else "Rain!"
+		if bar.water_mode:
+			if bar.tool == "w_seal":
+				return ["%s Tap the nest mouth twice to seal it" % head, _cell_screen(Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE))]
+			return ["%s Pick Seal" % head, bar.button_center("tool", "w_seal")]
+		return ["%s Menu > Water > Seal the nest mouth" % head, bar.button_center("extra", "menu")]
 	var ct := _coach_step()
 	if ct[0] == "" and not Economy.is_staging():
 		return [_bottleneck_hint(), Vector2(-1, -1)]

@@ -9,7 +9,8 @@ extends RefCounted
 ##             at the nest and hands it in with Economy.deposit (which banks it + plays the deposit juice).
 ## Dug spoil falls to the tunnel floor (see settle()), so haulers walk down to the dig front for it.
 
-const BITE := 0.18          ## seconds between bites
+const BITE := 0.16          ## seconds between bites (soft earth)
+const BITE_HARD := 0.3      ## seconds between bites into slate and harder
 const BITE_DMG := 0.8       ## damage per bite at dig_power 1 (soil 2 bites, clay 4, slate 8)
 const REJECT_GAP := 0.6
 const NONE := Vector2i(-1, -1)
@@ -30,6 +31,14 @@ var deepest_reach := 0      ## deepest row any ant can currently walk to (the co
 var rally: Array[Vector2i] = []  ## where idle haulers wait for loads (empty = at the nest)
 var diggers_haul := true   ## idle diggers lend a hand hauling when nothing is marked
 var wanted := {}            ## res -> true: what the next upgrade still needs (haulers fetch it first)
+var focus_row := -1         ## >= 0: marked tiles at/below this row come first (a gate just opened: push on)
+## Loose earth slumps: when a digger breaks a soft tile, the marked soft earth right under it gives way
+## too, one tile after another (a short cascade), so a marked shaft through loam is a plunge, not a
+## nibble. Loam runs deepest, clay only a tile; slate and harder never slump. Strong Jaws adds a tile.
+var crumble := true
+const SLUMP := {Tiles.SOIL: 5, Tiles.CLAY: 3, Tiles.ORE_SUGAR: 1}
+const SLUMP_GAP := 0.07     ## seconds between tiles of one cascade
+var _falls: Array = []      ## [seconds left, cell] pending slumps
 
 func _init() -> void:
 	Game.world.tile_changed.connect(func(_c: Vector2i) -> void: _reach_dirty = true)
@@ -39,7 +48,7 @@ func add(a: ColonyAnt, role: String) -> void:
 	ants.append(a)
 	a.job = role
 	st[a] = {"role": role, "state": "idle", "wait": randf_range(0.0, 0.3), "target": NONE, "item": {},
-		"bite": 0.0, "base": Vector2.ZERO, "lunge": Vector2.ZERO, "rejects": 0}
+		"bite": 0.0, "stand": NONE, "walk": 0.0, "base": Vector2.ZERO, "lunge": Vector2.ZERO, "rejects": 0}
 	a.arrived.connect(_on_arrived.bind(a))
 
 # ------------------------------------------------------------------ spoil physics
@@ -163,6 +172,7 @@ func tick(dt: float) -> void:
 			claimed.erase(c)
 	if frozen:
 		return
+	_tick_falls(dt)
 	for a in ants:
 		var s: Dictionary = st[a]
 		s.wait -= dt
@@ -174,7 +184,15 @@ func tick(dt: float) -> void:
 					else:
 						_next_haul(a, s)
 			"to_dig":
+				s.walk += dt
 				if Game.world.is_open(s.target):
+					_release(a, s)
+				elif a.cell == s.stand or _in_reach(a, s.target):
+					# close enough to reach the face: bite from here instead of queueing for the exact spot
+					a.stop()
+					_start_dig(a, s)
+				elif s.walk > 2.5:
+					a.stop()   # jammed in the crowd: give the spot up and pick again
 					_release(a, s)
 			"dig":
 				_dig(a, s, dt)
@@ -224,9 +242,14 @@ func _next_dig(a: ColonyAnt, s: Dictionary) -> void:
 		# near first (no long walks between bites), then top-down; locked tiles only when nothing else
 		# is open (they get pecked + rejected)
 		var score := Vector2(stand - a.cell).length() * 1.0 + c.y * 0.35 + (0.0 if ok else 60.0)
+		if focus_row >= 0 and c.y >= focus_row and ok:
+			score -= 30.0
 		opts.append([score, c, stand])
 	if opts.is_empty():
 		s.wait = 0.25
+		if not designated.is_empty() and has_reachable_work():
+			_wait_at_front(a)   # the face is full right now: stand by just behind it, it moves fast
+			return
 		if s.role == "dig" and diggers_haul and Game.pickups.items.size() > 0:
 			_next_haul(a, s) # nothing to dig: lend a hand hauling
 		return
@@ -234,11 +257,16 @@ func _next_dig(a: ColonyAnt, s: Dictionary) -> void:
 	for o in opts.slice(0, 4):
 		var c: Vector2i = o[1]
 		var stand: Vector2i = o[2]
-		if stand == a.cell or _go(a, stand):
+		var here := stand == a.cell or _in_reach(a, c)
+		if here:
+			a.stop()
+		if here or _go(a, stand):
 			s.target = c
+			s.stand = stand
+			s.walk = 0.0
 			claimed[c] = a
 			s.rejects = 0
-			if stand == a.cell or not a.moving:
+			if here or not a.moving:
 				_start_dig(a, s)
 			else:
 				s.state = "to_dig"
@@ -264,12 +292,14 @@ func _dig(a: ColonyAnt, s: Dictionary, dt: float) -> void:
 	if s.bite > 0.0:
 		return
 	if w.can_dig(t, Game.dig_tier):
-		s.bite = BITE
+		# hard rock is a slow, heavy grind; soft earth a quick nibble
+		s.bite = BITE if Tiles.hp(w.get_tile(t)) <= 2.5 else BITE_HARD
 		s.rejects = 0
 		s.lunge = dir * 2.2
 		var old := w.get_tile(t)
 		if w.apply_dig(t, Game.dig_power * float(a.stats.dig) * BITE_DMG, Game.dig_tier):
 			_after_break(a, s, t, old)
+			_slump(t, old)
 	else:
 		s.bite = REJECT_GAP
 		s.rejects += 1
@@ -278,6 +308,71 @@ func _dig(a: ColonyAnt, s: Dictionary, dt: float) -> void:
 		# step back now and then if something diggable is waiting elsewhere
 		if s.rejects >= 3 and _has_open_work():
 			_release(a, s)
+
+## Queue the cascade under a freshly broken tile (see `crumble`).
+func _slump(t: Vector2i, old: int) -> void:
+	if not crumble or not SLUMP.has(old):
+		return
+	var n: int = SLUMP[old] + Game.level("jaws")
+	# the loose face beside the bite caves in with it, then the column under it slumps away
+	_fall_column(t, n, 0.0)
+	for dx in [-1, 1]:
+		var side := t + Vector2i(dx, 0)
+		if _can_slump(side):
+			_falls.append([SLUMP_GAP * 0.5, side])
+			_fall_column(side, n, SLUMP_GAP * 0.5)
+
+func _fall_column(t: Vector2i, n: int, delay: float) -> void:
+	var c := t
+	for k in n:
+		c += Vector2i(0, 1)
+		if not _can_slump(c):
+			break
+		_falls.append([delay + SLUMP_GAP * (k + 1), c])
+
+func _can_slump(c: Vector2i) -> bool:
+	var w := Game.world
+	return SLUMP.has(w.get_tile(c)) and w.has_flag(c, WorldData.FLAG_DESIGNATED) and w.can_dig(c, Game.dig_tier)
+
+func _tick_falls(dt: float) -> void:
+	for i in range(_falls.size() - 1, -1, -1):
+		_falls[i][0] -= dt
+		if _falls[i][0] <= 0.0:
+			var c: Vector2i = _falls[i][1]
+			_falls.remove_at(i)
+			var w := Game.world
+			if w.is_solid(c) and w.has_flag(c, WorldData.FLAG_DESIGNATED) and w.can_dig(c, Game.dig_tier):
+				w.apply_dig(c, 1.0e6, Game.dig_tier)
+
+## The ant's body is right at the face: it can bite from where it is (no need to shuffle onto the
+## exact stand cell - at a plunging face that shuffle costs more than the bite).
+func _in_reach(a: ColonyAnt, t: Vector2i) -> bool:
+	return Game.nav.is_walkable(a.cell) and a.position.distance_to(WorldData.cell_to_pos(t)) <= Tiles.TILE_SIZE * 1.9
+
+## Any marked tile the crew can get at and bite (claimed or not)?
+func has_reachable_work() -> bool:
+	for c in designated:
+		if not unreachable.has(c) and Game.world.can_dig(c, Game.dig_tier) and stand_for(c, c).x >= 0:
+			return true
+	return false
+
+## Park a waiting digger a couple of cells above the deepest claimed face (out of the haulers' way).
+func _wait_at_front(a: ColonyAnt) -> void:
+	if a.moving:
+		return
+	var deepest := NONE
+	for c: Vector2i in claimed:
+		if c.y > deepest.y:
+			deepest = c
+	if deepest.x < 0:
+		return
+	var spot := deepest + Vector2i(0, -3)
+	for k in 4:
+		if _reach.has(spot):
+			break
+		spot.y += 1
+	if _reach.has(spot) and (a.cell - spot).length_squared() > 4:
+		_go(a, spot)
 
 func _has_open_work() -> bool:
 	for c in designated:

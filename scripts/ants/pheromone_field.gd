@@ -2,14 +2,15 @@ class_name PheromoneField
 extends Node2D
 ## GPU pheromone map. Walking ants stamp soft dots into an offscreen SubViewport that is never
 ## cleared; every few frames a subtractive rect fades the whole map by one 8-bit step. The result is
-## shown as a faint soft wash: busy highways build up, abandoned routes fade away.
+## shown as continuous glowing trail lines (pheromone_glow.gdshader): busy highways build up into
+## bright amber lines, abandoned routes fade away.
 ## Channels: R = "home"/exploration trail, G = food trail (laden ants).
 
-const RES := 0.5                 ## map texels per world pixel
-const DOT_R := 2.6               ## stamp radius, world px
+const RES := 1.0                 ## map texels per world pixel (thin lines need full resolution)
+const DOT_R := 1.5               ## stamp radius, world px: a thin scent line along the floor under the feet
 
-var fade_every := 10             ## frames between one-step fades (~40 s from full to empty)
-var strength := 26.0 / 255.0     ## stamp intensity per deposit (one mark every ~3 px walked)
+var fade_every := 24             ## frames between one-step fades (one pass lasts ~10 s, a highway ~1 min)
+var strength := 40.0 / 255.0     ## stamp intensity per deposit (one mark every ~2 px walked)
 var gain := 1.0                  ## display brightness
 
 var _vp: SubViewport
@@ -20,6 +21,8 @@ var _buf := PackedFloat32Array()
 var _cap := 0
 var _n := 0
 var _frame := 0
+var _pending: Array = []
+var _hooked := false         ## [pos, food, amount] stamps queued outside the per-frame pass
 
 func is_ready() -> bool:
 	return _vp != null
@@ -84,8 +87,19 @@ func _ensure(n: int) -> void:
 
 ## Call begin(), then deposit() per walking ant, then commit() — once per frame.
 func begin(max_count: int) -> void:
-	_ensure(max_count)
-	_n = 0
+	# queued stamps wait a few frames: the map's first frame clears the target
+	var extra := mini(_pending.size(), 600) if _frame >= 4 else 0
+	# stamps accumulate until a frame has actually DRAWN them (physics ticks and rendered frames are
+	# not 1:1; resetting per tick lost every stamp of a tick that was never rendered -> dotted trails)
+	_ensure(_n + max_count + extra)
+	for i in extra:
+		var e: Array = _pending[i]
+		deposit(e[0], e[1], e[2])
+	_pending = _pending.slice(extra)
+
+## Queue a stamp for the next frame (e.g. to lay an established trail along a route at startup).
+func queue_stamp(pos: Vector2, food: bool, amount := 1.0) -> void:
+	_pending.append([pos, food, amount])
 
 func deposit(pos: Vector2, food: bool, amount: float = 1.0) -> void:
 	var o := _n * 12
@@ -105,9 +119,25 @@ func deposit(pos: Vector2, food: bool, amount: float = 1.0) -> void:
 
 func commit() -> void:
 	_frame += 1
-	_fade.visible = _frame % fade_every == 0
+	if _frame % fade_every == 0:
+		_fade.visible = true
 	var mm := _dots.multimesh
 	mm.visible_instance_count = _n
 	if _n > 0:
 		mm.buffer = _buf
+	if not _hooked:
+		_hooked = true
+		RenderingServer.frame_post_draw.connect(_on_drawn)
 	(_display.material as ShaderMaterial).set_shader_parameter("gain", gain)
+
+## A frame has been drawn: its stamps (and a pending fade) are now baked into the map.
+func _on_drawn() -> void:
+	_n = 0
+	if _dots != null:
+		_dots.multimesh.visible_instance_count = 0
+	if _fade != null:
+		_fade.visible = false
+
+func _exit_tree() -> void:
+	if _hooked and RenderingServer.frame_post_draw.is_connected(_on_drawn):
+		RenderingServer.frame_post_draw.disconnect(_on_drawn)

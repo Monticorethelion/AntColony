@@ -93,6 +93,22 @@ static func draw_icon(ci: CanvasItem, id: String, c: Vector2, s: float, col: Col
 			ci.draw_colored_polygon(PackedVector2Array([base + Vector2(0, -0.84) * s, base + Vector2(0.5, -0.66) * s,
 				base + Vector2(0, -0.46) * s]), col)
 			ci.draw_line(base + Vector2(-0.14, 0) * s, base + Vector2(0.14, 0) * s, col, w)
+		"mark", "wall_mark":  # a map tile as the tool leaves it: hatched (dig) or dashed with a brick (wall)
+			var h := s * 0.36
+			var r3 := Rect2(c - Vector2(h, h), Vector2(h, h) * 2.0)
+			if id == "mark":
+				ci.draw_rect(r3, col, false, w * 0.8)
+				ci.draw_line(r3.position + Vector2(0, r3.size.y), r3.position + Vector2(r3.size.x, 0), col, w * 0.7)
+				ci.draw_line(r3.position + Vector2(0, h), r3.position + Vector2(h, 0), col, w * 0.7)
+				ci.draw_line(r3.position + Vector2(h, r3.size.y), r3.position + Vector2(r3.size.x, h), col, w * 0.7)
+				# a finger-tap dot at the corner: "paint this"
+				ci.draw_circle(r3.end + Vector2(-1, -1) * s * 0.02, s * 0.1, col)
+			else:
+				for k in 4:
+					var a0: Vector2 = [r3.position, Vector2(r3.end.x, r3.position.y), r3.end, Vector2(r3.position.x, r3.end.y)][k]
+					var a1: Vector2 = [Vector2(r3.end.x, r3.position.y), r3.end, Vector2(r3.position.x, r3.end.y), r3.position][k]
+					ci.draw_dashed_line(a0, a1, col, w * 0.7, s * 0.12)
+				ci.draw_rect(Rect2(c - Vector2(h * 0.6, h * 0.35), Vector2(h * 1.2, h * 0.7)), col)
 		"cancel":  # eraser-ish crossed circle
 			ci.draw_arc(c, s * 0.36, 0, TAU, 28, col, w)
 			ci.draw_line(c + Vector2(-0.22, -0.22) * s, c + Vector2(0.22, 0.22) * s, col, w)

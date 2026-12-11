@@ -17,6 +17,15 @@ func add(ant: Ant, role: String) -> void:
 	ant.arrived.connect(func(): _arrived(ant))
 	ant.path_failed.connect(func(): _st[ant]["wait"] = 0.5)
 
+## Give an ant its own patrol points (role "local": a small crew working one deep cavern).
+func set_points(ant: Ant, pts: Array[Vector2i]) -> void:
+	if _st.has(ant):
+		_st[ant]["pts"] = pts
+
+func set_res(ant: Ant, res: String) -> void:
+	if _st.has(ant):
+		_st[ant]["res"] = res
+
 func role_of(ant: Ant) -> String:
 	return _st[ant]["role"] if _st.has(ant) else ""
 
@@ -50,8 +59,8 @@ func _process(dt: float) -> void:
 			if s["work"] <= 0.0:
 				s["wait"] = 0.1
 			continue
-		if s["role"] == "idle":
-			continue
+		if s["role"] == "idle" or s["role"] == "crew":
+			continue   # "crew": on an expedition, driven by BiomeCrews
 		if s["role"] == "post" and ant.cell == post_cell:
 			# hold the line: face out of the nest, jaws working
 			ant.heading = post_facing.rotated(sin(Time.get_ticks_msec() * 0.003) * 0.05)
@@ -85,6 +94,13 @@ func _process(dt: float) -> void:
 					ant.go_to(WorldData.pos_to_cell(brood.slots[i] + Vector2(-16, -6)), Game.nav)
 			"post":
 				ant.go_to(post_cell, Game.nav)
+			"local":
+				var pts: Array = s.get("pts", [])
+				if not pts.is_empty():
+					# work stop: pick up / put down the load at each end, like a crew hauling ore
+					ant.carrying = "" if ant.carrying != "" else str(s.get("res", ""))
+					ant.go_to(pts[randi() % pts.size()], Game.nav)
+				s["wait"] = randf_range(0.6, 1.6)
 			"guard":
 				if guard_points.size() > 0:
 					s["i"] = (s["i"] + 1) % guard_points.size()

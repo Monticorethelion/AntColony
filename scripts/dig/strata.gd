@@ -91,6 +91,6 @@ static func material_name(t: int) -> String:
 		Tiles.GRANITE: return "Gneiss wall"
 		Tiles.ROOT: return "Root snarl"
 		Tiles.ORE_IRON: return "Iron seam"
-		Tiles.ORE_AMBER: return "Amber pocket"
+		Tiles.ORE_AMBER: return "Amber seam"
 		Tiles.BEDROCK: return "Mantle crust"
 	return "Hard earth"

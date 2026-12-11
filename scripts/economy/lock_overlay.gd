@@ -5,11 +5,13 @@ extends Node2D
 ##  - every locked tile gets a world-aligned diagonal hatch + a faint wash in the tier colour,
 ##  - the outline of each locked region (where it meets diggable earth or tunnel) is a bold tier-colour
 ##    rim, brighter on faces open to a tunnel,
-##  - padlock badges with the tier numeral sit along the top edge every few tiles.
+##  - a few padlock badges with the tier numeral sit along the top edge, kept a screen-third apart so a
+##    band reads as one locked layer, not a row of stickers.
 ## Only redrawn when the visible block range, the terrain or the dig tier changes. EconLockFx reuses
 ## draw_cell() to keep drawing the old marks until its breakthrough wave reaches each tile.
 
 const BADGE_EVERY := 9
+const BADGE_STEP := 3
 const STRIPE := 6.0
 
 var world: WorldData
@@ -58,7 +60,7 @@ static func is_exposed(wd: WorldData, c: Vector2i) -> bool:
 
 ## A padlock badge sits on top-edge tiles at regular columns.
 static func is_badge(wd: WorldData, c: Vector2i, tier: int) -> bool:
-	return c.x % BADGE_EVERY == 4 and is_locked(wd, c, tier) and not is_locked(wd, c + Vector2i.UP, tier) \
+	return c.x % BADGE_STEP == 1 and is_locked(wd, c, tier) and not is_locked(wd, c + Vector2i.UP, tier) \
 		and is_locked(wd, c + Vector2i.LEFT, tier) and is_locked(wd, c + Vector2i.RIGHT, tier)
 
 func effective_tier() -> int:
@@ -98,8 +100,28 @@ func _draw() -> void:
 		draw_cell(self, world, c, tier, 1.0, false)
 		if is_badge(world, c, tier):
 			badges.append(c)
-	for c in badges:
+	for c in thin_badges(self, world, badges):
 		draw_badge(self, c, Tiles.tier(world.get_tile(c)), 1.0)
+
+## Keep at most one badge per tier in each world-anchored column bucket about half the screen
+## wide (the one nearest the bucket's middle), so the view never shows a row of padlocks and the
+## choice doesn't jump around while panning.
+static func thin_badges(ci: CanvasItem, wd: WorldData, cands: Array[Vector2i]) -> Array[Vector2i]:
+	var z := maxf(ci.get_canvas_transform().get_scale().x, 0.1)
+	var want := ci.get_viewport_rect().size.x * 0.45 / z / Tiles.TILE_SIZE
+	var cols := BADGE_EVERY
+	while cols < want:
+		cols *= 2
+	var best := {}  ## Vector3i(tier, bucket, row band) -> cell
+	for c: Vector2i in cands:
+		var key := Vector3i(Tiles.tier(wd.get_tile(c)), floori(c.x / float(cols)), floori(c.y / 24.0))
+		var mid := (key.y + 0.5) * cols
+		if not best.has(key) or absf(c.x - mid) < absf((best[key] as Vector2i).x - mid):
+			best[key] = c
+	var out: Array[Vector2i] = []
+	for c: Vector2i in best.values():
+		out.append(c)
+	return out
 
 ## Hatch + wash + rim for one locked tile (rim only on sides facing non-locked cells).
 static func draw_cell(ci: CanvasItem, wd: WorldData, c: Vector2i, tier: int, a: float, wash := true) -> void:

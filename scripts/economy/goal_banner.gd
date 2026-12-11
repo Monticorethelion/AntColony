@@ -1,7 +1,10 @@
 class_name EconGoal
 extends Control
 ## "What next" banner under the resource bar. Goals always run forward:
-##   break - a tier was just bought: "Smash into the rock band!"  (n / 6 tiles of the newly opened layer)
+##   reach - a tier was just bought but the colony isn't at its gate yet: "Dig down to the amber seam"
+##           (tiles of plain earth still in the way; an arrow at the screen edge points at the gate)
+##   break - at the gate: "Smash into the rock band!"  (n / BREAK_N tiles of the new layer, or done the
+##           moment the colony is through into the ground it opened)
 ##   ready - next Mandibles affordable: "Mandibles I is ready - tap UPGRADES!"
 ##   need  - otherwise: "Haul dirt & clay for Mandibles I" with one chip per cost (icon, name, have/need)
 ## Every number comes straight from Game.resources (credited when a load lands on its heap), so the
@@ -13,7 +16,7 @@ const H := 104.0
 const BREAK_N := 12
 ## How the banner tells the player to open the shop (a game with a different menu can change it).
 static var shop_hint := "tap UPGRADES"
-const LAYER := {1: "rock band", 2: "amber seams", 3: "granite"}
+static var LAYER := {1: "rock band", 2: "amber seam", 3: "granite shelf"}
 
 var _goal := {}
 var _prev := {}
@@ -23,6 +26,11 @@ var _time := 0.0
 var _hooked: WorldData
 var _broken := {}   ## tier -> tiles of that tier dug since it opened
 var _pulse := {}    ## res -> time a load of it landed
+var _gate := {}     ## tier -> {cell, earth, earth0}: where the colony breaks into what that tier opened
+var _poll_t := 0.0
+var _recheck := false ## a tile of the new layer was bitten somewhere: is the colony through yet?
+var _shown := 0.0   ## broken-tile counter as drawn (counts up, never jumps)
+var _arrow_a := 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -35,7 +43,51 @@ func _hook() -> void:
 	Game.world.tile_dug.connect(func(_c: Vector2i, old: int) -> void:
 		var t := Tiles.tier(old)
 		if t > 0 and t == Game.dig_tier:
-			_broken[t] = int(_broken.get(t, 0)) + 1)
+			_broken[t] = int(_broken.get(t, 0)) + 1
+			_recheck = true)
+
+## Economy: tier `tier` was bought; `cell` is the first tile of it on the colony's way into what it
+## opened, `earth` the plain ground still in between.
+func set_gate(tier: int, cell: Vector2i, earth: int) -> void:
+	if cell.x < 0:
+		return
+	_gate[tier] = {"cell": cell, "earth": earth, "earth0": maxi(earth, 1)}
+	_shown = 0.0
+
+## World cell the current goal points at (the gate of the layer to reach / smash), or (-1,-1).
+func target_cell() -> Vector2i:
+	var k: String = _goal.get("kind", "")
+	if (k == "reach" or k == "break") and _gate.has(Game.dig_tier):
+		return _gate[Game.dig_tier].cell
+	return Vector2i(-1, -1)
+
+## Every so often: how far the colony still is from the gate, and whether it is through already.
+func _poll_gate(delta: float) -> void:
+	var tier := Game.dig_tier
+	if not _gate.has(tier) or int(_broken.get(tier, 0)) >= BREAK_N:
+		return
+	_poll_t -= delta
+	if _poll_t > 0.0:
+		return
+	_poll_t = 0.5
+	var fr: EconFrontier = Economy.instance.frontier if Economy.instance != null else null
+	if fr == null or fr.busy():
+		return
+	var g: Dictionary = _gate[tier]
+	var cell: Vector2i = g.cell
+	if _recheck or Tiles.tier(Game.world.get_tile(cell)) != tier:
+		# the layer was bitten: through already (anywhere), or move the gate to the nearest band tile
+		_recheck = false
+		var info := fr.gate_info(WorldData.cell_to_pos(cell))
+		if info.target.x >= 0 and info.gate.x < 0:
+			finish_break(tier)
+			return
+		if info.gate.x >= 0:
+			g.cell = info.gate
+			cell = info.gate
+	var e := fr.earth_to(cell)
+	if e >= 0:
+		g.earth = e
 
 ## The game decides a layer is broken open (e.g. a breakthrough into a cave behind it): the "Smash
 ## into ..." goal completes even if fewer than BREAK_N tiles of that tier were dug.
@@ -77,11 +129,19 @@ static func _names(cost: Dictionary) -> String:
 func compute() -> Dictionary:
 	var m := Game.level("mandibles")
 	var tier := Game.dig_tier
-	if tier > 0 and int(_broken.get(tier, 0)) < BREAK_N:
+	if tier > 0 and (int(_broken.get(tier, 0)) < BREAK_N or (_shown < BREAK_N - 0.01 and _gate.has(tier))):
 		var layer: String = LAYER.get(tier, "new layer")
 		var n := int(_broken.get(tier, 0))
+		var g: Dictionary = _gate.get(tier, {})
+		if not g.is_empty() and int(g.earth) > 0:
+			var e := int(g.earth)
+			return {"key": "reach%d" % tier, "kind": "reach", "text": "Dig down to the %s" % layer,
+				"prog": 1.0 - float(e) / float(g.earth0),
+				"detail": "%d tile%s of earth to go - follow the arrow" % [e, "" if e == 1 else "s"],
+				"done": "Reached the %s!" % layer, "done_detail": "Now smash through it"}
+		var shown := mini(int(_shown), n)
 		return {"key": "break%d" % tier, "kind": "break", "text": "Smash into the %s!" % layer,
-			"prog": float(n) / BREAK_N, "detail": "%d / %d tiles broken" % [n, BREAK_N],
+			"prog": _shown / BREAK_N, "detail": "%d / %d tiles broken" % [shown, BREAK_N],
 			"done": "%s%s broken open!" % [layer.left(1).to_upper(), layer.substr(1)],
 			"done_detail": "Haul the new finds up to the nest"}
 	if m < 3:
@@ -112,6 +172,10 @@ func _achieved(old: Dictionary, now: Dictionary) -> bool:
 func _process(delta: float) -> void:
 	_time += delta
 	_hook()
+	_poll_gate(delta)
+	# the counter climbs tile by tile even when a smash crew (or finish_break) moves it in one go
+	var nb := float(_broken.get(Game.dig_tier, 0))
+	_shown = minf(nb, _shown + delta * 9.0) if _shown < nb else nb
 	var g := compute()
 	if _goal.is_empty() or g.key != _goal.key:
 		if not _goal.is_empty() and _achieved(_goal, g):
@@ -127,13 +191,14 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if _goal.is_empty():
 		return
+	_draw_pointer()
 	var r := Rect2(12, Y, size.x - 24, H)
 	var showing_done := _time < _swap_t and not _prev.is_empty()
 	var g: Dictionary = _prev if showing_done else _goal
 	var in_t := _time - _swap_t
 	var slide := 0.0 if showing_done else (1.0 - clampf(in_t / 0.25, 0.0, 1.0)) * -24.0
 	var kind: String = g.get("kind", "")
-	var hot: bool = kind == "ready" or kind == "break"
+	var hot: bool = kind == "ready" or kind == "break" or kind == "reach"
 	var border := Color(0.85, 0.65, 0.35, 0.45)
 	if hot:
 		border = Color("f2c544").lerp(Color.WHITE, 0.5 + 0.5 * sin(_time * 6.0))
@@ -147,7 +212,7 @@ func _draw() -> void:
 	if showing_done:
 		draw_circle(ic, 18, Color("8fe07a"))
 		draw_polyline(PackedVector2Array([ic + Vector2(-9, 0), ic + Vector2(-2, 8), ic + Vector2(10, -8)]), Color(0.08, 0.12, 0.05), 5.0)
-	elif kind == "break":
+	elif kind == "break" or kind == "reach":
 		EconDraw.lock(self, ic, 30.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * sin(_time * 8.0))
 	else:
 		_draw_flag(ic, hot)
@@ -197,3 +262,35 @@ func _draw_flag(c: Vector2, ready: bool) -> void:
 	draw_line(c + Vector2(-9, 16), c + Vector2(-9, -16), Color(0.9, 0.85, 0.75), 3.0)
 	var wave := sin(_time * 4.0) * 2.0
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -16), c + Vector2(12, -12 + wave), c + Vector2(-8, -3)]), col)
+
+## Points at the gate of the layer to reach / smash: a bouncing chevron over it when it is on screen,
+## an arrow on the screen edge toward it when it is not. Hidden while a shop or cinematic is up.
+func _draw_pointer() -> void:
+	var c := target_cell()
+	var busy := Economy.instance != null and (Economy.is_staging() or Economy.instance.shop.visible)
+	_arrow_a = move_toward(_arrow_a, 0.0 if (c.x < 0 or busy) else 1.0, get_process_delta_time() * 4.0)
+	if _arrow_a <= 0.0 or c.x < 0:
+		return
+	var col := EconLockOverlay.tier_color(Game.dig_tier)
+	var sp := get_viewport().get_canvas_transform() * (WorldData.cell_to_pos(c) + Vector2(0, -float(Tiles.TILE_SIZE) * 0.5))
+	var safe := Rect2(40, Y + H + 40, size.x - 80, size.y - (Y + H + 40) - 200)
+	var bob := sin(_time * 6.0) * 8.0
+	if safe.has_point(sp):
+		var tip := sp + Vector2(0, -6 + bob)
+		for k in 2:
+			var o := tip + Vector2(0, -18.0 * k)
+			var pts := PackedVector2Array([o + Vector2(-16, -14), o, o + Vector2(16, -14)])
+			draw_polyline(pts, Color(0, 0, 0, 0.55 * _arrow_a), 9.0)
+			draw_polyline(pts, Color(col.lightened(0.2 * k), _arrow_a * (1.0 - 0.35 * k)), 5.0)
+		return
+	# off screen: an arrow on the safe rect's edge, pointing at it
+	var ctr := safe.get_center()
+	var dir := (sp - ctr).normalized()
+	var tx := INF if absf(dir.x) < 0.001 else (safe.size.x * 0.5) / absf(dir.x)
+	var ty := INF if absf(dir.y) < 0.001 else (safe.size.y * 0.5) / absf(dir.y)
+	var at := ctr + dir * minf(tx, ty) - dir * bob * 0.6
+	var side := Vector2(-dir.y, dir.x)
+	draw_circle(at - dir * 14.0, 30.0, Color(0.07, 0.05, 0.035, 0.85 * _arrow_a))
+	draw_arc(at - dir * 14.0, 30.0, 0, TAU, 32, Color(col, _arrow_a), 2.5)
+	var tri := PackedVector2Array([at + dir * 6.0, at - dir * 24.0 + side * 15.0, at - dir * 24.0 - side * 15.0])
+	draw_colored_polygon(tri, Color(col, _arrow_a))

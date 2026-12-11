@@ -32,6 +32,9 @@ var _base_speed := 1.0              ## the ant's own speed stat (reflexes scale 
 var brood_held = null              ## brood dict this ant is carrying to dry ground (haulers)
 var brood_goal = null              ## brood dict this ant is on its way to pick up
 var _post := JobsSystem.NO_CELL    ## where this ant parks while it waits
+var _last_fail := ""
+var _last_fail_t := -99.0
+var _fail_streak := 0
 
 func _init(a: Ant, sys: JobsSystem) -> void:
 	ant = a
@@ -51,6 +54,13 @@ func reset() -> void:
 	foe = null
 	_look(Vector2.ZERO)
 	_set_status("")
+
+## Leave the current resting spot now (someone needs it, e.g. a wall is going up there).
+func move_along() -> void:
+	_post = JobsSystem.NO_CELL
+	js.clear_post(ant)
+	state = S.THINK
+	timer = 0.0
 
 ## Lower = cheaper to take off this job (used by "−").
 func busy_score() -> float:
@@ -101,6 +111,7 @@ func tick(dt: float) -> void:
 		_hazard = 0.2
 		if _check_hazards():
 			return
+		_check_new_orders()
 	_track_drowning(dt)
 	if brood_held != null:
 		brood_held.cell = ant.cell
@@ -122,6 +133,25 @@ func tick(dt: float) -> void:
 			if timer <= 0.0:
 				state = S.THINK
 
+## Ants waiting for orders react the moment the player gives them (Lemmings-quick): a digger
+## waiting for marks heads off as soon as earth is marked; a hauler standing by goes for spoil that
+## just fell; an idle ant with nothing to do helps carry it.
+func _check_new_orders() -> void:
+	if state != S.WAIT or fear != "" or ant.carrying != "" or js.time - _last_think < 1.2:
+		return
+	var go := false
+	match ant.job:
+		JobsDef.DIG:
+			go = status == "mark earth to dig" and js.dig_marks.size() > js.rejected.size()
+		JobsDef.HAUL:
+			go = js.unclaimed_pickups() > 0 or not js.brood_to_move(ant.cell).is_empty()
+		JobsDef.IDLE:
+			go = js.idle_help and js.unclaimed_pickups() > 0 and timer > 0.3
+	if go:
+		_set_status("")
+		state = S.THINK
+		timer = 0.0
+
 ## Digging can leave an ant with nothing to cling to (e.g. middle of a fresh chamber): drop it to
 ## the nearest footing, preferring straight down.
 func _settle() -> void:
@@ -141,7 +171,10 @@ func _prune_skip() -> void:
 		if skip[c] < js.time:
 			skip.erase(c)
 
+var _last_think := -99.0
+
 func _think() -> void:
+	_last_think = js.time
 	helping = ""
 	fear = ""
 	_set_speed(1.0)
@@ -159,8 +192,12 @@ func _think() -> void:
 			_think_guard()
 		_:
 			_set_status("")
+			# idle hands help carry loose spoil to the heaps (the game; demos keep idlers resting)
+			if js.idle_help and js.unclaimed_pickups() > 0 and _think_haul(true):
+				helping = JobsDef.HAUL
+				return
 			# idlers rest all over the hall (floor, walls, roof), each on its own spot
-			_park(js.depot, 5, false, 2.0, 4.0)
+			_park(js.rest_cell(), 7, false, 2.0, 4.0)
 
 # ---------------------------------------------------------------- reflexes
 
@@ -171,7 +208,7 @@ func _check_hazards() -> bool:
 		# guards hold the flag and meet the raider there (or jump it if it gets right next to them)
 		var r := js.raider_near(ant.cell, 2.5)
 		if r == null:
-			r = js.raider_near(js.rally_cell(), 2.5)
+			r = js.raider_near(js.rally_cell(), 4.0)
 		if r != null and r != foe:
 			_engage(r)
 			return true
@@ -263,6 +300,14 @@ func _walk_tick(dt: float) -> void:
 	_check -= dt
 	if _check <= 0.0:
 		_check = 0.25
+		# a builder walking off to wait for dirt turns round as soon as there is some to fetch
+		if state == S.WALK and arrive_state == S.WAIT and ant.job == JobsDef.BUILD and status == "need dirt" \
+				and (js.material_stock() > 0 or js.loose_material() > 0):
+			ant.stop()
+			ant.place(ant.cell)
+			state = S.THINK
+			timer = 0.0
+			return
 		if state == S.WALK and not _target_still_valid():
 			_release()
 			ant.stop()
@@ -309,13 +354,21 @@ func _arrive() -> void:
 			state = S.THINK
 
 func _fail(why: String) -> void:
+	# A single failed path is usually a moment's thing (mid-climb in a shaft, a tile just changing):
+	# only a failure that keeps repeating earns a warning bubble over the ant.
+	if why == _last_fail and js.time - _last_fail_t < 6.0:
+		_fail_streak += 1
+	else:
+		_fail_streak = 1
+	_last_fail = why
+	_last_fail_t = js.time
 	if target != JobsSystem.NO_CELL:
 		skip[target] = js.time + 3.0
 	if not item.is_empty():
 		skip[item.cell] = js.time + 3.0
 	_release()
 	ant.stop()
-	_set_status(why, true)
+	_set_status(why, _fail_streak >= 3)
 	state = S.WAIT
 	timer = 0.8
 
@@ -342,7 +395,8 @@ func _wander(center: Vector2i, r: int, tmin: float, tmax: float) -> void:
 func _park(center: Vector2i, r: int, floor_only: bool, tmin: float, tmax: float) -> void:
 	var p := _post
 	var keep := p != JobsSystem.NO_CELL and Vector2(p - center).length() <= r + 1.0 and js.nav.is_walkable(p) \
-		and not js.is_dangerous(p) and (not floor_only or js.world.is_solid(p + Vector2i.DOWN)) and Game.rng.randf() < 0.85
+		and not js.is_dangerous(p) and (not floor_only or js.world.is_solid(p + Vector2i.DOWN)) and Game.rng.randf() < 0.85 \
+		and not js._near_build_mark(p)
 	if keep:
 		for o in js.posts:
 			if o != ant and js.posts[o] == p:
@@ -402,10 +456,11 @@ func _think_dig() -> void:
 		return
 	var why: Array = js.dig_idle_reason()
 	_set_status(why[0], why[1])
-	if why[0] == "" and js.dig_marks.is_empty():
-		_set_status("mark tiles", false)
+	if js.dig_nudge and js.dig_marks.size() <= js.rejected.size():
+		# nothing (diggable) is marked: say so over the diggers themselves, where the player looks
+		_set_status("mark earth to dig", true)
 	if js.dig_marks.is_empty():
-		_park(js.depot, 5, false, 1.0, 2.0)
+		_park(js.rest_cell(), 5, false, 1.0, 2.0)
 	else:
 		_park(js.job_focus(JobsDef.DIG), 3, false, 0.4, 0.8)
 
@@ -442,9 +497,10 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 		if not _walk(js.drop_cell(ant.carrying), S.DELIVER):
 			_fail("no path home")
 		return true
-	# brood getting wet comes before any spoil: carry it to the highest dry spot in reach
+	# brood comes before any spoil: wet brood to the highest dry spot in reach, and (with a haul
+	# flag down) every brood to the flag, starting now
 	if not is_helping:
-		var bd: Dictionary = js.brood_in_danger(ant.cell)
+		var bd: Dictionary = js.brood_to_move(ant.cell)
 		if not bd.is_empty():
 			var acc0 := js.nearest_walkable(bd.cell, 2)
 			if acc0 != JobsSystem.NO_CELL:
@@ -458,6 +514,7 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 	if it.is_empty():
 		if not is_helping:
 			_set_status("")
+			# nothing to carry: wait by the store (not on top of the brood they just laid down)
 			_park(js.depot, 3, true, 0.6, 1.5)
 		return false
 	it.claimed = true
@@ -481,7 +538,7 @@ func _grab_brood() -> void:
 	_carry_brood_to_shelter()
 
 func _carry_brood_to_shelter() -> void:
-	var to := js.brood_shelter(ant.cell)
+	var to := js.brood_drop(ant.cell)
 	if to == JobsSystem.NO_CELL:
 		_set_status("no dry spot", true)
 		state = S.WAIT
@@ -508,8 +565,11 @@ func _lay_brood(safe: bool) -> void:
 	b.pos = WorldData.cell_to_pos(ant.cell) + AntSurface.grip(ant.cell) * (Tiles.TILE_SIZE * 0.5 - 2.4)
 	if safe:
 		b.moved = true
-		js.brood_saved += 1
-		js.floater.emit("brood safe", b.pos, Color("9be07e"), null)
+		if not b.get("saved", false):
+			b["saved"] = true
+			js.brood_saved += 1
+		var at_flag := js.haul_flag != JobsSystem.NO_CELL and Vector2(ant.cell - js.haul_flag).length() <= JobsSystem.BROOD_AT_FLAG
+		js.floater.emit("brood moved" if at_flag else "brood safe", b.pos, Color("9be07e"), null)
 	_set_speed(1.0)
 	state = S.THINK
 	timer = 0.1
@@ -566,7 +626,7 @@ func _think_build() -> void:
 			_walk(js.drop_cell(ant.carrying), S.DELIVER)
 			return
 		_set_status("")
-		_park(js.depot, 5, false, 0.8, 2.0)
+		_park(js.rest_cell(), 5, false, 0.8, 2.0)
 		return
 	if ant.carrying != "" and not JobsDef.BUILD_MATERIALS.has(ant.carrying):
 		_walk(js.drop_cell(ant.carrying), S.DELIVER)
@@ -586,6 +646,12 @@ func _think_build() -> void:
 			if not _walk(js.nearest_walkable(it.cell, 2), S.PICKUP):
 				_fail("no path")
 			return
+		if js.wall_dirt_short() == 0:
+			# every wall tile left already has dirt on its way in another builder's jaws: stand by
+			# (at the rest spot: hanging about next to the wall could leave it shut in on the wrong side)
+			_set_status("")
+			_park(js.rest_cell(), 4, false, 0.5, 1.0)
+			return
 		_set_status("need dirt", true)
 		timer = 0.6
 		_wait_time = 0.6
@@ -598,7 +664,7 @@ func _think_build() -> void:
 	if site.is_empty():
 		if js.build_claims.size() >= js.build_marks.size():
 			_set_status("")          # every site has a builder on it: stand by
-			_park(js.job_focus(JobsDef.BUILD), 2, false, 0.5, 1.0)
+			_park(js.rest_cell(), 4, false, 0.5, 1.0)
 			return
 		_set_status("can't reach", true)
 		state = S.WAIT
@@ -634,6 +700,10 @@ func _build_tick(dt: float) -> void:
 		return
 	if js.site_occupied(target):
 		_set_status("waiting", false)
+		# an ant resting right where the wall goes is asked to move along
+		for o in js.ants:
+			if o != ant and o.cell == target and not o.moving and js.brains[o].state == S.WAIT:
+				js.brains[o].move_along()
 		return
 	_set_status("")
 	work += dt * 1.3
@@ -657,10 +727,30 @@ func _think_guard() -> void:
 	foe = null
 	var rally := js.rally_cell()
 	_set_status("")
-	# stand guard facing away from the store, toward where trouble would come from
+	# each guard has its own post in a shield wall across the tunnel at the flag, facing away from
+	# the store (toward where trouble comes from), or toward a raider that is already about
 	var out := Vector2(rally - js.depot)
+	var r := js.raider_near(rally, 30.0)
+	if r != null:
+		out = Vector2(r.cell - rally)
 	_look(out.normalized() if out.length() > 0.5 else Vector2.RIGHT)
-	_park(rally, JobsSystem.GUARD_RADIUS, false, 1.2, 2.4)
+	var p := js.guard_post(ant)
+	if js.is_dangerous(p):
+		# its post is under water: hold the nearest dry footing by the flag instead
+		p = js.post_near(ant, rally, 5, false)
+		if p == JobsSystem.NO_CELL:
+			p = ant.cell
+	js.posts[ant] = p
+	_post = p
+	timer = Game.rng.randf_range(1.5, 2.5)
+	_wait_time = timer
+	if not _walk(p, S.WAIT):
+		state = S.WAIT
+
+## A guard on its post: true when it stands on its slot of the shield wall.
+func on_post() -> bool:
+	return ant.job == JobsDef.GUARD and not ant.moving and state == S.WAIT \
+		and (ant.cell == _post or Vector2(ant.cell - js.rally_cell()).length() <= 5.0)
 
 func _engage(r: JobsRaider) -> void:
 	_release()
@@ -700,10 +790,11 @@ func _fight_tick(dt: float) -> void:
 # ---------------------------------------------------------------- inspect card text
 
 func describe() -> String:
+	var to_flag := js.haul_flag != JobsSystem.NO_CELL and js.water_at(js.haul_flag) < 0.05
 	if brood_held != null:
-		return "Carrying brood up to dry ground"
+		return "Carrying brood to the haul flag" if to_flag else "Carrying brood up to dry ground"
 	if state == S.WALK and arrive_state == S.BROOD_GET:
-		return "Running to save wet brood"
+		return "Fetching brood for the haul flag" if to_flag else "Running to save wet brood"
 	if state == S.FLEE:
 		return "Fleeing the flood!" if fear == "water" else "Running from the raider!"
 	if submerged > 0.5 and state != S.DIG and state != S.FIGHT:
@@ -734,9 +825,9 @@ func describe() -> String:
 		JobsDef.HAUL:
 			if carrying != "":
 				return "Carrying %s to the store" % carrying
-			if state == S.WALK:
+			if state == S.WALK and arrive_state == S.PICKUP:
 				return "Fetching loose spoil"
-			return "Nothing loose to haul"
+			return "Standing by: nothing loose to carry"
 		JobsDef.BUILD:
 			if js.build_marks.is_empty():
 				return "No walls marked"
@@ -746,5 +837,10 @@ func describe() -> String:
 				return "Needs dirt: dig or haul some"
 			return "Fetching dirt for the wall"
 		JobsDef.GUARD:
-			return "Holding the rally flag" if js.guard_flag != JobsSystem.NO_CELL else "Guarding the store (no flag)"
+			var where := "the rally flag" if js.guard_flag != JobsSystem.NO_CELL else "the store"
+			if on_post():
+				return "On guard at %s, blocking the way" % where
+			return "Taking its post at %s" % where
+	if helping == JobsDef.HAUL:
+		return "Idle, so helping haul: %s" % ("carrying %s to the store" % carrying if carrying != "" else "fetching spoil")
 	return "Idle: pick a job card, then tap me"

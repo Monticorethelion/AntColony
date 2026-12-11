@@ -58,8 +58,20 @@ func _scan() -> void:
 				_iron.append(c)
 			if not frontier.is_sealed(c) and Tiles.tier(t) > Game.dig_tier:
 				_locked.append(c)
-				if world.get_tile(c + Vector2i.UP) != t and world.get_tile(c + Vector2i.LEFT) != t:
+				if world.get_tile(c + Vector2i.UP) != t and world.get_tile(c + Vector2i.LEFT) != t and not _in_band(c, t):
 					_badges.append(c)
+	# a handful of padlocks per screen at most (the band's own badges already say "locked")
+	_badges = EconLockOverlay.thin_badges(self, world, _badges)
+
+## Ore embedded in a locked layer of another tile (iron flecks in the rock band): the layer's badge speaks
+## for it, a padlock on every fleck would bury the band in stickers.
+func _in_band(c: Vector2i, t: int) -> bool:
+	for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		var n: Vector2i = c + d
+		var nt := world.get_tile(n)
+		if nt != t and EconLockOverlay.is_locked(world, n, Game.dig_tier):
+			return true
+	return false
 
 func _draw() -> void:
 	var ts := float(Tiles.TILE_SIZE)
@@ -73,8 +85,12 @@ func _draw() -> void:
 			var since := (rr - p.distance_to(org)) / EconFrontier.REVEAL_SPEED
 			if since >= 0.0 and since < 0.7:
 				var k := 1.0 - since / 0.7
-				draw_circle(p, 4.0 + since * 22.0, Color(col.lightened(0.5), 0.5 * k))
-				_star(p, 6.0 + 10.0 * k, Color(1, 0.97, 0.85, k))
+				# the find glows in its own colour: soft overlapping discs, so a seam reads as one glowing
+				# vein (no tile squares / grid lines)
+				draw_circle(p, ts * 0.6, Color(col, 0.22 * k))
+				draw_circle(p, 2.2, Color(1, 0.97, 0.85, 0.8 * k))
+				if TerrainTex._hash(c) % 3 == 0:
+					_star(p, 5.0 + 8.0 * k, Color(1, 0.97, 0.85, k))
 				continue
 			if since >= 0.7:
 				continue
@@ -93,11 +109,14 @@ func _draw() -> void:
 			continue
 		var h := TerrainTex._hash(c)
 		var p0 := Vector2(c) * ts
-		draw_circle(p0 + Vector2(ts, ts) * 0.5, ts * 0.62, Color(0.9, 0.45, 0.25, 0.16))
+		# rust-dark tile under crisp metal flecks (no glow): a seam reads as a run of iron tiles
+		draw_rect(Rect2(p0, Vector2(ts, ts)), Color(0.42, 0.13, 0.07, 0.45))
+		# crisp metal flecks: dark-backed bright chips that glint in turn
 		for j in 3:
-			var q := p0 + Vector2(2.0 + float((h >> (j * 4)) % 8), 2.0 + float((h >> (j * 4 + 2)) % 8))
-			var tw := 0.6 + 0.4 * sin(_time * 3.0 + float(j * 2 + h % 13))
-			draw_rect(Rect2(q, Vector2(2, 2)), Color(1.0, 0.72, 0.5, 0.85 * tw))
+			var q := p0 + Vector2(2.0 + float((h >> (j * 4)) % 7), 2.0 + float((h >> (j * 4 + 2)) % 7))
+			var tw := 0.55 + 0.45 * sin(_time * 3.0 + float(j * 2 + h % 13))
+			draw_rect(Rect2(q + Vector2(0.6, 0.6), Vector2(3, 3)), Color(0.16, 0.07, 0.04, 0.8))
+			draw_rect(Rect2(q, Vector2(3, 3)), Color(0.86, 0.6, 0.48).lerp(Color(1.0, 0.93, 0.85), tw))
 	for c in _locked:
 		if frontier.is_hidden(c):
 			continue
@@ -105,8 +124,8 @@ func _draw() -> void:
 		var tcol := EconLockOverlay.tier_color(Tiles.tier(world.get_tile(c)))
 		var h := TerrainTex._hash(c)
 		var pulse := 0.5 + 0.5 * sin(_time * 2.6 + float(h % 31) * 0.3)
-		draw_circle(p, ts * (0.75 + 0.25 * pulse), Color(tcol, 0.10 + 0.10 * pulse))
-		draw_circle(p, ts * 0.45, Color(tcol.lightened(0.3), 0.12 + 0.12 * pulse))
+		var tr := Rect2(Vector2(c) * ts, Vector2(ts, ts))
+		draw_rect(tr, Color(tcol.lightened(0.3), 0.10 + 0.14 * pulse))
 		var ph := fmod(_time * 0.6 + float(h % 53) / 53.0, 1.0)
 		if ph < 0.25:
 			_star(p + Vector2(float(h % 9) - 4.0, float((h >> 4) % 9) - 4.0), 3.0 + 6.0 * sin(ph / 0.25 * PI), Color(1, 0.95, 0.7, 0.9))

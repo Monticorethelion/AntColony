@@ -1,11 +1,11 @@
 class_name AntRenderer
 extends MultiMeshInstance2D
 ## Draws every ColonyAnt of a colony in ONE draw call: a MultiMesh of quads whose body, legs,
-## antennae and carried item are painted procedurally by ant_body.gdshader.
+## antennae and carried item are painted procedurally (side view) by ant_body.gdshader.
 ## The colony fills `buf` (STRIDE floats per ant) and calls commit(count) once per frame.
 
 const FLOATS := 16            ## per instance: 8 transform + 4 colour + 4 custom
-const QUAD := Rect2(-11.5, -8, 24, 16)  ## local box (top-down, x = forward) that fits every caste
+const QUAD := Rect2(-11.5, -8.5, 24.0, 13.5)  ## local box (side view: x = forward, y = toward the surface)
 
 var buf := PackedFloat32Array()
 var capacity := 0
@@ -23,17 +23,21 @@ func _init() -> void:
 	var sh: Array[Vector4] = []
 	var sh2: Array[Vector4] = []
 	var col: Array[Vector4] = []
+	var gas: Array[Vector4] = []
 	for i in AntCastes.COUNT:
 		sh.append(AntCastes.SHAPE[i])
 		sh2.append(AntCastes.SHAPE2[i])
 		var c: Color = AntCastes.COLOR[i]
 		col.append(Vector4(c.r, c.g, c.b, c.a))
+		var g: Color = AntCastes.GASTER[i]
+		gas.append(Vector4(g.r, g.g, g.b, g.a))
 	var pal: Array[Vector4] = []
 	for c: Color in AntCastes.CARRY_COLORS:
 		pal.append(Vector4(c.r, c.g, c.b, c.a))
 	mat.set_shader_parameter("c_shape", sh)
 	mat.set_shader_parameter("c_shape2", sh2)
 	mat.set_shader_parameter("c_col", col)
+	mat.set_shader_parameter("c_gas", gas)
 	mat.set_shader_parameter("carry_pal", pal)
 	var sp: Color = AntCastes.SPECIES
 	mat.set_shader_parameter("species", Vector3(sp.r, sp.g, sp.b))

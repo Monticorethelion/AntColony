@@ -7,9 +7,16 @@ extends Control
 ## the card flips to "UNLOCKED" for a moment; tapping while short shakes it, flashes the missing chips
 ## red and says, right above the card, what is still missing.
 
+## Any EconUpgrades id works ("mandibles", "jaws", "loads"); `compact` draws a short one-row card
+## (icon, title, chips) for a secondary upgrade axis.
+
 signal bought(level: int)
 
-const ID := "mandibles"
+var id := "mandibles"
+var compact := false
+## Optional () -> String: why the upgrade can't be bought yet even if it's paid for ("" = it can).
+## The dig screen only sells the next Mandibles once the colony is actually up against its wall.
+var gate := Callable()
 const CHIP_Y := 60.0
 const CHIP_H := 50.0
 
@@ -34,15 +41,18 @@ func center_global() -> Vector2:
 	return get_global_rect().get_center()
 
 func affordable() -> bool:
-	return EconUpgrades.can_buy(ID)
+	return EconUpgrades.can_buy(id) and gate_reason() == ""
 
-func _on_res(id: String, amount: int) -> void:
-	var before: int = _last.get(id, 0)
-	_last[id] = amount
-	if amount > before and EconUpgrades.next_cost(ID).has(id) and not EconUpgrades.is_maxed(ID):
-		var g: Array = _gain.get(id, [-10.0, 0])
+func gate_reason() -> String:
+	return str(gate.call()) if gate.is_valid() else ""
+
+func _on_res(res: String, amount: int) -> void:
+	var before: int = _last.get(res, 0)
+	_last[res] = amount
+	if amount > before and EconUpgrades.next_cost(id).has(res) and not EconUpgrades.is_maxed(id):
+		var g: Array = _gain.get(res, [-10.0, 0])
 		var add := amount - before
-		_gain[id] = [_time, (g[1] + add) if _time - float(g[0]) < 0.8 else add]
+		_gain[res] = [_time, (g[1] + add) if _time - float(g[0]) < 0.8 else add]
 
 ## True while the "what's missing" bubble is up (it sits right above the card).
 func showing_need() -> bool:
@@ -63,18 +73,23 @@ func _gui_input(e: InputEvent) -> void:
 		accept_event()
 
 func _activate() -> void:
-	if EconUpgrades.is_maxed(ID):
+	if EconUpgrades.is_maxed(id):
 		_shake = _time
 		_need_msg = "Fully upgraded"
 		return
-	if EconUpgrades.buy(ID):
+	var why := gate_reason()
+	if why != "":
+		_shake = _time
+		_need_msg = why
+		return
+	if EconUpgrades.buy(id):
 		_bought_t = _time
-		_bought_lvl = Game.level(ID)
+		_bought_lvl = Game.level(id)
 		_need_msg = ""
 		bought.emit(_bought_lvl)
 		return
 	_shake = _time
-	var miss := EconUpgrades.missing(EconUpgrades.next_cost(ID))
+	var miss := EconUpgrades.missing(EconUpgrades.next_cost(id))
 	var parts: Array[String] = []
 	for k: String in miss:
 		parts.append("%d %s" % [miss[k], EconIcons.LABEL.get(k, k)])
@@ -89,8 +104,8 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	var lvl := Game.level(ID)
-	var maxed := EconUpgrades.is_maxed(ID)
+	var lvl := Game.level(id)
+	var maxed := EconUpgrades.is_maxed(id)
 	var ready := not maxed and affordable()
 	# pop / press / shake move the whole control (pivot at its centre) so child art needs no transform
 	var st := _time - _shake
@@ -123,24 +138,33 @@ func _draw() -> void:
 	if bt < 1.25:
 		_unlocked(r, bt)
 		return
-	var nxt := clampi(lvl + 1, 1, 3)
-	EconUpgradeIcons.mandibles(self, Vector2(x0 + 50, size.y * 0.5), 76.0, nxt, 1.0 if (ready or maxed) else 0.5)
-	var tx := x0 + 96
+	var top := EconUpgrades.max_level(id)
+	var nxt := clampi(lvl + 1, 1, top)
+	var title := EconUpgrades.title(id).to_upper()
+	var icon_sz := 46.0 if compact else 76.0
+	EconUpgradeIcons.draw(self, id, Vector2(x0 + (34 if compact else 50), size.y * 0.5), icon_sz, nxt, 1.0 if (ready or maxed) else 0.5)
+	var tx := x0 + (66 if compact else 96)
 	if maxed:
-		EconDraw.text(self, Vector2(tx, 44), "MANDIBLES III", 30, Color(1, 0.92, 0.7), 4)
-		EconDraw.text(self, Vector2(tx, 86), "Fully upgraded", 22, Color(0.8, 0.75, 0.66), 3)
+		EconDraw.text(self, Vector2(tx, 26 if compact else 44), "%s %s" % [title, EconDraw.roman(top)], 22 if compact else 30, Color(1, 0.92, 0.7), 4)
+		EconDraw.text(self, Vector2(tx, 56 if compact else 86), "Fully upgraded", 22, Color(0.8, 0.75, 0.66), 3)
 		return
-	EconDraw.text(self, Vector2(tx, 30), "MANDIBLES " + EconDraw.roman(nxt), 28, Color(1, 0.93, 0.72) if ready else Color(0.86, 0.8, 0.7), 4)
+	var ty := 20 if compact else 30
+	EconDraw.text(self, Vector2(tx, ty), "%s %s" % [title, EconDraw.roman(nxt)], 22 if compact else 28, Color(1, 0.93, 0.72) if ready else Color(0.86, 0.8, 0.7), 4)
 	# status pill, top right: BUY when affordable, else a padlock
-	var pr := Rect2(r.end.x - 104, 10, 92, 40)
+	var pr := Rect2(r.end.x - (78 if compact else 104), 6 if compact else 10, 70 if compact else 92, 30 if compact else 40)
 	if ready:
 		var g2 := 0.5 + 0.5 * sin(_time * 6.0)
 		EconDraw.panel(self, pr, Color("5cc23e").lerp(Color("8fe86a"), g2 * 0.5), 14, Color(1, 1, 1, 0.6), 2, 4)
-		EconDraw.text_c(self, pr.get_center(), "BUY", 26, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
+		EconDraw.text_c(self, pr.get_center(), "BUY", 22 if compact else 26, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
 	else:
-		EconDraw.lock(self, Vector2(pr.end.x - 22, pr.get_center().y), 26.0, Color(0.62, 0.55, 0.48))
+		EconDraw.lock(self, Vector2(pr.end.x - 22, pr.get_center().y), 22.0 if compact else 26.0, Color(0.62, 0.55, 0.48))
+	# paid for, but the colony hasn't reached the wall it opens yet: say where to dig instead
+	var why := gate_reason()
+	if why != "" and EconUpgrades.can_buy(id) and not compact:
+		EconDraw.text(self, Vector2(tx, CHIP_Y + 18), "Paid! " + why, 22, Color(1, 0.86, 0.5), 3)
+		return
 	# cost chips: equal widths across the card, icon + have/need + fill bar
-	var cost := EconUpgrades.next_cost(ID)
+	var cost := EconUpgrades.next_cost(id)
 	var keys := cost.keys()
 	var gap := 8.0
 	var span := r.end.x - 12.0 - tx
@@ -151,7 +175,7 @@ func _draw() -> void:
 		var need: int = cost[k]
 		var have := mini(Game.get_res(k), need)
 		var ok := have >= need
-		var cr := Rect2(tx + i * (cw + gap), CHIP_Y, cw, CHIP_H)
+		var cr := Rect2(tx + i * (cw + gap), 36.0 if compact else CHIP_Y, cw, size.y - 42.0 if compact else CHIP_H)
 		var g: Array = _gain.get(k, [-10.0, 0])
 		var gt := _time - float(g[0])
 		var pulse := exp(-gt * 5.0) if gt < 1.5 else 0.0
@@ -161,11 +185,11 @@ func _draw() -> void:
 		bgc = bgc.lerp(Color(0.45, 0.38, 0.12, 0.95), pulse * 0.7)
 		EconDraw.panel(self, cr.grow(pulse * 3.0), bgc, 10, Color(1, 0.85, 0.4, pulse), 2)
 		var isz := 24.0 * (1.0 + 0.3 * pulse)
-		EconIcons.draw(self, k, Vector2(cr.position.x + 18, cr.position.y + 21), isz, 0.0, 1.0)
+		EconIcons.draw(self, k, Vector2(cr.position.x + 18, cr.position.y + cr.size.y * 0.42), isz, 0.0, 1.0)
 		var s := "%d/%d" % [have, need]
 		var fs := 22 if EconDraw.text_width(s, 22) < cw - 42 else 19
 		var tc := Color("a8f07f") if ok else Color(1, 0.88, 0.78)
-		EconDraw.text(self, Vector2(cr.position.x + 34, cr.position.y + 21), s, fs, tc.lerp(Color(1, 1, 0.7), pulse), 3)
+		EconDraw.text(self, Vector2(cr.position.x + 34, cr.position.y + cr.size.y * 0.42), s, fs, tc.lerp(Color(1, 1, 0.7), pulse), 3)
 		var bar := Rect2(cr.position.x + 6, cr.end.y - 10, cw - 12, 5)
 		draw_rect(bar, Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(have) / need, bar.size.y)), Color("8fe07a") if ok else Color("e0a44a"))
@@ -174,6 +198,9 @@ func _unlocked(r: Rect2, bt: float) -> void:
 	var a := clampf((1.25 - bt) / 0.25, 0.0, 1.0)
 	var x0 := r.position.x
 	EconDraw.panel(self, r, Color(0.3, 0.22, 0.05, 0.97), 22, Color(1, 0.86, 0.4, a), 4)
-	EconUpgradeIcons.mandibles(self, Vector2(x0 + 52, size.y * 0.5), 80.0 * (1.0 + 0.2 * exp(-bt * 6.0)), _bought_lvl, a)
-	EconDraw.text(self, Vector2(x0 + 100, 40), "MANDIBLES %s UNLOCKED" % EconDraw.roman(_bought_lvl), 25, Color(1, 0.93, 0.6, a), 5, Color(0, 0, 0, a))
-	EconDraw.text(self, Vector2(x0 + 100, 88), EconUpgrades.desc(ID, _bought_lvl), 22, Color(1, 0.97, 0.9, a), 4, Color(0, 0, 0, a))
+	var isz := 48.0 if compact else 80.0
+	EconUpgradeIcons.draw(self, id, Vector2(x0 + (34 if compact else 52), size.y * 0.5), isz * (1.0 + 0.2 * exp(-bt * 6.0)), _bought_lvl, a)
+	var tx := x0 + (66 if compact else 100)
+	var head := "%s %s %s" % [EconUpgrades.title(id).to_upper(), EconDraw.roman(_bought_lvl), "!" if compact else "UNLOCKED"]
+	EconDraw.text(self, Vector2(tx, 24 if compact else 40), head, 22 if compact else 25, Color(1, 0.93, 0.6, a), 5, Color(0, 0, 0, a))
+	EconDraw.text(self, Vector2(tx, 56 if compact else 88), EconUpgrades.desc(id, _bought_lvl), 22, Color(1, 0.97, 0.9, a), 4, Color(0, 0, 0, a))

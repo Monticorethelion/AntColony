@@ -2,8 +2,8 @@ class_name EconHud
 extends Control
 ## Top resource bar: the whole bank - every resource the colony has ever banked (kept even at 0, since
 ## the shop still prices things in it), plus the ones the current goal asks for (dimmed until found).
-## Slots shrink to fit when the bank grows. A deposit's count ticks up when its icon lands here
-## (EconDepositFx flies it up from the heap), not before. Counts read Game.resources directly - the single
+## Slots shrink to fit when the bank grows. A deposit's count changes when the load lands on its heap;
+## the icon EconDepositFx flies up from the heap makes it bounce on arrival. Counts read Game.resources directly - the single
 ## source of truth - so the bar, goal chips, heaps and shop always agree. Slots slide when one appears.
 
 const BAR_H := 70.0
@@ -18,6 +18,8 @@ var _drop := {}     ## res -> time of last decrease (spend)
 var _last := {}     ## res -> last seen count
 var _appear := {}   ## res -> time the slot appeared
 var _time := 0.0
+## Extra resources other systems want on the bar even at 0 (e.g. what the next evolution costs).
+static var pinned: Array[String] = []
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -33,7 +35,7 @@ func visible_res() -> Array[String]:
 	for res: String in EconIcons.ORDER:
 		if Game.get_res(res) > 0:
 			_known[res] = true
-		if _known.has(res) or rel.has(res):
+		if _known.has(res) or rel.has(res) or pinned.has(res):
 			out.append(res)
 	return out
 
@@ -46,9 +48,10 @@ func _target_x(res: String, list: Array[String]) -> float:
 func _compact() -> bool:
 	return _slot_w(visible_res().size()) < 128.0
 
-## Shown count: banked minus what is still flying up to the bar.
+## Shown count: exactly the bank (Game.resources), the same number the goal chips and the shop show.
+## The icon flying up from the heap only makes the counter bounce when it arrives.
 func shown(res: String) -> int:
-	return maxi(Game.get_res(res) - (fx.inflight(res) if fx != null else 0), 0)
+	return Game.get_res(res)
 
 ## Screen position of a resource's icon.
 func slot_center(res: String) -> Vector2:
@@ -74,8 +77,8 @@ func _process(delta: float) -> void:
 		var v := shown(res)
 		if v < _last[res]:
 			_drop[res] = _time
-		elif v > _last[res] and _time - _bounce[res] > 0.3:
-			_bounce[res] = _time
+		elif v > _last[res] and (fx == null or not fx.flying(res)) and _time - _bounce[res] > 0.3:
+			_bounce[res] = _time   # credited without a flying icon (e.g. a cheat / scripted grant)
 		_last[res] = v
 	queue_redraw()
 

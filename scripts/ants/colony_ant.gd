@@ -1,7 +1,8 @@
 class_name ColonyAnt
 extends Ant
 ## A living ant built on the core Ant API (place / go_to / stop / arrived / path_failed / job / caste /
-## carrying / stats stay intact). Rendered top-down by AntRenderer; this script owns locomotion:
+## carrying / stats stay intact). Rendered SIDE-ON (profile, feet on its surface) by AntRenderer; this
+## script owns locomotion:
 ##  - the path is turned into a "contact line": each cell's point is pushed toward the floor / wall /
 ##    ceiling it touches (AntSurface.grip), then smoothed with a Catmull-Rom spline. Ants walk ON
 ##    surfaces and round corners instead of cutting across open chambers.
@@ -9,12 +10,20 @@ extends Ant
 ##  - tripod gait phase advances with distance walked, so feet don't slide
 ##  - stop-and-sniff pauses, antenna sweeps, greeting drums, grooming, work lunges
 ##  - `sep_target` / `block` are set by AntColony's crowd pass (separation, queueing)
-##  - ants never overlap: AntColony projects bodies apart every frame (`push`); ants meeting head-on
-##    stop, touch antennae, then one sidesteps across the tunnel (`dodge`) or, with no room, climbs
-##    over the other (`height` > 0: drawn bigger, on top, with a longer shadow)
+##  - two-way lanes (_lane_shift): in narrow tunnels down-/left-bound ants keep to one wall, up-/
+##    right-bound ants to the other, so opposing streams pass in single file on opposite surfaces
+##  - bodies don't overlap: AntColony slides crowded ants apart ALONG their surface (`push`), keeps
+##    every body within ~3 px of rock (never floating mid-chamber) and makes followers queue with a
+##    clear gap; ants meeting head-on stop, touch antennae, then the yielding one sidesteps into
+##    depth (`far`: further from the glass, drawn behind and hazier) and they pass. Ants never walk
+##    over each other (`height`, `climb_*` and `dodge` are kept only for API compatibility, always 0)
+##  - turning round is a quick foreshortening flip (`turn_t`), never a pitch through vertical
 ##  - stop-go rhythm: short bursts of running separated by split-second halts, like real ants
 
-const STRIDE_PX := 8.4     ## body travel per gait cycle at size 1 (= 4 x shader foot reach A)
+const STRIDE_PX := 7.2     ## body travel per gait cycle at size 1 (= 4 x shader foot reach A)
+const FOOT_DEPTH := 2.9    ## shader ground line G: body centre -> surface, at size 1
+const TURN_DUR := 0.2      ## seconds for a turn-round flip
+const MAX_PITCH := 0.55    ## at rest, how far (rad) the body may tilt toward / away from its surface
 const ANT_MIN := -1.2      ## antenna sweep encoding range (see ant_body.gdshader)
 const ANT_RANGE := 3.2
 const TURN_RATE := 14.0    ## max body rotation, rad/s
@@ -47,14 +56,30 @@ var dodge := Vector2.ZERO          ## sidestep offset while letting an oncoming 
 var dodge_t := 0.0
 var height := 0.0                  ## 0 = on the ground, 1 = on top of another ant (climbing over)
 var climb_t := 0.0
-var climb_over: ColonyAnt = null   ## the ant being climbed over (no collision with it meanwhile)
+var far := 0.0                     ## 0..1: stepped to the far side of the open ground (surface only)
+var far_t := 0.0                   ## time left on the far side (passing an oncoming ant there)
+var climb_over: ColonyAnt = null   ## unused (ants never climb over each other any more)
+var zone_back := false             ## standing in a reserved zone (queen / brood): walk behind it
+var background := false            ## background nest-life ant (NestLife): always behind the glass
+var side_sign := 1.0               ## which perpendicular of the heading points into the surface
+var turn_t := 0.0                  ## > 0 while turning round (foreshortening flip)
+var _turn_to := 0.0
+var flip_scale := 1.0              ## drawn length factor during the flip (1 = full profile)
 var meet_with: ColonyAnt = null    ## current head-on partner (so one meeting is resolved once)
+var waiting := false               ## held up behind a resting ant this frame (crowd pass)
+var wait_t := 0.0                  ## how long it has been held up
+var crowded := false               ## another ant within ~20 px: no dawdling (no sniff stops / halts)
+var jam_t := 0.0                   ## how long it has wanted to walk but stood still (queue / knot)
 var trail_acc := 0.0               ## px walked since the last scent mark
+var rush_t := 0.0                  ## > 0: recruited to fresh food: runs flat out, no dawdling
 ## ambient-life bookkeeping (used by AntLife when job == "idle")
 var role := ""
 var errand := ""
 var errand_cell := Vector2i.ZERO
 var dwell := 0.0
+var claim_cell := Vector2i(-1, -1) ## spot reserved in AntColony (destination / resting place)
+var court_spot := -1               ## index into AntColony.court_spots while attending the queen
+var rest_offset := Vector2.ZERO    ## at rest: slide this far along the surface (exact resting spot)
 
 var _caste_cache := ""
 var _carry_cache := ""
@@ -94,8 +119,10 @@ func _apply_caste() -> void:
 	_leg_len = AntCastes.SHAPE[caste_index].w
 
 ## How far the body centre sits from the cell centre toward the gripped surface.
+## Body centre stands FOOT_DEPTH x size off its surface (the shader's ground line), so feet touch it.
+## Negative for big ants (the queen): her centre sits above the cell centre.
 func _hug() -> float:
-	return maxf(Tiles.TILE_SIZE * 0.5 - 2.6 * size, 0.8)
+	return Tiles.TILE_SIZE * 0.5 - FOOT_DEPTH * size
 
 func contact_point(c: Vector2i) -> Vector2:
 	return WorldData.cell_to_pos(c) + AntSurface.grip(c) * _hug()
@@ -154,7 +181,44 @@ func _solid_count(c: Vector2i) -> int:
 			n += 1
 	return n
 
+## Two-way traffic keeps to lanes: in a tunnel up to three cells across, ants going DOWN take the
+## left wall and ants going UP the right wall; in a tunnel up to three cells high, ants heading right
+## walk the floor and ants heading left the ceiling. Opposing streams then pass on opposite surfaces in single
+## file instead of meeting head-on and piling up. Wider chambers are left alone (floors win there).
+func _lane_shift() -> void:
+	var w := Game.world
+	var n := path.size()
+	if w == null or n < 3:
+		return
+	var out: Array[Vector2i] = path.duplicate()
+	for i in range(0, n - 1):
+		var prev: Vector2i = cell if i == 0 else path[i - 1]
+		var d := path[i + 1] - prev
+		var c: Vector2i = path[i]
+		var side := Vector2i.ZERO
+		if absi(d.y) >= absi(d.x) and d.y != 0:
+			side = Vector2i(-1, 0) if d.y > 0 else Vector2i(1, 0)
+		elif d.x != 0:
+			side = Vector2i(0, 1) if d.x > 0 else Vector2i(0, -1)
+		else:
+			continue
+		# move across to the lane wall if it is at most 2 cells away (tunnels, not wide chambers)
+		var before: Vector2i = cell if i == 0 else out[i - 1]
+		for k in range(1, 3):
+			var o := c + side * k
+			if not w.is_open(o):
+				break
+			if w.is_solid(o + side):
+				# keep the route connected: the lane cell must still touch both neighbours
+				var p0 := (o - before).abs()
+				var p1 := (o - path[i + 1]).abs()
+				if Game.nav.is_walkable(o) and maxi(p0.x, p0.y) <= 1 and maxi(p1.x, p1.y) <= 1:
+					out[i] = o
+				break
+	path = out
+
 func _build_pts() -> void:
+	_lane_shift()
 	_refine_path()
 	_pts.clear()
 	_grips.clear()
@@ -174,6 +238,7 @@ func tick(dt: float, t: float) -> void:
 	if caste != _caste_cache:
 		_apply_caste()
 	greet_cd -= dt
+	rush_t -= dt
 	if moving and _pts.is_empty():
 		_build_pts()   # someone filled `path` directly through the base API
 	var want := 0.0
@@ -183,6 +248,8 @@ func tick(dt: float, t: float) -> void:
 		elif greet_t <= 0.0:
 			# stop-go: run in short bursts with split-second halts in between (real ant rhythm)
 			_burst -= dt
+			if climb_t > 0.0 or crowded or rush_t > 0.0:
+				_halt = 0.0   # never dawdle on top of another ant or in a crowd others queue behind
 			if _halt > 0.0:
 				_halt -= dt
 			elif _burst <= 0.0:
@@ -193,8 +260,10 @@ func tick(dt: float, t: float) -> void:
 				want = speed * stats.speed * _speed_mul * j * block * 1.12
 				if carrying != "":
 					want *= 0.85   # laden ants are a little slower
+				if rush_t > 0.0:
+					want *= 1.6    # recruited: a dash, antennae forward
 			_next_sniff -= dt
-			if _next_sniff <= 0.0:
+			if _next_sniff <= 0.0 and climb_t <= 0.0 and not crowded and rush_t <= 0.0:
 				# stop-and-sniff: brief halt, antennae flick, head swings to test the air
 				pause_t = randf_range(0.18, 0.5)
 				_next_sniff = randf_range(1.6, 4.5)
@@ -208,13 +277,14 @@ func tick(dt: float, t: float) -> void:
 	if greet_t > 0.0:
 		greet_t -= dt
 	dodge_t -= dt
-	climb_t -= dt
-	height = move_toward(height, 1.0 if climb_t > 0.0 else 0.0, dt * 5.0)
-	if dodge_t <= 0.0:
-		dodge = Vector2.ZERO
-	if climb_t <= 0.0 and height <= 0.0:
-		climb_over = null
-	if dodge_t <= 0.0 and climb_t <= 0.0 and greet_t <= 0.0:
+	climb_t = 0.0
+	height = 0.0
+	# sidestep into depth only once the antenna greeting is over (stop, touch, THEN pass)
+	far_t -= dt
+	var back := background or zone_back or (far_t > 0.0 and greet_t <= 0.0)
+	far = move_toward(far, 1.0 if back else 0.0, dt * 5.0)
+	dodge = Vector2.ZERO
+	if far_t <= 0.0 and greet_t <= 0.0:
 		meet_with = null
 	cur_speed = spd
 	if moving:
@@ -324,18 +394,42 @@ func _sync_visual(dt: float) -> void:
 		target = heading.angle()
 	elif look != Vector2.ZERO:
 		target = look.angle()
+	elif not moving:
+		# at rest the body lies along its surface (whichever way along it is closer), never askew
+		var tg := up.orthogonal()
+		target = tg.angle() if Vector2.from_angle(body_rot).dot(tg) >= 0.0 else (-tg).angle()
+	if not moving or cur_speed <= 0.0:
+		target = _clamp_pitch(target)
 	if dt <= 0.0:
 		body_rot = target
+		turn_t = 0.0
+	elif turn_t > 0.0:
+		# turning round seen side-on: the body foreshortens to a head-on view, then opens out again
+		turn_t -= dt
+		if turn_t <= TURN_DUR * 0.5 and _turn_to != INF:
+			body_rot = _turn_to
+			_turn_to = INF
 	else:
 		var diff := wrapf(target - body_rot, -PI, PI)
-		var k := diff * (1.0 - exp(-dt * 16.0))
-		var lim := TURN_RATE * dt
-		body_rot = wrapf(body_rot + clampf(k, -lim, lim), -PI, PI)
+		if absf(diff) > 1.9:
+			# a reversal along the surface: mirror the heading across the surface normal (keeps the
+			# pitch, reverses the direction) at the middle of a quick flip
+			var f := Vector2.from_angle(body_rot)
+			var tg := up.orthogonal()
+			_turn_to = (f - 2.0 * f.dot(tg) * tg).angle()
+			turn_t = TURN_DUR
+		else:
+			var k := diff * (1.0 - exp(-dt * 16.0))
+			var lim := TURN_RATE * dt
+			body_rot = wrapf(body_rot + clampf(k, -lim, lim), -PI, PI)
+	flip_scale = 1.0
+	if turn_t > 0.0:
+		flip_scale = maxf(absf(cos((1.0 - turn_t / TURN_DUR) * PI)), 0.2)
 	# crowding spreads ants ALONG the surface; they may only lift ~2 px off it (never sink), except
 	# while sidestepping an oncoming ant: then they step out across the tunnel floor/glass
 	var st := sep_target
 	var off := st.dot(up)
-	var cap := 2.0 if dodge_t <= 0.0 else dodge.length() + 1.0
+	var cap := 0.6   # feet stay on the ground
 	st += up * (clampf(off, 0.0, cap) - off)
 	sep = sep.move_toward(st, dt * 30.0)
 	push = push.move_toward(Vector2.ZERO, dt * (6.0 + push.length() * 2.5))
@@ -369,14 +463,39 @@ func _surface_pull(p: Vector2) -> Vector2:
 	if best == INF:
 		return Vector2.ZERO
 	var gap := sqrt(best)
-	var want := 3.0 * size
+	var want := FOOT_DEPTH * size
 	if gap <= want + 0.5 or gap < 0.01:
 		return Vector2.ZERO
 	return (bq - p) / gap * (gap - want)
 
-## Rotation actually drawn: body yaw plus the sniffing head swing and a faint gait wiggle.
+## A resting body lies along its surface: tilt toward `look` (e.g. into a wall it bites) by at most
+## MAX_PITCH, never nose-first into the floor (side-on that would be an ant standing on its head).
+func _clamp_pitch(ang: float) -> float:
+	var d := Vector2.from_angle(ang)
+	var tg := up.orthogonal()
+	var a := d.dot(tg)
+	var b := d.dot(up)
+	var sgn := signf(a)
+	if absf(a) < 0.05:
+		sgn = signf(Vector2.from_angle(body_rot).dot(tg))
+		if sgn == 0.0:
+			sgn = 1.0
+	var phi := clampf(atan2(b, absf(a)), -MAX_PITCH, MAX_PITCH)
+	return (tg * sgn * cos(phi) + up * sin(phi)).angle()
+
+## Rotation actually drawn: body pitch/heading plus the sniffing head bob and a faint gait rock.
 func draw_rot() -> float:
-	return body_rot + _yaw + sin(gait) * 0.035 * stride_amt
+	return body_rot + _yaw * 0.5 + sin(gait * 2.0) * 0.02 * stride_amt
+
+## Unit vector from the body toward the surface it stands on, perpendicular to the drawn heading
+## (the local +y of the side-view drawing). Hysteresis keeps it from flickering at corners.
+func down_axis(rot: float) -> Vector2:
+	var f := Vector2.from_angle(rot)
+	var s := Vector2(-f.y, f.x)
+	var d := s.dot(-up)
+	if absf(d) > 0.25:
+		side_sign = signf(d)
+	return s * side_sign
 
 ## Encoded per-instance shader data (see ant_body.gdshader header).
 func shader_custom() -> Color:
