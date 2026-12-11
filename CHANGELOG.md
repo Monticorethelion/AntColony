@@ -114,3 +114,13 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - **economy:** always-on income in the demo (tunnelers, smarter haulers using carry capacity); no purchase order can strand you; band smashed in one go; crisp veil burn and tile-shaped seam highlights; income check script for the main game.
 - **fluids:** slope works live during the storm and visibly turns the waterfall into a side tunnel; same-spot second tap confirms; bigger plank and clearer preview; steady single-sheet waterfalls; dam-break surge foam; more even water colour in the main game.
 - **evolution:** biomes pay out (`BiomeYield`: specialty ore ×2 inside its biome, also in the main game); demo dig sites with crews that chip, haul and fly resources to the HUD; "saving for" goal pill; Soldier reachable early (sugar + fungus); brood taps queue with feedback.
+
+### Pass 5 — critic verdicts
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 4/10 | Digging has no felt weight and isn't in the player's hands; pace collapses after the first plunge; main game hauls only 8/20 dirt in 60 s. |
+| ants | NOT YET | 4/10 | At play zoom the colony is sparse brown specks; up close ants still fuse/pass through each other; trails look like UI outlines. |
+| jobs | NOT YET | 5/10 | Haul and Guard act as standby modes: assigned ants visibly do nothing until a trigger, so the plan isn't seen being carried out. |
+| economy | NOT YET | 5/10 | Loop ends after the first upgrade: Mandibles II opens nothing, amber never dug, Mandibles III soft-locked. |
+| fluids | NOT YET | 5/10 | In the main game a flood clears itself in ~10 s by uniform "evaporation", so the player's fixes don't matter. |
+| evolution | NOT YET | 5/10 | The trait payoff is a canned cutscene the player has no part in; shield barely visible; camera lock hides the biome crews. |
