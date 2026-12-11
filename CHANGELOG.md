@@ -34,3 +34,13 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - **economy:** continuous locked rock band with hatching and badges; breakthrough plays in the world after the sheet closes (shock ring, cracks, camera push, diggers smash in, first stone hauled up); single source of truth for counts; merged popups; bigger growing heaps; cleaner shop cards and HUD.
 - **fluids:** pressure levelling pass so surfaces go flat; continuous spill ribbons with foam and splashes; full-cross-section seals with preview; readable Slope troughs with flow chevrons; visible drain vortex; ponds soak away; reasons on invalid taps.
 - **evolution:** biomes own the whole depth (Rootweave Loam / Rustvein Caverns / Amberdeep Hollows) with GPU terrain shader, wavy transitions, signature formations and ambient life; 13-node tree with consistent states; strong caste colours; close-up hatch; brood UI fixes; slimmer banner, Clay slot.
+
+### Pass 2 — critic verdicts
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 5/10 | Breakthrough is a non-event (no cavity revealed, four messages compete) and the loop stalls after it. |
+| ants | NOT YET | 5/10 | Ants pass through each other; mixed caste colours make the colony read as overlapping multicoloured sprites. |
+| jobs | NOT YET | 6/10 | At one-screen zoom you can't read what each ant is doing; jobs shown only as 5 px dots. |
+| economy | NOT YET | 6/10 | The breakthrough opens an empty, already-visible dark room; nothing new is revealed. |
+| fluids | NOT YET | 5/10 | Settled water doesn't wake when neighbours drain; pockets stand as walls of water beside an empty shaft. |
+| evolution | NOT YET | 5/10 | Brood chamber payoff is weak: see-through cocoons, no crack/emerge moment, new soldier walks through pupae. |
