@@ -133,3 +133,15 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - **fluids:** main-game evaporation hack removed; water flows to natural sumps at low points and soaks away slowly (~2 min for the mild first storm); flooded food heaps spoil; first-storm 45 s warning with a seal coach; drain rate/tank labels and a flood status chip; water drawn inside the brood dome; one preview-confirm tap rule for every tool, removal needs a confirm; fixed a ripple NaN that hid pooled water.
 - **evolution:** Shield Head is playable in main: tap the soldier, tap a tunnel, a large chitin plate locks across it and a real raider party piles up and is routed; no camera lock ("Watch hatch" opt-in); costs read "Need 10 more sugar"; HUD pins the next evolution's currencies; sugar/iron art redone.
 - **lead:** shortened the Menu > Evolve subtitle so it no longer clips.
+
+### Pass 6 — critic verdicts (critics weighted the real game, main.tscn, at least as heavily as the demos)
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 5/10 | Descent in main is slow (3.7 m after ~140 s); the player's tap-to-bite is far faster than the colony but the UI steers you to mark-and-wait; bites hidden under ants and badges. |
+| ants | NOT YET | 4/10 | In main the colony reads as ~10–15 job badges, not ants; thin dark bodies on dark soil; HUD leaves a narrow band of world. Demo much stronger. |
+| jobs | NOT YET | 5/10 | Main game is a +/- counter grind with no setups: 1-wide faces queue diggers, coach points at the wrong lever. Storm Night demo near the bar (~7). |
+| economy | NOT YET | 6/10 | The cash-in and crash-through moments in main are buried under overlapping toasts, panels and chips; banking happens off-screen. |
+| fluids | NOT YET | 5/10 | In main the brood dome's water sits ~3 tiles below the connected shaft's level (clipped overlay); storm barely visible at play framing. Demo strong. |
+| evolution | NOT YET | 5/10 | Evolved castes change nothing in main: Dig/Guard "+" pick the nearest worker regardless of caste, and hatched specialists idle. Demo ~7. |
+
+**After 3 extra passes (6 total), no piece reached WOW.** Common blocker across every critic: the real game's screen is overloaded (stacked "mark earth to dig" labels, toasts over the depth panel, job badges over every ant), so the strong demo moments don't come through in main.tscn.
