@@ -15,3 +15,14 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - **fluids:** mass-conserving cellular water sim with momentum and compression, storm weather, smooth water rendering with falls and splashes, Seal / Drain / Gutter tools, flood events and ant-danger queries.
 - **evolution:** five castes with evolution tree UI and portraits, brood chamber (egg → larva → pupa → adult), two biomes (Rootweave Loam: sugar + fungus; Rustvein Caverns: iron), tended fungus gardens.
 - **core fix (lead):** walkability now counts diagonal solid neighbours and nav allows diagonal steps, so ants can wrap around tunnel lips (two builders hit this).
+
+### Pass 1 — critic verdicts
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 4/10 | No progression loop: ore is never hauled or banked, upgrade button is free, so the breakthrough isn't earned. |
+| ants | NOT YET | 4/10 | Ants float mid-air and sprites snap between pre-drawn angles instead of turning smoothly; gait unreadable. |
+| jobs | NOT YET | 4/10 | Nothing pushes back (promised rain never falls, guards have nothing to guard), so setups can't create emergent wins. |
+| economy | NOT YET | 5/10 | The post-purchase breakthrough barely happens; the rock band isn't legible as a layer before buying. |
+| fluids | NOT YET | 5/10 | Surface water humps and tilts instead of levelling quickly; ledge spills draw as floating slabs. |
+| evolution | NOT YET | 5/10 | Deeper biome looks like plain grey stone despite its label; biomes lack signature formations. |
+- **lead fix:** camera can no longer zoom out past the world width (two critics found a black void on pinch-out); pinch baseline resets when a finger lifts.
