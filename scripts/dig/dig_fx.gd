@@ -1,0 +1,316 @@
+class_name DigFx
+extends Node2D
+## Dig juice. Listens to WorldData + Game events and spawns lightweight custom particles (one draw
+## pass, no nodes per particle): dust puffs and crumbs on every bite, a chunk burst sized by hardness
+## on break (crumbs bounce off real terrain), gem sparkles out of ore, camera shake on hard breaks,
+## and a clink + spark + padlock when a tile is beyond Game.dig_tier.
+##
+## Other systems: call DigFx.reject(cell) when an ant bites a too-hard tile. It emits
+## Game.event("dig_rejected", {cell, tier}) (throttled per cell) and the live DigFx renders it.
+
+const ORE_RES := {"sugar": Color("fff4d0"), "iron": Color("e0875a"), "amber": Color("ffb43a")}
+const RES_NAME := {"sugar": "Sugar", "iron": "Iron", "amber": "Amber"}
+const HIT_GAP := 0.16
+const REJECT_GAP := 0.4
+
+enum { DUST, CRUMB, SPARK, GEM, RING }
+
+static var instance: DigFx
+static var _reject_last := {}
+
+var world: WorldData
+var sfx: DigSfx
+var shake_scale := 1.0
+var _parts: Array[Dictionary] = []
+var _labels: Array[Dictionary] = []
+var _locks: Array[Dictionary] = []
+var _add: Node2D
+var _trauma := 0.0
+var _time := 0.0
+var _last_hit := {}
+var _rng := RandomNumberGenerator.new()
+var _font: Font
+var _was_busy := false
+
+## Report that an ant bit a tile it can't dig yet. Safe to call every frame; throttled per cell.
+static func reject(cell: Vector2i) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - float(_reject_last.get(cell, -10.0)) < REJECT_GAP:
+		return
+	_reject_last[cell] = now
+	var t := Game.world.get_tile(cell) if Game.world != null else Tiles.ROCK
+	Game.emit_event("dig_rejected", {"cell": cell, "tier": Tiles.tier(t), "tile": t})
+
+func setup(wd: WorldData) -> void:
+	world = wd
+	instance = self
+	_rng.seed = 99
+	_font = ThemeDB.fallback_font
+	sfx = DigSfx.new()
+	add_child(sfx)
+	_add = Node2D.new()
+	var m := CanvasItemMaterial.new()
+	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_add.material = m
+	_add.draw.connect(_draw_add)
+	add_child(_add)
+	wd.tile_damaged.connect(_on_damaged)
+	wd.tile_dug.connect(_on_dug)
+	Game.event.connect(_on_event)
+
+func _exit_tree() -> void:
+	if instance == self:
+		instance = null
+
+# ------------------------------------------------------------------ events
+
+func _on_event(kind: String, data: Dictionary) -> void:
+	if kind == "dig_rejected" and data.has("cell"):
+		_do_reject(data.cell)
+
+func _on_damaged(c: Vector2i, frac: float) -> void:
+	if _time - float(_last_hit.get(c, -1.0)) < HIT_GAP:
+		return
+	_last_hit[c] = _time
+	var t := world.get_tile(c)
+	var face := _face_dir(c)
+	var p := WorldData.cell_to_pos(c) + face * 6.0
+	for i in 2 + _rng.randi_range(0, 2):
+		_spawn(DUST, p, (face * 18.0 + _rand_dir() * 12.0), _dust_col(t), 1.2, _rng.randf_range(0.35, 0.6))
+	for i in 2 + int(Tiles.hp(t) * 0.4):
+		_spawn(CRUMB, p, face * _rng.randf_range(30, 70) + _rand_dir() * 30.0 + Vector2(0, -25), _crumb_col(t, c), _rng.randf_range(0.8, 1.6), _rng.randf_range(0.6, 1.0))
+	sfx.play("thunk", lerpf(1.3, 0.8, clampf(Tiles.hp(t) / 6.0, 0.0, 1.0)) * lerpf(1.0, 1.2, 1.0 - frac), -6.0)
+	_trauma = maxf(_trauma, minf(Tiles.hp(t) / 40.0, 0.12))
+
+func _on_dug(c: Vector2i, old: int) -> void:
+	_last_hit.erase(c)
+	var hp := Tiles.hp(old)
+	var center := WorldData.cell_to_pos(c)
+	var n := clampi(8 + int(hp * 3.0), 8, 40)
+	for i in n:
+		var v := _rand_dir() * _rng.randf_range(40, 70 + hp * 14.0) + Vector2(0, -40)
+		var sz := _rng.randf_range(1.0, 1.8 + hp * 0.18)
+		_spawn(CRUMB, center + _rand_dir() * 3.0, v, _crumb_col(old, c), sz, _rng.randf_range(0.9, 1.7))
+	for i in 5 + int(hp):
+		_spawn(DUST, center + _rand_dir() * 4.0, _rand_dir() * _rng.randf_range(10, 30), _dust_col(old), _rng.randf_range(2.0, 3.5), _rng.randf_range(0.5, 0.9))
+	_spawn(RING, center, Vector2.ZERO, Color(1, 0.9, 0.7, 0.5), 3.0 + hp * 0.6, 0.25)
+	sfx.play("crunch", lerpf(1.25, 0.7, clampf(hp / 12.0, 0.0, 1.0)), -3.0)
+	if hp >= 4.0:
+		_trauma = minf(_trauma + 0.3 + hp * 0.03, 0.75)
+	if Tiles.DROP.has(old):
+		var res: String = Tiles.DROP[old][0]
+		var amt: int = Tiles.DROP[old][1]
+		if ORE_RES.has(res):
+			var col: Color = ORE_RES[res]
+			for i in 3 + amt * 2:
+				_spawn(GEM, center, Vector2(_rng.randf_range(-55, 55), _rng.randf_range(-150, -90)), col, _rng.randf_range(1.6, 2.6), _rng.randf_range(1.0, 1.5))
+			for i in 8:
+				_spawn(SPARK, center, _rand_dir() * _rng.randf_range(40, 110), col.lightened(0.4), 1.0, _rng.randf_range(0.25, 0.45))
+			_add_label(center + Vector2(0, -8), res, amt, col)
+			sfx.play("chime", 1.0 if res == "sugar" else (0.8 if res == "iron" else 1.15), -4.0)
+
+## Resource popups merge into a growing combo ("+3 Sugar" -> "+9 Sugar") when ore breaks in quick
+## succession nearby, which reads better than a pile of overlapping labels and rewards rich veins.
+func _add_label(pos: Vector2, res: String, amt: int, col: Color) -> void:
+	for l in _labels:
+		if l.res == res and l.t < 0.9 and (l.pos as Vector2).distance_to(pos) < 60.0:
+			l.amt += amt
+			l.text = "+%d %s" % [l.amt, RES_NAME[res]]
+			l.t = 0.0
+			l.pop = 1.0
+			l.pos = (l.pos as Vector2).lerp(pos, 0.3)
+			return
+	_labels.append({"pos": pos, "res": res, "amt": amt, "text": "+%d %s" % [amt, RES_NAME[res]], "col": col, "t": 0.0, "life": 1.4, "pop": 1.0})
+
+func _do_reject(c: Vector2i) -> void:
+	var t := world.get_tile(c)
+	var face := _face_dir(c)
+	var p := WorldData.cell_to_pos(c) + face * 6.0
+	for i in 12:
+		var v := (face * _rng.randf_range(50, 130)).rotated(_rng.randf_range(-1.1, 1.1))
+		_spawn(SPARK, p, v, Color(1.0, 0.85, 0.45), 1.0, _rng.randf_range(0.18, 0.35))
+	_spawn(RING, p, Vector2.ZERO, Color(1, 0.95, 0.8, 0.9), 7.0, 0.22)
+	var fresh := true
+	for lk in _locks:
+		if (lk.pos as Vector2).distance_to(p) < 30.0:
+			lk.t = minf(lk.t, 0.15) # keep the existing padlock alive instead of stacking another
+			lk.cell = c
+			fresh = false
+			break
+	if fresh:
+		_locks.append({"cell": c, "pos": p + face * 5.0, "tier": Tiles.tier(t), "t": 0.0, "life": 1.1})
+	sfx.play("clink", 1.0, -4.0)
+	_trauma = maxf(_trauma, 0.16)
+
+# ------------------------------------------------------------------ helpers
+
+## Direction from a cell's centre toward its most open side (where the digger stands).
+func _face_dir(c: Vector2i) -> Vector2:
+	for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+		if world.is_open(c + d):
+			return Vector2(d)
+	return Vector2.UP
+
+func _rand_dir() -> Vector2:
+	return Vector2.from_angle(_rng.randf() * TAU) * sqrt(_rng.randf())
+
+func _tint(c: Vector2i) -> Color:
+	var t := Strata.row_tint(float(c.y - world.surface_y))
+	return Color(t.r * 2.0, t.g * 2.0, t.b * 2.0)
+
+func _crumb_col(t: int, c: Vector2i) -> Color:
+	var tx: TerrainTex = TerrainView._shared_tex
+	var col: Color = Tiles.BASE_COLOR.get(t, Color("6b4a2b"))
+	if tx != null and tx.atlas.has(t):
+		var img: Image = tx.atlas[t]
+		var px := img.get_pixel(_rng.randi() % img.get_width(), _rng.randi() % img.get_height())
+		if px.a > 0.5:
+			col = px
+	var k := _tint(c)
+	return Color(col.r * k.r, col.g * k.g, col.b * k.b)
+
+func _dust_col(t: int) -> Color:
+	var col: Color = Tiles.BASE_COLOR.get(t, Color("6b4a2b"))
+	return col.lightened(0.25)
+
+func _spawn(kind: int, pos: Vector2, vel: Vector2, col: Color, size: float, life: float) -> void:
+	if _parts.size() > 700:
+		return
+	_parts.append({"k": kind, "p": pos, "v": vel, "c": col, "s": size, "t": 0.0, "life": life, "rest": false})
+
+# ------------------------------------------------------------------ simulation
+
+func _process(delta: float) -> void:
+	_time += delta
+	var ts := float(Tiles.TILE_SIZE)
+	for i in range(_parts.size() - 1, -1, -1):
+		var q: Dictionary = _parts[i]
+		q.t += delta
+		if q.t >= q.life:
+			_parts.remove_at(i)
+			continue
+		match q.k:
+			DUST:
+				q.v *= 1.0 - 3.0 * delta
+				q.v.y -= 6.0 * delta
+				q.p += q.v * delta
+			CRUMB, GEM:
+				if q.rest:
+					continue
+				q.v.y += 420.0 * delta
+				var np: Vector2 = q.p + q.v * delta
+				# bounce off solid terrain so chunks rattle down the tunnel
+				if world.is_solid(WorldData.pos_to_cell(np)):
+					var cx := WorldData.pos_to_cell(Vector2(np.x, q.p.y))
+					if world.is_solid(cx):
+						q.v.x *= -0.4
+					else:
+						q.v.y *= -0.35
+						q.v.x *= 0.6
+						if absf(q.v.y) < 25.0:
+							q.v = Vector2.ZERO
+							q.rest = true
+					np = q.p
+				q.p = np
+			SPARK:
+				q.v.y += 260.0 * delta
+				q.v *= 1.0 - 2.0 * delta
+				q.p += q.v * delta
+	for i in range(_labels.size() - 1, -1, -1):
+		_labels[i].t += delta
+		if _labels[i].t >= _labels[i].life:
+			_labels.remove_at(i)
+	for i in range(_locks.size() - 1, -1, -1):
+		_locks[i].t += delta
+		if _locks[i].t >= _locks[i].life:
+			_locks.remove_at(i)
+	_apply_shake(delta)
+	var busy := not (_parts.is_empty() and _labels.is_empty() and _locks.is_empty())
+	if busy or _was_busy:
+		queue_redraw()
+		_add.queue_redraw()
+	_was_busy = busy
+
+func _apply_shake(delta: float) -> void:
+	var cam := get_viewport().get_camera_2d()
+	_trauma = maxf(_trauma - delta * 1.5, 0.0)
+	if cam == null:
+		return
+	var k := _trauma * _trauma * 7.0 * shake_scale
+	cam.offset = Vector2(sin(_time * 71.0), cos(_time * 63.0)) * k
+
+# ------------------------------------------------------------------ drawing
+
+func _draw() -> void:
+	for q in _parts:
+		var f: float = q.t / q.life
+		var col: Color = q.c
+		match q.k:
+			DUST:
+				col.a = 0.22 * (1.0 - f) * minf(f * 6.0, 1.0)
+				draw_circle(q.p, q.s * (0.8 + f * 1.4), col)
+			CRUMB:
+				col.a = 1.0 - maxf(f - 0.7, 0.0) / 0.3
+				var s: float = q.s
+				draw_rect(Rect2(q.p + Vector2(-s * 0.5, -s * 0.5 + 0.5), Vector2(s, s)), Color(0, 0, 0, col.a * 0.5))
+				draw_rect(Rect2(q.p - Vector2(s, s) * 0.5, Vector2(s, s)), col)
+			GEM:
+				col.a = 1.0 - maxf(f - 0.75, 0.0) / 0.25
+				var s2: float = q.s * (1.0 - maxf(f - 0.75, 0.0) * 2.0)
+				var p: Vector2 = q.p
+				if s2 < 0.3:
+					continue
+				draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s2), p + Vector2(s2 * 0.8, 0), p + Vector2(0, s2), p + Vector2(-s2 * 0.8, 0)]), col)
+				draw_line(p + Vector2(-s2 * 0.3, -s2 * 0.3), p + Vector2(0, -s2 * 0.7), Color(1, 1, 1, col.a), 0.7)
+	for l in _labels:
+		var f: float = l.t / l.life
+		var a := 1.0 - maxf(f - 0.6, 0.0) / 0.4
+		var pos: Vector2 = l.pos + Vector2(0, -22.0 * (1.0 - pow(1.0 - minf(f * 1.6, 1.0), 3.0)))
+		var sc := 1.0 + 0.45 * maxf(0.0, 1.0 - l.t * 6.0) + minf(l.amt / 30.0, 0.5)
+		_text(pos, l.text, 9.0 * sc, Color(l.col, a))
+	for lk in _locks:
+		var f: float = lk.t / lk.life
+		var a := 1.0 - maxf(f - 0.6, 0.0) / 0.4
+		var pos: Vector2 = lk.pos + Vector2(0, -8.0 * minf(f * 4.0, 1.0))
+		var pop := 1.0 + 0.5 * maxf(0.0, 1.0 - f * 8.0)
+		_padlock(pos, pop, a)
+		_text(pos + Vector2(0, -9 * pop), "TIER %d" % lk.tier, 7.0, Color(1, 0.45, 0.35, a))
+		var r := Rect2(Vector2(lk.cell) * Tiles.TILE_SIZE, Vector2.ONE * Tiles.TILE_SIZE)
+		draw_rect(r, Color(1, 0.25, 0.15, 0.8 * (1.0 - f)), false, 1.0)
+
+func _draw_add() -> void:
+	for q in _parts:
+		var f: float = q.t / q.life
+		match q.k:
+			SPARK:
+				var col: Color = q.c
+				col.a = 1.0 - f
+				_add.draw_line(q.p, q.p - (q.v as Vector2) * 0.03, col, 1.0)
+			RING:
+				var col2: Color = q.c
+				col2.a *= 1.0 - f
+				_add.draw_arc(q.p, q.s * (0.4 + f * 1.4), 0, TAU, 16, col2, 1.0)
+			GEM:
+				if sin(q.t * 30.0 + q.s * 10.0) > 0.6:
+					var c3: Color = q.c
+					c3.a = 0.8 * (1.0 - f)
+					var p: Vector2 = q.p
+					_add.draw_line(p + Vector2(-3, 0), p + Vector2(3, 0), c3, 0.6)
+					_add.draw_line(p + Vector2(0, -3), p + Vector2(0, 3), c3, 0.6)
+
+func _padlock(p: Vector2, s: float, a: float) -> void:
+	var col := Color(1.0, 0.35, 0.25, a)
+	draw_rect(Rect2(p + Vector2(-4.5, -1.5) * s, Vector2(9, 7) * s), Color(0.1, 0.02, 0.02, a * 0.9))
+	draw_rect(Rect2(p + Vector2(-4, -1) * s, Vector2(8, 6) * s), col)
+	draw_arc(p + Vector2(0, -1.5) * s, 2.8 * s, PI, TAU, 10, col, 1.4 * s)
+	draw_rect(Rect2(p + Vector2(-0.6, 0.8) * s, Vector2(1.2, 2.2) * s), Color(0.15, 0.02, 0.02, a))
+
+func _text(pos: Vector2, text: String, size: float, col: Color) -> void:
+	# draw at 4x font size and scale down so small world-space text stays crisp when zoomed in
+	var fs := int(size * 4.0)
+	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_set_transform(pos, 0.0, Vector2.ONE * 0.25)
+	var o := Vector2(-w * 0.5, 0)
+	draw_string_outline(_font, o, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 10, Color(0.08, 0.04, 0.02, col.a))
+	draw_string(_font, o, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	draw_set_transform(Vector2.ZERO)

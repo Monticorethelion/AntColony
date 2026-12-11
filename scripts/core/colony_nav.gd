@@ -10,7 +10,7 @@ func _init(wd: WorldData) -> void:
 	world = wd
 	astar.region = Rect2i(0, 0, wd.width, wd.height)
 	astar.cell_size = Vector2.ONE
-	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS
 	astar.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	astar.update()
 	for y in wd.height:

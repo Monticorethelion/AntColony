@@ -48,7 +48,7 @@ func _process(delta: float) -> void:
 		return
 	var target := WorldData.cell_to_pos(path[0])
 	var to := target - position
-	var step := speed * stats.speed * delta
+	var step: float = speed * stats.speed * delta
 	if to.length() <= step:
 		position = target
 		cell = path[0]

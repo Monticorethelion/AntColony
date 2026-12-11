@@ -1,0 +1,81 @@
+class_name TouchButton
+extends Control
+## Big custom-drawn touch button with press feedback. Emits pressed on release inside.
+
+signal pressed
+
+@export var text := ""
+@export var icon := ""          ## "evolve", "brood", "close" or ""
+@export var fill := Color("3a2a1e")
+@export var accent := Color("e8b04a")
+var enabled := true
+var badge := ""                 ## small corner text (e.g. "!" when something is available)
+var _down := false
+var _press := 0.0
+var _t := 0.0
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	pivot_offset = size * 0.5
+
+func _gui_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			_down = true
+		elif _down:
+			_down = false
+			if enabled and Rect2(Vector2.ZERO, size).has_point(e.position):
+				_press = 1.0
+				pressed.emit()
+		accept_event()
+
+func _process(dt: float) -> void:
+	_t += dt
+	_press = maxf(0.0, _press - dt * 4.0)
+	var target := 0.93 if _down else 1.0
+	scale = scale.lerp(Vector2(target, target), minf(1.0, dt * 18.0))
+	pivot_offset = size * 0.5
+	queue_redraw()
+
+func _draw() -> void:
+	var r := Rect2(Vector2.ZERO, size)
+	var f := fill if enabled else fill.darkened(0.4)
+	UiKit.panel(self, Rect2(0, 6, size.x, size.y), f.darkened(0.55), 22)
+	UiKit.panel(self, r, f.lightened(0.12 * _press), 22, Color(accent, 0.9 if enabled else 0.3), 3)
+	UiKit.panel(self, Rect2(6, 6, size.x - 12, size.y * 0.42), Color(1, 1, 1, 0.07), 16)
+	var icon_w := 0.0
+	if icon != "":
+		icon_w = size.y * 0.62
+	var tw := UiKit.text_width(text, 30, true)
+	var total := icon_w + (12.0 if icon != "" and text != "" else 0.0) + tw
+	var x := (size.x - total) * 0.5
+	if icon != "":
+		_icon(Vector2(x + icon_w * 0.5, size.y * 0.5), icon_w)
+	if text != "":
+		UiKit.text(self, Vector2(x + icon_w + (12.0 if icon != "" else 0.0), size.y * 0.5 + 11), text, 30, Color(1, 0.95, 0.85) if enabled else Color(0.6, 0.55, 0.5), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
+	if badge != "" and enabled:
+		var bc := Vector2(size.x - 16, 14)
+		draw_circle(bc, 15 + 2 * sin(_t * 5.0), accent)
+		UiKit.text(self, bc + Vector2(-20, 9), badge, 24, Color(0.15, 0.08, 0.02), HORIZONTAL_ALIGNMENT_CENTER, 40, true)
+
+func _icon(c: Vector2, s: float) -> void:
+	var col := Color(1, 0.95, 0.85)
+	match icon:
+		"evolve":
+			# branching tree of nodes
+			var root := c + Vector2(0, s * 0.38)
+			var mid := c + Vector2(0, 0)
+			draw_line(root, mid, accent, 4, true)
+			for p in [c + Vector2(-s * 0.36, -s * 0.36), c + Vector2(0, -s * 0.42), c + Vector2(s * 0.36, -s * 0.36)]:
+				draw_line(mid, p, accent, 4, true)
+				draw_circle(p, s * 0.12, col)
+			draw_circle(root, s * 0.14, col)
+		"brood":
+			var pts := AntArt.ellipse_pts(c + Vector2(-s * 0.12, s * 0.05), s * 0.25, s * 0.34, -0.2, 18)
+			draw_colored_polygon(pts, col)
+			var pts2 := AntArt.ellipse_pts(c + Vector2(s * 0.24, s * 0.16), s * 0.18, s * 0.24, 0.3, 16)
+			draw_colored_polygon(pts2, col.darkened(0.12))
+			draw_circle(c + Vector2(-s * 0.2, -s * 0.1), s * 0.07, Color(1, 1, 1))
+		"close":
+			draw_line(c - Vector2(s, s) * 0.28, c + Vector2(s, s) * 0.28, col, 6, true)
+			draw_line(c + Vector2(-s, s) * 0.28, c + Vector2(s, -s) * 0.28, col, 6, true)

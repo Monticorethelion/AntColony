@@ -1,0 +1,134 @@
+class_name NestProps
+extends Node2D
+## Colony furniture the ambient ants interact with: surface food sources, food-store piles,
+## the spoil heap and the brood. Pure visuals + counters, drawn procedurally.
+
+var food_sources := {}   ## Vector2i -> {"kind": String, "amount": int, "max": int}
+var store := {}          ## Vector2i -> Array[String] of stored item ids (piles on chamber floors)
+var spoil := {}          ## Vector2i -> int (dirt carried out by diggers)
+var brood: Array[Dictionary] = []  ## {pos: Vector2, kind: 0 egg / 1 larva / 2 pupa, ph: float}
+var _frame := 0
+var _t := 0.0
+
+func add_food_source(c: Vector2i, kind: String, amount: int) -> void:
+	if food_sources.has(c):
+		food_sources[c].amount += amount
+		food_sources[c].max = maxi(food_sources[c].max, food_sources[c].amount)
+	else:
+		food_sources[c] = {"kind": kind, "amount": amount, "max": amount}
+	queue_redraw()
+
+## Take one item from a food source; returns its kind or "" if empty / gone.
+func take_food(c: Vector2i) -> String:
+	if not food_sources.has(c):
+		return ""
+	var f: Dictionary = food_sources[c]
+	f.amount -= 1
+	var k: String = f.kind
+	if f.amount <= 0:
+		food_sources.erase(c)
+	queue_redraw()
+	return k
+
+func add_store(c: Vector2i, id: String) -> void:
+	if not store.has(c):
+		store[c] = []
+	var a: Array = store[c]
+	if a.size() < 14:
+		a.append(id)
+	queue_redraw()
+
+func add_spoil(c: Vector2i) -> void:
+	spoil[c] = mini(spoil.get(c, 0) + 1, 40)
+	queue_redraw()
+
+func add_brood(pos: Vector2, kind: int) -> void:
+	brood.append({"pos": pos, "kind": kind, "ph": randf() * TAU})
+	queue_redraw()
+
+func _process(dt: float) -> void:
+	_t += dt
+	_frame += 1
+	if _frame % 4 == 0 and not brood.is_empty():
+		queue_redraw()   # larvae squirm
+
+static func _h(c: Vector2i, i: int) -> float:
+	return fposmod(sin(float(c.x * 127 + c.y * 311 + i * 74)) * 43758.5453, 1.0)
+
+func _draw() -> void:
+	var ts := float(Tiles.TILE_SIZE)
+	for c: Vector2i in food_sources:
+		var f: Dictionary = food_sources[c]
+		var n := clampi(int(ceil(18.0 * f.amount / maxf(f.max, 1.0))), 1, 18)
+		var floor_y := (c.y + 1) * ts
+		var cx := (c.x + 0.5) * ts
+		var col := AntCastes.carry_color(f.kind)
+		for i in n:
+			# mound: wider at the bottom
+			var row := int(sqrt(float(i)))
+			var x := cx + (_h(c, i) - 0.5) * (18.0 - row * 3.5)
+			var y := floor_y - 1.4 - row * 2.2
+			_item(Vector2(x, y), f.kind, col, _h(c, i + 50))
+	for c: Vector2i in store:
+		var a: Array = store[c]
+		var floor_y := (c.y + 1) * ts
+		for i in a.size():
+			var row := i / 5
+			var x := (c.x + 0.5) * ts + (i % 5 - 2) * 2.1 + row * 1.0 + (_h(c, i) - 0.5)
+			var y := floor_y - 1.3 - row * 2.0
+			_item(Vector2(x, y), a[i], AntCastes.carry_color(a[i]), _h(c, i + 9))
+	for c: Vector2i in spoil:
+		var n: int = spoil[c]
+		var floor_y := (c.y + 1) * ts
+		var w := 3.0 + sqrt(float(n)) * 2.2
+		var h := 1.0 + sqrt(float(n)) * 1.0
+		var pts := PackedVector2Array()
+		for k in 9:
+			var a := PI * k / 8.0
+			pts.append(Vector2((c.x + 0.5) * ts - cos(a) * w, floor_y - sin(a) * h))
+		draw_colored_polygon(pts, Color("7a5434"))
+		for i in mini(n, 20):
+			draw_circle(Vector2((c.x + 0.5) * ts + (_h(c, i) - 0.5) * w * 1.6, floor_y - _h(c, i + 3) * h), 0.8, Color("9a7048"))
+	for b in brood:
+		_brood(b)
+
+func _item(p: Vector2, kind: String, col: Color, r: float) -> void:
+	match kind:
+		"sugar":
+			var s := 1.5
+			var pts := PackedVector2Array([p + Vector2(0, -s).rotated(r), p + Vector2(s, 0).rotated(r), p + Vector2(0, s).rotated(r), p + Vector2(-s, 0).rotated(r)])
+			draw_colored_polygon(pts, col)
+			draw_circle(p + Vector2(-0.3, -0.4), 0.35, Color(1, 1, 1, 0.9))
+		"leaf":
+			draw_set_transform(p, r * 3.0, Vector2(1.7, 0.85))
+			draw_circle(Vector2.ZERO, 1.5, col.darkened(0.15))
+			draw_circle(Vector2(-0.2, -0.3), 1.0, col)
+			draw_set_transform(Vector2.ZERO)
+		_:
+			draw_circle(p, 1.4, col.darkened(0.3))
+			draw_circle(p + Vector2(-0.3, -0.35), 0.9, col)
+
+func _brood(b: Dictionary) -> void:
+	var p: Vector2 = b.pos
+	match int(b.kind):
+		0:
+			draw_set_transform(p, 0.3, Vector2(0.8, 1.15))
+			draw_circle(Vector2.ZERO, 1.9, Color("e9e0c8"))
+			draw_circle(Vector2(-0.2, -0.2), 1.5, Color("f8f4ea"))
+			draw_circle(Vector2(-0.6, -0.7), 0.5, Color(1, 1, 1))
+			draw_set_transform(Vector2.ZERO)
+		1:
+			var w := sin(_t * 2.3 + b.ph) * 0.35
+			var pts := PackedVector2Array()
+			for k in 7:
+				var a := -0.4 + k * 0.62 + w
+				pts.append(p + Vector2(cos(a), sin(a) * 0.9) * 2.6)
+			draw_polyline(pts, Color("d8c79c"), 3.4, true)
+			draw_polyline(pts, Color("f3e9cc"), 2.2, true)
+			draw_circle(pts[pts.size() - 1], 1.1, Color("c9a86a"))
+		_:
+			draw_set_transform(p, b.ph * 0.2, Vector2(1.5, 0.85))
+			draw_circle(Vector2.ZERO, 2.4, Color("c9a574"))
+			draw_circle(Vector2(-0.3, -0.4), 1.8, Color("e2c79a"))
+			draw_circle(Vector2(-0.8, -0.9), 0.6, Color("f4e6c8"))
+			draw_set_transform(Vector2.ZERO)
