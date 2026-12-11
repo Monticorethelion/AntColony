@@ -6,3 +6,85 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 - Godot 4.6 project, portrait 720x1280, GL Compatibility renderer.
 - Core: tile catalogue, world grid with signals, `Game` autoload, screenshot harness, baseline world gen/view/camera.
 - GitHub Actions workflow exporting a debug APK (`AntColony-debug-apk`).
+
+## Pass 1 — builders (all six pieces in parallel)
+- **dig:** chunk-cached `TerrainView` (procedural textures, rounded tunnel edges, strata shader, fog), crack stages, `DigFx` (dust, chunk bursts, shake, ore sparkle, too-hard rejection), generated SFX, depth HUD with strata names and next-hard-layer marker, designation overlay.
+- **ants:** `ColonyAnt` + `AntColony` with MultiMesh shader ants (tripod gait, antennae, mandibles, surface orientation), Catmull-Rom motion, greetings/grooming, GPU pheromone trails, six caste looks.
+- **jobs:** Lemmings-style select-job-then-tap-ant control, Dig/Wall/Rally/Clear tools, per-ant state machines with claims, readable overlays, status bubbles.
+- **economy:** nest stockpile rooms with growing piles, deposit juice and haul chains, resource HUD, upgrade shop (Mandibles I–III, Strong Jaws, Bigger Loads, Brood), padlocks on locked tiles and a reveal ring after buying, goal banner.
+- **fluids:** mass-conserving cellular water sim with momentum and compression, storm weather, smooth water rendering with falls and splashes, Seal / Drain / Gutter tools, flood events and ant-danger queries.
+- **evolution:** five castes with evolution tree UI and portraits, brood chamber (egg → larva → pupa → adult), two biomes (Rootweave Loam: sugar + fungus; Rustvein Caverns: iron), tended fungus gardens.
+- **core fix (lead):** walkability now counts diagonal solid neighbours and nav allows diagonal steps, so ants can wrap around tunnel lips (two builders hit this).
+
+### Pass 1 — critic verdicts
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 4/10 | No progression loop: ore is never hauled or banked, upgrade button is free, so the breakthrough isn't earned. |
+| ants | NOT YET | 4/10 | Ants float mid-air and sprites snap between pre-drawn angles instead of turning smoothly; gait unreadable. |
+| jobs | NOT YET | 4/10 | Nothing pushes back (promised rain never falls, guards have nothing to guard), so setups can't create emergent wins. |
+| economy | NOT YET | 5/10 | The post-purchase breakthrough barely happens; the rock band isn't legible as a layer before buying. |
+| fluids | NOT YET | 5/10 | Surface water humps and tilts instead of levelling quickly; ledge spills draw as floating slabs. |
+| evolution | NOT YET | 5/10 | Deeper biome looks like plain grey stone despite its label; biomes lack signature formations. |
+- **lead fix:** camera can no longer zoom out past the world width (two critics found a black void on pinch-out); pinch baseline resets when a finger lifts.
+
+## Pass 2 — builders (fixing each critic's biggest flaw)
+- **dig:** real haul → bank → paid upgrade → breakthrough loop (dig crew + haulers via `Economy.deposit`, cost card greyed until affordable); unreachable marks shown in blue with a toast; distinct strata looks with lighter fog; heavier bites, chunk bursts, hit-stop; uses `ColonyAnt`; explicit MARK/ERASE/PAN toggle.
+- **ants:** one continuously rotating top-down ant (no sprite swaps), tripod gait tied to distance, ants hug floors/walls/ceilings, crowd separation, subtle smoothed forager trails, faster busier colony, demo uses `TerrainView`.
+- **jobs:** "Storm Night" scenario: real rain via FluidSim floods the nest, an original scrap-beetle raider attacks; wall + spillway + guards save the colony with a visible result card; label declutter pass, inspect card, idle reasons on job cards, parallel digging, real `ColonyAnt`s.
+- **economy:** continuous locked rock band with hatching and badges; breakthrough plays in the world after the sheet closes (shock ring, cracks, camera push, diggers smash in, first stone hauled up); single source of truth for counts; merged popups; bigger growing heaps; cleaner shop cards and HUD.
+- **fluids:** pressure levelling pass so surfaces go flat; continuous spill ribbons with foam and splashes; full-cross-section seals with preview; readable Slope troughs with flow chevrons; visible drain vortex; ponds soak away; reasons on invalid taps.
+- **evolution:** biomes own the whole depth (Rootweave Loam / Rustvein Caverns / Amberdeep Hollows) with GPU terrain shader, wavy transitions, signature formations and ambient life; 13-node tree with consistent states; strong caste colours; close-up hatch; brood UI fixes; slimmer banner, Clay slot.
+
+### Pass 2 — critic verdicts
+| piece | verdict | score | biggest flaw |
+|---|---|---|---|
+| dig | NOT YET | 5/10 | Breakthrough is a non-event (no cavity revealed, four messages compete) and the loop stalls after it. |
+| ants | NOT YET | 5/10 | Ants pass through each other; mixed caste colours make the colony read as overlapping multicoloured sprites. |
+| jobs | NOT YET | 6/10 | At one-screen zoom you can't read what each ant is doing; jobs shown only as 5 px dots. |
+| economy | NOT YET | 6/10 | The breakthrough opens an empty, already-visible dark room; nothing new is revealed. |
+| fluids | NOT YET | 5/10 | Settled water doesn't wake when neighbours drain; pockets stand as walls of water beside an empty shaft. |
+| evolution | NOT YET | 5/10 | Brood chamber payoff is weak: see-through cocoons, no crack/emerge moment, new soldier walks through pupae. |
+
+## Pass 3 — builders (final pass)
+- **dig:** breakthrough is one dominant moment: the slate breaks into a hidden, lit crystal cave (roof collapse, light rays, single caption); cave ore feeds Mandibles II, which then cracks amber; multi-load haulers clear the backlog; headline "DUG DEPTH"; distinct strata palettes; feedback on every failed tap; card relaid out.
+- **ants:** one species palette, castes by size and head shape; opaque bodies; no-overlap rule with queueing, antenna greetings, sidesteps and climbing over; stop-go gait rhythm; scent-dot trails that strengthen into amber highways; queen chamber as the colony's heart.
+- **jobs:** jobs readable at one-screen zoom (bigger ants, job-colour rims, always-on job badges, per-job props and poses, ants spread out); no-orders soft-lock fixed with COLONY LOST; outcomes from simulated consequences with stars; brood rescue as an alternative plan; air meter for drowning; staged beetle fight where guard count matters.
+- **economy:** ground past a locked layer hidden under a veil; buying burns it away to reveal a new layer with ore seams and a "New ground opened" card; staging lives in game code; full bank stays in the HUD; smaller deposit popups, bigger heaps; locked-band tooltip with a shortcut into the shop.
+- **fluids:** water beside draining space now pours in (dam-break and pocket-drain selftests); heavy flow drawn as a full column; fake spikes removed; drains draw as a funnel; slope catches the full stream; live HUD counts.
+- **evolution:** real brood chamber (niches, visible queen, opaque cocoons that crack, peel and release a pale adult that darkens), camera follows the soldier to its post where it throws back a raider; organic biome formations; tree with exclusive tier-III forks and better hit-testing.
+
+### Pass 3 — critic verdicts (final; no piece reached WOW, stopped per the 3-pass rule)
+| piece | verdict | score | what's blocking it |
+|---|---|---|---|
+| dig | NOT YET | 5/10 | Progression stops after the first cave: deeper strata are barren, next gate is ~9 m away, only one upgrade axis. |
+| ants | NOT YET | 5/10 | Busy spots still pile into overlapping, floating heaps; trails read as scattered dots, not routes. |
+| jobs | NOT YET | 5/10 | Obvious plan (do what the banner says) gets 3 stars; the clever plan scores worse; ants unreadable at default zoom. |
+| economy | NOT YET | 6/10 | Breakthrough only lands in autoplay: shop can open over the cinematic and the hand-play camera hides the new ground. |
+| fluids | NOT YET | 6/10 | Water in a full shaft renders as a different navy material and flickers to waterfall; slopes can be placed uselessly; surface lake never goes away. |
+| evolution | NOT YET | 5/10 | The new soldier's payoff is weak (no strike, Shield Head never shown); Rustvein doesn't show iron/clay; terrain blurs when zoomed. |
+
+## Integration — vertical slice (scenes/main.tscn)
+- One world: Rootweave Loam from the surface to the first deep layer (Rustvein hall), built by `SliceWorld` on top of `Biomes.generate`: starter nest + brood chamber, rock band with a hidden crystal cave, iron seams and pebble beds, amber band, ore glints in every layer.
+- One renderer (dig `TerrainView` + `DigFx`, cracks, fog, DUG DEPTH), one ant system (`ColonyAnt` driven by `JobsBrain`, castes via `Castes.apply`), one HUD (resources, goal banner, depth, toasts, job/tool bar, Menu → Shop / Evolve / Brood / Water tools).
+- Economy deposits, shop and frontier reveal (input blocked during the reveal, camera ends on the new ground); storms on a timer with a mild first shower and soak-away; raider beetles after the first upgrade; queen replaces workers below 10 ants.
+- Performance: biome decor batched (draw calls ~2,700 → ~1,500 at the nest view).
+- `--autoplay` scenario for critics covering mark → haul → Mandibles I → breakthrough → storm → evolve/raise.
+
+### Final gauntlet — whole game (main.tscn, played by hand ~40k frames + autoplay)
+- **Verdict:** NOT YET, 5/10. Digging & progression 5, ant control 5, fluids 4, ant look & feel 4, own hooks 4.
+- **Biggest flaw:** by hand the loop stalls after Mandibles I: a hauling jam (150+ loose pickups) and a single crowded dig face keep stone short of Mandibles II for 13+ minutes, so amber, castes and the deep layer are never reached.
+- **Strong:** clear first screen and coach line, Mandibles I at ~85 s, satisfying breakthrough into the crystal cave, polished Shop/Evolve/Brood screens, no script errors across ~40k frames.
+- **Other bugs found:** Menu → Water tools taps through to the world; unreachable marks silently ignored; "+ Guard" with no idle ants does nothing silently; goal banner stuck after the breakthrough; inspector card never closes; storms draw the surface as a floating lake.
+
+## Integration fix pass — hand-play stall and gauntlet bugs
+- **Hauling jam fixed:** haulers fetch what the next Mandibles still needs first. Surplus dirt and clay left lying for 40 s gets packed into the floor. Diggers waiting at a full face help clear nearby spoil when hauling is the bottleneck. Bigger Loads I/II now cost dirt and clay (cheap, early), and haulers scoop up same-type spoil within 3.5 tiles. Mandibles II costs 14 iron, 30 stone, 6 fiber.
+- **Bottleneck hints** in the hint pill: "N loose: add haulers or buy Bigger Loads", "Face full: mark a wider face…", "Marks out of reach…". The rain warning now comes before every other hint.
+- **Unreachable marks:** marks that no tunnel reaches, either directly or through other marks, get a grey-violet dashed tint. The Dig card shows "N unreachable", and a toast fires when a stroke lays some. Diggers skip them.
+- **Tap a vein:** with the Mark tool, a single tap on ore, root, pebbles or fungus marks the whole clump (up to 30 tiles). A drag never does.
+- **Menu taps are consumed:** the raw touch behind a menu tap never reaches the world, and a water tool only fires on a tap that began with the tool already active.
+- **"+" with nobody idle** moves an ant from the largest other job and says so. The queen replaces every lost ant, up to the roster's peak.
+- **Goal banner** completes "Smash into the rock band" at the breakthrough and "…amber seams" once through the seam. The inspector card closes on any non-Look tap and after 12 s.
+- **Storms:** open ground soaks up most of the rain while it falls (`FluidSim.rain_soak`), so rain on the surface is a thin film that runs to the openings instead of filling the sky as a sea.
+- **Cave ore pops:** `SliceOreHighlight` gives exposed ore a bright rim, a glow and twinkling nuggets.
+- **Pacing bot:** `-- --pacing-bot [--pacing-lazy]`, off by default, no cheats. Run 5: Mandibles I 1:27, breakthrough 1:46, Mandibles II 4:25, deep layer 4:39, first caste 5:31. The lazy run, keeping the opening job split and never digging over to a vein: Mandibles II 4:13, deep layer 4:34.
+- Dev aids for screenshots: `--cam-cell=x,y`, `--cam-zoom=z`, `--storm-at=s`.

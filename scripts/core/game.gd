@@ -15,6 +15,19 @@ var carry_capacity := 1         ## items one ant carries
 var nest_cell := Vector2i(30, 12) ## where haulers deposit
 var autoplay := false           ## true when launched with --autoplay (demo/critic runs)
 var rng := RandomNumberGenerator.new()
+var nav: ColonyNav              ## pathfinding; create with Game.setup_world()
+var pickups := Pickups.new()    ## loose dug resources awaiting haul
+
+## Standard world bootstrap used by main and demo scenes: generates the world, builds nav,
+## and turns every dug tile into a pickup (Tiles.DROP).
+func setup_world(wd: WorldData = null) -> WorldData:
+	world = wd if wd != null else WorldGen.generate()
+	nav = ColonyNav.new(world)
+	pickups = Pickups.new()
+	world.tile_dug.connect(func(c: Vector2i, old: int):
+		if Tiles.DROP.has(old):
+			pickups.add(c, Tiles.DROP[old][0], Tiles.DROP[old][1]))
+	return world
 
 func _ready() -> void:
 	rng.seed = 1337

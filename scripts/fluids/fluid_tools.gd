@@ -1,0 +1,456 @@
+class_name FluidTools
+extends Node2D
+## Touch tools for water engineering + the fluids HUD.
+##  Seal   - tap a tunnel: a ghost wall previews the cut straight across the passage
+##           (floor to ceiling in a corridor, wall to wall in a shaft); tap it again to
+##           build. Tap a built seal to remove it.
+##  Drain  - tap a floor: drain grate that swallows water (tap again to remove)
+##  Slope  - tap a tunnel: a sloped trough across it that sends water sideways; tap
+##           the button again to flip its direction (tap a slope to remove it)
+## Taps that can't build say why, next to the finger.
+##  Storm  - start / stop a rainstorm
+## Lives in world space (draws placement feedback); the UI sits on its own CanvasLayer.
+
+signal placed(tool: String, cell: Vector2i)
+
+var world: WorldData
+var sim: FluidSim
+var weather: FluidWeather
+var tool := ""
+var slope_dir := 1
+
+var _layer: CanvasLayer
+var _buttons := {}
+var _status: Label
+var _stats: Label
+var _hint: Label
+var _press_pos := Vector2.ZERO
+var _press_index := -1
+var _fx: Array[Dictionary] = []   ## {cell, t, ok}
+var _bar_h := 132.0
+var _hud_h := 112.0
+
+const TOOL_TEXT := {"seal": "Seal", "drain": "Drain", "slope": "Slope"}
+const MAX_SEAL := 6      ## widest passage one seal can close
+const MAX_SLOPE := 6
+const HINTS := {
+	"": "Pick a tool, then tap the tunnels",
+	"seal": "Tap a tunnel: the seal closes it wall to wall",
+	"drain": "Tap a low floor to put a drain",
+	"slope": "Tap a tunnel to lay a slope (tap button to flip)",
+}
+
+var _preview: Array[Vector2i] = []   ## seal cells awaiting a confirming tap
+var _preview_t := 0.0
+var _builds: Array[Dictionary] = []  ## {cells, t} recent builds, for the build flash
+var _toast: PanelContainer
+var _toast_label: Label
+var _toast_t := 0.0
+var _tip: PanelContainer
+var _tip_label: Label
+var _stats_t := 0.0   ## seconds until the HUD numbers refresh
+
+var show_ui := true   ## false: no own HUD / toolbar (a game drives `tool` from its own tool row)
+
+func setup(wd: WorldData, s: FluidSim, wx: FluidWeather) -> void:
+	world = wd
+	sim = s
+	weather = wx
+	if show_ui:
+		_build_ui()
+	else:
+		_layer = CanvasLayer.new()
+		_layer.layer = 10
+		add_child(_layer)
+		_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), Color(1.0, 0.55, 0.5))
+		_toast_label = _toast.get_child(0)
+		_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
+		_tip_label = _tip.get_child(0)
+
+## Screen bands (px) the world taps ignore (top HUD, bottom toolbar). For games with their own UI.
+func set_screen_margins(top: float, bottom: float) -> void:
+	_hud_h = top
+	_bar_h = bottom
+
+## Pick a tool from outside ("" / "seal" / "drain" / "slope").
+func set_tool(id: String, dir := 0) -> void:
+	if dir != 0:
+		slope_dir = dir
+	if id != tool:
+		_preview.clear()
+	tool = id
+	if show_ui:
+		_refresh_buttons()
+
+func _style(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(16)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	return sb
+
+func _build_ui() -> void:
+	_layer = CanvasLayer.new()
+	_layer.layer = 10
+	add_child(_layer)
+	var vp := get_viewport_rect().size
+	# top HUD
+	var hud := Panel.new()
+	hud.position = Vector2(12, 12)
+	hud.size = Vector2(vp.x - 24, _hud_h - 12)
+	hud.add_theme_stylebox_override("panel", _style(Color(0.06, 0.08, 0.11, 0.78), Color(0.3, 0.5, 0.7, 0.6)))
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layer.add_child(hud)
+	_status = _label(Vector2(28, 18), 30)
+	_stats = _label(Vector2(28, 58), 24)
+	_hint = _label(Vector2(24, vp.y - _bar_h - 46), 24)
+	_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_hint.add_theme_constant_override("outline_size", 6)
+	# bottom toolbar
+	var bar := HBoxContainer.new()
+	bar.position = Vector2(12, vp.y - _bar_h + 10)
+	bar.size = Vector2(vp.x - 24, _bar_h - 22)
+	bar.add_theme_constant_override("separation", 10)
+	_layer.add_child(bar)
+	for id in ["seal", "drain", "slope", "storm"]:
+		var b := Button.new()
+		b.name = "Tool_" + id
+		b.custom_minimum_size = Vector2(160, 100)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 28)
+		b.focus_mode = Control.FOCUS_NONE
+		b.add_theme_stylebox_override("normal", _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55)))
+		b.add_theme_stylebox_override("hover", _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55)))
+		b.add_theme_stylebox_override("pressed", _style(Color(0.15, 0.35, 0.55, 0.95), Color(0.6, 0.85, 1.0)))
+		b.pressed.connect(_on_button.bind(id))
+		bar.add_child(b)
+		_buttons[id] = b
+	_refresh_buttons()
+	_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), Color(1.0, 0.55, 0.5))
+	_toast_label = _toast.get_child(0)
+	_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
+	_tip_label = _tip.get_child(0)
+
+## A rounded speech bubble on the UI layer (hidden until used).
+func _bubble(bg: Color, border: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := _style(bg, border)
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.visible = false
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", 24)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(l)
+	_layer.add_child(p)
+	return p
+
+## Show a bubble just above a world cell, kept on screen.
+func _place_bubble(p: PanelContainer, l: Label, text: String, c: Vector2i) -> void:
+	l.text = text
+	p.visible = true
+	p.reset_size()
+	var vp := get_viewport_rect().size
+	var sp: Vector2 = get_viewport().get_canvas_transform() * WorldData.cell_to_pos(c)
+	var sz := p.get_combined_minimum_size()
+	var pos := sp - Vector2(sz.x * 0.5, sz.y + 40)
+	pos.x = clampf(pos.x, 10, vp.x - sz.x - 10)
+	pos.y = clampf(pos.y, _hud_h + 6, vp.y - _bar_h - sz.y - 50)
+	p.position = pos
+
+func _fail(c: Vector2i, why: String) -> bool:
+	_place_bubble(_toast, _toast_label, why, c)
+	_toast_t = 2.2
+	return false
+
+func _label(pos: Vector2, size: int) -> Label:
+	var l := Label.new()
+	l.position = pos
+	l.add_theme_font_size_override("font_size", size)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layer.add_child(l)
+	return l
+
+## Screen-space centre of a tool button (used by the autoplay script to tap it).
+func button_center(id: String) -> Vector2:
+	var b: Button = _buttons[id]
+	return b.get_global_rect().get_center()
+
+func _on_button(id: String) -> void:
+	if id == "storm":
+		if weather.state == FluidWeather.State.STORM or weather.state == FluidWeather.State.BUILDUP:
+			weather.stop_storm()
+		else:
+			weather.start_storm(10.0, 2.5)
+	elif id == "slope" and tool == "slope":
+		slope_dir = -slope_dir
+	else:
+		tool = "" if tool == id else id
+	_preview.clear()
+	_refresh_buttons()
+
+func _refresh_buttons() -> void:
+	for id in _buttons:
+		var b: Button = _buttons[id]
+		var on: bool = id == tool
+		if id == "slope":
+			b.text = "Slope " + ("→" if slope_dir > 0 else "←")
+		elif id == "storm":
+			var raining := weather != null and (weather.state == FluidWeather.State.STORM or weather.state == FluidWeather.State.BUILDUP)
+			b.text = "Stop rain" if raining else "Storm"
+		else:
+			b.text = TOOL_TEXT[id]
+		var sb := _style(Color(0.15, 0.38, 0.6, 0.95), Color(0.65, 0.9, 1.0)) if on else _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55))
+		b.add_theme_stylebox_override("normal", sb)
+		b.add_theme_stylebox_override("hover", sb)
+	if _hint:
+		_hint.text = HINTS.get(tool, "")
+
+var _press_tool := ""
+
+func _unhandled_input(e: InputEvent) -> void:
+	if not (e is InputEventScreenTouch):
+		return
+	var vp := get_viewport_rect().size
+	if e.position.y > vp.y - _bar_h or e.position.y < _hud_h:
+		return
+	if e.pressed:
+		_press_pos = e.position
+		_press_index = e.index
+		_press_tool = tool
+	elif e.index == _press_index:
+		_press_index = -1
+		# only a tap that began with this tool active builds (not the tap that picked the tool)
+		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0:
+			var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
+			apply_tool(WorldData.pos_to_cell(wp))
+			get_viewport().set_input_as_handled()
+
+## Apply the current tool at a cell. Returns true if something was built/removed.
+func apply_tool(c: Vector2i) -> bool:
+	var ok := false
+	_toast.visible = false
+	_toast_t = 0.0
+	var pending := false
+	match tool:
+		"seal":
+			ok = _seal(c)
+			pending = not _preview.is_empty()
+		"drain":
+			ok = _drain(c)
+		"slope":
+			ok = _slope(c)
+	if not pending:
+		_fx.append({"cell": c, "t": 0.0, "ok": ok})
+	if ok:
+		placed.emit(tool, c)
+		Game.emit_event("fluid_build", {"tool": tool, "cell": c})
+	return ok
+
+func _nearest_open(c: Vector2i) -> Vector2i:
+	if world.is_open(c):
+		return c
+	for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+		if world.is_open(c + d):
+			return c + d
+	return Vector2i(-1, -1)
+
+## Open cells in a straight line through c along d (both ways), up to `lim` each way.
+func _line(c: Vector2i, d: Vector2i, lim: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = [c]
+	for s in [-1, 1]:
+		var p: Vector2i = c + d * s
+		var k := 0
+		while k < lim and world.is_open(p):
+			if s < 0:
+				out.push_front(p)
+			else:
+				out.append(p)
+			p += d * s
+			k += 1
+	return out
+
+## The cells a seal tapped at c would fill: the shorter straight cut across the
+## passage (floor-to-ceiling in a corridor, wall-to-wall in a shaft). Empty + reason if none.
+func seal_span(c: Vector2i) -> Array:
+	var o := _nearest_open(c)
+	if o.x < 0:
+		return [[], "Solid ground: tap inside a tunnel"]
+	var lim := MAX_SEAL + 2
+	var hz := _line(o, Vector2i(1, 0), lim)
+	var vt := _line(o, Vector2i(0, 1), lim)
+	var cut := vt if vt.size() <= hz.size() else hz
+	if cut.size() > MAX_SEAL:
+		if not sim.is_underground(o.x, o.y):
+			return [[], "Open ground: seal a tunnel mouth instead"]
+		return [[], "Too wide to seal here (max %d tiles)" % MAX_SEAL]
+	for p in cut:
+		if sim.is_drain(p) or sim.gutter_dir(p) != 0:
+			return [[], "A drain or slope is in the way"]
+	return [cut, ""]
+
+func _seal(c: Vector2i) -> bool:
+	if world.get_tile(c) == Tiles.BUILT_WALL:
+		_preview.clear()
+		# remove the whole connected seal
+		var todo: Array[Vector2i] = [c]
+		var n := 0
+		while not todo.is_empty() and n < 32:
+			var p: Vector2i = todo.pop_back()
+			if world.get_tile(p) != Tiles.BUILT_WALL:
+				continue
+			world.set_tile(p, Tiles.AIR)
+			n += 1
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				todo.append(p + d)
+		return true
+	# second tap on the previewed seal builds it
+	if not _preview.is_empty():
+		for p in _preview:
+			if absi(p.x - c.x) <= 1 and absi(p.y - c.y) <= 1:
+				var cells := _preview.duplicate()
+				_preview.clear()
+				for q in cells:
+					world.set_tile(q, Tiles.BUILT_WALL)
+				_builds.append({"cells": cells, "t": 0.0})
+				return true
+	var r := seal_span(c)
+	var cut: Array = r[0]
+	if cut.is_empty():
+		_preview.clear()
+		return _fail(c, r[1])
+	_preview.clear()
+	for p in cut:
+		_preview.append(p)
+	_preview_t = 0.0
+	return false
+
+func _drain(c: Vector2i) -> bool:
+	if sim.is_drain(c):
+		return sim.remove_structure(c)
+	var o := _nearest_open(c)
+	if o.x < 0:
+		return _fail(c, "Solid ground: tap a tunnel floor")
+	# settle onto the floor below the tap
+	for _k in 8:
+		if world.is_open(o + Vector2i(0, 1)):
+			o.y += 1
+		else:
+			break
+	if world.is_open(o + Vector2i(0, 1)):
+		return _fail(c, "No floor here: tap just above a floor")
+	if sim.is_drain(o):
+		return sim.remove_structure(o)
+	if sim.gutter_dir(o) != 0:
+		return _fail(c, "A slope is already here")
+	return sim.add_drain(o)
+
+func _slope(c: Vector2i) -> bool:
+	var o := _nearest_open(c)
+	if o.x < 0:
+		return _fail(c, "Solid ground: tap inside a tunnel")
+	var dir := sim.gutter_dir(o)
+	if dir != 0:
+		# remove the whole slope run
+		var x := o.x
+		while sim.gutter_dir(Vector2i(x - 1, o.y)) == dir:
+			x -= 1
+		while sim.gutter_dir(Vector2i(x, o.y)) == dir:
+			sim.remove_structure(Vector2i(x, o.y))
+			x += 1
+		return true
+	if sim.is_drain(o):
+		return _fail(c, "A drain is already here")
+	# the trough reaches back uphill to the wall, and forward downhill while it is
+	# bridging a drop (it ends where the floor resumes)
+	var cells: Array[Vector2i] = [o]
+	var p := o - Vector2i(slope_dir, 0)
+	while cells.size() < MAX_SLOPE and world.is_open(p) and sim.gutter_dir(p) == 0 and not sim.is_drain(p):
+		cells.push_front(p)
+		p.x -= slope_dir
+	p = o + Vector2i(slope_dir, 0)
+	while cells.size() < MAX_SLOPE and world.is_open(p) and world.is_open(p + Vector2i(0, 1)) and sim.gutter_dir(p) == 0 and not sim.is_drain(p):
+		cells.append(p)
+		p.x += slope_dir
+	if world.is_open(o + Vector2i(0, 1)) == false and cells.size() == 1 and not world.is_open(o + Vector2i(slope_dir, 0)):
+		return _fail(c, "No room for a slope here")
+	for q in cells:
+		sim.add_gutter(q, slope_dir)
+	_builds.append({"cells": cells, "t": 0.0})
+	return true
+
+func _process(delta: float) -> void:
+	for f in _fx:
+		f.t += delta
+	_fx = _fx.filter(func(f): return f.t < 0.6)
+	for f in _builds:
+		f.t += delta
+	_builds = _builds.filter(func(f): return f.t < 0.7)
+	_preview_t += delta
+	if _toast_t > 0.0:
+		_toast_t -= delta
+		_toast.modulate.a = clampf(_toast_t / 0.4, 0.0, 1.0)
+		if _toast_t <= 0.0:
+			_toast.visible = false
+	if _preview.is_empty() or tool != "seal":
+		_tip.visible = false
+	else:
+		_place_bubble(_tip, _tip_label, "Tap again to seal (%d tile%s)" % [_preview.size(), "" if _preview.size() == 1 else "s"], _preview[0])
+	queue_redraw()
+	if _status and weather:
+		_status.text = "%s   rain %d%%" % [weather.state_name(), roundi(weather.intensity * 100.0)]
+		_stats_t -= delta
+		if _stats_t <= 0.0:
+			_stats_t = 0.1
+			var under := sim.mass_underground()
+			_stats.text = "Tunnel water %d   flooded cells %d   drained %d" % [roundi(under), sim.flooded_count, roundi(sim.total_drained)]
+	if _buttons.has("storm"):
+		var raining := weather.state == FluidWeather.State.STORM or weather.state == FluidWeather.State.BUILDUP
+		var want := "Stop rain" if raining else "Storm"
+		if _buttons["storm"].text != want:
+			_buttons["storm"].text = want
+
+func _draw() -> void:
+	var ts := float(Tiles.TILE_SIZE)
+	# seal preview: ghost planks across the passage, pulsing, with wall anchors
+	if not _preview.is_empty() and tool == "seal":
+		var pulse := 0.5 + 0.5 * sin(_preview_t * 7.0)
+		var r0 := Rect2(Vector2(_preview[0]) * ts, Vector2(ts, ts))
+		for p in _preview:
+			var r := Rect2(Vector2(p) * ts, Vector2(ts, ts))
+			r0 = r0.merge(r)
+			draw_rect(r, Color(0.95, 0.75, 0.45, 0.35 + 0.2 * pulse))
+			draw_line(r.position + Vector2(0, ts * 0.5), r.position + Vector2(ts, ts * 0.5), Color(0.4, 0.25, 0.1, 0.6), 1.0)
+		draw_rect(r0.grow(1.0), Color(1.0, 0.9, 0.6, 0.7 + 0.3 * pulse), false, 1.5)
+		# anchors into the rock at both ends of the cut
+		var vert := _preview.size() > 1 and _preview[0].x == _preview[1].x
+		var a := r0.position
+		var b := r0.end
+		var col := Color(1.0, 0.9, 0.6, 0.9)
+		if vert or _preview.size() == 1:
+			draw_line(Vector2(a.x - 2, a.y), Vector2(b.x + 2, a.y), col, 2.5)
+			draw_line(Vector2(a.x - 2, b.y), Vector2(b.x + 2, b.y), col, 2.5)
+		else:
+			draw_line(Vector2(a.x, a.y - 2), Vector2(a.x, b.y + 2), col, 2.5)
+			draw_line(Vector2(b.x, a.y - 2), Vector2(b.x, b.y + 2), col, 2.5)
+	for f in _builds:
+		var k: float = f.t / 0.7
+		for p in f.cells:
+			var r := Rect2(Vector2(p) * ts, Vector2(ts, ts)).grow(1.0 + k * 2.0)
+			draw_rect(r, Color(1, 0.95, 0.8, (1.0 - k) * 0.8), false, 1.5)
+			draw_rect(Rect2(Vector2(p) * ts, Vector2(ts, ts)), Color(1, 1, 0.9, (1.0 - k) * 0.45))
+	for f in _fx:
+		var k: float = f.t / 0.6
+		var p := WorldData.cell_to_pos(f.cell)
+		var col := Color(0.6, 0.95, 1.0, 1.0 - k) if f.ok else Color(1.0, 0.35, 0.3, 1.0 - k)
+		draw_arc(p, ts * (0.6 + k * 1.6), 0, TAU, 24, col, 2.0)
+		if not f.ok:
+			draw_line(p - Vector2(4, 4), p + Vector2(4, 4), col, 2.0)
+			draw_line(p - Vector2(4, -4), p + Vector2(4, -4), col, 2.0)

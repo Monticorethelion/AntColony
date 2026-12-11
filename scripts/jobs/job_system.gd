@@ -1,0 +1,851 @@
+class_name JobsSystem
+extends Node
+## Colony job allocation + work orders. Owns the ant roster, dig/build designations, claims and the
+## guard rally flag, and ticks one JobsBrain per ant. The player never steers ants: they only paint
+## orders and move ants between jobs; brains decide everything else (including reacting to danger:
+## water from the FluidSim and raiders).
+## Talks to other systems only via Game / WorldData / Game.pickups and Game.emit_event:
+##   "deposit" {ant, res, amount, cell}   hauler dropped goods at the nest (economy hook)
+##   "dig_rejected" {cell, tile}          a marked tile is beyond Game.dig_tier
+##   "built" {cell, ant}                  a builder finished a wall tile
+##   "job_assigned" {ant, job}
+##   "ant_lost" {ant, cause}              an ant drowned / was swept away
+
+signal jobs_changed                                  ## roster / counts changed
+signal marks_changed                                 ## designations changed
+signal toast(text: String, kind: int)                ## 0 info, 1 warning, 2 good
+signal floater(text: String, world_pos: Vector2, col: Color, anchor: Node2D) ## rising text, optionally riding a node
+signal ant_assigned(ant: Ant, job: String)
+signal ant_lost(ant: Ant, cause: String)
+signal selection_changed
+
+const NO_CELL := Vector2i(-1, -1)
+const N4: Array[Vector2i] = [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]
+const N8: Array[Vector2i] = [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1),
+	Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]
+const GUARD_RADIUS := 3
+const DIGGERS_PER_TILE := 2   ## two ants can bite one tile from different sides
+const DANGER_WATER := 0.45    ## water mass at which ants drop work and flee
+const SUBMERGED := 0.85       ## water mass that counts as fully under water
+const DROWN_TIME := 6.0       ## seconds fully submerged before an ant is swept away
+
+var world: WorldData
+var nav: ColonyNav
+var ant_layer: Node2D
+var colony: AntColony         ## set when ant_layer is an AntColony (real animated ants)
+var sim: FluidSim             ## optional: water hazards
+var raiders: Array = []       ## JobsRaider nodes currently in play
+var ants: Array[Ant] = []
+var brains := {}          ## Ant -> JobsBrain
+var dig_marks := {}       ## Vector2i -> true   (mirrors WorldData.FLAG_DESIGNATED)
+var rejected := {}        ## Vector2i -> true   (marked, but too hard for Game.dig_tier)
+var unreachable := {}     ## Vector2i -> time until which a frontier mark counts as unreachable
+var build_marks := {}     ## Vector2i -> float  build progress 0..1
+var dig_claims := {}      ## Vector2i -> {Ant: stand cell}
+var build_claims := {}    ## Vector2i -> Ant
+var guard_flag := NO_CELL
+var depot := Vector2i.ZERO ## walkable cell at the nest where goods are dropped / fetched
+var time := 0.0
+var lost := 0
+var visual_scale := 1.0      ## ColonyAnt size multiplier (zoomed-out one-screen levels)
+var selected: Object = null   ## Ant or JobsRaider shown in the inspect card
+var selected_t := 0.0         ## when it was picked (the card closes by itself after a while)
+const INSPECT_TIMEOUT := 12.0
+var brood: Array = []         ## brood items (set by a scenario): {pos, cell, lost, carrier, claim, moved}
+var brood_saved := 0          ## brood carried to dry ground by haulers
+var posts := {}               ## Ant -> cell it parks on while waiting (keeps idle ants spread out)
+var _names := {}
+var _next_name := 0
+var use_economy := true       ## deliver through Economy (heaps, HUD juice) when an Economy is in the scene
+## Game-tuned hauling (the vertical slice turns these on; demos keep the plain behaviour):
+var goal_haul := false        ## haulers fetch what the next Mandibles tier still needs first
+var compact_spoil := false    ## surplus dirt/clay left lying long enough is trodden into the floor
+const COMPACT_AGE := 40.0     ## seconds a surplus spoil piece lies before it is packed down
+const COMPACT_KEEP := {"dirt": 20, "clay": 8}   ## only packed while the store holds at least this
+var _compact_t := 0.0
+var _reach := {}              ## walkable cells connected to the store (recomputed about once a second)
+var _stranded := {}           ## live dig marks no tunnel leads to (directly or through other marks)
+var _reach_t := -10.0
+var _reach_dirty := true
+
+func setup(wd: WorldData, layer: Node2D) -> void:
+	world = wd
+	nav = Game.nav
+	ant_layer = layer
+	colony = layer as AntColony
+	depot = _find_depot(Game.nest_cell)
+	world.tile_changed.connect(_on_tile_changed)
+	Game.upgrade_bought.connect(func(_id: String): recheck_rejected())
+
+func spawn_ants(n: int) -> void:
+	var spots: Array[Vector2i] = []
+	for r in range(0, 8):
+		for dx in range(-r, r + 1):
+			for dy in range(-2, 1):
+				var c := depot + Vector2i(dx, dy)
+				if nav.is_walkable(c) and world.is_solid(c + Vector2i.DOWN) and not spots.has(c):
+					spots.append(c)
+	for i in n:
+		var at := spots[i % spots.size()]
+		var a: Ant
+		if colony != null:
+			a = colony.spawn("worker", at)
+		else:
+			a = Ant.new()
+			ant_layer.add_child(a)
+			a.place(at)
+			a.heading = Vector2.RIGHT.rotated(Game.rng.randf() * TAU)
+		a.stats.speed = Game.rng.randf_range(0.94, 1.06)
+		adopt(a, false)
+	jobs_changed.emit()
+
+## Put an existing ant (e.g. a freshly hatched caste adult) on the roster with its own brain.
+## Its stats are kept (castes set them); a ColonyAnt is scaled by visual_scale.
+func adopt(a: Ant, notify := true) -> void:
+	if ants.has(a):
+		return
+	var ca := a as ColonyAnt
+	if ca != null:
+		ca._apply_caste()   # resolve the caste's size now, then scale it for readability
+		ca.size *= visual_scale
+	ants.append(a)
+	_next_name += 1
+	_names[a] = _next_name
+	brains[a] = JobsBrain.new(a, self)
+	_tint(a)
+	if notify:
+		jobs_changed.emit()
+
+func ant_number(a: Ant) -> int:
+	return _names.get(a, 0)
+
+func _physics_process(delta: float) -> void:
+	time += delta
+	for a in ants.duplicate():
+		brains[a].tick(delta)
+	if compact_spoil:
+		_compact_t -= delta
+		if _compact_t <= 0.0:
+			_compact_t = 1.0
+			_compact()
+
+## Resources the next Mandibles tier still lacks (what haulers should fetch first), {} when off.
+func goal_needs() -> Dictionary:
+	if not goal_haul or Game.level("mandibles") >= EconUpgrades.max_level("mandibles"):
+		return {}
+	return EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
+
+## Plain spoil the colony has plenty of and the next goal does not need.
+func is_surplus(res: String) -> bool:
+	return compact_spoil and COMPACT_KEEP.has(res) and Game.get_res(res) >= int(COMPACT_KEEP[res]) \
+		and not goal_needs().has(res)
+
+## Surplus dirt/clay that has lain unclaimed for a while is packed into the tunnel floor, so plain
+## spoil never buries the ore the colony actually needs under a hauling backlog.
+func _compact() -> void:
+	var packed := 0
+	var at := Vector2.ZERO
+	for it in Game.pickups.items.duplicate():
+		if it.claimed:
+			continue
+		if not it.has("born"):
+			it["born"] = time
+			continue
+		if time - float(it.born) < COMPACT_AGE or not is_surplus(it.res):
+			continue
+		Game.pickups.take(it)
+		packed += 1
+		at = WorldData.cell_to_pos(it.cell)
+		if packed >= 6:
+			break
+	if packed > 0:
+		floater.emit("packed down", at + Vector2(0, -6), Color(0.85, 0.75, 0.6), null)
+
+## Real ants wear their job: the body takes a light wash of the job colour.
+func _tint(a: Ant) -> void:
+	var ca := a as ColonyAnt
+	if ca == null:
+		return
+	var col: Color = JobsDef.COLOR[a.job]
+	var k := 0.0 if a.job == JobsDef.IDLE else 0.55
+	ca.tint = Color(1, 1, 1).lerp(Color(col.r * 1.5, col.g * 1.5, col.b * 1.5), k)
+
+# ---------------------------------------------------------------- roster
+
+func count(job: String) -> int:
+	var n := 0
+	for a in ants:
+		if a.job == job:
+			n += 1
+	return n
+
+func assign(a: Ant, job: String) -> void:
+	if a.job == job:
+		return
+	brains[a].drop_everything()
+	a.job = job
+	brains[a].reset()
+	_tint(a)
+	floater.emit(JobsDef.NAME[job].to_upper(), a.position, JobsDef.COLOR[job], a)
+	ant_assigned.emit(a, job)
+	Game.emit_event("job_assigned", {"ant": a, "job": job})
+	jobs_changed.emit()
+
+## "+": the idle ant closest to where the job's work is. Returns null if nobody is idle.
+func assign_nearest(job: String) -> Ant:
+	var focus := job_focus(job)
+	var best: Ant = null
+	var bd := INF
+	for a in ants:
+		if a.job != JobsDef.IDLE:
+			continue
+		var d := Vector2(a.cell - focus).length()
+		if d < bd:
+			bd = d
+			best = a
+	if best == null:
+		toast.emit("No idle ants. Tap − on another job to free one.", 1)
+		return null
+	assign(best, job)
+	return best
+
+## "−": return the least-busy ant of this job to idle.
+func unassign_one(job: String) -> Ant:
+	var best: Ant = null
+	var bs := INF
+	for a in ants:
+		if a.job != job:
+			continue
+		var s: float = brains[a].busy_score()
+		if s < bs:
+			bs = s
+			best = a
+	if best != null:
+		assign(best, JobsDef.IDLE)
+	return best
+
+## An ant drowned or was otherwise lost: drop its claims and take it off the roster.
+func lose_ant(a: Ant, cause: String) -> void:
+	if not ants.has(a):
+		return
+	brains[a].drop_everything()
+	brains[a].reset()
+	ants.erase(a)
+	brains.erase(a)
+	posts.erase(a)
+	lost += 1
+	if selected == a:
+		select(null)
+	floater.emit("swept away!" if cause == "water" else "lost!", a.position, Color("9fd4ff"), null)
+	ant_lost.emit(a, cause)
+	Game.emit_event("ant_lost", {"ant": a, "cause": cause})
+	jobs_changed.emit()
+	a.queue_free()
+
+func select(o: Object) -> void:
+	selected = o
+	selected_t = time
+	selection_changed.emit()
+
+## Where a job's work is concentrated (used to pick the nearest ant for "+").
+func job_focus(job: String) -> Vector2i:
+	match job:
+		JobsDef.DIG:
+			var best := depot
+			var bd := INF
+			for c in dig_marks:
+				if rejected.has(c) or not is_frontier(c):
+					continue
+				var d := Vector2(c - depot).length()
+				if d < bd:
+					bd = d
+					best = c
+			return best
+		JobsDef.BUILD:
+			for c in build_marks:
+				return c
+		JobsDef.GUARD:
+			return rally_cell()
+	return depot
+
+## Ant under a tap. Ants already doing `job` are ignored and an idle ant in reach always wins,
+## so tapping into a crowd picks the ant the player most likely meant.
+func ant_near(world_pos: Vector2, radius: float, job := "") -> Ant:
+	var best: Ant = null
+	var bd := INF
+	for a in ants:
+		if job != "" and a.job == job:
+			continue
+		var d := a.position.distance_to(world_pos)
+		if d > radius:
+			continue
+		if job != "" and a.job != JobsDef.IDLE:
+			d += radius   # any idle ant in reach beats any busy one
+		if d < bd:
+			bd = d
+			best = a
+	return best
+
+func raider_near_pos(world_pos: Vector2, radius: float) -> JobsRaider:
+	for r in raiders:
+		if is_instance_valid(r) and r.visible_in_world() and (r as JobsRaider).position.distance_to(world_pos) <= radius:
+			return r
+	return null
+
+# ---------------------------------------------------------------- hazards
+
+func water_at(c: Vector2i) -> float:
+	return sim.water_at(c) if sim != null else 0.0
+
+func is_dangerous(c: Vector2i) -> bool:
+	return water_at(c) >= DANGER_WATER
+
+## The closest active raider within r tiles of a cell, or null.
+func raider_near(c: Vector2i, r: float) -> JobsRaider:
+	var best: JobsRaider = null
+	var bd := r
+	for x in raiders:
+		var rd := x as JobsRaider
+		if rd == null or not rd.is_threat():
+			continue
+		var d := Vector2(rd.cell - c).length()
+		if d <= bd:
+			bd = d
+			best = rd
+	return best
+
+## Nearest dry footing reachable from `from` (breadth-first over walkable cells), staying away
+## from `avoid` (a raider cell) by at least `avoid_r` tiles when given. Prefers higher ground.
+func refuge(from: Vector2i, avoid := NO_CELL, avoid_r := 0.0) -> Vector2i:
+	var seen := {from: true}
+	var q: Array[Vector2i] = [from]
+	var best := NO_CELL
+	var bs := INF
+	var i := 0
+	while i < q.size() and i < 700:
+		var c := q[i]
+		i += 1
+		# any dry footing counts: ants happily cling to walls and ceilings above the water line
+		var ok := water_at(c) < 0.05 and water_at(c + Vector2i.DOWN) < 0.3
+		if ok and avoid != NO_CELL and Vector2(c - avoid).length() < avoid_r:
+			ok = false
+		if ok and c != from:
+			# path length ~ index order; small bonus for climbing
+			var s := float(i) + float(c.y - from.y) * 2.0
+			if s < bs:
+				bs = s
+				best = c
+			if i > 120 and best != NO_CELL:
+				break
+		for d in N8:
+			var n := c + d
+			if not seen.has(n) and nav.is_walkable(n):
+				seen[n] = true
+				q.append(n)
+	return best
+
+# ---------------------------------------------------------------- designations
+
+## Returns "ok", "rejected", or "" (nothing changed).
+func designate_dig(c: Vector2i) -> String:
+	if not world.in_bounds(c) or c.y < world.surface_y or dig_marks.has(c):
+		return ""
+	var t := world.get_tile(c)
+	if t == Tiles.AIR or t == Tiles.BEDROCK:
+		return ""
+	build_marks.erase(c)
+	dig_marks[c] = true
+	_reach_dirty = true
+	world.set_flag(c, WorldData.FLAG_DESIGNATED, true)
+	marks_changed.emit()
+	if not world.can_dig(c, Game.dig_tier):
+		rejected[c] = true
+		Game.emit_event("dig_rejected", {"cell": c, "tile": t})
+		return "rejected"
+	return "ok"
+
+func designate_build(c: Vector2i) -> bool:
+	if not world.in_bounds(c) or c.y < world.surface_y - 1 or build_marks.has(c) or not world.is_open(c):
+		return false
+	build_marks[c] = 0.0
+	marks_changed.emit()
+	return true
+
+func clear_marks(c: Vector2i) -> bool:
+	var changed := false
+	if dig_marks.has(c):
+		dig_marks.erase(c)
+		rejected.erase(c)
+		dig_claims.erase(c)
+		world.set_flag(c, WorldData.FLAG_DESIGNATED, false)
+		changed = true
+	if build_marks.has(c):
+		build_marks.erase(c)
+		build_claims.erase(c)
+		changed = true
+	if guard_flag != NO_CELL and Vector2(guard_flag - c).length() < 1.5:
+		guard_flag = NO_CELL
+		changed = true
+	if changed:
+		_reach_dirty = true
+		marks_changed.emit()
+	return changed
+
+func set_guard_flag(c: Vector2i) -> void:
+	var f := nearest_walkable(c, 6)
+	if f == NO_CELL:
+		toast.emit("Can't rally there: no footing.", 1)
+		return
+	guard_flag = f
+	marks_changed.emit()
+	for a in ants:
+		if a.job == JobsDef.GUARD:
+			brains[a].reset()
+
+## Guards hold the flag; with no flag they stand by the store.
+func rally_cell() -> Vector2i:
+	return guard_flag if guard_flag != NO_CELL else depot
+
+## Called after a dig upgrade: marked tiles that are now diggable become live orders.
+func recheck_rejected() -> void:
+	var freed := 0
+	for c in rejected.keys():
+		if world.can_dig(c, Game.dig_tier):
+			rejected.erase(c)
+			freed += 1
+	_reach_dirty = true
+	if freed > 0:
+		toast.emit("Stronger mandibles: %d blocked tiles can be dug now." % freed, 2)
+		marks_changed.emit()
+
+func _on_tile_changed(c: Vector2i) -> void:
+	if dig_marks.has(c) and world.is_open(c):
+		dig_marks.erase(c)
+		rejected.erase(c)
+		dig_claims.erase(c)
+		marks_changed.emit()
+	if build_marks.has(c) and world.is_solid(c):
+		build_marks.erase(c)
+		build_claims.erase(c)
+		marks_changed.emit()
+	# opening ground can make other marks reachable again
+	unreachable.clear()
+	_reach_dirty = true
+
+# ---------------------------------------------------------------- dig claims
+
+func dig_claimers(c: Vector2i) -> int:
+	return (dig_claims[c] as Dictionary).size() if dig_claims.has(c) else 0
+
+func claim_dig(c: Vector2i, a: Ant, stand: Vector2i) -> void:
+	if not dig_claims.has(c):
+		dig_claims[c] = {}
+	dig_claims[c][a] = stand
+
+func release_dig(c: Vector2i, a: Ant) -> void:
+	if dig_claims.has(c):
+		(dig_claims[c] as Dictionary).erase(a)
+		if (dig_claims[c] as Dictionary).is_empty():
+			dig_claims.erase(c)
+
+func holds_dig(c: Vector2i, a: Ant) -> bool:
+	return dig_claims.has(c) and (dig_claims[c] as Dictionary).has(a)
+
+## Cells where other diggers already stand (or are heading) to work.
+func _taken_stands() -> Dictionary:
+	var out := {}
+	for c in dig_claims:
+		for a in dig_claims[c]:
+			out[dig_claims[c][a]] = true
+	return out
+
+# ---------------------------------------------------------------- queries used by brains
+
+## A marked tile is on the frontier when an ant can stand next to it (diagonals included: ants
+## can bite a corner).
+func is_frontier(c: Vector2i) -> bool:
+	for d in N8:
+		if nav.is_walkable(c + d):
+			return true
+	return false
+
+func dig_stand(c: Vector2i, from: Vector2i, taken := {}) -> Vector2i:
+	var best := NO_CELL
+	var bd := INF
+	for d in N8:
+		var s := c + d
+		if taken.has(s) or not nav.is_walkable(s):
+			continue
+		var dd := Vector2(s - from).length_squared()
+		if d.x != 0 and d.y != 0:
+			dd += 6.0     # corners only when the sides are busy
+		if d.y == -1 and d.x == 0:
+			dd -= 0.5     # standing on top of the tile looks most natural
+		if dd < bd:
+			bd = dd
+			best = s
+	return best
+
+## Walkable cells connected to the store (BFS over the nav grid, refreshed at most once a second).
+func reach(force := false) -> Dictionary:
+	if (_reach_dirty and (force or time - _reach_t > 0.25)) or time - _reach_t > 1.5:
+		_recompute_reach()
+	return _reach
+
+## Live dig marks the colony cannot get at: not touching any tunnel connected to the store, and not
+## joined to such a mark through other marks either. Diggers skip them; the overlay and card flag them.
+func stranded() -> Dictionary:
+	reach()
+	return _stranded
+
+func is_stranded(c: Vector2i) -> bool:
+	return stranded().has(c)
+
+func _recompute_reach() -> void:
+	_reach_dirty = false
+	_reach_t = time
+	var seen := {depot: true}
+	var q: Array[Vector2i] = [depot]
+	var i := 0
+	while i < q.size():
+		var c := q[i]
+		i += 1
+		for d in N8:
+			var n := c + d
+			if not seen.has(n) and nav.is_walkable(n):
+				seen[n] = true
+				q.append(n)
+	_reach = seen
+	_stranded.clear()
+	var ok := {}
+	var mq: Array[Vector2i] = []
+	for c in dig_marks:
+		if rejected.has(c):
+			continue
+		for d in N8:
+			if seen.has(c + d):
+				ok[c] = true
+				mq.append(c)
+				break
+	var j := 0
+	while j < mq.size():
+		var c := mq[j]
+		j += 1
+		for d in N4:
+			var n := c + d
+			if dig_marks.has(n) and not ok.has(n) and not rejected.has(n):
+				ok[n] = true
+				mq.append(n)
+	for c in dig_marks:
+		if not rejected.has(c) and not ok.has(c):
+			_stranded[c] = true
+
+## Nearest diggable frontier tile with room for another digger, by path length. {cell, stand} or {}.
+func find_dig_target(a: Ant, skip: Dictionary) -> Dictionary:
+	var taken := _taken_stands()
+	var cands: Array = []
+	reach()
+	for c in dig_marks:
+		if rejected.has(c) or skip.has(c) or dig_claimers(c) >= DIGGERS_PER_TILE or _stranded.has(c):
+			continue
+		var st := dig_stand(c, a.cell, taken)
+		if st == NO_CELL:
+			continue
+		# an empty tile beats helping on a claimed one; shallow first so shafts open top-down
+		var score := Vector2(c - a.cell).length_squared() + dig_claimers(c) * 30.0
+		cands.append([score, c, st])
+	cands.sort_custom(func(x, y): return x[0] < y[0])
+	var best := {}
+	var bl := INF
+	for i in mini(6, cands.size()):
+		var c: Vector2i = cands[i][1]
+		var st: Vector2i = cands[i][2]
+		var p := nav.find_path(a.cell, st)
+		if p.is_empty() and a.cell != st:
+			skip[c] = time + 3.0
+			unreachable[c] = time + 3.0
+			continue
+		unreachable.erase(c)
+		var score: float = p.size() + (c.y - a.cell.y) * 0.15 + dig_claimers(c) * 6.0
+		if score < bl:
+			bl = score
+			best = {"cell": c, "stand": st}
+	return best
+
+## Dig work breakdown for the card / bubbles.
+func dig_summary() -> Dictionary:
+	var s := {"live": 0, "face": 0, "behind": 0, "no_path": 0, "hard": rejected.size(), "working": 0, "stranded": 0}
+	var cut := stranded()
+	for c in dig_marks:
+		if rejected.has(c):
+			continue
+		s.live += 1
+		if cut.has(c):
+			s.stranded += 1
+			continue
+		if dig_claims.has(c):
+			s.working += 1
+		if float(unreachable.get(c, -1.0)) > time:
+			s.no_path += 1
+		elif is_frontier(c):
+			s.face += 1
+		else:
+			s.behind += 1
+	return s
+
+## Why a digger has nothing to do (shown above it).
+func dig_idle_reason() -> Array:
+	if dig_marks.is_empty():
+		return ["", false]
+	var s := dig_summary()
+	if s.live == 0:
+		return ["too hard!", true]
+	if (s.no_path > 0 or s.stranded > 0) and s.face == 0:
+		return ["can't reach", true]
+	if s.face > 0:
+		return ["face full", false]
+	return ["", false]
+
+func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -> Dictionary:
+	var cands: Array = []
+	var need := goal_needs()
+	for it in Game.pickups.items:
+		if it.claimed or skip.has(it.cell):
+			continue
+		if not only_res.is_empty() and not only_res.has(it.res):
+			continue
+		if is_dangerous(it.cell):
+			continue
+		var d2 := Vector2(it.cell - a.cell).length_squared()
+		if d2 > max_d * max_d:
+			continue
+		# what the next goal needs is worth a walk three times as long; surplus spoil waits its turn
+		if need.has(it.res):
+			d2 /= 9.0
+		elif is_surplus(it.res):
+			d2 = d2 * 4.0 + 400.0
+		cands.append([d2, it])
+	cands.sort_custom(func(x, y): return x[0] < y[0])
+	for i in mini(4, cands.size()):
+		var it: Dictionary = cands[i][1]
+		var acc := nearest_walkable(it.cell, 2)
+		if acc == NO_CELL:
+			skip[it.cell] = time + 3.0
+			continue
+		if acc != a.cell and nav.find_path(a.cell, acc).is_empty():
+			skip[it.cell] = time + 3.0
+			continue
+		return it
+	return {}
+
+func unclaimed_pickups() -> int:
+	var n := 0
+	for it in Game.pickups.items:
+		if not it.claimed:
+			n += 1
+	return n
+
+func material_stock() -> int:
+	var n := 0
+	for r in JobsDef.BUILD_MATERIALS:
+		n += Game.get_res(r)
+	return n
+
+## Take one unit of wall material from the colony store. Returns the resource id or "".
+func take_material() -> String:
+	for r in JobsDef.BUILD_MATERIALS:
+		if Game.get_res(r) > 0:
+			Game.add_res(r, -1)
+			return r
+	return ""
+
+## A build site is workable when it touches solid ground (walls grow from existing earth).
+func build_supported(c: Vector2i) -> bool:
+	for d in N4:
+		if world.is_solid(c + d):
+			return true
+	return false
+
+func site_occupied(c: Vector2i) -> bool:
+	for a in ants:
+		if a.cell == c or (a.moving and not a.path.is_empty() and a.path[0] == c):
+			return true
+	return false
+
+func build_stand(c: Vector2i, from: Vector2i) -> Vector2i:
+	var best := NO_CELL
+	var bd := INF
+	for d in N8:
+		var s := c + d
+		if nav.is_walkable(s) and not build_marks.has(s):
+			var dd := Vector2(s - from).length_squared()
+			if d.y < 0:
+				dd += 16.0 # don't climb over a wall-in-progress to finish it from the far side
+			if dd < bd:
+				bd = dd
+				best = s
+	if best == NO_CELL:
+		for d in N8:
+			if nav.is_walkable(c + d):
+				return c + d
+	return best
+
+func find_build_site(a: Ant, skip: Dictionary) -> Dictionary:
+	var cands: Array = []
+	for c in build_marks:
+		if build_claims.has(c) or skip.has(c) or not world.is_open(c) or not build_supported(c):
+			continue
+		var st := build_stand(c, a.cell)
+		if st == NO_CELL:
+			continue
+		# Build bottom-up and from the edges in.
+		cands.append([Vector2(c - a.cell).length_squared() - c.y * 4.0, c, st])
+	cands.sort_custom(func(x, y): return x[0] < y[0])
+	for i in mini(5, cands.size()):
+		var st: Vector2i = cands[i][2]
+		if st != a.cell and nav.find_path(a.cell, st).is_empty():
+			skip[cands[i][1]] = time + 3.0
+			continue
+		return {"cell": cands[i][1], "stand": st}
+	return {}
+
+func nearest_walkable(c: Vector2i, r: int) -> Vector2i:
+	if nav.is_walkable(c):
+		return c
+	var best := NO_CELL
+	var bd := INF
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var p := c + Vector2i(dx, dy)
+			if nav.is_walkable(p):
+				var d := Vector2(dx, dy).length_squared() + (0.0 if world.is_solid(p + Vector2i.DOWN) else 0.4)
+				if d < bd:
+					bd = d
+					best = p
+	return best
+
+## A parking spot for a waiting ant near `center`: walkable, dry, reachable, and at least one cell
+## clear of every other ant's spot, so a waiting crowd fans out over floor, walls and roof instead
+## of stacking on one floor row. `floor_only` keeps it on ground (haulers by the store, guards).
+func post_near(a: Ant, center: Vector2i, r: int, floor_only: bool) -> Vector2i:
+	var taken := {}
+	for o in posts:
+		if o != a and is_instance_valid(o):
+			taken[posts[o]] = true
+	var best := NO_CELL
+	var bs := INF
+	for i in 24:
+		var p := center + Vector2i(Game.rng.randi_range(-r, r), Game.rng.randi_range(-r, r))
+		if not nav.is_walkable(p) or is_dangerous(p):
+			continue
+		if floor_only and not world.is_solid(p + Vector2i.DOWN):
+			continue
+		var crowd := 0
+		for d in N8:
+			if taken.has(p + d):
+				crowd += 1
+		if taken.has(p):
+			crowd += 4
+		var sc := crowd * 10.0 + Vector2(p - center).length() * 0.3 + Game.rng.randf()
+		if sc < bs and (p == a.cell or not nav.find_path(a.cell, p).is_empty()):
+			bs = sc
+			best = p
+			if crowd == 0:
+				break
+	if best != NO_CELL:
+		posts[a] = best
+	return best
+
+func clear_post(a: Ant) -> void:
+	posts.erase(a)
+
+# ---------------------------------------------------------------- brood rescue
+
+## Brood that is getting wet and nobody is fetching yet (nearest to `from`), or {}.
+func brood_in_danger(from: Vector2i) -> Dictionary:
+	var best := {}
+	var bd := INF
+	for b in brood:
+		if b.lost or b.carrier != null or b.claim != null:
+			continue
+		# water on the floor anywhere near it means it is coming: move it before it is soaked
+		var wet := 0.0
+		for dx in range(-3, 4):
+			wet = maxf(wet, water_at(b.cell + Vector2i(dx, 0)))
+		if wet < 0.05:
+			continue
+		var d := Vector2(b.cell - from).length()
+		if d < bd:
+			bd = d
+			best = b
+	return best
+
+## Highest dry spot within reach where brood can be laid (ground preferred, a dry wall will do),
+## away from any raider. Returns NO_CELL if there is nowhere dry.
+func brood_shelter(from: Vector2i) -> Vector2i:
+	var seen := {from: true}
+	var q: Array[Vector2i] = [from]
+	var best := NO_CELL
+	var bs := INF
+	var i := 0
+	var rd := raider_near(from, 40.0)
+	while i < q.size() and i < 900:
+		var c := q[i]
+		i += 1
+		var dry := water_at(c) < 0.02 and water_at(c + Vector2i.DOWN) < 0.05 and water_at(c + Vector2i.LEFT) < 0.05 \
+			and water_at(c + Vector2i.RIGHT) < 0.05
+		# a few rows above the water is enough: nearest such spot wins, so trips stay short
+		if dry and c.y >= world.surface_y and c.y <= from.y - 3 and (rd == null or Vector2(c - rd.cell).length() > 6.0):
+			var taken := false
+			for b in brood:
+				if not b.lost and b.carrier == null and b.cell == c and b.moved:
+					taken = true
+			var s := float(i) * 0.1 + float(c.y) * 0.5 + (6.0 if taken else 0.0)
+			if s < bs:
+				bs = s
+				best = c
+		for d in N8:
+			var n := c + d
+			if not seen.has(n) and nav.is_walkable(n):
+				seen[n] = true
+				q.append(n)
+	return best
+
+func random_walkable_near(c: Vector2i, r: int, from: Vector2i) -> Vector2i:
+	for i in 14:
+		var p := c + Vector2i(Game.rng.randi_range(-r, r), Game.rng.randi_range(-r, r))
+		if nav.is_walkable(p) and world.is_solid(p + Vector2i.DOWN) and not is_dangerous(p) \
+				and (p == from or not nav.find_path(from, p).is_empty()):
+			return p
+	return NO_CELL
+
+## Where a hauler drops a load of `res`: the resource's own heap when the Economy piece is in the
+## scene, else the depot.
+func drop_cell(res: String) -> Vector2i:
+	if use_economy and Economy.instance != null and Economy.instance.storage != null:
+		var c := nearest_walkable(Economy.drop_cell_for(res), 2)
+		if c != NO_CELL:
+			return c
+	return depot
+
+## Economy hook: every delivery goes through here.
+func deposit(a: Ant, res: String, amount: int) -> void:
+	if use_economy and Economy.instance != null and Economy.instance.fx != null:
+		Economy.deposit(a, res, amount)   # heap + HUD juice; credited when the load lands
+		return
+	Game.add_res(res, amount)
+	Game.emit_event("deposit", {"ant": a, "res": res, "amount": amount, "cell": depot})
+	floater.emit("+%d %s" % [amount, res], WorldData.cell_to_pos(depot) + Vector2(0, -12), JobsDef.res_color(res).lightened(0.2), null)
+
+func _find_depot(nest: Vector2i) -> Vector2i:
+	var best := nest
+	var bd := INF
+	for dy in range(-2, 8):
+		for dx in range(-6, 7):
+			var p := nest + Vector2i(dx, dy)
+			if nav.is_walkable(p) and world.is_solid(p + Vector2i.DOWN):
+				var d := Vector2(dx, dy).length_squared()
+				if d < bd:
+					bd = d
+					best = p
+	return best

@@ -1,0 +1,98 @@
+class_name SliceOreHighlight
+extends Node2D
+## Makes exposed ore pop in the slice: every iron / amber / sugar / root tile with a face open to a
+## lit tunnel or cave gets a bright rim along that face, a soft pulsing glow and a few sparkling
+## nuggets in its own colour, so a vein in a cave wall reads at a glance against the dirt around it.
+## Ore still sealed behind the cave roof, under fog or behind the frontier veil is left alone.
+
+const COL := {
+	Tiles.ORE_IRON: Color(1.0, 0.5, 0.3),
+	Tiles.ORE_AMBER: Color(1.0, 0.78, 0.22),
+	Tiles.ORE_SUGAR: Color(1.0, 1.0, 0.88),
+	Tiles.ROOT: Color(0.95, 0.8, 0.5),
+}
+const TS := float(Tiles.TILE_SIZE)
+const N4: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+
+var world: WorldData
+var terrain: TerrainView
+var cave: DigCaveBreach
+var _cells: Array = []     ## [cell, colour, edge mask (bit per N4 side open), phase]
+var _scan_t := 0.0
+var _t := 0.0
+
+func setup(wd: WorldData, tv: TerrainView, cv: DigCaveBreach) -> void:
+	world = wd
+	terrain = tv
+	cave = cv
+
+func _process(delta: float) -> void:
+	_t += delta
+	_scan_t -= delta
+	if _scan_t <= 0.0:
+		_scan_t = 0.4
+		_scan()
+	if not _cells.is_empty():
+		queue_redraw()
+
+func _lit_open(n: Vector2i) -> bool:
+	if not world.in_bounds(n) or not world.is_open(n) or n.y < world.surface_y:
+		return false
+	if cave != null and not cave.is_open and cave.cells.has(n):
+		return false   # still the sealed hollow: nothing to see yet
+	return true
+
+func _scan() -> void:
+	_cells.clear()
+	var xf := get_canvas_transform().affine_inverse()
+	var vr := get_viewport_rect()
+	var a := WorldData.pos_to_cell(xf * vr.position)
+	var b := WorldData.pos_to_cell(xf * vr.end)
+	for y in range(maxi(a.y, world.surface_y), mini(b.y + 1, world.height)):
+		for x in range(maxi(a.x, 0), mini(b.x + 1, world.width)):
+			var c := Vector2i(x, y)
+			var t := world.tiles[world.idx(c)]
+			if not COL.has(t):
+				continue
+			var mask := 0
+			for i in 4:
+				if _lit_open(c + N4[i]):
+					mask |= 1 << i
+			if mask == 0 or Economy.is_hidden(c):
+				continue
+			if terrain != null and terrain.fog != null and not terrain.fog.is_revealed(c):
+				continue
+			_cells.append([c, COL[t], mask, float((x * 7 + y * 13) % 17) / 17.0 * TAU, t])
+
+func _draw() -> void:
+	for e in _cells:
+		var c: Vector2i = e[0]
+		var col: Color = e[1]
+		var mask: int = e[2]
+		var ph: float = e[3]
+		var is_root: bool = e[4] == Tiles.ROOT
+		var k := 0.5 + 0.5 * sin(_t * 2.6 + ph)
+		var r := Rect2(Vector2(c) * TS, Vector2(TS, TS))
+		var strength := 0.55 if is_root else 1.0
+		# soft glow over the tile
+		draw_rect(r.grow(-1.0), Color(col, (0.16 + 0.12 * k) * strength))
+		# bright rim on every face that opens onto the tunnel / cave
+		var rim := Color(col.lightened(0.25), (0.75 + 0.25 * k) * strength)
+		if mask & 1:
+			draw_line(r.position, Vector2(r.end.x, r.position.y), rim, 2.0)
+		if mask & 2:
+			draw_line(Vector2(r.end.x, r.position.y), r.end, rim, 2.0)
+		if mask & 4:
+			draw_line(Vector2(r.position.x, r.end.y), r.end, rim, 2.0)
+		if mask & 8:
+			draw_line(r.position, Vector2(r.position.x, r.end.y), rim, 2.0)
+		if is_root:
+			continue
+		# three nuggets that twinkle out of step
+		for i in 3:
+			var h := (c.x * 31 + c.y * 17 + i * 11) % 9
+			var p := r.position + Vector2(2.5 + (h % 3) * 3.5, 2.5 + (h / 3) * 3.5)
+			var kk := 0.5 + 0.5 * sin(_t * 4.0 + ph + i * 2.1)
+			var s := 1.3 + 0.9 * kk
+			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, 0), p + Vector2(0, s), p + Vector2(-s, 0)]),
+				Color(col.lightened(0.45), 0.65 + 0.35 * kk))

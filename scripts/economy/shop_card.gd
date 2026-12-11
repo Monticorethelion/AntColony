@@ -1,0 +1,190 @@
+class_name EconShopCard
+extends Control
+## One upgrade card: icon, tier pips, description, cost chips (have/need), big BUY button.
+## Buying: white flash, scale punch, spark burst from the button and a rubber stamp.
+## Tapping BUY while short shakes the card and pulses the missing chips.
+
+signal purchased(id: String)
+signal denied(id: String, missing: Dictionary)
+
+const H := 160.0
+
+var id := ""
+var base_pos := Vector2.ZERO
+var _time := 0.0
+var _buy_t0 := -10.0
+var _deny_t0 := -10.0
+var _down := false
+var _sparks: Array[Dictionary] = []
+var _rng := RandomNumberGenerator.new()
+var _nudge_t := -10.0
+var locked := false ## shop is closing: ignore taps (no double-buy / deny toasts during the reveal)
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_rng.seed = hash(id) + 5
+
+## Draw the eye to this card for a moment (opened from a lock tooltip).
+func nudge() -> void:
+	_nudge_t = _time
+
+func buy_rect() -> Rect2:
+	return Rect2(size.x - 166, 66, 150, 80)
+
+## Global centre of the BUY button (for scripted taps).
+func buy_center_global() -> Vector2:
+	return get_global_transform() * buy_rect().get_center()
+
+func _gui_input(e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if locked or _time - _buy_t0 < 1.0: # just bought: swallow double-taps
+			_down = false
+			accept_event()
+			return
+		var inside := buy_rect().grow(10).has_point(e.position)
+		if e.pressed:
+			_down = inside
+		elif _down:
+			_down = false
+			if inside:
+				_try_buy()
+		accept_event()
+
+func _try_buy() -> void:
+	if EconUpgrades.is_maxed(id):
+		return
+	var cost := EconUpgrades.next_cost(id)
+	if EconUpgrades.buy(id):
+		_buy_t0 = _time
+		for i in 22:
+			var ang := _rng.randf_range(0, TAU)
+			_sparks.append({"p": buy_rect().get_center(), "v": Vector2(cos(ang), sin(ang)) * _rng.randf_range(160, 480),
+				"t0": _time, "life": _rng.randf_range(0.35, 0.7),
+				"col": [Color("f2c544"), Color.WHITE, Color("ffb050")][i % 3]})
+		purchased.emit(id)
+	else:
+		_deny_t0 = _time
+		denied.emit(id, EconUpgrades.missing(cost))
+
+func _process(delta: float) -> void:
+	_time += delta
+	var dt := _time - _deny_t0
+	var shake := sin(dt * 55.0) * 10.0 * exp(-dt * 7.0) if dt < 0.6 else 0.0
+	position = base_pos + Vector2(shake, 0)
+	pivot_offset = size * 0.5
+	var bt := _time - _buy_t0
+	var punch := 0.07 * exp(-bt * 7.0) * cos(bt * 24.0) if bt < 1.0 else 0.0
+	scale = Vector2.ONE * (1.0 + punch)
+	for s in _sparks:
+		s.v *= 0.93
+		s.v.y += 500.0 * delta
+		s.p += s.v * delta
+	_sparks = _sparks.filter(func(s: Dictionary) -> bool: return _time - s.t0 < s.life)
+	queue_redraw()
+
+func _draw() -> void:
+	var lvl := Game.level(id)
+	var bt := _time - _buy_t0
+	# for a moment after buying, the card keeps showing what was just bought (not the next tier)
+	var just := bt < 1.6
+	var maxed := EconUpgrades.is_maxed(id) and not just
+	var nxt := lvl if (maxed or just) else lvl + 1
+	var can := EconUpgrades.can_buy(id) and not just
+	var w := size.x
+	var r := Rect2(Vector2.ZERO, size)
+	var border := Color("4a3626")
+	if can:
+		border = Color("f2c544").lerp(Color("fff0b0"), 0.5 + 0.5 * sin(_time * 5.0))
+	EconDraw.panel(self, r, Color("3a2b1e") if can else Color("2a1f17"), 18, border, 3 if can else 2, 8)
+	var nt := _time - _nudge_t
+	if nt < 1.6:
+		var na := (0.5 + 0.5 * sin(nt * 14.0)) * (1.0 - nt / 1.6)
+		EconDraw.panel(self, r.grow(4.0), Color(0, 0, 0, 0), 20, Color(1, 0.9, 0.5, na), 4)
+	EconDraw.panel(self, Rect2(14, 14, 132, 132), Color("1a120c"), 14, Color(1, 1, 1, 0.05), 1)
+	var ia := 0.55 if maxed else 1.0
+	EconUpgradeIcons.draw(self, id, Vector2(80, 82), 104.0, maxi(nxt, 1), ia)
+	# title + tier
+	var title := EconUpgrades.title(id)
+	if id != "brood":
+		title += " " + EconDraw.roman(nxt)
+	EconDraw.text(self, Vector2(162, 34), title, 28, Color(1, 0.95, 0.85), 4)
+	if id == "brood":
+		if lvl > 0:
+			EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width("x%d" % lvl, 22), 34), "x%d" % lvl, 22, Color(0.8, 0.75, 0.65), 3)
+	else:
+		for i in EconUpgrades.max_level(id):
+			var pc := Vector2(w - 32 - (EconUpgrades.max_level(id) - 1 - i) * 32, 34)
+			var owned := i < lvl
+			draw_circle(pc, 13, Color(0, 0, 0, 0.6))
+			draw_circle(pc, 11, EconLockOverlay.tier_color(i + 1) if owned else Color(1, 1, 1, 0.1))
+			EconDraw.text_c(self, pc, EconDraw.roman(i + 1), 14, Color(0.1, 0.06, 0.03) if owned else Color(1, 1, 1, 0.35))
+	EconDraw.text(self, Vector2(162, 70), EconUpgrades.desc(id, nxt), 22, Color("d4c3a6"), 3, Color(0, 0, 0, 0.6), EconDraw.font())
+	var br := buy_rect()
+	if just:
+		EconDraw.text(self, Vector2(162, 116), "Owned", 24, Color("9be07a"), 3)
+		EconDraw.panel(self, br, Color(0.2, 0.36, 0.15, 0.85), 16, Color("9be07a"), 2)
+		var cc := br.get_center()
+		draw_polyline(PackedVector2Array([cc + Vector2(-18, 0), cc + Vector2(-5, 13), cc + Vector2(20, -13)]), Color("d8ffc0"), 7.0)
+	elif maxed:
+		EconDraw.text(self, Vector2(162, 116), "Fully upgraded", 22, Color("9be07a"), 3)
+		EconDraw.panel(self, br, Color(0.2, 0.3, 0.15, 0.6), 16, Color("9be07a"), 2)
+		EconDraw.text_c(self, br.get_center(), "MAX", 28, Color("c9f0b0"), 4)
+	else:
+		_draw_costs(EconUpgrades.next_cost(id), Vector2(162, 116), br.position.x - 10)
+		_draw_buy(br, can)
+	# purchase flash + stamp
+	if bt < 0.5:
+		EconDraw.panel(self, r, Color(1, 0.97, 0.85, 0.85 * (1.0 - bt / 0.5)), 18)
+	if bt < 1.3:
+		var st := {"mandibles": "BOUGHT!", "jaws": "STRONGER!", "loads": "BIGGER LOADS!", "brood": "HATCHING!"}.get(id, "BOUGHT!") as String
+		# stamped over the icon box, so the title and description stay readable
+		var k := clampf(bt / 0.16, 0.0, 1.0)
+		var sc := lerpf(2.2, 1.0, k * k)
+		var a := clampf((1.3 - bt) / 0.35, 0.0, 1.0) * k
+		var fs := 26 if st.length() <= 9 else 19
+		var tw := EconDraw.text_width(st, fs)
+		var sw := minf(tw + 20, 150.0)
+		draw_set_transform(Vector2(80, 82), -0.2, Vector2(sc, sc))
+		EconDraw.panel(self, Rect2(-sw * 0.5, -22, sw, 44), Color(0.12, 0.3, 0.1, 0.92 * a), 10, Color(0.6, 1, 0.5, a), 3)
+		EconDraw.text_c(self, Vector2.ZERO, st, fs, Color(0.85, 1, 0.75, a), 4, Color(0, 0, 0, 0.8 * a))
+		draw_set_transform(Vector2.ZERO)
+	for s in _sparks:
+		var kk: float = 1.0 - (_time - s.t0) / s.life
+		var c: Color = s.col
+		c.a = kk
+		draw_circle(s.p, 2.5 + 4.0 * kk, c)
+
+func _draw_costs(cost: Dictionary, at: Vector2, max_x: float) -> void:
+	var x := at.x
+	var dt := _time - _deny_t0
+	for k: String in cost:
+		var need: int = cost[k]
+		var have := Game.get_res(k)
+		var ok := have >= need
+		var s := "%d/%d" % [mini(have, 9999), need]
+		var cw := 36.0 + EconDraw.text_width(s, 22) + 12.0
+		if x + cw > max_x:
+			s = str(need)
+			cw = 36.0 + EconDraw.text_width(s, 22) + 12.0
+		var chip := Rect2(x, at.y - 21, cw, 42)
+		var bg := Color(0.2, 0.32, 0.14, 0.75) if ok else Color(0.35, 0.12, 0.08, 0.6)
+		if not ok and dt < 0.8:
+			bg = bg.lerp(Color(0.9, 0.2, 0.15, 0.9), (0.5 + 0.5 * sin(dt * 30.0)) * (1.0 - dt / 0.8))
+		EconDraw.panel(self, chip, bg, 12, Color(EconIcons.color(k), 0.5), 1)
+		draw_circle(Vector2(x + 19, at.y), 16, EconIcons.color(k).darkened(0.55))
+		EconIcons.draw(self, k, Vector2(x + 19, at.y), 30.0)
+		EconDraw.text(self, Vector2(x + 36, at.y), s, 22, Color("b8f09a") if ok else Color("ffb0a0"), 3)
+		x += cw + 8
+
+func _draw_buy(br: Rect2, can: bool) -> void:
+	var off := Vector2(0, 4) if _down else Vector2.ZERO
+	var r := Rect2(br.position + off, br.size)
+	if can:
+		EconDraw.panel(self, Rect2(br.position + Vector2(0, 6), br.size), Color("2b5a1c"), 16)
+		EconDraw.panel(self, r, Color("5cb83a") if not _down else Color("4a9a2e"), 16, Color("b8f09a"), 2)
+		EconDraw.panel(self, Rect2(r.position + Vector2(6, 5), Vector2(r.size.x - 12, r.size.y * 0.38)), Color(1, 1, 1, 0.16), 10)
+		EconDraw.text_c(self, r.get_center(), "BUY", 32, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
+	else:
+		EconDraw.panel(self, r, Color("3a2e26"), 16, Color("5a4636"), 2)
+		EconDraw.lock(self, r.get_center() + Vector2(-38, 0), 26.0, Color("9a8a78"))
+		EconDraw.text(self, r.get_center() + Vector2(-18, 0), "NEED", 24, Color("b8a894"), 3)

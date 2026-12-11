@@ -87,11 +87,12 @@ func apply_dig(c: Vector2i, amount: float, dig_tier: int) -> bool:
 	tile_damaged.emit(c, 1.0 - damage[i] / maxhp)
 	return false
 
-## A cell an ant can stand in: open, and has solid below or a solid neighbour to cling to.
+## A cell an ant can stand in: open, and touching solid ground in any of its 8 neighbours
+## (diagonals count, so ants can wrap around outside corners such as a tunnel lip).
 func is_walkable(c: Vector2i) -> bool:
 	if not is_open(c):
 		return false
-	for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
+	for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
 		if is_solid(c + d):
 			return true
 	return false

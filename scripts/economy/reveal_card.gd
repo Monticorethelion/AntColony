@@ -1,0 +1,128 @@
+class_name EconRevealCard
+extends Control
+## Title card for newly opened ground (shown during EconRevealStage): what the upgrade opened, the name
+## of the layer, and what can be hauled out of it - plus what is still locked down there (with the tier
+## it needs), so the next goal is visible the moment the current one pays off.
+
+const Y := 196.0
+const H := 162.0
+const LIFE := 3.6
+const SKIP := ["dirt", "clay"] ## plain spoil isn't news
+
+var _summary := {}
+var _tier := 1
+var _t0 := -100.0
+var _time := 0.0
+var _out_t := -1.0
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func present(summary: Dictionary, tier: int) -> void:
+	_summary = summary
+	_tier = tier
+	_t0 = _time
+	_out_t = -1.0
+
+func dismiss() -> void:
+	if showing() and _out_t < 0.0:
+		_out_t = _time
+
+func showing() -> bool:
+	return _time - _t0 < LIFE + 0.4 and not _summary.is_empty()
+
+static func layer_name(depth_row: float) -> String:
+	var d := depth_row - float(Game.world.surface_y if Game.world != null else 0)
+	return Strata.name_at(d)
+
+func _process(delta: float) -> void:
+	_time += delta
+	if showing():
+		queue_redraw()
+	elif not _summary.is_empty():
+		_summary = {}
+		queue_redraw()
+
+func _draw() -> void:
+	if not showing():
+		return
+	var age := _time - _t0
+	var a := clampf(age / 0.2, 0.0, 1.0) * clampf((LIFE + 0.4 - age) / 0.4, 0.0, 1.0)
+	if _out_t >= 0.0:
+		a *= clampf(1.0 - (_time - _out_t) / 0.25, 0.0, 1.0)
+	if a <= 0.0:
+		return
+	# drop in from above with a small overshoot (no draw transform: icon helpers reset it)
+	var kin := clampf(age / 0.3, 0.0, 1.0)
+	var drop := -40.0 * pow(1.0 - kin, 3.0) + 8.0 * sin(kin * PI) * (1.0 - kin)
+	var col := EconLockOverlay.tier_color(_tier)
+	var lr := Rect2(16, Y + drop, size.x - 32, H)
+	EconDraw.panel(self, lr, Color(0.07, 0.045, 0.03, 0.93 * a), 22, Color(col, a), 3, 10)
+	# shine sweeping across once
+	var sx := lerpf(lr.position.x - 80.0, lr.end.x + 80.0, clampf(age / 0.7, 0.0, 1.0))
+	if age < 0.7:
+		draw_colored_polygon(PackedVector2Array([Vector2(sx - 30, lr.position.y + 3), Vector2(sx + 10, lr.position.y + 3),
+			Vector2(sx - 20, lr.end.y - 3), Vector2(sx - 60, lr.end.y - 3)]), Color(1, 1, 1, 0.08 * a))
+	var ic := lr.position + Vector2(52, 58)
+	draw_circle(ic, 34, Color(col.darkened(0.6), a))
+	draw_arc(ic, 34, 0, TAU, 32, Color(col, a), 2.5)
+	EconDraw.lock(self, ic + Vector2(0, 2), 38.0, Color(col, a), clampf(age / 0.35, 0.0, 1.0))
+	var x0 := lr.position.x + 104
+	EconDraw.text(self, Vector2(x0, lr.position.y + 30), "NEW GROUND OPENED", 22, Color(col.lightened(0.25), a), 4, Color(0, 0, 0, 0.8 * a))
+	EconDraw.text(self, Vector2(x0, lr.position.y + 70), layer_name(float(_summary.get("depth", 0.0))), 38,
+		Color(1, 0.96, 0.88, a), 5, Color(0, 0, 0, 0.85 * a))
+	# chips: what can be hauled out of here, then what is still locked
+	var x := lr.position.x + 22
+	var y := lr.end.y - 34
+	var res: Dictionary = _summary.get("res", {})
+	var locked: Dictionary = _summary.get("locked", {}) ## res -> tier needed
+	var items: Array = [] ## [res, label, lock_tier]
+	for k: String in EconIcons.ORDER:
+		if res.has(k) and not SKIP.has(k):
+			items.append([k, "%s %d" % [EconIcons.LABEL[k], int(res[k]) * _drop_amount(k)], 0])
+	for k: String in EconIcons.ORDER:
+		if locked.has(k):
+			items.append([k, EconIcons.LABEL[k], int(locked[k])])
+	# drop the names (keep icon + amount) if the full chips don't fit on one row
+	var total := 0.0
+	for it: Array in items:
+		total += _chip_w(it[1], it[2] > 0) + 8.0
+	var compact := total > lr.size.x - 40.0
+	for i in items.size():
+		var it: Array = items[i]
+		var label: String = it[1]
+		if compact:
+			label = label.get_slice(" ", 1) if it[2] == 0 else ""
+		x += _chip(Vector2(x, y), it[0], label, it[2], a, age - 0.25 - i * 0.09) + 8
+
+static func _chip_w(s: String, locked: bool) -> float:
+	return 44.0 + EconDraw.text_width(s, 22) + (58.0 if locked else 12.0)
+
+static func _drop_amount(res: String) -> int:
+	for t in Tiles.DROP:
+		if Tiles.DROP[t][0] == res:
+			return int(Tiles.DROP[t][1])
+	return 1
+
+## A found-resource chip; lock_tier > 0 marks a resource that is visible but needs that tier.
+func _chip(at: Vector2, res: String, s: String, lock_tier: int, a: float, age: float) -> float:
+	if age < 0.0:
+		return 0.0
+	var locked := lock_tier > 0
+	var k := clampf(age / 0.18, 0.0, 1.0)
+	var pop := 1.0 + 0.4 * (1.0 - k) * (1.0 - k)
+	var tw := EconDraw.text_width(s, 22) if s != "" else -8.0
+	var w := _chip_w(s, locked) if s != "" else 44.0 + 50.0
+	var lc := EconLockOverlay.tier_color(lock_tier)
+	var bg := Color(0.16, 0.11, 0.08, 0.92 * a) if not locked else Color(0.2, 0.14, 0.05, 0.92 * a)
+	EconDraw.panel(self, Rect2(at.x, at.y - 20 * pop, w, 40 * pop), bg, 20, Color(lc if locked else EconIcons.color(res), 0.7 * a * k), 2)
+	var ic := Vector2(at.x + 21, at.y)
+	draw_circle(ic, 16 * pop, Color(EconIcons.color(res).darkened(0.55), a))
+	EconIcons.draw(self, res, ic, 26.0 * pop, 0.0, a * k)
+	EconDraw.text(self, Vector2(at.x + 42, at.y), s, 22, Color(1, 0.93, 0.8, a * k), 3)
+	if locked:
+		var lp := Vector2(at.x + 42 + tw + 16, at.y)
+		EconDraw.lock(self, lp, 22.0, Color(lc, a * k))
+		EconDraw.text(self, lp + Vector2(12, 0), EconDraw.roman(lock_tier), 22, Color(lc.lightened(0.3), a * k), 3)
+	return w

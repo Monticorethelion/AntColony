@@ -1,0 +1,306 @@
+class_name JobsBar
+extends Control
+## Bottom control panel (portrait). Row 1: designation tools (Look / Mark / Wall / Rally / Clear).
+## Row 2: one card per job with a live count, what that job is waiting on, and −/+ buttons.
+## Tapping a card's body arms that job like a Lemmings skill: every ant you then tap becomes that job.
+## "+" grabs the idle ant nearest to the job's work; "−" sends that job's least-busy ant back to idle.
+
+signal mode_changed
+signal extra_pressed(id: String)   ## a game-added button in the tool row (e.g. "menu")
+
+const PANEL_H := 290.0
+const MARGIN := 10.0
+const TOOL_H := 82.0
+const CARD_H := 178.0
+
+var js: JobsSystem
+var tool := JobsDef.TOOL_LOOK   ## active designation tool ("" while a job is armed)
+var armed_job := ""             ## job assigned by tapping ants, "" if none
+var font: Font
+var _hits: Array = []           ## {rect, kind, id}
+var _flash := {}                ## hit key -> time pressed
+var _t := 0.0
+## Game-added buttons at the end of the tool row: {id, name, color, badge (String), pulse (bool)}.
+var extras: Array = []
+## Water sub-row: the tool row swaps to Back / Seal / Drain / Slope (FluidTools engineering). The
+## active water tool shows as `tool` = "w_seal" / "w_drain" / "w_slope".
+var water_mode := false
+var slope_dir := 1
+const WATER_TOOLS: Array[String] = ["w_back", "w_seal", "w_drain", "w_slope"]
+const WATER_NAME := {"w_back": "Back", "w_seal": "Seal", "w_drain": "Drain", "w_slope": "Slope"}
+const WATER_COLOR := Color("6fc3ff")
+
+func setup(sys: JobsSystem) -> void:
+	js = sys
+	font = ThemeDB.fallback_font
+	set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	offset_top = -PANEL_H
+	offset_bottom = 0
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	js.jobs_changed.connect(queue_redraw)
+
+func set_water_mode(on: bool) -> void:
+	water_mode = on
+	set_tool(JobsDef.TOOL_LOOK if not on else "w_seal")
+
+func is_water_tool() -> bool:
+	return tool.begins_with("w_")
+
+func set_tool(t: String) -> void:
+	if t == "w_back":
+		water_mode = false
+		t = JobsDef.TOOL_LOOK
+	elif t == "w_slope" and tool == "w_slope":
+		slope_dir = -slope_dir
+	tool = t
+	armed_job = ""
+	mode_changed.emit()
+	queue_redraw()
+
+func arm_job(job: String) -> void:
+	if armed_job == job:
+		set_tool(JobsDef.TOOL_LOOK)
+		return
+	armed_job = job
+	tool = ""
+	mode_changed.emit()
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	_t += delta
+	queue_redraw()
+
+# ---------------------------------------------------------------- input
+
+func _gui_input(e: InputEvent) -> void:
+	# Touch is emulated as mouse for the GUI (project setting), so handling mouse covers both.
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed:
+		for h in _hits:
+			if (h.rect as Rect2).has_point(e.position):
+				_activate(h)
+				break
+		accept_event()
+
+func _activate(h: Dictionary) -> void:
+	_flash[h.kind + h.id] = _t
+	match h.kind:
+		"tool":
+			set_tool(h.id)
+		"extra":
+			extra_pressed.emit(h.id)
+		"card":
+			arm_job(h.id)
+		"plus":
+			if js.count(JobsDef.IDLE) > 0:
+				js.assign_nearest(h.id)
+			else:
+				_borrow_for(h.id)
+		"minus":
+			if js.unassign_one(h.id) == null:
+				js.toast.emit("No %s ants to free." % JobsDef.NAME[h.id].to_lower(), 1)
+
+## "+" with nobody idle: move one ant over from the biggest other job (never below one), and say so.
+func _borrow_for(job: String) -> void:
+	var from := ""
+	var most := 1
+	for j in [JobsDef.DIG, JobsDef.HAUL, JobsDef.BUILD, JobsDef.GUARD]:
+		if j != job and js.count(j) > most:
+			most = js.count(j)
+			from = j
+	if from == "":
+		js.toast.emit("No idle ants: tap a job's − first", 1)
+		return
+	if js.unassign_one(from) != null and js.assign_nearest(job) != null:
+		js.toast.emit("Moved an ant from %s to %s" % [JobsDef.NAME[from], JobsDef.NAME[job]], 0)
+
+## Screen-space centre of a button (used by the autoplay script to tap it for real).
+func button_center(kind: String, id: String) -> Vector2:
+	for h in _hits:
+		if h.kind == kind and h.id == id:
+			return global_position + (h.rect as Rect2).get_center()
+	return Vector2.ZERO
+
+# ---------------------------------------------------------------- drawing
+
+func _draw() -> void:
+	if js == null:
+		return
+	_hits.clear()
+	var w := size.x
+	# panel
+	JobsDef.draw_round_rect(self, Rect2(0, 0, w, PANEL_H + 30), 22, Color(0.09, 0.07, 0.06, 0.96))
+	draw_line(Vector2(22, 1), Vector2(w - 22, 1), Color(1, 0.85, 0.6, 0.18), 2.0)
+	var n := JobsDef.TOOLS.size()
+	var bw := (w - MARGIN * (n + 1)) / n
+	var y := MARGIN
+	var row: Array = []
+	row.append_array(WATER_TOOLS if water_mode else JobsDef.TOOLS)
+	for e in extras:
+		row.append(e)
+	var tn := row.size()
+	var tw := (w - MARGIN * (tn + 1)) / tn
+	for i in tn:
+		var r := Rect2(MARGIN + i * (tw + MARGIN), y, tw, TOOL_H)
+		if row[i] is Dictionary:
+			_hits.append({"rect": r, "kind": "extra", "id": row[i].id})
+			_draw_extra(r, row[i])
+			continue
+		var id: String = row[i]
+		_hits.append({"rect": r, "kind": "tool", "id": id})
+		if id.begins_with("w_"):
+			_draw_water_tool(r, id)
+		else:
+			_draw_tool(r, id)
+	y += TOOL_H + MARGIN
+	for i in n:
+		var job: String = JobsDef.ORDER[i]
+		var r := Rect2(MARGIN + i * (bw + MARGIN), y, bw, CARD_H)
+		_draw_card(r, job)
+
+func _flash_k(key: String) -> float:
+	return clampf(1.0 - (_t - float(_flash.get(key, -9.0))) / 0.25, 0.0, 1.0)
+
+func _draw_tool(r: Rect2, id: String) -> void:
+	var col: Color = JobsDef.TOOL_COLOR[id]
+	var on := tool == id
+	var fl := _flash_k("tool" + id)
+	var fill := Color(col, 0.30) if on else Color(1, 1, 1, 0.05)
+	fill = fill.lerp(Color(1, 1, 1, 0.35), fl)
+	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.25), 3 if on else 2)
+	var icon_col := col if on else Color(col, 0.75)
+	JobsDef.draw_icon(self, id, r.position + Vector2(r.size.x * 0.5, 30), 32, icon_col)
+	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95 if on else 0.7))
+
+func _draw_extra(r: Rect2, e: Dictionary) -> void:
+	var col: Color = e.get("color", Color("f2c544"))
+	var fl := _flash_k("extra" + str(e.id))
+	var hot: bool = e.get("pulse", false)
+	var fill := Color(col, 0.16 + (0.14 * (0.5 + 0.5 * sin(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.35), fl)
+	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 0.9 if hot else 0.55), 3 if hot else 2)
+	var c := r.position + Vector2(r.size.x * 0.5, 30)
+	for k in 3:   # "menu" glyph: three bars
+		draw_line(c + Vector2(-15, -10 + k * 10), c + Vector2(15, -10 + k * 10), col, 4.0)
+	_text_c(str(e.get("name", e.id)), Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95))
+	var badge: String = e.get("badge", "")
+	if badge != "":
+		var bc := Vector2(r.end.x - 14, r.position.y + 14)
+		draw_circle(bc, 14 + 2 * sin(_t * 5.0), Color("f2c544"))
+		_text_c(badge, bc + Vector2(0, 8), 22, Color(0.15, 0.08, 0.02))
+
+func _draw_water_tool(r: Rect2, id: String) -> void:
+	var on := tool == id
+	var col := WATER_COLOR if id != "w_back" else Color("d9d2c5")
+	var fl := _flash_k("tool" + id)
+	var fill := (Color(col, 0.30) if on else Color(0.3, 0.6, 0.9, 0.08)).lerp(Color(1, 1, 1, 0.35), fl)
+	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.35), 3 if on else 2)
+	var c := r.position + Vector2(r.size.x * 0.5, 30)
+	var ic := col if on else Color(col, 0.8)
+	match id:
+		"w_back":
+			draw_line(c + Vector2(14, 0), c + Vector2(-14, 0), ic, 4.0)
+			draw_line(c + Vector2(-14, 0), c + Vector2(-4, -10), ic, 4.0)
+			draw_line(c + Vector2(-14, 0), c + Vector2(-4, 10), ic, 4.0)
+		"w_seal":
+			for k in 3:
+				draw_rect(Rect2(c + Vector2(-16, -14 + k * 10), Vector2(32, 7)), ic)
+			draw_line(c + Vector2(-20, -18), c + Vector2(-20, 18), ic, 3.0)
+			draw_line(c + Vector2(20, -18), c + Vector2(20, 18), ic, 3.0)
+		"w_drain":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-16, -12), c + Vector2(16, -12), c + Vector2(4, 4), c + Vector2(4, 14), c + Vector2(-4, 14), c + Vector2(-4, 4)]), ic)
+			draw_line(c + Vector2(-10, -16), c + Vector2(10, -16), ic, 3.0)
+		"w_slope":
+			var d := float(slope_dir)
+			draw_line(c + Vector2(-16 * d, -8), c + Vector2(16 * d, 8), ic, 5.0)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(16 * d, 8), c + Vector2(6 * d, 9), c + Vector2(12 * d, -1)]), ic)
+	var name: String = WATER_NAME[id]
+	if id == "w_slope":
+		name += " " + ("→" if slope_dir > 0 else "←")
+	_text_c(name, Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95 if on else 0.7))
+
+func _draw_card(r: Rect2, job: String) -> void:
+	var col: Color = JobsDef.COLOR[job]
+	var on := armed_job == job
+	var cnt := js.count(job)
+	var fl := _flash_k("card" + job)
+	var fill := Color(col, 0.28) if on else Color(1, 1, 1, 0.05)
+	fill = fill.lerp(Color(1, 1, 1, 0.3), fl)
+	var border := Color(col, 1.0 if on else 0.4)
+	var info := _card_info(job, cnt)
+	if info[1] and not on:   # needs attention: pulse the border
+		border = Color(info[2], 0.55 + 0.45 * sin(_t * 6.0))
+	var top := Rect2(r.position, Vector2(r.size.x, 118))
+	_hits.append({"rect": top, "kind": "card", "id": job})
+	JobsDef.draw_round_frame(self, r, 16, fill, border, 4 if on or info[1] else 2)
+	JobsDef.draw_icon(self, job, r.position + Vector2(30, 30), 34, col)
+	var num := str(cnt)
+	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x
+	draw_string(font, Vector2(r.end.x - 14 - nw, r.position.y + 47), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 42, Color.WHITE)
+	_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 80), 24, col.lightened(0.25))
+	var ifs := 22
+	while ifs > 15 and font.get_string_size(info[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ifs).x > r.size.x - 10:
+		ifs -= 1
+	_text_c(info[0], Vector2(r.get_center().x, r.position.y + 108), ifs, info[2] if info[1] else Color(1, 1, 1, 0.55))
+	# − / + buttons
+	var bh := 52.0
+	var by := r.end.y - bh - 6
+	var half := (r.size.x - 18) * 0.5
+	var mr := Rect2(r.position.x + 6, by, half, bh)
+	var pr := Rect2(r.position.x + 12 + half, by, half, bh)
+	if job != JobsDef.IDLE:
+		_hits.append({"rect": mr, "kind": "minus", "id": job})
+		_hits.append({"rect": pr, "kind": "plus", "id": job})
+		_pm_button(mr, "−", Color(1, 1, 1, 0.08).lerp(Color(1, 1, 1, 0.4), _flash_k("minus" + job)), Color(1, 1, 1, 0.8))
+		_pm_button(pr, "+", Color(col, 0.35).lerp(Color(1, 1, 1, 0.5), _flash_k("plus" + job)), Color.WHITE)
+	else:
+		_text_c("tap ant", Vector2(r.get_center().x, by + 35), 22, Color(1, 1, 1, 0.35))
+
+func _pm_button(r: Rect2, s: String, fill: Color, tc: Color) -> void:
+	JobsDef.draw_round_rect(self, r, 11, fill)
+	_text_c(s, Vector2(r.get_center().x, r.get_center().y + 12), 36, tc)
+
+## [text, needs_attention, colour]
+func _card_info(job: String, cnt: int) -> Array:
+	var warn := Color("ffb347")
+	match job:
+		JobsDef.DIG:
+			var s := js.dig_summary()
+			if s.live == 0 and s.hard > 0:
+				return ["%d too hard" % s.hard, true, Color("ff6b6b")]
+			if s.stranded > 0 and (s.face == 0 or fmod(_t, 4.0) < 2.0):
+				return ["%d unreachable" % s.stranded, true, Color("ff6b6b")]
+			if s.live > 0 and s.face == 0 and s.no_path > 0:
+				return ["%d no path" % s.no_path, true, Color("ff6b6b")]
+			if s.live > 0 and cnt == 0:
+				return ["%d to dig" % (s.live - s.stranded), true, warn]
+			if s.live > 0 and cnt > s.face * JobsSystem.DIGGERS_PER_TILE and s.face > 0:
+				return ["face full", false, warn]
+			return ["%d to dig" % (s.live - s.stranded) if s.live > 0 else "no marks", false, warn]
+		JobsDef.HAUL:
+			var p := js.unclaimed_pickups()
+			if p > 0 and (cnt == 0 or p > cnt * 3):
+				return ["%d loose" % p, true, warn]
+			return ["%d loose" % p if p > 0 else "all clear", false, warn]
+		JobsDef.BUILD:
+			var s := js.build_marks.size()
+			if s > 0 and js.material_stock() == 0 and js.unclaimed_pickups() == 0:
+				return ["need dirt", true, warn]
+			if s > 0 and cnt == 0:
+				return ["%d to wall" % s, true, warn]
+			return ["%d to wall" % s if s > 0 else "no walls", false, warn]
+		JobsDef.GUARD:
+			var threat := js.raider_near(js.depot, 99.0) != null
+			if threat and cnt == 0:
+				return ["raider!", true, Color("ff6b6b")]
+			if threat:
+				return ["fighting", false, warn]
+			if js.guard_flag == JobsSystem.NO_CELL:
+				return ["at store" if cnt > 0 else "no flag", false, warn]
+			return ["on flag" if cnt > 0 else "flag set", false, warn]
+		JobsDef.IDLE:
+			var work := js.unclaimed_pickups() > 0 or not js.build_marks.is_empty() or js.dig_marks.size() > js.rejected.size()
+			return ["ready" if cnt > 0 else "none", cnt > 0 and work, Color("e8e2c8")]
+	return ["", false, warn]
+
+func _text_c(s: String, p: Vector2, fs: int, col: Color) -> void:
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string(font, Vector2(p.x - w * 0.5, p.y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)

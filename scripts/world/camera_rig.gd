@@ -17,6 +17,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			_touches[e.index] = e.position
 		else:
 			_touches.erase(e.index)
+			_pinch_start = 0.0
 		if _touches.size() == 2:
 			var p: Array = _touches.values()
 			_pinch_start = (p[0] as Vector2).distance_to(p[1])
@@ -37,12 +38,20 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			set_zoom_level(zoom.x / 1.1)
 
+## Smallest zoom at which the world still fills the screen width (no void at the sides).
+func min_zoom() -> float:
+	var vw := get_viewport_rect().size.x
+	return maxf(0.6, vw / maxf(bounds.size.x, 1.0))
+
 func set_zoom_level(z: float) -> void:
-	z = clampf(z, 0.6, 4.0)
+	z = clampf(z, min_zoom(), 8.0)
 	zoom = Vector2(z, z)
 	clamp_to_bounds()
 
 func clamp_to_bounds() -> void:
 	var half := get_viewport_rect().size / zoom * 0.5
-	position.x = clampf(position.x, bounds.position.x + half.x, maxf(bounds.end.x - half.x, bounds.position.x + half.x))
+	if half.x * 2.0 >= bounds.size.x:
+		position.x = bounds.get_center().x
+	else:
+		position.x = clampf(position.x, bounds.position.x + half.x, maxf(bounds.end.x - half.x, bounds.position.x + half.x))
 	position.y = clampf(position.y, bounds.position.y + half.y, maxf(bounds.end.y - half.y, bounds.position.y + half.y))

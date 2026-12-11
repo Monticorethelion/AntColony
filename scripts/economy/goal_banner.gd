@@ -1,0 +1,199 @@
+class_name EconGoal
+extends Control
+## "What next" banner under the resource bar. Goals always run forward:
+##   break - a tier was just bought: "Smash into the rock band!"  (n / 6 tiles of the newly opened layer)
+##   ready - next Mandibles affordable: "Mandibles I is ready - tap UPGRADES!"
+##   need  - otherwise: "Haul dirt & clay for Mandibles I" with one chip per cost (icon, name, have/need)
+## Every number comes straight from Game.resources (credited when a load lands on its heap), so the
+## chips, the top bar, the heaps and the shop always show the same counts.
+## A finished goal flashes green with a tick before the next one slides in.
+
+const Y := 78.0
+const H := 104.0
+const BREAK_N := 12
+## How the banner tells the player to open the shop (a game with a different menu can change it).
+static var shop_hint := "tap UPGRADES"
+const LAYER := {1: "rock band", 2: "amber seams", 3: "granite"}
+
+var _goal := {}
+var _prev := {}
+var _swap_t := -10.0
+var _done_t := -10.0
+var _time := 0.0
+var _hooked: WorldData
+var _broken := {}   ## tier -> tiles of that tier dug since it opened
+var _pulse := {}    ## res -> time a load of it landed
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _hook() -> void:
+	if Game.world == null or _hooked == Game.world:
+		return
+	_hooked = Game.world
+	Game.world.tile_dug.connect(func(_c: Vector2i, old: int) -> void:
+		var t := Tiles.tier(old)
+		if t > 0 and t == Game.dig_tier:
+			_broken[t] = int(_broken.get(t, 0)) + 1)
+
+## The game decides a layer is broken open (e.g. a breakthrough into a cave behind it): the "Smash
+## into ..." goal completes even if fewer than BREAK_N tiles of that tier were dug.
+func finish_break(tier: int) -> void:
+	_broken[tier] = maxi(int(_broken.get(tier, 0)), BREAK_N)
+
+func pulse(res: String) -> void:
+	_pulse[res] = _time
+
+## Cost of the next Mandibles tier ({} when maxed).
+static func next_cost() -> Dictionary:
+	var m := Game.level("mandibles")
+	return {} if m >= 3 else EconUpgrades.cost("mandibles", m + 1)
+
+## Resources the player should care about now (the top bar always shows these).
+func relevant() -> Dictionary:
+	return next_cost()
+
+## "18 / 20 for Mandibles I" for a resource that counts toward the next tier, else "".
+func progress_line(res: String) -> String:
+	var c := next_cost()
+	if not c.has(res):
+		return ""
+	var nm := EconUpgrades.tier_name(Game.level("mandibles") + 1)
+	return "%d / %d for %s" % [mini(Game.get_res(res), c[res]), c[res], nm]
+
+func res_done(res: String) -> bool:
+	var c := next_cost()
+	return c.has(res) and Game.get_res(res) >= c[res]
+
+static func _names(cost: Dictionary) -> String:
+	var parts: Array[String] = []
+	for k: String in cost:
+		parts.append(str(EconIcons.LABEL.get(k, k)).to_lower())
+	if parts.size() <= 1:
+		return "".join(parts)
+	return ", ".join(parts.slice(0, parts.size() - 1)) + " & " + parts[-1]
+
+func compute() -> Dictionary:
+	var m := Game.level("mandibles")
+	var tier := Game.dig_tier
+	if tier > 0 and int(_broken.get(tier, 0)) < BREAK_N:
+		var layer: String = LAYER.get(tier, "new layer")
+		var n := int(_broken.get(tier, 0))
+		return {"key": "break%d" % tier, "kind": "break", "text": "Smash into the %s!" % layer,
+			"prog": float(n) / BREAK_N, "detail": "%d / %d tiles broken" % [n, BREAK_N],
+			"done": "%s%s broken open!" % [layer.left(1).to_upper(), layer.substr(1)],
+			"done_detail": "Haul the new finds up to the nest"}
+	if m < 3:
+		var nm := EconUpgrades.tier_name(m + 1)
+		var cost := EconUpgrades.cost("mandibles", m + 1)
+		if Game.can_afford(cost):
+			return {"key": "ready%d" % m, "kind": "ready", "text": "%s is ready - %s!" % [nm, shop_hint], "prog": 1.0,
+				"cost": cost, "done": "%s bought!" % nm, "m": m,
+				"done_detail": "Watch the %s crack open" % str(LAYER.get(m + 1, "layer"))}
+		var have := 0.0
+		var need := 0.0
+		for k: String in cost:
+			have += mini(Game.get_res(k), cost[k])
+			need += cost[k]
+		return {"key": "need%d" % m, "kind": "need", "text": "Haul %s for %s" % [_names(cost), nm],
+			"prog": have / need, "cost": cost, "done": "Enough for %s!" % nm}
+	return {"key": "core", "kind": "core", "text": "Dig toward the core!", "prog": 1.0, "done": "Deeper!"}
+
+## Was the old goal completed (vs. merely replaced, e.g. resources spent elsewhere)?
+func _achieved(old: Dictionary, now: Dictionary) -> bool:
+	match old.get("kind", ""):
+		"ready":
+			return Game.level("mandibles") > int(old.get("m", 99))
+		"need":
+			return now.get("kind", "") == "ready"
+	return true
+
+func _process(delta: float) -> void:
+	_time += delta
+	_hook()
+	var g := compute()
+	if _goal.is_empty() or g.key != _goal.key:
+		if not _goal.is_empty() and _achieved(_goal, g):
+			_prev = _goal.duplicate()
+			_prev.prog = 1.0
+			_done_t = _time
+			_swap_t = _time + 1.0
+		else:
+			_swap_t = _time
+	_goal = g
+	queue_redraw()
+
+func _draw() -> void:
+	if _goal.is_empty():
+		return
+	var r := Rect2(12, Y, size.x - 24, H)
+	var showing_done := _time < _swap_t and not _prev.is_empty()
+	var g: Dictionary = _prev if showing_done else _goal
+	var in_t := _time - _swap_t
+	var slide := 0.0 if showing_done else (1.0 - clampf(in_t / 0.25, 0.0, 1.0)) * -24.0
+	var kind: String = g.get("kind", "")
+	var hot: bool = kind == "ready" or kind == "break"
+	var border := Color(0.85, 0.65, 0.35, 0.45)
+	if hot:
+		border = Color("f2c544").lerp(Color.WHITE, 0.5 + 0.5 * sin(_time * 6.0))
+	if showing_done:
+		border = Color("8fe07a")
+	var bg := Color(0.07, 0.05, 0.035, 0.88)
+	if showing_done:
+		bg = bg.lerp(Color("2f5a22"), 0.6 * exp(-(_time - _done_t) * 2.0) + 0.25)
+	EconDraw.panel(self, r, bg, 18, border, 2, 6)
+	var ic := Vector2(r.position.x + 36, r.position.y + 32 + slide)
+	if showing_done:
+		draw_circle(ic, 18, Color("8fe07a"))
+		draw_polyline(PackedVector2Array([ic + Vector2(-9, 0), ic + Vector2(-2, 8), ic + Vector2(10, -8)]), Color(0.08, 0.12, 0.05), 5.0)
+	elif kind == "break":
+		EconDraw.lock(self, ic, 30.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * sin(_time * 8.0))
+	else:
+		_draw_flag(ic, hot)
+	var text: String = g.get("done", "Done!") if showing_done else g.text
+	EconDraw.text(self, Vector2(r.position.x + 66, r.position.y + 30 + slide), text, 26, Color(1, 0.96, 0.88), 4)
+	var by := r.position.y + 70 + slide
+	var x := r.position.x + 66
+	if g.has("cost") and not showing_done:
+		for k: String in g.cost:
+			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
+	elif g.has("detail") and not showing_done:
+		EconDraw.text(self, Vector2(x, by), g.detail, 24, Color(1, 0.9, 0.75), 3)
+	elif showing_done and g.get("kind", "") == "need" and g.has("cost"):
+		# all the chips, now green: what was collected
+		for k: String in g.cost:
+			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
+	elif showing_done and g.has("done_detail"):
+		EconDraw.text(self, Vector2(x, by), g.done_detail, 24, Color("c9f0b0"), 3)
+	# thin progress bar along the bottom edge
+	var bar := Rect2(r.position.x + 16, r.end.y - 9, r.size.x - 32, 5)
+	draw_rect(bar, Color(0, 0, 0, 0.5))
+	var p: float = clampf(g.prog, 0.0, 1.0)
+	var fc := Color("8fe07a") if (showing_done or kind == "ready") else Color("e0a44a")
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * p, bar.size.y)), fc)
+
+## Cost chip: icon on a coloured disc, resource name, have/need. Returns its width.
+func _chip(at: Vector2, res: String, need: int) -> float:
+	var have := Game.get_res(res)
+	var ok := have >= need
+	var pt := _time - float(_pulse.get(res, -10.0))
+	var pop := exp(-pt * 8.0) if pt < 1.0 else 0.0
+	var s := "%s %d/%d" % [EconIcons.LABEL.get(res, res), mini(have, 999), need]
+	var tw := EconDraw.text_width(s, 22)
+	var w := 46.0 + tw + 12.0
+	var bg := Color(0.2, 0.34, 0.14, 0.85) if ok else Color(0.16, 0.11, 0.08, 0.9)
+	if pop > 0.01:
+		bg = bg.lerp(EconIcons.color(res).darkened(0.2), pop * 0.7)
+	EconDraw.panel(self, Rect2(at.x, at.y - 19 - pop * 3.0, w, 38), bg, 19, Color(EconIcons.color(res), 0.6), 2)
+	var ic := Vector2(at.x + 20, at.y - pop * 3.0)
+	draw_circle(ic, 16, EconIcons.color(res).darkened(0.55))
+	EconIcons.draw(self, res, ic, 26.0 * (1.0 + 0.35 * pop))
+	EconDraw.text(self, Vector2(at.x + 42, at.y - pop * 3.0), s, 22, Color("b8f09a") if ok else Color(1, 0.92, 0.82), 3)
+	return w
+
+func _draw_flag(c: Vector2, ready: bool) -> void:
+	var col := Color("f2c544") if ready else Color("e0a44a")
+	draw_line(c + Vector2(-9, 16), c + Vector2(-9, -16), Color(0.9, 0.85, 0.75), 3.0)
+	var wave := sin(_time * 4.0) * 2.0
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -16), c + Vector2(12, -12 + wave), c + Vector2(-8, -3)]), col)
