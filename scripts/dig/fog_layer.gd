@@ -108,6 +108,17 @@ func _reveal(c: Vector2i) -> void:
 			if d < REVEAL_R - 1.0:
 				world.set_flag(p, WorldData.FLAG_DISCOVERED, true)
 
+## Thin the fog over rows y0..y1 (inclusive) to `k` of what it is (lanterns lighting a whole layer).
+func thin_rows(y0: int, y1: int, k: float) -> void:
+	for y in range(maxi(y0, 0), mini(y1 + 1, world.height)):
+		for x in world.width:
+			var i := y * world.width + x
+			var a := _alpha[i] * k
+			if a < _alpha[i]:
+				_alpha[i] = a
+				_img.set_pixel(x, y, _fog_col(y, a))
+	_dirty = true
+
 func _fog_col(row: int, a: float) -> Color:
 	var c := Strata.fog_color(float(row - world.surface_y))
 	c.a = a

@@ -26,6 +26,10 @@ uniform vec4 carry_pal[13];
 // colony reads against bright ore speckle (the main game raises these with depth)
 uniform float halo = 0.0;
 uniform float rim_boost = 0.0;
+// deep down (near-black rock): each ant carries a faint bioluminescent lantern, a soft cool-green
+// light pool round it, and its rim takes the same cool glow, so the colony reads at phone size
+uniform float lantern = 0.0;
+uniform vec3 lantern_col = vec3(0.5, 1.0, 0.82);
 
 varying vec2 lp;
 varying flat vec4 v_a;     // caste, groom, carry slot, stride
@@ -289,7 +293,12 @@ void fragment() {
 	acc.a = clamp(0.5 - shd / 1.4, 0.0, 1.0) * 0.38 * (1.0 - depth * 0.6);
 	if (halo > 0.001) {
 		float hq = length((p - vec2(0.5, -1.3)) / vec2(11.0, 6.1));
-		acc.a = max(acc.a, halo * 0.6 * (1.0 - smoothstep(0.3, 1.0, hq)) * (1.0 - depth * 0.5));
+		acc.a = max(acc.a, halo * 0.6 * (1.0 - smoothstep(0.3, 1.0, hq)) * (1.0 - depth * 0.5) * (1.0 - 0.7 * lantern));
+	}
+	if (lantern > 0.001) {
+		float lq = length((p - vec2(0.3, -1.4)) / vec2(11.2, 6.4));
+		float pool = (1.0 - smoothstep(0.15, 1.0, lq));
+		paint(acc, lantern_col * 0.55, pool * pool * 0.42 * lantern * (1.0 - depth * 0.5));
 	}
 
 	vec3 leg_c = base * 0.78;
@@ -352,7 +361,7 @@ void fragment() {
 	float out_sd = min(sil - rim_w, lim - 0.04 - 0.5 * aa);
 	float rim_a = cg.a * mix(0.4, 0.9, zoomed_out) * (1.0 - 0.45 * depth);
 	paint(acc, vec3(0.03, 0.02, 0.015), cov(out_sd - 1.1 * aa, aa) * 0.5 * zoomed_out * (1.0 - 0.5 * depth));
-	vec3 rim_c = mix(rim_col, mix(jobc, vec3(1.0), 0.2), jsat);
+	vec3 rim_c = mix(mix(rim_col, lantern_col, 0.6 * lantern), mix(jobc, vec3(1.0), 0.2), jsat);
 	rim_a = min(1.0, rim_a * (1.0 + 0.6 * jsat) * (1.0 + rim_boost));
 	paint(acc, rim_c, cov(out_sd, aa) * rim_a);
 

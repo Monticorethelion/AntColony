@@ -15,7 +15,7 @@ extends Node2D
 ## `--autoplay` runs SliceAutoplay (scripted real input events) for critics; otherwise fully hand-played.
 
 const PLAY_ZOOM := 2.2
-const SUMP_RATE := 0.3             ## water mass per sim-second each body of tunnel water soaks away at its low point
+const SUMP_RATE := 0.45            ## water mass per sim-second each body of tunnel water soaks away at its low point
 const REPLACE_BELOW := 10           ## lost workers are re-laid while the roster is under this
 const FIRST_STORM := 150.0          ## seconds of fair weather before the first storm (hand play)
 const STORM_GAP := Vector2(150, 230)
@@ -78,6 +78,8 @@ var _end_t := -1.0
 var _end_card := ["", "", Color.WHITE]   ## title, line, accent of the layer card (_end_t)
 var _layer_i := 0                     ## next SliceWorld.LAYERS entry to reach
 var pockets: SlicePockets             ## sealed pockets in every deep band (map builder)
+var late: SliceLateGame               ## deep-game upgrades, milestones, arrival cards, the ending (late-game fixer)
+var deep_glow: SliceDeepGlow          ## the deep biomes' own light (amber, sporelight fungi, lava)
 var minimap: SliceMinimap
 var _deep_t := 0.0
 var _coach := 0
@@ -99,6 +101,8 @@ var _harm := {}                      ## what flood water is hurting right now ({
 var _harm_said := ""
 var _harm_say_t := 0.0
 var _seal_back := Vector2(-1, -1)    ## where the seal glide came from (glides back once sealed)
+var deep_flood: FluidDeepFlood       ## the colony's sump response to a flooded dig front (deep water fixer)
+var seal_status: FluidSealStatus     ## SEALED / OPEN tag on the nest mouth + the storm strip in the top bar
 const DRIFT_AFTER := 7.0             ## hands-off seconds before the camera drifts to working ants
 const CREW_SIZE := 5
 
@@ -129,6 +133,11 @@ func _ready() -> void:
 	sim.time_scale = 1.4
 	sim.rain_soak = 0.4      # open ground drinks most of the rain: a film runs to the openings, no sky-high sea
 	sim.sump_rate = SUMP_RATE   # water that gets in stays until it runs to a low point and slowly soaks away there
+	# the deep earth drinks: below the crystal cave a flood soaks away faster the deeper it stands
+	# (and through every porous wall it wets), so a flooded bore drains in tens of seconds, not minutes
+	sim.deep_seep_row = SliceWorld.CAVE_FLOOR
+	sim.deep_seep_span = 30.0
+	sim.wall_seep = 0.012
 	weather = FluidWeather.new()
 	weather.name = "Weather"
 	weather.max_rain_rate = 0.45
@@ -151,6 +160,13 @@ func _ready() -> void:
 	var decor := BiomeDecor.new()          # Rootweave's living root strands, plants on the surface
 	add_child(decor)
 	decor.setup(world)
+	deep_glow = SliceDeepGlow.new()        # amber glow, bioluminescent fungi, lava light (additive, under the ants)
+	add_child(deep_glow)
+	late = SliceLateGame.new()             # lanterns, pumps, beacons (world) + arrival card / ending (UI)
+	add_child(late)
+	late.glow = deep_glow
+	late.top_h = TOP_H
+	deep_glow.setup(world, late)
 	cave = DigCaveBreach.new()
 	add_child(cave)
 	cave.setup(world, terrain, sw.hollow, sw.roof, sw.disguise)
@@ -216,6 +232,7 @@ func _ready() -> void:
 	var water := FluidWaterView.new()
 	add_child(water)
 	water.setup(world, sim)
+	water.use_deep_palette()   # ground water: see-through skin, darkening fast with depth
 	var structs := FluidStructureView.new()
 	add_child(structs)
 	structs.setup(world, sim)
@@ -228,11 +245,25 @@ func _ready() -> void:
 	water_tools.setup(world, sim, weather)
 	water_tools.set_screen_margins(TOP_H, JobsBar.PANEL_H)
 	# quiet floods: a small flood icon (under the message line) only while water hurts something
-	water_tools.status_rect = Rect2(10, TOP_H + 100.0, 64, 64)
+	# bottom-left, above the panel: out of the top stack (message line, arrival card) and off the surface
+	# where raiders come in
+	# (one row above the NEST / DIG FRONT buttons, so its "tap to drain" tag never runs under them)
+	water_tools.status_rect = Rect2(12, 1280.0 - JobsBar.PANEL_H - 158.0, 64, 64)
 	water_tools.harm = func() -> Dictionary: return _harm
 	water_tools.flood_focus.connect(func(c: Vector2i) -> void:
 		if c.x >= 0:
 			_glide_to(WorldData.cell_to_pos(c), PLAY_ZOOM, 1.4))
+	# a flooded dig front: tapping the flood chip sends the diggers to cut a sump beside the bore
+	deep_flood = FluidDeepFlood.new()
+	add_child(deep_flood)
+	deep_flood.setup(world, sim)
+	deep_flood.blocked = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c)
+	deep_flood.say = func(t: String) -> void: MsgLine.say(t, MsgLine.NORMAL, 3.0, Color("8fd0ff"), "storm")
+	water_tools.flood_focus.connect(func(c: Vector2i) -> void:
+		if str(_harm.get("tag", "")).begins_with("Dig flooded") and deep_flood.dig_sump(c):
+			_harm = {}
+			MsgLine.clear("Water stops the dig")
+			MsgLine.say("Diggers cut a sump: the water drains into it", MsgLine.HIGH, 3.0, Color("8fd0ff"), "storm"))
 	# the scripted drivers (scripts/slice) still remove a seal with one tap; players confirm
 	water_tools.single_tap_remove = Game.autoplay or OS.get_cmdline_user_args().has("--pacing-bot")
 	fx = DigFx.new()
@@ -358,6 +389,26 @@ func _ready() -> void:
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.draw.connect(_draw_overlay)
 	top_ui.add_child(overlay)
+	seal_status = FluidSealStatus.new()   # is the nest mouth sealed? on the mouth, and in the top bar in storms
+	seal_status.mouth = Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE - 1)
+	seal_status.strip_rect = Rect2(0, RES_H, 540, TOP_H - RES_H)
+	seal_status.view_top = TOP_H
+	seal_status.view_bottom = 1280.0 - JobsBar.PANEL_H
+	seal_status.sealed = _neck_sealed
+	seal_status.storm_in = func() -> float:
+		if weather.state != FluidWeather.State.CLEAR:
+			return 0.0
+		return storm_clock if storm_clock > 0.0 and storm_clock < _warn_time() and not Game.autoplay else -1.0
+	seal_status.leak = _sky_leak
+	seal_status.on_seal = func() -> void:
+		if not menu.is_open() and not Economy.is_staging():
+			bar.set_water_mode(true)   # Seal is picked: the seal glide takes the player to the mouth
+			var lk := _sky_leak()
+			if _neck_sealed() and lk.x >= 0:
+				_glide_to(WorldData.cell_to_pos(lk + Vector2i(0, 1)), PLAY_ZOOM, 1.2)
+	seal_status.suppress = func() -> bool: return Economy.is_staging() or _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0)
+	seal_status.badge_off = func() -> bool: return bar.is_water_tool()
+	top_ui.add_child(seal_status)
 	banner = BiomeBanner.new()
 	banner.banner_rect = Rect2(16, TOP_H + 8.0, 688, 128)   # under the top bar; the message line waits
 	banner.legend_rect = banner.banner_rect
@@ -398,6 +449,8 @@ func _ready() -> void:
 	MsgLine.add_hold(econ.reveal_card.showing)
 	MsgLine.add_hold(banner.is_big)
 	MsgLine.add_hold(func() -> bool: return _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0))
+	late.setup(self)
+	MsgLine.add_hold(late.card_showing)   # one thing at a time: the line waits while a layer card is up
 	MsgLine.say("Rootweave Loam: sugar, fungus and root fiber", MsgLine.LOW, 2.6, Biomes.all()[0].accent, "fungus")
 	# any finger on the screen counts as the player at the controls (the idle camera drift waits)
 	get_window().window_input.connect(func(e: InputEvent) -> void:
@@ -538,6 +591,16 @@ func _neck_sealed() -> bool:
 		if not any:
 			return false
 	return true
+
+## Another way in for rain besides the nest mouth: the first column (outside the mouth) whose
+## tunnels open straight to the sky, or (-1, -1). Sealing the mouth alone would not keep it dry.
+func _sky_leak() -> Vector2i:
+	for x in range(1, world.width - 1):
+		if x >= SliceWorld.NECK_X.x and x <= SliceWorld.NECK_X.y:
+			continue
+		if world.is_open(Vector2i(x, SliceWorld.SURFACE)) and world.is_open(Vector2i(x, SliceWorld.SURFACE + 1)):
+			return Vector2i(x, SliceWorld.SURFACE)
+	return Vector2i(-1, -1)
 
 # ------------------------------------------------------------------ menu / tools
 
@@ -987,10 +1050,9 @@ func _deep_dug(c: Vector2i, old: int) -> void:
 		_layer_i += 1
 		_goal_done = true
 		var b: Biome = Biomes.all()[int(l[1])]
-		_show_card(str(l[2]), str(l[3]), b.accent)
-		banner.visible = true
-		banner.show_biome(b, false)
-		_banner_t = 0.0
+		# a slim card under the top bar (never over the dig face); the big biome banner stays down
+		late.arrive(str(l[2]), str(l[3]), b.accent)
+		fx.sfx.play("fanfare", 0.9, 0.0)
 
 func _show_card(title: String, line: String, accent: Color) -> void:
 	_end_card = [title, line, accent]
@@ -1005,7 +1067,7 @@ func _on_pocket(label: String, at: Vector2, heart: bool) -> void:
 	fx.sfx.play("crunch", 0.6, 0.0)
 	js.unreachable.clear()
 	if heart:
-		_show_card("THE HEART OF THE EARTH", "You dug %.0f m down to the centre" % Strata.meters(float(SliceWorld.HEART_C.y - SliceWorld.SURFACE)), Color("ffb040"))
+		late.heart_reached()   # the ending: caption, glide to the Heart, stats card
 		return
 	_caption = ["BREAKTHROUGH!", label]
 	_caption_t = 0.0
@@ -1022,6 +1084,7 @@ func _tick_deep(delta: float) -> void:
 	for c: Vector2i in js.reach():
 		deepest = maxi(deepest, c.y)
 	sim.scan_rows = mini(deepest + 3, world.height)
+	sim.seep_ok = js.reach()   # only water the colony can reach gets the deep seep (sealed aquifers stay full)
 
 ## Aquifers: flooded caves deep down wait, full and still, behind their walls. Each cell gets the mass
 ## it holds at rest (water is slightly compressible: a little more per full cell above it), so the
@@ -1090,6 +1153,11 @@ func _tick_presence(delta: float) -> void:
 		calm.strength = _depth_k
 		econ.treasure.modulate.a = lerpf(1.0, 0.22, _depth_k)   # its iron flecks are the white speckle
 		terrain.material_terrain.set_shader_parameter("calm", _depth_k)
+	# deeper still (Amberdeep and below, near-black rock): the ants carry a faint lantern glow and draw larger
+	var lw := clampf((row - 100.0) / 60.0, 0.0, 1.0)
+	if absf(lw - _lantern_k) > 0.002:
+		_lantern_k = move_toward(_lantern_k, lw, delta * 0.6)
+		colony.set_lantern(_lantern_k)
 	_pres_t -= delta
 	if _pres_t <= 0.0:
 		_pres_t = 0.5
@@ -1132,17 +1200,20 @@ func _flood_harm() -> Dictionary:
 			at = a.cell
 	if n >= 2:
 		return {"tag": "Ants in water", "cell": at, "text": "%d ants are caught in deep water" % n}
-	if _front.x >= 0:
+	# only while the water really stops the diggers (they drop work at 0.45), and not while a sump
+	# beside it is already swallowing it
+	if _front.x >= 0 and not deep_flood.draining_near(_front, 5):
 		for dy in range(-2, 3):
 			for dx in range(-2, 3):
 				var d := _front + Vector2i(dx, dy)
 				if world.is_open(d) and sim.water_at(d) > 0.45:
-					return {"tag": "Dig flooded", "cell": d, "text": "Water is pooling at the dig front: Menu > Water > Drain"}
+					return {"tag": "Dig flooded: tap to drain", "cell": d, "text": "Water stops the dig. Tap the drop: the diggers cut a sump"}
 	return {}
 
 ## Floods stay quiet unless they matter: the icon shows while harm lasts, the line says it now and then.
 func _tick_harm() -> void:
 	_harm = _flood_harm()
+	deep_flood.tick_flooded(str(_harm.get("tag", "")).begins_with("Dig flooded"), _harm.get("cell", _front), 0.5)
 	_harm_say_t -= 0.5
 	var text: String = _harm.get("text", "")
 	if text != "" and (text != _harm_said or _harm_say_t <= 0.0):
@@ -1150,8 +1221,13 @@ func _tick_harm() -> void:
 		_harm_say_t = 30.0
 	_harm_said = text
 
-## Hands off for a while and nothing is moving in view: drift (gently) to where ants are working.
-## Any touch resets the clock, and a pan simply takes the camera back (CameraRig.follow_to yields).
+var _lantern_k := 0.0
+var _best_n := 0   ## working ants in the knot _busiest_spot last picked
+
+## Hands off for a while and little is happening in view: drift (gently) to the busiest crowd of
+## working ants, the dig front winning when it is dry and busy. A view with a fair crowd holds unless
+## a much bigger one is working elsewhere. Any touch resets the clock, and a pan simply takes the
+## camera back (CameraRig.follow_to yields to whoever else moves it).
 func _tick_drift(delta: float, vr: Rect2) -> void:
 	_drift_t -= delta
 	if _hands_off < DRIFT_AFTER or _drift_t > 0.0:
@@ -1165,12 +1241,12 @@ func _tick_drift(delta: float, vr: Rect2) -> void:
 	for a in colony.ants:
 		if _busy(a) and inner.has_point(a.position):
 			here += 1
-	if here >= 2:
-		return
 	var spot := _busiest_spot(vr.get_center())
+	if here >= 4 or (here >= 2 and _best_n < here + 4):
+		return
 	if spot.x < 0.0 or inner.grow(-Tiles.TILE_SIZE * 3.0).has_point(spot):
 		return
-	cam.follow_to(spot, 0.8)
+	cam.follow_to(spot, 0.6)
 	_drift_t = 4.0   # look again soon (a fling settling can stop the glide); once there, the crowd holds it
 
 func _busy(a: ColonyAnt) -> bool:
@@ -1190,6 +1266,9 @@ func _busiest_spot(near: Vector2) -> Vector2:
 		sum[k] = sum.get(k, Vector2.ZERO) + a.position
 	var best := Vector2(-1, -1)
 	var bs := 0.0
+	_best_n = 0
+	# the dig front only pulls the eye while it is dry (a flooded shaft has nobody working in it)
+	var front_dry := _front.x >= 0 and sim.water_at(_front + Vector2i.UP) < 0.3
 	for k: Vector2i in cnt:
 		var n := 0
 		var p := Vector2.ZERO
@@ -1201,9 +1280,11 @@ func _busiest_spot(near: Vector2) -> Vector2:
 					p += sum[q]
 		var c := p / float(n)
 		var score := float(n) - c.distance_to(near) / (Tiles.TILE_SIZE * 40.0)
-		if _front.x >= 0 and absi(_front.x / B - k.x) <= 1 and absi(_front.y / B - k.y) <= 1:
-			score += 2.5   # the dig front (where the player works) wins over a busier hall
+		if front_dry and absi(_front.x / B - k.x) <= 1:
+			var fdy := absi(_front.y / B - k.y)
+			score += 4.0 if fdy <= 1 else (2.0 if fdy == 2 else 0.0)   # the dig front (where the player works) wins over a busier hall
 		if n >= 2 and score > bs:
 			bs = score
 			best = c
+			_best_n = n
 	return best

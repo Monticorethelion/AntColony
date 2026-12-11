@@ -83,6 +83,20 @@ var sump_rate := 0.0
 ## Mass per sim-second an open-air pond loses into the ground once the rain has stopped.
 var open_seep_rate := SEEP_RATE
 var sumps := {}                   ## idx -> current seep at that low point (mass / sim-second)
+## "The deep earth drinks": below this row (-1 = off) a body of tunnel water soaks away faster the
+## deeper its low point lies (x1 more per deep_seep_span rows), and every wall face of natural earth
+## it wets below the row drinks wall_seep more (scaled by how porous that rock is). A flooded deep
+## bore drains on its own in tens of seconds instead of standing for minutes.
+var deep_seep_row := -1
+var deep_seep_span := 30.0
+var wall_seep := 0.0
+## When non-empty: only bodies touching one of these cells (Vector2i keys, e.g. the colony's reach)
+## get the deep boost, so a sealed aquifer the colony has not broken into stays full.
+var seep_ok := {}
+## Sump pits the colony dug beside a flooded bore: idx -> rate (mass / sim-second). Water reaching
+## a pit drains away into the porous rock under it (no tank: it never fills).
+var pits := {}
+var pit_flow := {}                ## idx -> smoothed recent intake (mass / sim-second), for visuals
 var total_seeped := 0.0
 var steps := 0
 var frame_usec := 0               ## sim CPU time spent in the last physics frame (profiling)
@@ -269,6 +283,18 @@ func add_gutter(c: Vector2i, dir: int) -> bool:
 	structures_changed.emit()
 	return true
 
+## A sump pit at an open cell: water reaching it soaks away at `rate` mass per sim-second.
+func add_pit(c: Vector2i, rate: float) -> void:
+	if not world.is_open(c):
+		return
+	var i := world.idx(c)
+	pits[i] = rate
+	pit_flow[i] = 0.0
+	_wake_around(i)
+
+func is_pit(c: Vector2i) -> bool:
+	return world.in_bounds(c) and pits.has(world.idx(c))
+
 func remove_structure(c: Vector2i) -> bool:
 	if not world.in_bounds(c):
 		return false
@@ -290,6 +316,8 @@ func _on_tile_changed(c: Vector2i) -> void:
 	if world.tiles[i] != Tiles.AIR:
 		if _kind[i] != K_NONE:
 			remove_structure(c)
+		pits.erase(i)
+		pit_flow.erase(i)
 		# a wall was built into water: push the water out (up first, then sideways)
 		var m := world.water
 		var v := m[i]
@@ -503,6 +531,21 @@ func step(dt: float) -> void:
 	elif not sumps.is_empty():
 		sumps.clear()
 
+	# sump pits: the pit cell and the water resting right over it soak away fast
+	for i in pits:
+		var total := 0.0
+		var cap: float = pits[i] * dt
+		for j in [i, i - w]:
+			if t[j] != air or nw[j] <= 0.0 or cap <= 0.0:
+				continue
+			var take := minf(nw[j], cap)
+			nw[j] -= take
+			cap -= take
+			total += take
+			touched.append(j)
+		total_seeped += total
+		pit_flow[i] = lerpf(pit_flow.get(i, 0.0), total / dt, 0.08)
+
 	# rain
 	if rain_rate > 0.0:
 		for x in w:
@@ -575,6 +618,8 @@ func _find_sumps(nw: PackedFloat32Array) -> void:
 			var low := -1
 			var lows := PackedInt32Array()
 			var mass := 0.0
+			var walls := 0.0          # porous natural-earth wall faces wetted below deep_seep_row
+			var ok := seep_ok.is_empty()
 			while not stack.is_empty():
 				var i := stack[stack.size() - 1]
 				stack.resize(stack.size() - 1)
@@ -582,6 +627,13 @@ func _find_sumps(nw: PackedFloat32Array) -> void:
 				var cy := i / w
 				var b := i + w
 				var ft := t[b]
+				if deep_seep_row >= 0 and cy >= deep_seep_row and nw[i] > 0.3:
+					for sj in [i - 1, i + 1]:
+						var wt: int = t[sj]
+						if wt != Tiles.AIR and wt != Tiles.BUILT_WALL and wt != Tiles.BEDROCK:
+							walls += soak_factor(wt)
+					if not ok:
+						ok = seep_ok.has(Vector2i(i - cy * w, cy))
 				if ft != Tiles.AIR and ft != Tiles.BUILT_WALL and ft != Tiles.BEDROCK and _kind[i] == K_NONE:
 					if cy > low:
 						low = cy
@@ -612,7 +664,13 @@ func _find_sumps(nw: PackedFloat32Array) -> void:
 					cand.append(li)
 			var pick := cand[cand.size() / 2]
 			var floor_t := t[pick + w]
-			sumps[pick] = sump_rate * soak_factor(floor_t) * clampf(0.35 + mass / 40.0, 0.35, 1.6)
+			var rate := sump_rate * soak_factor(floor_t) * clampf(0.35 + mass / 40.0, 0.35, 1.6)
+			if deep_seep_row >= 0 and ok:
+				var py := pick / w
+				rate *= 1.0 + maxf(0.0, float(py - deep_seep_row)) / deep_seep_span
+				rate += wall_seep * walls
+				rate = minf(rate, mass * 0.25 + 0.05)   # never faster than a quarter of the body per sim-second
+			sumps[pick] = rate
 	_lmark = seen
 
 ## How readily a floor of tile type t lets standing water soak away (loam 1, clay holds water).

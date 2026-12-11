@@ -36,6 +36,7 @@ var _last_fail := ""
 var _last_fail_t := -99.0
 var _fail_streak := 0
 var _auto_dig := false             ## the tile being dug is a self-running order (the digger carries its own spoil)
+var _auto_kind := ""               ## its JobsPlanner kind; front work (sink/widen/room) leaves the spoil for haulers
 var _rested := false               ## self-running idle ants: just had a breather (next think = an errand)
 var _cut_t := 0.0                  ## seconds spent standing somewhere no tunnel connects to the store
 
@@ -286,9 +287,14 @@ func _check_hazards() -> bool:
 ## when they are going under; everyone else gets out of the water early.
 func _water_limit() -> float:
 	var dig_work := ant.job == JobsDef.DIG and helping == "" and js.dig_marks.size() > js.rejected.size()
+	# work the colony set itself is never worth drowning for: get out early, the order waits
+	if _auto_dig and (state == S.DIG or (state == S.WALK and arrive_state == S.DIG)):
+		return JobsSystem.DANGER_WATER
 	if dig_work or state == S.DIG or state == S.FIGHT or (state == S.WALK and arrive_state == S.DIG):
 		# diggers and fighters hold their breath and keep at it until they're nearly out of air
-		return INF if submerged < JobsSystem.DROWN_TIME * 0.55 else JobsSystem.SUBMERGED
+		# (the real game bails sooner: a flooded gate row drowned whole dig crews, the Dig count fell 7 -> 2)
+		var hold := 0.3 if js.self_running else 0.55
+		return INF if submerged < JobsSystem.DROWN_TIME * hold else JobsSystem.SUBMERGED
 	if state == S.BUILD or (ant.job == JobsDef.BUILD and ant.carrying != ""):
 		return JobsSystem.SUBMERGED
 	if brood_held != null or brood_goal != null:
@@ -544,8 +550,9 @@ func _dig_tick(dt: float) -> void:
 	if js.world.apply_dig(target, Game.dig_power * ant.stats.dig * wade * k * dt, Game.dig_tier):
 		var dug := target
 		_end_work()
-		if _auto_dig:
+		if _auto_dig and not (_auto_kind in ["sink", "widen", "room"]):
 			_carry_own_spoil(dug)
+		_auto_dig = false
 
 ## Work the colony set itself leaves no hauling backlog: the digger picks up the pellet it just cut and
 ## carries it home itself (real ants dig a pellet, carry it out, come back), so the haulers stay free
@@ -580,6 +587,7 @@ func _take_auto_dig(helper: bool) -> bool:
 		return false
 	target = t.cell
 	_auto_dig = true
+	_auto_kind = t.kind
 	js.claim_dig(target, ant, t.stand)
 	helping = JobsDef.DIG if helper else ""
 	_set_status("")
@@ -965,6 +973,10 @@ func describe() -> String:
 						return "Widening the shaft so traffic flows"
 					"explore":
 						return "Pushing a side tunnel into new ground"
+					"sink":
+						return "Working the dig front deeper"
+					"room":
+						return "Cutting a chamber by the dig front"
 			return "Digging a marked tile"
 		S.BUILD:
 			return "Laying wall (%d %s left)" % [ant.carry_amount, ant.carrying] if ant.carrying != "" else "Laying wall"

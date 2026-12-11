@@ -11,8 +11,9 @@ extends Node2D
 ##           to the floor of the side tunnel it can tip water into); a ghost shows the
 ##           tilt and where the water will run; tap it again to build. Tap the button
 ##           to flip its direction.
-##  Removing: tap an existing seal / drain / slope with its tool: it is marked red ("tap again
-##           to remove"); a second tap removes it. A tap anywhere else cancels.
+##  Removing is its own deliberate gesture, never part of building: a plain tap on an existing
+##           seal / drain / slope only says what it is ("Sealed"). HOLD a finger on it (a ring fills)
+##           to mark it red, then tap the red mark to remove it. A tap anywhere else cancels.
 ## Taps that can't build say why, next to the finger.
 ##  Storm  - start / stop a rainstorm
 ## Lives in world space (draws placement feedback); the UI sits on its own CanvasLayer.
@@ -57,6 +58,13 @@ var _remove_prev: Array[Vector2i] = []   ## structure cells marked for removal, 
 ## Compatibility for scripted drivers written for the old rule (one tap on a structure removed
 ## it): the main game's autoplay / pacing bot set this. Players always confirm removals.
 var single_tap_remove := false
+const HOLD_REMOVE := 0.7   ## seconds a finger rests on a structure to mark it for removal
+var _hold_t := -1.0        ## seconds the current press has rested on a removable structure (-1: none)
+var _hold_cell := Vector2i(-1, -1)
+var _hold_done := false    ## the current press already marked something: its release is not a tap
+var _info_t := 0.0         ## "Sealed" note over a tapped structure
+var _info_text := ""
+var _info_cell := Vector2i(-1, -1)
 var _builds: Array[Dictionary] = []  ## {cells, t} recent builds, for the build flash
 var _toast: PanelContainer
 var _toast_label: Label
@@ -262,6 +270,10 @@ func _refresh_buttons() -> void:
 var _press_tool := ""
 
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventScreenDrag:
+		if e.index == _press_index and e.position.distance_to(_press_pos) >= 24.0:
+			_hold_t = -1.0   # a drag (camera pan) is not a hold
+		return
 	if not (e is InputEventScreenTouch):
 		return
 	var vp := get_viewport_rect().size
@@ -271,13 +283,39 @@ func _unhandled_input(e: InputEvent) -> void:
 		_press_pos = e.position
 		_press_index = e.index
 		_press_tool = tool
+		_hold_done = false
+		_hold_t = -1.0
+		if tool != "" and _remove_prev.is_empty():
+			var c := _screen_cell(e.position)
+			if not _removal_cells(c).is_empty():
+				_hold_t = 0.0
+				_hold_cell = c
 	elif e.index == _press_index:
 		_press_index = -1
+		_hold_t = -1.0
+		if _hold_done:
+			_hold_done = false
+			get_viewport().set_input_as_handled()
+			return
 		# only a tap that began with this tool active builds (not the tap that picked the tool)
 		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0:
 			var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
 			apply_tool(WorldData.pos_to_cell(wp))
 			get_viewport().set_input_as_handled()
+
+func _screen_cell(p: Vector2) -> Vector2i:
+	return WorldData.pos_to_cell(get_viewport().get_canvas_transform().affine_inverse() * p)
+
+## Mark the structure at c for removal (the long-press gesture; a tap on the mark removes it).
+func mark_remove(c: Vector2i) -> bool:
+	var rem := _removal_cells(c)
+	if rem.is_empty():
+		return false
+	_clear_pending()
+	_remove_prev = rem
+	_preview_t = 0.0
+	_info_t = 0.0
+	return true
 
 ## Apply the current tool at a cell. Returns true if something was built/removed.
 func apply_tool(c: Vector2i) -> bool:
@@ -300,14 +338,19 @@ func apply_tool(c: Vector2i) -> bool:
 			_fx.append({"cell": c, "t": 0.0, "ok": true})
 			Game.emit_event("fluid_removed", {"tool": tool, "cell": c})
 			return true
-	# tapping an existing structure of this tool marks it for removal (nothing changes yet)
+	# tapping an existing structure of this tool only says what it is: removing it is a separate,
+	# deliberate gesture (hold on it), so a second tap on a seal can never open the nest by mistake
 	var rem := _removal_cells(c)
 	if not rem.is_empty():
-		_clear_pending()
-		_remove_prev = rem
-		_preview_t = 0.0
-		if single_tap_remove:
+		if single_tap_remove:   # scripted drivers: the old one-tap removal
+			_clear_pending()
+			_remove_prev = rem
 			return apply_tool(c)
+		_clear_pending()
+		var what: String = {"seal": "Sealed: water stays out", "drain": "A drain is here", "slope": "A slope is here"}.get(tool, "Built")
+		_info_text = what + "  (hold to remove)"
+		_info_cell = rem[0]
+		_info_t = 2.4
 		return false
 	var pending := false
 	match tool:
@@ -753,9 +796,20 @@ func _process(delta: float) -> void:
 		_toast.modulate.a = clampf(_toast_t / 0.4, 0.0, 1.0)
 		if _toast_t <= 0.0:
 			_toast.visible = false
+	# a finger resting on a structure: the hold ring fills, then the structure is marked red
+	if _hold_t >= 0.0 and _press_index >= 0:
+		_hold_t += delta
+		if _hold_t >= HOLD_REMOVE:
+			_hold_t = -1.0
+			if mark_remove(_hold_cell):
+				_hold_done = true
+	if _info_t > 0.0:
+		_info_t -= delta
 	if not _remove_prev.is_empty():
 		var what: String = {"seal": "seal", "drain": "drain", "slope": "slope"}.get(tool, "it")
-		_place_bubble(_tip, _tip_label, "Tap again to REMOVE this %s" % what, _remove_prev[0])
+		_place_bubble(_tip, _tip_label, "Tap the red mark to REMOVE this %s" % what, _remove_prev[0])
+	elif _info_t > 0.0:
+		_place_bubble(_tip, _tip_label, _info_text, _info_cell)
 	elif _drain_prev.x >= 0 and tool == "drain":
 		_place_bubble(_tip, _tip_label, "Tap again to build a drain here", _drain_prev)
 	elif not _preview.is_empty() and tool == "seal":
@@ -814,6 +868,11 @@ func _draw() -> void:
 			draw_rect(r.grow(0.5), Color(red, 0.7 + 0.3 * pulse2), false, 1.5)
 			draw_line(r.position + Vector2(3, 3), r.end - Vector2(3, 3), Color(1, 0.85, 0.8, 0.9), 1.6)
 			draw_line(Vector2(r.end.x - 3, r.position.y + 3), Vector2(r.position.x + 3, r.end.y - 3), Color(1, 0.85, 0.8, 0.9), 1.6)
+	if _hold_t > 0.08 and _press_index >= 0:
+		var hp := WorldData.cell_to_pos(_hold_cell)
+		var k0 := clampf(_hold_t / HOLD_REMOVE, 0.0, 1.0)
+		draw_arc(hp, ts * 1.3, 0, TAU, 28, Color(0, 0, 0, 0.45), 3.0)
+		draw_arc(hp, ts * 1.3, -PI * 0.5, -PI * 0.5 + TAU * k0, 28, Color(1.0, 0.4, 0.3, 0.95), 2.5)
 	for f in _builds:
 		var k: float = f.t / 0.7
 		for p in f.cells:

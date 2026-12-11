@@ -101,3 +101,93 @@ static func draw(ci: CanvasItem, id: String, c: Vector2, s: float, lvl: int, a :
 		"jaws": jaws(ci, c, s, lvl, a)
 		"loads": loads(ci, c, s, lvl, a)
 		"brood": brood(ci, c, s, lvl, a)
+		"lanterns": lantern(ci, c, s, lvl, a)
+		"pumps": pump(ci, c, s, lvl, a)
+		"nursery": nursery(ci, c, s, lvl, a)
+		"armour": armour(ci, c, s, lvl, a)
+
+## Light colour of the biome a Lanterns tier lights (Rustvein, Amberdeep, Sporelight, Mantle).
+static func lantern_col(lvl: int) -> Color:
+	return [Color("ff9a5a"), Color("ffc24a"), Color("6ff0d8"), Color("ff6a2a")][clampi(lvl - 1, 0, 3)]
+
+## A hanging glow lantern: halo, iron cage, glowing bulb in the lit biome's own colour.
+static func lantern(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
+	var g := lantern_col(lvl)
+	for k in 4:
+		ci.draw_circle(c + Vector2(0, 0.08 * s), (0.46 - k * 0.09) * s, Color(g, 0.1 * a))
+	var iron := Color(0.2, 0.15, 0.12, a)
+	ci.draw_line(c + Vector2(0, -0.46 * s), c + Vector2(0, -0.26 * s), iron, maxf(s * 0.04, 2.0))
+	ci.draw_arc(c + Vector2(0, -0.48 * s), 0.06 * s, 0, TAU, 12, iron, maxf(s * 0.03, 1.5))
+	var body := Rect2(c + Vector2(-0.17, -0.26) * s, Vector2(0.34, 0.5) * s)
+	ci.draw_rect(body.grow(0.03 * s), Color(0.05, 0.03, 0.02, a))
+	ci.draw_rect(body, Color(g.lightened(0.3), a))
+	ci.draw_circle(body.get_center(), 0.1 * s, Color(1, 1, 0.92, a))
+	for i in 3:
+		var x := body.position.x + body.size.x * (0.2 + 0.3 * i)
+		ci.draw_line(Vector2(x, body.position.y), Vector2(x, body.end.y), iron, maxf(s * 0.025, 1.5))
+	ci.draw_rect(Rect2(body.position + Vector2(-0.04 * s, -0.06 * s), Vector2(body.size.x + 0.08 * s, 0.07 * s)), iron)
+	ci.draw_rect(Rect2(Vector2(body.position.x - 0.04 * s, body.end.y), Vector2(body.size.x + 0.08 * s, 0.07 * s)), iron)
+
+## An iron hand pump spouting water.
+static func pump(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
+	var iron := Color(0.55, 0.4, 0.32, a)
+	var dark := Color(0.05, 0.03, 0.02, a)
+	var water := Color(0.45, 0.75, 1.0, a)
+	ci.draw_rect(Rect2(c + Vector2(-0.16, -0.2) * s, Vector2(0.3, 0.6) * s).grow(0.03 * s), dark)
+	ci.draw_rect(Rect2(c + Vector2(-0.16, -0.2) * s, Vector2(0.3, 0.6) * s), iron)
+	ci.draw_rect(Rect2(c + Vector2(-0.2, 0.34) * s, Vector2(0.38, 0.1) * s), iron.darkened(0.3))
+	ci.draw_line(c + Vector2(0.14, -0.08) * s, c + Vector2(0.36, -0.08) * s, dark, maxf(s * 0.1, 3.0))
+	ci.draw_line(c + Vector2(0.14, -0.08) * s, c + Vector2(0.34, -0.08) * s, iron, maxf(s * 0.06, 2.0))
+	ci.draw_line(c + Vector2(-0.02, -0.22) * s, c + Vector2(-0.36, -0.42) * s, dark, maxf(s * 0.07, 2.5))
+	for i in 2 + lvl:
+		var p := c + Vector2(0.38 + 0.04 * i, -0.02 + 0.11 * i) * s
+		ci.draw_circle(p, (0.07 - 0.008 * i) * s, water)
+	ci.draw_circle(c + Vector2(-0.02, 0.06) * s, 0.06 * s, Color(1, 0.9, 0.6, a))
+
+## Royal nursery: a clutch of eggs in a woven cradle under a little crown.
+static func nursery(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
+	ci.draw_circle(c + Vector2(0, 0.06 * s), 0.46 * s, Color(1, 0.85, 0.5, 0.1 * a))
+	var ol := Color(0.06, 0.04, 0.03, a)
+	var eggs := [Vector2(-0.17, 0.04), Vector2(0.17, 0.04), Vector2(0.0, -0.06)]
+	for k in 3:
+		var ep: Vector2 = c + eggs[k] * s
+		ci.draw_set_transform(ep, (k - 1) * 0.25, Vector2(0.72, 1.0))
+		ci.draw_circle(Vector2.ZERO, 0.16 * s + 2.5, ol)
+		ci.draw_circle(Vector2.ZERO, 0.16 * s, Color(0.98, 0.95, 0.86, a))
+		ci.draw_circle(Vector2(-0.05, -0.06) * s, 0.04 * s, Color(1, 1, 1, a))
+		ci.draw_set_transform(Vector2.ZERO)
+	# the cradle: a bowl over the eggs' lower half, with weave lines
+	var bowl := PackedVector2Array()
+	for i in 13:
+		var ang := PI * float(i) / 12.0
+		bowl.append(c + Vector2(cos(ang) * 0.42, 0.1 + sin(ang) * 0.3) * s)
+	for o in Geometry2D.offset_polygon(bowl, s * 0.03):
+		ci.draw_colored_polygon(o, ol)
+	ci.draw_colored_polygon(bowl, Color(0.62, 0.42, 0.24, a))
+	for i in 3:
+		var y := (0.16 + 0.08 * i) * s
+		ci.draw_line(c + Vector2(-0.36 + 0.06 * i, y / s) * s, c + Vector2(0.36 - 0.06 * i, y / s) * s, Color(0.42, 0.27, 0.14, a), maxf(s * 0.025, 1.5))
+	# crown pips: one point per tier
+	var cr := c + Vector2(0, -0.36 * s)
+	var n := maxi(lvl, 1) + 2
+	var pts := PackedVector2Array([cr + Vector2(-0.18, 0.08) * s])
+	for i in n:
+		var fx := -0.18 + 0.36 * float(i) / float(n - 1)
+		pts.append(cr + Vector2(fx, -0.08 if i % 2 == 0 else 0.0) * s)
+	pts.append(cr + Vector2(0.18, 0.08) * s)
+	ci.draw_colored_polygon(pts, Color(1, 0.8, 0.3, a))
+
+## Chitin armour: a ridged shield plate.
+static func armour(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
+	var pts := PackedVector2Array([c + Vector2(-0.34, -0.36) * s, c + Vector2(0.34, -0.36) * s, c + Vector2(0.3, 0.08) * s,
+		c + Vector2(0, 0.44) * s, c + Vector2(-0.3, 0.08) * s])
+	for o in Geometry2D.offset_polygon(pts, s * 0.04):
+		ci.draw_colored_polygon(o, Color(0.05, 0.03, 0.02, a))
+	ci.draw_colored_polygon(pts, Color(0.45, 0.28, 0.2, a))
+	var col := tier_col(lvl)
+	for i in 3:
+		var y := (-0.24 + 0.17 * i) * s
+		var hw := (0.28 - 0.06 * i) * s
+		ci.draw_line(c + Vector2(-hw, y), c + Vector2(0, y + 0.08 * s), Color(col, a), maxf(s * 0.05, 2.0))
+		ci.draw_line(c + Vector2(hw, y), c + Vector2(0, y + 0.08 * s), Color(col, a), maxf(s * 0.05, 2.0))
+	ci.draw_line(c + Vector2(-0.22, -0.3) * s, c + Vector2(-0.1, -0.3) * s, Color(1, 1, 1, 0.5 * a), maxf(s * 0.03, 1.5))

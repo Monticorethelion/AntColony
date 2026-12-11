@@ -27,6 +27,27 @@ const BAND_PX := 40.0     ## surface band: SURF -> MIDC
 const DEPTH_PX := 320.0   ## by this depth the water is DEEP
 const SUBMERGED := 0.35   ## mean mass of a cell and its vertical neighbours that counts as inside a body
 
+## Body-water palette (defaults: the clear blue of the demos). use_deep_palette() switches to
+## murkier ground water: see-through at the surface, darkening fast with depth.
+var c_surf := SURF
+var c_mid := MIDC
+var c_deep := DEEP
+var band_px := BAND_PX
+var depth_px := DEPTH_PX
+var edge_a := 0.22    ## darkening where water lies against rock walls
+var edge_w := 3.0
+
+## Ground water for a dark underground world: a bright, slightly see-through skin over water that
+## turns deep teal-blue within a few tiles and near-black in a tall flooded shaft.
+func use_deep_palette() -> void:
+	c_surf = Color(0.3, 0.6, 0.8, 0.7)
+	c_mid = Color(0.1, 0.3, 0.52, 0.8)
+	c_deep = Color(0.02, 0.08, 0.18, 0.93)
+	band_px = 10.0
+	depth_px = 100.0
+	edge_a = 0.4
+	edge_w = 4.0
+
 var _t := 0.0
 var _dt := 0.016
 var _ripple := PackedFloat32Array()
@@ -291,7 +312,41 @@ func _draw() -> void:
 
 	if not _idx.is_empty():
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _idx, _pts, _cols)
+	_draw_pits(x0, x1, y0, y1)
 	draw_usec = Time.get_ticks_usec() - t_start
+
+## Sump pits: a dark soak hole in the floor; while it drinks, the water over it turns in a slow
+## whirl and a dimple pulls the surface toward it.
+func _draw_pits(x0: int, x1: int, y0: int, y1: int) -> void:
+	var ts := float(Tiles.TILE_SIZE)
+	var w := world.width
+	for i in sim.pits:
+		var c := Vector2i(i % w, i / w)
+		if c.x < x0 or c.x > x1 or c.y < y0 or c.y > y1:
+			continue
+		var fy := (c.y + 1) * ts
+		var cx := (c.x + 0.5) * ts
+		var flow: float = clampf(sim.pit_flow.get(i, 0.0) / 1.2, 0.0, 1.0)
+		# the hole: a dark oval sunk into the floor with a damp rim
+		var pts := PackedVector2Array()
+		for k in 14:
+			var a := TAU * k / 14.0
+			pts.append(Vector2(cx + cos(a) * ts * 0.46, fy - 1.0 + sin(a) * ts * 0.2))
+		draw_colored_polygon(pts, Color(0.02, 0.03, 0.05, 0.92))
+		draw_polyline(pts + PackedVector2Array([pts[0]]), Color(0.35, 0.5, 0.6, 0.55), 1.0)
+		if flow < 0.05:
+			continue
+		# whirl: three arcs turning over the hole, tighter and brighter the harder it drinks
+		for k in 3:
+			var a0 := _t * (3.0 + flow * 4.0) + k * TAU / 3.0
+			var r := ts * (0.35 + 0.25 * k) * (0.8 + 0.2 * sin(_t * 2.0 + k))
+			draw_arc(Vector2(cx, fy - ts * 0.55 - k * ts * 0.25), r, a0, a0 + 1.6, 8, Color(0.85, 0.96, 1.0, 0.35 * flow + 0.1), 1.2)
+		# beads of water sucked down into the hole
+		for k in 4:
+			var ph := fposmod(_t * 1.3 + k * 0.25, 1.0)
+			var bx := cx + cos(k * 1.7 + _t) * ts * 0.6 * (1.0 - ph)
+			var by := fy - ts * 1.4 * (1.0 - ph) - 1.0
+			draw_circle(Vector2(bx, by), 1.1, Color(0.9, 0.97, 1.0, 0.6 * flow * sin(ph * PI)))
 
 
 var _raw := PackedByteArray()   ## this frame's raw (unfiltered) class per cell
@@ -559,10 +614,10 @@ func _label_bodies(pooled: PackedInt32Array, x0: int, x1: int, ya: int, yb: int)
 	_bsurf = bs
 
 ## Water colour at `d` px below its body's surface.
-static func _wcol(d: float) -> Color:
-	if d <= BAND_PX:
-		return SURF.lerp(MIDC, clampf(d / BAND_PX, 0.0, 1.0))
-	return MIDC.lerp(DEEP, clampf((d - BAND_PX) / (DEPTH_PX - BAND_PX), 0.0, 1.0))
+func _wcol(d: float) -> Color:
+	if d <= band_px:
+		return c_surf.lerp(c_mid, clampf(d / band_px, 0.0, 1.0))
+	return c_mid.lerp(c_deep, clampf((d - band_px) / (depth_px - band_px), 0.0, 1.0))
 
 ## One column of body water from a (possibly tilted) top edge down to `bottom`, coloured
 ## by depth below `ref`; split at the colour ramp's knees so the gradient is exact.
@@ -574,7 +629,7 @@ func _fill_column(xl: float, xr: float, yl: float, yr: float, bottom: float, ref
 	cl.a *= amul
 	cr.a *= amul
 	var ytop := maxf(yl, yr)
-	for brk in [ref + BAND_PX, ref + DEPTH_PX]:
+	for brk in [ref + band_px, ref + depth_px]:
 		var by: float = brk
 		if by > ytop + 0.5 and by < bottom - 0.5:
 			var cb := _wcol(by - ref)
@@ -976,13 +1031,13 @@ func _draw_run(x: int, ytop: int, ybot: int, free_top: bool) -> void:
 			rr = CORNER_R
 	_fill_column(xl, xr, yl, yr, bottom, ref, 0.75 if depth < 0.4 else 1.0, rl, rr)
 	# soft edges: a faint darker band where the water lies against rock walls and floor
-	var ec := Color(0.02, 0.1, 0.22, 0.22)
+	var ec := Color(0.02, 0.1, 0.22, edge_a)
 	var e0 := Color(0.02, 0.1, 0.22, 0.0)
 	var etop := minf(yl, yr) + 2.0
 	if x > 0 and world.tiles[ytop * w + x - 1] != Tiles.AIR:
-		_quad(Vector2(xl, etop), Vector2(xl + 3.0, etop), Vector2(xl + 3.0, bottom - rl), Vector2(xl, bottom - rl), ec, e0, e0, ec)
+		_quad(Vector2(xl, etop), Vector2(xl + edge_w, etop), Vector2(xl + edge_w, bottom - rl), Vector2(xl, bottom - rl), ec, e0, e0, ec)
 	if x < w - 1 and world.tiles[ytop * w + x + 1] != Tiles.AIR:
-		_quad(Vector2(xr - 3.0, etop), Vector2(xr, etop), Vector2(xr, bottom - rr), Vector2(xr - 3.0, bottom - rr), e0, ec, ec, e0)
+		_quad(Vector2(xr - edge_w, etop), Vector2(xr, etop), Vector2(xr, bottom - rr), Vector2(xr - edge_w, bottom - rr), e0, ec, ec, e0)
 	# light shafts slanting down from a free surface, swaying slowly, and silt motes drifting
 	# with the current: standing water reads as a living body, not a flat painted slab
 	if free_top and depth > 0.8:

@@ -360,6 +360,10 @@ func _card_info(job: String, cnt: int) -> Array:
 	var calm := Color(1, 1, 1, 0.55)
 	var act := _activity(job)
 	var n := func(k: String) -> int: return int(act.get(k, 0))
+	# an ant lost on this job lately: say so (and that an idle ant filled in), so counts never drop silently
+	var lost := js.loss_note(job) if js.self_running else ""
+	if lost != "" and fmod(_t, 4.0) < 2.2:
+		return [lost, true, Color("8fd0ff")]
 	match job:
 		JobsDef.DIG:
 			var s := js.dig_summary()

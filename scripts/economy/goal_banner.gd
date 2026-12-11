@@ -17,6 +17,11 @@ const BREAK_N := 12
 ## How the banner tells the player to open the shop (a game with a different menu can change it).
 static var shop_hint := "tap UPGRADES"
 static var LAYER := {1: "rock band", 2: "amber seam", 3: "granite shelf"}
+## Optional deep-game goals (a game's milestones once the Mandibles chain is done or waiting):
+## func(ready_only: bool) -> Dictionary with the same shape as compute()'s goals (key, kind, text, short,
+## prog, cost?, cell?, upg + lvl to tell "bought" from "replaced"). ready_only asks only for a goal that
+## can be bought right now; it then beats the "haul X for Mandibles N" goal.
+static var late_goal: Callable
 ## Compact: one slim line inside a game's top bar (`row`) instead of the two-line card under it.
 var compact := false
 var row := Rect2(0, 62, 548, 50)
@@ -74,6 +79,8 @@ func target_cell() -> Vector2i:
 	var k: String = _goal.get("kind", "")
 	if (k == "reach" or k == "break") and _gate.has(Game.dig_tier):
 		return _gate[Game.dig_tier].cell
+	if _goal.has("cell"):
+		return _goal.cell   # a deep-game goal that points somewhere (the Heart, a vault)
 	if k == "need" and not _src.is_empty():
 		return _src.cell   # the nearest seam of what the dig front's layer does not yield
 	return Vector2i(-1, -1)
@@ -232,6 +239,9 @@ func compute() -> Dictionary:
 				"short": "%s ready: %s" % [nm, shop_hint],
 				"cost": cost, "done": "%s bought!" % nm, "m": m,
 				"done_detail": "Watch the %s crack open" % str(LAYER.get(m + 1, "layer"))}
+		var lr := _late(true)
+		if not lr.is_empty():
+			return lr
 		var have := 0.0
 		var need := 0.0
 		for k: String in cost:
@@ -240,10 +250,24 @@ func compute() -> Dictionary:
 		return {"key": "need%d" % m, "kind": "need", "text": "Haul %s for %s" % [_names(cost), nm],
 			"short": "Next: %s" % nm,
 			"prog": have / need, "cost": cost, "done": "Enough for %s!" % nm}
+	var lg := _late(false)
+	if not lg.is_empty():
+		return lg
 	return {"key": "core", "kind": "core", "text": "Dig toward the core!", "prog": 1.0, "done": "Deeper!"}
+
+func _late(ready_only: bool) -> Dictionary:
+	if late_goal.is_valid():
+		var g: Variant = late_goal.call(ready_only)
+		if g is Dictionary:
+			return g
+	return {}
 
 ## Was the old goal completed (vs. merely replaced, e.g. resources spent elsewhere)?
 func _achieved(old: Dictionary, now: Dictionary) -> bool:
+	if old.has("upg"):
+		return Game.level(str(old.upg)) > int(old.get("lvl", 0))
+	if old.has("done_if"):
+		return bool((old.done_if as Callable).call())
 	match old.get("kind", ""):
 		"ready":
 			return Game.level("mandibles") > int(old.get("m", 99))
@@ -360,7 +384,8 @@ func _draw_pointer() -> void:
 	var col := EconLockOverlay.tier_color(Game.dig_tier)
 	var sp := get_viewport().get_canvas_transform() * (WorldData.cell_to_pos(c) + Vector2(0, -float(Tiles.TILE_SIZE) * 0.5))
 	var top := (row.end.y + 70.0) if compact else (Y + H + 40)
-	var bottom := float(JobsBar.PANEL_H) + 30.0 if compact else 200.0
+	# compact (main game): stay above the NEST / DIG FRONT buttons that sit over the bottom panel
+	var bottom := float(JobsBar.PANEL_H) + 110.0 if compact else 200.0
 	var safe := Rect2(40, top, size.x - 100, size.y - top - bottom)
 	var bob := sin(_time * 6.0) * 8.0
 	if safe.has_point(sp):

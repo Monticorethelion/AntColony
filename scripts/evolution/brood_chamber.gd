@@ -36,6 +36,7 @@ var rect: Rect2i                ## open interior cells of the chamber
 var exit_cell := Vector2i.ZERO
 var ants_parent: Node           ## where new adults are added
 var speed := 1.0                ## brood growth multiplier
+var boost := 1.0                ## extra growth multiplier (the main game's Royal Nursery upgrade)
 ## Optional: func(caste: String, cell: Vector2i) -> Ant. When set, a hatching adult is made by the game
 ## (e.g. a real ColonyAnt on the jobs roster) instead of a core Ant with a CasteMarker.
 var spawn_hook: Callable
@@ -174,7 +175,7 @@ func _process(dt: float) -> void:
 		if it["t"] < HATCH_AT:
 			var before := stage_of(it["t"])
 			var spun: bool = before == 2 and stage_u(it["t"]) >= SPIN
-			it["t"] = minf(HATCH_AT, it["t"] + dt * speed * float(it.get("boost", 1.0)) / float(Castes.info(it["caste"])["brood_time"]))
+			it["t"] = minf(HATCH_AT, it["t"] + dt * speed * boost * float(it.get("boost", 1.0)) / float(Castes.info(it["caste"])["brood_time"]))
 			if stage_of(it["t"]) != before:
 				_ring(_cocoon_c(it["slot"], it["caste"]), Castes.info(it["caste"])["accent"], 10.0)
 			if before == 2 and not spun and stage_u(it["t"]) >= SPIN:

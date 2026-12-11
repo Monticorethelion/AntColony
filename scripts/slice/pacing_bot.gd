@@ -102,6 +102,8 @@ func _milestones() -> void:
 		_hit("mandibles%d" % k, Game.level("mandibles") >= k)
 	for i in SliceWorld.LAYERS.size():
 		_hit("layer_%s" % Biomes.all()[int(SliceWorld.LAYERS[i][1])].id, m._layer_i > i)
+	if m.late != null:
+		_hit("heart", m.late.heart_open)
 
 func _status() -> void:
 	var js: JobsSystem = m.js
@@ -348,7 +350,9 @@ func _shop() -> bool:
 	if lazy:
 		return false
 	var need := EconUpgrades.next_cost("mandibles") if not EconUpgrades.is_maxed("mandibles") else {}
-	for id in ["loads", "jaws"]:
+	# the deep-game works (lanterns, pumps, nursery, armour) too, once on sale: a player buys what the
+	# goal row / Menu badge says is ready, as long as it does not eat the next Mandibles
+	for id in ["loads", "jaws", "lanterns", "pumps", "nursery", "armour"]:
 		if EconUpgrades.can_buy(id) and not _competes(EconUpgrades.next_cost(id), need) and _noticed(id):
 			_buy(id)
 			return true

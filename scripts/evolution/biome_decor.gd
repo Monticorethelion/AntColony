@@ -356,8 +356,30 @@ class Chunk extends Node2D:
 			return
 		var ts := float(Tiles.TILE_SIZE)
 		var r: float = d["r"] * ts
-		var p := WorldData.cell_to_pos(c) + Vector2(0, ts * 0.3)
-		draw_circle(p, r * 2.2, Color(1.0, 0.25, 0.05, 0.10))
-		draw_circle(p, r * 1.3, Color(1.0, 0.4, 0.08, 0.22))
-		draw_circle(p, r * 0.55, Color(1.0, 0.75, 0.3, 0.6))
-		draw_line(p + Vector2(-r * 0.6, 1), p + Vector2(r * 0.6, 1), Color(1.0, 0.92, 0.6, 0.8), 1.5)
+		var h := BiomeView.hash01(c.x, c.y, 61)
+		if world.is_solid(c + Vector2i(0, 1)):
+			# a lava pool on the floor: soft heat haze, a molten lens with dark crust plates, a hot rim
+			var base := WorldData.cell_to_pos(c) + Vector2(0, ts * 0.5)
+			for k in 4:
+				draw_set_transform(base + Vector2(0, -ts * 0.4), 0.0, Vector2(1.0, 0.6))
+				draw_circle(Vector2.ZERO, r * (2.4 - k * 0.45), Color(1.0, 0.3, 0.05, 0.05))
+			draw_set_transform(base, 0.0, Vector2(1.0, 0.32))
+			draw_circle(Vector2.ZERO, r * 1.05 + 1.5, Color(0.12, 0.04, 0.02, 0.95))
+			draw_circle(Vector2.ZERO, r * 1.05, Color(1.0, 0.42, 0.08))
+			draw_circle(Vector2(0, -r * 0.15), r * 0.7, Color(1.0, 0.7, 0.25))
+			draw_set_transform(Vector2.ZERO)
+			for k in 3:
+				var px := (BiomeView.hash01(c.x, k, 62) - 0.5) * r * 1.3
+				var pw := 1.5 + BiomeView.hash01(c.y, k, 63) * r * 0.35
+				draw_line(base + Vector2(px - pw, -0.5), base + Vector2(px + pw, -0.5), Color(0.2, 0.06, 0.03, 0.85), 1.6)
+			draw_line(base + Vector2(-r * 0.8, -r * 0.3), base + Vector2(r * 0.8, -r * 0.3), Color(1.0, 0.92, 0.6, 0.55), 1.0)
+		else:
+			# a fissure: heat glowing out of a crack, a molten drip at its lip
+			var p := WorldData.cell_to_pos(c)
+			for k in 4:
+				draw_circle(p, r * (1.9 - k * 0.38), Color(1.0, 0.28, 0.05, 0.045))
+			var a := p + Vector2((h - 0.5) * ts * 0.5, -ts * 0.5)
+			var b := p + Vector2((0.5 - h) * ts * 0.4, ts * 0.5)
+			draw_line(a, b, Color(0.25, 0.06, 0.02, 0.9), 3.0)
+			draw_line(a, b, Color(1.0, 0.55, 0.15, 0.9), 1.4)
+			draw_circle(a.lerp(b, 0.5) + Vector2(0.5, 0), 1.2, Color(1.0, 0.9, 0.55))

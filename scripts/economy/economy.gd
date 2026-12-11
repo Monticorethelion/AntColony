@@ -260,6 +260,8 @@ func _on_purchased(id: String) -> void:
 		shop.close_after(0.4) # get out of the way: the breakthrough plays in the world
 	elif id == "brood":
 		toast.show_toast("+%d workers hatching" % EconUpgrades.BROOD_COUNT, "up", Color("8fe07a"))
+	elif id in ["lanterns", "pumps", "nursery", "armour"] and EconGoal.late_goal.is_valid():
+		pass   # the game's deep-game layer (SliceLateGame) says what the purchase did
 	else:
 		toast.show_toast("%s %s" % [EconUpgrades.title(id), EconDraw.roman(Game.level(id))], "up", Color("8fe07a"))
 

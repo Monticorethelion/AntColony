@@ -83,6 +83,33 @@ static func tint_image(wd: WorldData) -> Image:
 		img.set_pixel(0, y, col)
 	return img
 
+## Optional biome look of band b: a 6th entry of the band row, "amber" / "spore" / "lava" (or "").
+static func look(b: int) -> String:
+	var row: Array = BANDS[clampi(b, 0, BANDS.size() - 1)]
+	return str(row[5]) if row.size() > 5 else ""
+
+const LOOK_CH := {"amber": 0, "spore": 1, "lava": 2}
+
+## 1 x height image of biome-look weights for the terrain shader (r amber, g spore, b lava), ramped
+## over a few rows at each band boundary.
+static func look_image(wd: WorldData) -> Image:
+	var img := Image.create(1, wd.height, false, Image.FORMAT_RGBA8)
+	for y in wd.height:
+		var d := float(y - wd.surface_y)
+		var w := [0.0, 0.0, 0.0]
+		if d >= 0.0:
+			var b := band_at(d)
+			var k := 1.0
+			var start: float = BANDS[b][0]
+			k = minf(k, clampf((d - start + 2.0) / 6.0, 0.0, 1.0))
+			if b + 1 < BANDS.size():
+				k = minf(k, clampf((float(BANDS[b + 1][0]) - d + 2.0) / 6.0, 0.0, 1.0))
+			var lk := look(b)
+			if LOOK_CH.has(lk):
+				w[LOOK_CH[lk]] = k
+		img.set_pixel(0, y, Color(w[0], w[1], w[2], 1.0))
+	return img
+
 ## Fog colour for undiscovered earth at a depth: a deep shade of the band's own colour, so unexplored
 ## strata still read as distinct layers instead of one black void.
 static func fog_color(depth: float) -> Color:

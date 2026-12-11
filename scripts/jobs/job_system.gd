@@ -104,6 +104,21 @@ var planner: JobsPlanner = null
 ## specialist takes it at once (self-running colony).
 const CASTE_JOB := {"digger": JobsDef.DIG, "diver": JobsDef.DIG, "soldier": JobsDef.GUARD, "carrier": JobsDef.HAUL}
 var _tint_t := 0.0
+## Self-running colony staffing: spare idle ants (beyond IDLE_KEEP) are put to work on their own, one
+## every STAFF_EVERY seconds, where the work is (Dig for the front, Haul for a backlog). An ant the
+## player freed with "−" is left idle for REST_HOLD seconds. An ant lost on a job is replaced from the
+## idle ants at once, and the card says so for a while (job counts never drop silently).
+const IDLE_KEEP := 2
+const STAFF_EVERY := 4.0
+const REST_HOLD := 60.0
+const LOSS_SHOW := 30.0
+const WORKER := {JobsDef.DIG: "digger", JobsDef.HAUL: "hauler", JobsDef.BUILD: "builder", JobsDef.GUARD: "guard"}
+var auto_staff := true
+var rest_until := {}          ## Ant -> time it stays idle (freed by the player)
+var losses := {}              ## job -> {"n": lost on that job, "t": last loss, "refilled": n refilled}
+var staffed := 0              ## ants the colony put to work by itself
+var _staff_t := 8.0
+var _staff_told := false
 
 func setup(wd: WorldData, layer: Node2D) -> void:
 	world = wd
@@ -201,6 +216,11 @@ func _physics_process(delta: float) -> void:
 			_place_stash()
 	if self_running:
 		_expire_stranded()
+		if planner != null and auto_staff:
+			_staff_t -= delta
+			if _staff_t <= 0.0:
+				_staff_t = STAFF_EVERY
+				_auto_staff()
 
 ## Resources the next Mandibles tier still lacks (what haulers should fetch first), {} when off.
 func goal_needs() -> Dictionary:
@@ -338,12 +358,15 @@ func unassign_one(job: String) -> Ant:
 			best = a
 	if best != null:
 		assign(best, JobsDef.IDLE)
+		rest_until[best] = time + REST_HOLD   # the player freed it: the colony leaves it be for a while
 	return best
 
 ## An ant drowned or was otherwise lost: drop its claims and take it off the roster.
 func lose_ant(a: Ant, cause: String) -> void:
 	if not ants.has(a):
 		return
+	var job: String = a.job
+	rest_until.erase(a)
 	brains[a].drop_everything()
 	brains[a].reset()
 	ants.erase(a)
@@ -355,8 +378,83 @@ func lose_ant(a: Ant, cause: String) -> void:
 	floater.emit("swept away!" if cause == "water" else "lost!", a.position, Color("9fd4ff"), null)
 	ant_lost.emit(a, cause)
 	Game.emit_event("ant_lost", {"ant": a, "cause": cause})
+	if self_running and job != JobsDef.IDLE:
+		_note_loss(job, cause)
 	jobs_changed.emit()
 	a.queue_free()
+
+## A job lost an ant: remember it for the card, and move an idle ant into the gap (self-running game).
+func _note_loss(job: String, cause: String) -> void:
+	var l: Dictionary = losses.get(job, {"n": 0, "t": 0.0, "refilled": 0, "cause": cause})
+	if time - float(l.t) > LOSS_SHOW:
+		l = {"n": 0, "t": 0.0, "refilled": 0, "cause": cause}
+	l.n += 1
+	l.t = time
+	l.cause = cause
+	var sub := _spare_idle(job_focus(job), job, true)
+	if sub != null:
+		assign(sub, job)
+		l.refilled += 1
+		toast.emit("A %s was %s: an idle ant took its place" % [WORKER.get(job, "worker"), "swept away" if cause == "water" else "lost"], 1)
+	else:
+		toast.emit("A %s was %s: %s %d now" % [WORKER.get(job, "worker"), "swept away" if cause == "water" else "lost", JobsDef.NAME[job], count(job)], 1)
+	losses[job] = l
+
+## Recent losses on a job for its card: "2 drowned" (empty when none lately).
+func loss_note(job: String) -> String:
+	var l: Dictionary = losses.get(job, {})
+	if l.is_empty() or time - float(l.t) > LOSS_SHOW:
+		return ""
+	var what := "drowned" if l.cause == "water" else "lost"
+	return "%d %s" % [l.n, what]   # (the message line says an idle ant took the place; the count shows it)
+
+## An idle ant free to be put to work (not freed by the player lately, not fleeing or carrying brood),
+## the one nearest `focus`, bred-for-the-job castes first. `any` ignores the player's rest hold.
+func _spare_idle(focus: Vector2i, job: String, any := false) -> Ant:
+	var best: Ant = null
+	var bd := INF
+	for a in ants:
+		if a.job != JobsDef.IDLE or (not any and time < float(rest_until.get(a, 0.0))):
+			continue
+		var b: JobsBrain = brains[a]
+		if b.fear != "" or b.brood_held != null:
+			continue
+		var d := Vector2(a.cell - focus).length()
+		if CASTE_JOB.get(a.caste, "") == job:
+			d -= 10000.0
+		if d < bd:
+			bd = d
+			best = a
+	return best
+
+## Spare idle ants go to work on their own: Haul when loose spoil is piling up, else Dig while the
+## colony has work it found for itself (the front, ore, galleries). Keeps IDLE_KEEP ants free.
+func _auto_staff() -> void:
+	if count(JobsDef.IDLE) <= IDLE_KEEP:
+		return
+	var job := ""
+	var loose := unclaimed_pickups()
+	var dig := count(JobsDef.DIG)
+	var haul := count(JobsDef.HAUL)
+	var dig_work := planner.open_work() > 0 or dig_marks.size() > rejected.size() + dig_claims.size()
+	# idle ants were mostly carrying spoil anyway: spoil lying about (the goal's materials) comes first,
+	# so the shop keeps its pace; only a colony with nothing to carry sends its spares to the front
+	if loose > 6 and haul < dig * 2 + 3:
+		job = JobsDef.HAUL
+	elif dig_work:
+		job = JobsDef.DIG    # the front, ore, galleries: diggers carry their own spoil from it
+	elif loose > 0 and haul < dig:
+		job = JobsDef.HAUL
+	if job == "":
+		return
+	var a := _spare_idle(job_focus(job), job)
+	if a == null:
+		return
+	assign(a, job)
+	staffed += 1
+	if not _staff_told and time > 30.0:
+		_staff_told = true
+		toast.emit("Spare ants go to work on their own (− on a card frees one)", 0)
 
 func select(o: Object) -> void:
 	selected = o

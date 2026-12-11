@@ -38,6 +38,7 @@ var _evict_t := 0
 const SHADER := """
 shader_type canvas_item;
 uniform sampler2D strata : filter_linear, repeat_disable;
+uniform sampler2D looks : filter_linear, repeat_disable;
 uniform float world_h = 2640.0;
 uniform float calm = 0.0; // 0..1: caps bright flecks (pebbles, shards) so busy deep rock reads quieter
 varying vec2 wp;
@@ -71,6 +72,50 @@ void fragment() {
 	col += w3 * (vein * 1.5 + halo) * pulse * vec3(1.0, 0.4, 0.1) * c.a;
 	float l2 = dot(col, vec3(0.299, 0.587, 0.114));
 	col *= mix(1.0, min(1.0, 0.36 / max(l2, 0.001)), calm * smoothstep(0.3, 0.6, l2));
+	// biome looks (Strata.look_image): r amber resin, g sporelight mycelium, b lava light. Added after
+	// the calm cap so their light survives it; kept to the rock (c.a) and dim enough for ants to read.
+	vec4 lk = texture(looks, vec2(0.5, clamp(wp.y / world_h, 0.0, 1.0)));
+	float tw = 0.5 + 0.5 * sin(TIME * 0.9 + wp.x * 0.05 + wp.y * 0.03);
+	if (lk.r > 0.01) {
+		float flow = vnoise(wp * vec2(0.012, 0.04) + vec2(0.0, vnoise(wp * 0.01) * 3.0));
+		float resin = smoothstep(0.52, 0.78, flow);
+		// pale, honey-warm rock: lift the darks (softens the granite's cracks) and warm the mids
+		float lv = dot(col, vec3(0.299, 0.587, 0.114));
+		vec3 honey = vec3(0.40, 0.29, 0.16) + lv * vec3(0.95, 0.72, 0.42);
+		col = mix(col, honey, lk.r * 0.72);
+		col += lk.r * resin * vec3(0.32, 0.17, 0.03) * (0.75 + 0.25 * tw);
+		// deep amber lodes glowing through the rock, very broad and soft
+		float lode = smoothstep(0.62, 0.85, vnoise(wp * 0.007 + 11.0));
+		col += lk.r * lode * vec3(0.16, 0.07, 0.0) * (0.8 + 0.2 * tw);
+		vec2 g = floor(wp / 5.0);
+		float fl = step(0.985, hash(g));
+		col += lk.r * fl * vec3(1.0, 0.62, 0.2) * (0.35 + 0.5 * tw);
+	}
+	if (lk.g > 0.01) {
+		float th = abs(vnoise(wp * 0.045 + 3.0) - 0.5) + abs(vnoise(wp * 0.11 + 9.0) - 0.5) * 0.25;
+		float thread = smoothstep(0.035, 0.0, th);
+		col = mix(col, col * vec3(0.85, 1.15, 1.1) + vec3(0.01, 0.045, 0.05), lk.g * 0.65);
+		col += lk.g * thread * vec3(0.14, 0.62, 0.52) * (0.6 + 0.4 * tw);
+		// broad bioluminescent haze breathing through the rock
+		float haze = smoothstep(0.55, 0.85, vnoise(wp * 0.008 + 23.0));
+		col += lk.g * haze * vec3(0.02, 0.10, 0.09) * (0.7 + 0.3 * sin(TIME * 0.7 + wp.y * 0.01));
+		vec2 g2 = floor(wp / 4.0);
+		float h2 = hash(g2 + 17.0);
+		float spot = step(0.972, h2);
+		vec3 sc = mix(vec3(0.3, 1.0, 0.85), vec3(0.65, 0.5, 1.0), step(0.992, h2));
+		col += lk.g * spot * sc * (0.3 + 0.55 * (0.5 + 0.5 * sin(TIME * 2.0 + h2 * 40.0)));
+	}
+	if (lk.b > 0.01) {
+		float v2 = abs(vnoise(wp * 0.03 + 5.0) - 0.5) + abs(vnoise(wp * 0.1 + 2.0) - 0.5) * 0.3;
+		float crack = smoothstep(0.05, 0.0, v2);
+		float glowl = smoothstep(0.2, 0.0, v2);
+		float p2 = 0.65 + 0.35 * sin(TIME * 1.3 + wp.x * 0.02 - wp.y * 0.015);
+		col += lk.b * (crack * vec3(1.0, 0.45, 0.08) * 0.9 + glowl * vec3(0.30, 0.07, 0.0)) * p2 * c.a;
+		col += lk.b * vec3(0.08, 0.02, 0.0);
+		// broad heat pools: magma close under the rock lights it from within
+		float heat = smoothstep(0.58, 0.9, vnoise(wp * 0.006 + 31.0));
+		col += lk.b * heat * vec3(0.24, 0.07, 0.0) * p2;
+	}
 	COLOR = vec4(col, c.a) * COLOR;
 }
 """
@@ -88,6 +133,7 @@ func setup(wd: WorldData) -> void:
 	material_terrain.shader = sh
 	material_terrain.set_shader_parameter("strata", ImageTexture.create_from_image(Strata.tint_image(wd)))
 	material_terrain.set_shader_parameter("world_h", float(wd.height * Tiles.TILE_SIZE))
+	material_terrain.set_shader_parameter("looks", ImageTexture.create_from_image(Strata.look_image(wd)))
 
 	sky = SkyView.new()
 	add_child(sky)

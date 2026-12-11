@@ -58,14 +58,15 @@ const HEART_C := Vector2(36.0, 463.0)     ## the sealed chamber at the bottom: t
 const HEART_R := Vector2(13.0, 6.0)
 
 ## Strata names/tints for the depth HUD and the terrain shader (tiles below the surface); the 5th
-## entry picks the terrain shader's band look (0 plain, 1 sediment, 2 seams, 3 molten veins).
+## entry picks the terrain shader's band look (0 plain, 1 sediment, 2 seams, 3 molten veins); the 6th its
+## biome light (Strata.look_image: amber resin glow, sporelight mycelium, lava light).
 const BANDS := [
 	[0, "Rootweave Loam", Color(0.5, 0.45, 0.4), Color("5e4434"), 0],
 	[24, "Rootweave Deeps", Color(0.55, 0.47, 0.39), Color("8a6a40"), 1],
 	[60, "Rustvein Caverns", Color(0.66, 0.38, 0.32), Color("a0452e"), 2],
-	[152, "Amberdeep Hollows", Color(0.5, 0.47, 0.5), Color("c08a30"), 0],
-	[242, "Sporelight Grottoes", Color(0.4, 0.52, 0.46), Color("3f9a78"), 1],
-	[332, "Cinder Mantle", Color(0.62, 0.34, 0.3), Color("d0502a"), 3],
+	[152, "Amberdeep Hollows", Color(0.62, 0.52, 0.42), Color("c08a30"), 0, "amber"],
+	[242, "Sporelight Grottoes", Color(0.42, 0.56, 0.54), Color("3f9a78"), 1, "spore"],
+	[332, "Cinder Mantle", Color(0.62, 0.36, 0.32), Color("d0502a"), 3, "lava"],
 ]
 
 var world: WorldData
