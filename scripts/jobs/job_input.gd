@@ -10,6 +10,7 @@ extends Node
 var js: JobsSystem
 var bar: JobsBar
 var cam: CameraRig
+var hud: JobsHud                ## optional: result card dismissal
 
 var tool := ""                 ## mirror of bar.tool for the overlay cursor
 var cursor_cell := Vector2i.ZERO
@@ -125,6 +126,9 @@ func _apply(c: Vector2i) -> void:
 					js.clear_marks(c + Vector2i(dx, dy))
 
 func _tap(p: Vector2) -> void:
+	if hud != null and hud.result_showing():
+		hud.dismiss_result()
+		return
 	if bar.armed_job != "":
 		var a := js.ant_near(_world(p), ANT_PICK_PX / cam.zoom.x, bar.armed_job)
 		if a != null:
@@ -134,3 +138,11 @@ func _tap(p: Vector2) -> void:
 		return
 	if bar.tool == JobsDef.TOOL_FLAG:
 		js.set_guard_flag(WorldData.pos_to_cell(_world(p)))
+	elif bar.tool == JobsDef.TOOL_LOOK:
+		# inspect: the raider wins if it's under the finger, else the nearest ant, else deselect
+		var wp := _world(p)
+		var r := js.raider_near_pos(wp, ANT_PICK_PX * 1.4 / cam.zoom.x)
+		if r != null:
+			js.select(r)
+			return
+		js.select(js.ant_near(wp, ANT_PICK_PX / cam.zoom.x))

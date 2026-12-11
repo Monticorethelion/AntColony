@@ -17,6 +17,7 @@ var _deny_t0 := -10.0
 var _down := false
 var _sparks: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
+var locked := false ## shop is closing: ignore taps (no double-buy / deny toasts during the reveal)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -31,6 +32,10 @@ func buy_center_global() -> Vector2:
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if locked or _time - _buy_t0 < 1.0: # just bought: swallow double-taps
+			_down = false
+			accept_event()
+			return
 		var inside := buy_rect().grow(10).has_point(e.position)
 		if e.pressed:
 			_down = inside
@@ -74,9 +79,12 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var lvl := Game.level(id)
-	var maxed := EconUpgrades.is_maxed(id)
-	var nxt := lvl if maxed else lvl + 1
-	var can := EconUpgrades.can_buy(id)
+	var bt := _time - _buy_t0
+	# for a moment after buying, the card keeps showing what was just bought (not the next tier)
+	var just := bt < 1.6
+	var maxed := EconUpgrades.is_maxed(id) and not just
+	var nxt := lvl if (maxed or just) else lvl + 1
+	var can := EconUpgrades.can_buy(id) and not just
 	var w := size.x
 	var r := Rect2(Vector2.ZERO, size)
 	var border := Color("4a3626")
@@ -96,12 +104,19 @@ func _draw() -> void:
 			EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width("x%d" % lvl, 22), 34), "x%d" % lvl, 22, Color(0.8, 0.75, 0.65), 3)
 	else:
 		for i in EconUpgrades.max_level(id):
-			var pc := Vector2(w - 30 - (EconUpgrades.max_level(id) - 1 - i) * 26, 34)
-			draw_circle(pc, 9, Color(0, 0, 0, 0.6))
-			draw_circle(pc, 7, EconLockOverlay.tier_color(i + 1) if i < lvl else Color(1, 1, 1, 0.12))
+			var pc := Vector2(w - 32 - (EconUpgrades.max_level(id) - 1 - i) * 32, 34)
+			var owned := i < lvl
+			draw_circle(pc, 13, Color(0, 0, 0, 0.6))
+			draw_circle(pc, 11, EconLockOverlay.tier_color(i + 1) if owned else Color(1, 1, 1, 0.1))
+			EconDraw.text_c(self, pc, EconDraw.roman(i + 1), 14, Color(0.1, 0.06, 0.03) if owned else Color(1, 1, 1, 0.35))
 	EconDraw.text(self, Vector2(162, 70), EconUpgrades.desc(id, nxt), 22, Color("d4c3a6"), 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	var br := buy_rect()
-	if maxed:
+	if just:
+		EconDraw.text(self, Vector2(162, 116), "Owned", 24, Color("9be07a"), 3)
+		EconDraw.panel(self, br, Color(0.2, 0.36, 0.15, 0.85), 16, Color("9be07a"), 2)
+		var cc := br.get_center()
+		draw_polyline(PackedVector2Array([cc + Vector2(-18, 0), cc + Vector2(-5, 13), cc + Vector2(20, -13)]), Color("d8ffc0"), 7.0)
+	elif maxed:
 		EconDraw.text(self, Vector2(162, 116), "Fully upgraded", 22, Color("9be07a"), 3)
 		EconDraw.panel(self, br, Color(0.2, 0.3, 0.15, 0.6), 16, Color("9be07a"), 2)
 		EconDraw.text_c(self, br.get_center(), "MAX", 28, Color("c9f0b0"), 4)
@@ -109,11 +124,10 @@ func _draw() -> void:
 		_draw_costs(EconUpgrades.next_cost(id), Vector2(162, 116), br.position.x - 10)
 		_draw_buy(br, can)
 	# purchase flash + stamp
-	var bt := _time - _buy_t0
 	if bt < 0.5:
 		EconDraw.panel(self, r, Color(1, 0.97, 0.85, 0.85 * (1.0 - bt / 0.5)), 18)
 	if bt < 1.3:
-		var st := {"mandibles": "UNLOCKED!", "jaws": "STRONGER!", "loads": "BIGGER LOADS!", "brood": "HATCHING!"}.get(id, "BOUGHT!") as String
+		var st := {"mandibles": "BOUGHT!", "jaws": "STRONGER!", "loads": "BIGGER LOADS!", "brood": "HATCHING!"}.get(id, "BOUGHT!") as String
 		var k := clampf(bt / 0.16, 0.0, 1.0)
 		var sc := lerpf(2.4, 1.0, k * k)
 		var a := clampf((1.3 - bt) / 0.35, 0.0, 1.0) * k
@@ -144,8 +158,9 @@ func _draw_costs(cost: Dictionary, at: Vector2, max_x: float) -> void:
 		var bg := Color(0.2, 0.32, 0.14, 0.75) if ok else Color(0.35, 0.12, 0.08, 0.6)
 		if not ok and dt < 0.8:
 			bg = bg.lerp(Color(0.9, 0.2, 0.15, 0.9), (0.5 + 0.5 * sin(dt * 30.0)) * (1.0 - dt / 0.8))
-		EconDraw.panel(self, chip, bg, 12)
-		EconIcons.draw(self, k, Vector2(x + 19, at.y), 26.0)
+		EconDraw.panel(self, chip, bg, 12, Color(EconIcons.color(k), 0.5), 1)
+		draw_circle(Vector2(x + 19, at.y), 16, EconIcons.color(k).darkened(0.55))
+		EconIcons.draw(self, k, Vector2(x + 19, at.y), 30.0)
 		EconDraw.text(self, Vector2(x + 36, at.y), s, 22, Color("b8f09a") if ok else Color("ffb0a0"), 3)
 		x += cw + 8
 

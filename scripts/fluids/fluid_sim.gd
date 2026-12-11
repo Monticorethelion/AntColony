@@ -37,7 +37,12 @@ const SOIL_CAP := 0.35       ## water mass one soil tile soaks up before it is s
 const ABSORB_RATE := 0.06    ## mass per sim-second a soil face soaks up
 const DRY_RATE := 0.01       ## wetness lost per sim-second
 const SCAN_STEPS := 40       ## the slow housekeeping scan covers the grid every N steps
-const DEFAULT_DRAIN_RATE := 22.0
+const DEFAULT_DRAIN_RATE := 14.0
+const FILM_MASS := 0.1       ## floor water below this is a film that dries off / soaks in
+const FILM_DRY := 0.15       ## mass per sim-second a film loses once the rain has stopped
+const SEEP_RATE := 1.2      ## mass per sim-second an open-air pond loses into the ground (after rain)
+const LEVEL_RATE := 0.6      ## share of the gap to its run's mean a surface cell closes per step
+const FRONT_FRAC := 0.3      ## run-end cells under this share of the mean are a spreading front
 
 const K_NONE := 0
 const K_GUTTER_R := 1
@@ -55,6 +60,7 @@ var flooded_count := 0
 var drains := {}                  ## idx -> rate (mass / sim-second)
 var drain_flow := {}              ## idx -> smoothed recent removal (mass / sim-second), for visuals
 var gutters := {}                 ## idx -> dir (-1 / +1)
+var vflow := PackedFloat32Array()   ## mass each cell dropped into the cell below last step (renderers: falling vs resting)
 var total_drained := 0.0
 var total_absorbed := 0.0
 var total_rained := 0.0
@@ -72,6 +78,7 @@ var _ground := PackedInt32Array()   ## per column: first solid row from the top
 var _rain_acc := 0.0
 var _acc := 0.0
 var _scan_row := 0
+var _lmark := PackedInt32Array()
 var _w := 0
 var _h := 0
 
@@ -86,6 +93,8 @@ func setup(wd: WorldData) -> void:
 	_hflow.resize(n)
 	_mark.resize(n)
 	_tmark.resize(n)
+	_lmark.resize(n)
+	vflow.resize(n)
 	rain_profile.resize(_w)
 	rain_profile.fill(1.0)
 	_rain_cell.resize(_w)
@@ -296,6 +305,8 @@ func step(dt: float) -> void:
 	var hf := _hflow
 	var hfn := PackedFloat32Array()
 	hfn.resize(w * h)
+	var vfn := PackedFloat32Array()
+	vfn.resize(w * h)
 
 	for i in active:
 		var rem: float = m[i]
@@ -311,7 +322,7 @@ func step(dt: float) -> void:
 			if t[b] == air:
 				var mb: float = m[b]
 				var f := _stable(rem + mb) - mb
-				if f > MIN_FLOW:
+				if f > MIN_FLOW and mb > 0.6:
 					# gentler when settling into water: cells feeding one cell from above
 					# and below at once would otherwise overshoot into a checkerboard
 					f *= 0.5 if mb < 0.5 else 0.3
@@ -320,6 +331,7 @@ func step(dt: float) -> void:
 					nw[i] -= f
 					nw[b] += f
 					rem -= f
+					vfn[i] = f
 					if f > EPS:
 						touched.append(b)
 						moved = true
@@ -410,7 +422,8 @@ func step(dt: float) -> void:
 		if moved:
 			touched.append(i)
 
-	# drains
+	_level_rows(nw, active, touched)
+
 	# drains: suction is shared by the grate cell and the cells beside/above it, so the
 	# pool funnels down smoothly instead of a hole being punched under the water
 	for i in drains:
@@ -474,7 +487,174 @@ func step(dt: float) -> void:
 	_next = nxt
 	_mark = mark
 	_hflow = hfn
+	vflow = vfn
 	world.water = nw
+
+## Pressure levelling: in a real pool the free surface is flat because pressure
+## evens it out far faster than cell-to-cell flow can carry water across.
+## Every step, each connected stretch of resting surface cells is pulled most of
+## the way to one common surface height. A stretch may step up or down one row
+## between neighbouring columns (a pool whose top row is part-drained still
+## levels across), but never over a solid step, so spills off ledges stay real
+## falls. Columns at a stretch's ends holding far less than their neighbour are
+## the advancing front and are left to the normal flow, so a spreading sheet
+## still visibly travels. Mass is conserved exactly.
+func _level_rows(nw: PackedFloat32Array, active: PackedInt32Array, touched: PackedInt32Array) -> void:
+	var lm := _lmark
+	var stamp := _stamp
+	var w := _w
+	var t := world.tiles
+	var cells := PackedInt32Array()
+	for i0 in active:
+		if lm[i0] == stamp:
+			continue
+		var i := _surface_of(nw, i0)
+		if i < 0 or lm[i] == stamp:
+			continue
+		cells.clear()
+		cells.append(i)
+		lm[i] = stamp
+		# grow left, then right
+		for dir in [-1, 1]:
+			var cur := i
+			while true:
+				var nx := _neighbour_surface(nw, cur, dir)
+				if nx < 0 or lm[nx] == stamp:
+					break
+				lm[nx] = stamp
+				if dir < 0:
+					cells.insert(0, nx)
+				else:
+					cells.append(nx)
+				cur = nx
+		var n := cells.size()
+		if n < 2:
+			continue
+		# surface height of each column (rows counted upward) and how far it may move
+		var lv := PackedFloat32Array()
+		var up := PackedFloat32Array()
+		var dn := PackedFloat32Array()
+		lv.resize(n)
+		up.resize(n)
+		dn.resize(n)
+		var lo := INF
+		var hi := -INF
+		for k in n:
+			var c := cells[k]
+			var m: float = nw[c]
+			lv[k] = float(_h - c / w) + m
+			var a := c - w
+			up[k] = (1.0 - m) + (0.9 if t[a] == Tiles.AIR and _kind[a] != K_GUTTER_L and _kind[a] != K_GUTTER_R else 0.0)
+			up[k] = maxf(up[k], 0.0)
+			var b := c + w
+			dn[k] = m + (minf(nw[b], 1.0) * 0.9 if t[b] == Tiles.AIR else 0.0)
+			lo = minf(lo, lv[k])
+			hi = maxf(hi, lv[k])
+		if hi - lo < 0.002:
+			continue
+		# common level T with sum of clamped changes = 0 (bisection; monotone in T)
+		var t_lo := lo
+		var t_hi := hi
+		for _it in 14:
+			var mid := (t_lo + t_hi) * 0.5
+			var s := 0.0
+			for k in n:
+				s += clampf(mid - lv[k], -dn[k], up[k])
+			if s > 0.0:
+				t_hi = mid
+			else:
+				t_lo = mid
+		var target := (t_lo + t_hi) * 0.5
+		var deltas := PackedFloat32Array()
+		deltas.resize(n)
+		var sum := 0.0
+		for k in n:
+			deltas[k] = clampf(target - lv[k], -dn[k], up[k]) * LEVEL_RATE
+			sum += deltas[k]
+		# bisection leaves a tiny residual: take it from the largest donor
+		var big := 0
+		for k in n:
+			if deltas[k] < deltas[big]:
+				big = k
+		deltas[big] -= sum
+		for k in n:
+			var d := deltas[k]
+			if absf(d) < EPS * 0.25:
+				continue
+			var c := cells[k]
+			var m: float = nw[c]
+			if d > 0.0:
+				var room := maxf(1.0 - m, 0.0)
+				if d <= room or t[c - w] != Tiles.AIR:
+					nw[c] = m + d
+				else:
+					nw[c] = m + room
+					nw[c - w] += d - room
+					touched.append(c - w)
+			else:
+				if -d <= m or t[c + w] != Tiles.AIR:
+					nw[c] = m + d
+				else:
+					nw[c] = 0.0
+					nw[c + w] += m + d
+					touched.append(c + w)
+			touched.append(c)
+	_lmark = lm
+
+## The resting surface cell of the column holding cell i (i itself, or the cell just
+## above/below it), or -1 when that water is falling, buried or absent.
+func _surface_of(nw: PackedFloat32Array, i: int) -> int:
+	if _is_surface(nw, i):
+		return i
+	if i >= _w and _is_surface(nw, i - _w):
+		return i - _w
+	if i < _w * (_h - 1) and _is_surface(nw, i + _w):
+		return i + _w
+	return -1
+
+## Surface cell of the next column over that is hydraulically joined to surface c.
+func _neighbour_surface(nw: PackedFloat32Array, c: int, dir: int) -> int:
+	var t := world.tiles
+	var j := c + dir
+	var x := j % _w
+	if x <= 0 or x >= _w - 1:
+		return -1
+	var m: float = nw[c]
+	# same row
+	if _is_surface(nw, j):
+		# a thin sheet creeping out over dry floor is the front: leave it to the flow
+		if t[j + _w] != Tiles.AIR and nw[j] < m * FRONT_FRAC and m < 0.98:
+			return -1
+		return j
+	# neighbour's surface one row up: joined through our row, which must be water there
+	if t[j] == Tiles.AIR and nw[j] >= 0.95 and _is_surface(nw, j - _w):
+		return j - _w
+	# one row down: joined through the row below us, which must be water (not floor)
+	if t[c + _w] == Tiles.AIR and t[j] == Tiles.AIR and _is_surface(nw, j + _w):
+		return j + _w
+	return -1
+
+## A resting surface cell: open, wet, sitting on a floor or a full cell, with only
+## air, a ceiling or falling water above it.
+func _is_surface(nw: PackedFloat32Array, i: int) -> bool:
+	if i < _w or i >= _w * (_h - 1):
+		return false
+	var t := world.tiles
+	if t[i] != Tiles.AIR or nw[i] < 0.002:
+		return false
+	var k := _kind[i]
+	if k == K_GUTTER_L or k == K_GUTTER_R:
+		return false
+	var b := i + _w
+	if t[b] == Tiles.AIR:
+		var kb := _kind[b]
+		if kb == K_GUTTER_L or kb == K_GUTTER_R or nw[b] < 0.95:
+			return false
+	var u := i - _w
+	if t[u] != Tiles.AIR or nw[u] < 0.002:
+		return true
+	# water above that rests on this cell is the real surface; falling water is not
+	return nw[i] < 0.95
 
 ## Edge flux blurred with its neighbouring edges: keeps the momentum of real currents
 ## but cancels the cell-to-cell zigzag mode that pure momentum would sustain.
@@ -516,6 +696,23 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 				if flooded[i] == 1:
 					_unflood(i)
 				continue
+			var on_floor := y < _h - 1 and t[i + w] != Tiles.AIR
+			if on_floor:
+				var take := 0.0
+				if v < FILM_MASS:
+					# a last thin film on a floor dries off instead of lingering as a sheen
+					take = minf(v, FILM_DRY * sdt * (1.0 if rain_rate < 0.05 else 0.2))
+				elif rain_rate < 0.05 and not is_underground(x, y) and t[i + w] != Tiles.BUILT_WALL and t[i + w] != Tiles.BEDROCK:
+					# open-air ponds soak into the ground once the rain stops
+					take = minf(v, SEEP_RATE * sdt)
+					wet[i + w] = 1.0
+				if take > 0.0:
+					nw[i] -= take
+					v -= take
+					total_absorbed += take
+					touched.append(i)
+					if v < 0.004:
+						continue
 			# walls touching water get damp; soil soaks a little up
 			for j in [i + w, i - 1, i + 1, i - w]:
 				if j < 0 or j >= nw.size():

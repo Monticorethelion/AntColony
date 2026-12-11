@@ -4,7 +4,7 @@ extends Control
 ## Repeating the visible message just refreshes it instead of stacking.
 
 const HOLD := 2.0
-const Y := 196.0
+const Y := 226.0
 
 var _queue: Array = []   ## [text, kind, color]
 var _cur: Array = []

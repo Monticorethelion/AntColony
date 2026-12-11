@@ -59,15 +59,24 @@ func _draw() -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	for c: Vector2i in food_sources:
 		var f: Dictionary = food_sources[c]
-		var n := clampi(int(ceil(18.0 * f.amount / maxf(f.max, 1.0))), 1, 18)
+		var frac := clampf(f.amount / maxf(f.max, 1.0), 0.0, 1.0)
+		var n := clampi(int(ceil(30.0 * frac)), 1, 30)
 		var floor_y := (c.y + 1) * ts
 		var cx := (c.x + 0.5) * ts
 		var col := AntCastes.carry_color(f.kind)
+		var half := 6.0 + 9.0 * sqrt(frac)
+		# soft contact shadow so the pile sits on the ground
+		draw_set_transform(Vector2(cx, floor_y - 0.3), 0.0, Vector2(1.0, 0.22))
+		draw_circle(Vector2.ZERO, half + 2.0, Color(0, 0, 0, 0.28))
+		draw_set_transform(Vector2.ZERO)
 		for i in n:
-			# mound: wider at the bottom
-			var row := int(sqrt(float(i)))
-			var x := cx + (_h(c, i) - 0.5) * (18.0 - row * 3.5)
-			var y := floor_y - 1.4 - row * 2.2
+			# mound: a dome of items, back rows first, wider at the bottom
+			var row := int(sqrt(float(i) * 0.8))
+			var t := _h(c, i)
+			var w := half * (1.0 - row * 0.22)
+			var x := cx + (t - 0.5) * 2.0 * w
+			var dome := sqrt(maxf(1.0 - pow((x - cx) / half, 2.0), 0.0))
+			var y := floor_y - 1.6 - row * 1.9 * dome - _h(c, i + 77) * 0.8
 			_item(Vector2(x, y), f.kind, col, _h(c, i + 50))
 	for c: Vector2i in store:
 		var a: Array = store[c]
@@ -95,10 +104,19 @@ func _draw() -> void:
 func _item(p: Vector2, kind: String, col: Color, r: float) -> void:
 	match kind:
 		"sugar":
-			var s := 1.5
-			var pts := PackedVector2Array([p + Vector2(0, -s).rotated(r), p + Vector2(s, 0).rotated(r), p + Vector2(0, s).rotated(r), p + Vector2(-s, 0).rotated(r)])
-			draw_colored_polygon(pts, col)
-			draw_circle(p + Vector2(-0.3, -0.4), 0.35, Color(1, 1, 1, 0.9))
+			# faceted crystal: dark rim, shaded body, bright top facet, glint
+			var s := 1.5 + r * 0.8
+			var a := r * 1.2 - 0.6
+			var rim := PackedVector2Array()
+			var body := PackedVector2Array()
+			for k in 4:
+				var v := Vector2.from_angle(a + k * TAU / 4.0)
+				rim.append(p + v * (s + 0.55))
+				body.append(p + v * s)
+			draw_colored_polygon(rim, Color(0.35, 0.3, 0.22, 0.9))
+			draw_colored_polygon(body, col.darkened(0.18))
+			draw_colored_polygon(PackedVector2Array([body[0], body[1], p, body[3]]) if body[0].y < p.y else PackedVector2Array([body[2], body[3], p, body[1]]), col.lightened(0.25))
+			draw_circle(p + Vector2(-0.4, -0.5) * s * 0.6, 0.38, Color(1, 1, 1, 0.95))
 		"leaf":
 			draw_set_transform(p, r * 3.0, Vector2(1.7, 0.85))
 			draw_circle(Vector2.ZERO, 1.5, col.darkened(0.15))

@@ -7,6 +7,7 @@ extends Node2D
 
 const GOLD := Color(1.0, 0.8, 0.28)
 const RED := Color(1.0, 0.3, 0.22)
+const BLUE := Color(0.55, 0.7, 0.95)   ## marked but unreachable: nobody can get next to it yet
 
 const SHADER := """
 shader_type canvas_item;
@@ -25,6 +26,7 @@ var _cells: Array[Vector2i] = []
 var _sig := 0
 var _poll := 0.0
 var _t := 0.0
+var unreachable := {}   ## cell -> true, set by whoever runs the diggers (e.g. DigCrew.unreachable)
 
 func setup(wd: WorldData) -> void:
 	world = wd
@@ -49,7 +51,7 @@ func _process(delta: float) -> void:
 	var a := WorldData.pos_to_cell(xf * vr.position) - Vector2i(2, 2)
 	var b := WorldData.pos_to_cell(xf * vr.end) + Vector2i(2, 2)
 	var cells: Array[Vector2i] = []
-	var sig := Game.dig_tier * 7919
+	var sig := Game.dig_tier * 7919 + unreachable.size() * 104729
 	for y in range(maxi(a.y, 0), mini(b.y + 1, world.height)):
 		for x in range(maxi(a.x, 0), mini(b.x + 1, world.width)):
 			var i := y * world.width + x
@@ -66,19 +68,27 @@ func _process(delta: float) -> void:
 func _blocked(c: Vector2i) -> bool:
 	return Tiles.tier(world.get_tile(c)) > Game.dig_tier
 
+func _col(c: Vector2i) -> Color:
+	if unreachable.has(c):
+		return BLUE
+	return RED if _blocked(c) else GOLD
+
 func _draw() -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	for c in _cells:
-		draw_rect(Rect2(Vector2(c) * ts, Vector2(ts, ts)), RED if _blocked(c) else GOLD)
+		draw_rect(Rect2(Vector2(c) * ts, Vector2(ts, ts)), _col(c))
 
 func _is_des(c: Vector2i) -> bool:
 	return world.has_flag(c, WorldData.FLAG_DESIGNATED) and world.is_solid(c)
 
 func _draw_outline() -> void:
 	var ts := float(Tiles.TILE_SIZE)
+	var box := Rect2i()  ## bounds of the unreachable cells (label goes in the middle)
 	for c in _cells:
-		var col := RED if _blocked(c) else GOLD
+		var col := _col(c)
 		var p := Vector2(c) * ts
+		if unreachable.has(c):
+			box = Rect2i(c, Vector2i.ONE) if box.size == Vector2i.ZERO else box.expand(c).expand(c + Vector2i.ONE)
 		var dark := Color(0, 0, 0, 0.55)
 		if not _is_des(c + Vector2i(0, -1)):
 			_outline.draw_line(p + Vector2(0, 0.5), p + Vector2(ts, 0.5), col, 1.0)
@@ -91,8 +101,21 @@ func _draw_outline() -> void:
 			_outline.draw_line(p + Vector2(ts - 0.5, 0), p + Vector2(ts - 0.5, ts), col, 1.0)
 		# small corner pip so even single tiles read as "marked"
 		_outline.draw_rect(Rect2(p + Vector2(ts * 0.5 - 1, ts * 0.5 - 1), Vector2(2, 2)), Color(col, 0.8))
-		if _blocked(c) and _exposed(c):
+		if _blocked(c) and _exposed(c) and not unreachable.has(c):
 			_padlock(p + Vector2(ts * 0.5, ts * 0.55), col)
+	if box.size != Vector2i.ZERO:
+		_tag((Vector2(box.position) + Vector2(box.size) * 0.5) * ts + Vector2(0, 4), "NO WAY IN YET")
+
+## Small world-space tag (drawn at 4x and scaled down so it stays crisp when zoomed).
+func _tag(p: Vector2, text: String) -> void:
+	var f := ThemeDB.fallback_font
+	var fs := 26
+	var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_outline.draw_set_transform(p, 0.0, Vector2.ONE * 0.25)
+	_outline.draw_rect(Rect2(-w * 0.5 - 12, -34, w + 24, 40), Color(0.06, 0.08, 0.14, 0.85))
+	_outline.draw_rect(Rect2(-w * 0.5 - 12, -34, w + 24, 40), BLUE, false, 3.0)
+	_outline.draw_string(f, Vector2(-w * 0.5, -5), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0.85, 0.92, 1.0))
+	_outline.draw_set_transform(Vector2.ZERO)
 
 func _exposed(c: Vector2i) -> bool:
 	for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:

@@ -1,19 +1,29 @@
 class_name Biome
 extends RefCounted
-## A biome is a depth band of the world with its own look and its own plentiful resources.
-## Subclasses override apply(wd) to stamp their features into an already-generated WorldData.
+## A biome is a depth band of the world with its own materials, signature formations and plentiful
+## resources. Biomes.generate() decides which biome owns every cell (with wavy, interfingered borders)
+## and then calls each biome's apply() to fill its cells and grow its formations.
 
 var id := ""
 var name := ""
 var tagline := ""
+var index := 0                  ## position in Biomes.all(), also the channel in the biome-weight texture
 var top_depth := 0              ## first row of the band, measured below WorldData.surface_y
-var bottom_depth := 40          ## row after the last one
-var tint := Color.WHITE         ## multiplied onto every tile colour in the band
-var palette := {}               ## Tiles id -> Color override before tint
-var air_color := Color("33251a")## tunnel/cave background
+var bottom_depth := 40          ## nominal row after the last one (the real edge waves around this)
 var accent := Color("d9a066")   ## UI colour (banner, legend)
 var weights := {}               ## resource id -> 1..3, how plentiful it is here (drives the legend)
 var seed_val := 1337
+
+## Material colours for the terrain shader: Tiles id -> Color. Missing ids fall back to Tiles.BASE_COLOR.
+var palette := {}
+var wall := Color("2a1d14")     ## cave back-wall colour (what you see through dug tunnels)
+var exposure := 1.0             ## ambient light multiplier (deep biomes are darker so glows pop)
+var swatch: Array[int] = []     ## 4 tile ids shown in the banner swatch
+
+## Formations recorded by apply(), used by the decoration and ambient-life layers.
+var decor: Array[Dictionary] = []  ## {"kind": String, "cell": Vector2i, ...}
+var root_w := {}                   ## Vector2i -> root thickness in px (Rootweave)
+var root_edges: Array = []         ## [Vector2i, Vector2i] strand segments, parent -> child
 
 func top_row(wd: WorldData) -> int:
 	return wd.surface_y + top_depth
@@ -21,6 +31,7 @@ func top_row(wd: WorldData) -> int:
 func bottom_row(wd: WorldData) -> int:
 	return mini(wd.surface_y + bottom_depth, wd.height - 1)
 
+## Nominal band test (used for the banner); per-cell ownership is Biomes.index_at().
 func contains_row(wd: WorldData, row: int) -> bool:
 	return row >= top_row(wd) and row < bottom_row(wd)
 
@@ -33,33 +44,22 @@ func specialties() -> Array[String]:
 	return out
 
 func tile_color(t: int) -> Color:
-	var c: Color = palette.get(t, Tiles.BASE_COLOR.get(t, Color.MAGENTA))
-	return Color(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a)
+	return palette.get(t, Tiles.BASE_COLOR.get(t, Color.MAGENTA))
 
-## Stamp this biome's terrain and features into wd. Override.
+## Fill this biome's cells and grow its formations. Override.
 func apply(_wd: WorldData) -> void:
 	pass
 
 # --- helpers for subclasses -------------------------------------------------
 
-## Set a tile directly (no signals: generation time). Never touches the bedrock frame.
+func owns(c: Vector2i) -> bool:
+	return Biomes.index_at(c) == index
+
+## Set a tile directly (no signals: generation time). Never touches the bedrock frame or the sky.
 func put(wd: WorldData, c: Vector2i, t: int) -> void:
-	if c.x <= 0 or c.y <= 0 or c.x >= wd.width - 1 or c.y >= wd.height - 1:
+	if c.x <= 0 or c.y < wd.surface_y or c.x >= wd.width - 1 or c.y >= wd.height - 1:
 		return
 	wd.tiles[wd.idx(c)] = t
-
-func get_t(wd: WorldData, c: Vector2i) -> int:
-	return wd.get_tile(c)
-
-## True if row y in this band should be written, with a dithered seam at the top edge so biomes blend.
-func owns(wd: WorldData, x: int, y: int, rng: RandomNumberGenerator, seam := 4) -> bool:
-	var top := top_row(wd)
-	if y < top or y >= bottom_row(wd):
-		return false
-	var into := y - top
-	if into < seam and top_depth > 0:
-		return rng.randf() < float(into + 1) / float(seam + 1)
-	return true
 
 func carve_ellipse(wd: WorldData, c: Vector2, rx: float, ry: float, t := Tiles.AIR) -> void:
 	for y in range(int(c.y - ry) - 1, int(c.y + ry) + 2):
@@ -67,3 +67,15 @@ func carve_ellipse(wd: WorldData, c: Vector2, rx: float, ry: float, t := Tiles.A
 			var d := Vector2((x - c.x) / rx, (y - c.y) / ry)
 			if d.length_squared() <= 1.0:
 				put(wd, Vector2i(x, y), t)
+
+func add_decor(kind: String, c: Vector2i, extra := {}) -> void:
+	var d := {"kind": kind, "cell": c}
+	d.merge(extra)
+	decor.append(d)
+
+## Cells in this biome whose tile is AIR with solid ground directly above (ceilings) / below (floors).
+func is_ceiling(wd: WorldData, c: Vector2i) -> bool:
+	return wd.is_open(c) and wd.is_solid(c + Vector2i(0, -1)) and c.y > wd.surface_y + 1
+
+func is_floor(wd: WorldData, c: Vector2i) -> bool:
+	return wd.is_open(c) and wd.is_solid(c + Vector2i(0, 1)) and c.y >= wd.surface_y

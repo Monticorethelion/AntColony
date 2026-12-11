@@ -28,19 +28,43 @@ var _dirty := {}           ## Vector2i cell -> true, awaiting recomposition
 var _tmp: Image
 var _tmp2: Image
 
+## Strata look: the row-tint texture colours the earth band by band (alpha = band index / 3), and each
+## band adds its own procedural character so depth reads at a glance: Ochre Clayrun gets warm sediment
+## banding, Slatebone Deeps pale bedding seams, Ember Gneiss slowly breathing molten veins.
 const SHADER := """
 shader_type canvas_item;
 uniform sampler2D strata : filter_linear, repeat_disable;
 uniform float world_h = 2640.0;
-varying float wy;
-void vertex() { wy = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).y; }
+varying vec2 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy; }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void fragment() {
 	vec4 c = texture(TEXTURE, UV);
-	vec3 t = texture(strata, vec2(0.5, clamp(wy / world_h, 0.0, 1.0))).rgb * 2.0;
+	vec4 st = texture(strata, vec2(0.5, clamp(wp.y / world_h, 0.0, 1.0)));
+	vec3 t = st.rgb * 2.0;
+	float band = st.a * 3.0;
 	float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
 	float keep = smoothstep(0.6, 0.95, lum) * 0.75; // bright crystals resist the strata tint
-	c.rgb = mix(c.rgb * t, c.rgb * mix(t, vec3(1.0), 0.6), keep);
-	COLOR = c * COLOR;
+	vec3 col = mix(c.rgb * t, c.rgb * mix(t, vec3(1.0), 0.6), keep);
+	float w1 = clamp(1.0 - abs(band - 1.0), 0.0, 1.0);
+	float sed = sin(wp.y * 0.42 + vnoise(wp * vec2(0.02, 0.08)) * 5.0);
+	col *= 1.0 + w1 * 0.12 * sed;
+	float w2 = clamp(1.0 - abs(band - 2.0), 0.0, 1.0);
+	float seam = smoothstep(0.9, 0.985, sin(wp.y * 0.3 + vnoise(wp * 0.03) * 4.0) * 0.5 + 0.5);
+	col = mix(col, col * 0.7 + vec3(0.16, 0.19, 0.24), w2 * seam * 0.8);
+	float w3 = clamp(band - 2.0, 0.0, 1.0);
+	float v = abs(vnoise(wp * 0.035) - 0.5) + abs(vnoise(wp * 0.12 + 7.0) - 0.5) * 0.3;
+	float vein = smoothstep(0.075, 0.0, v);
+	float halo = smoothstep(0.16, 0.0, v) * 0.35;
+	float pulse = 0.6 + 0.4 * sin(TIME * 1.6 + wp.x * 0.03 + wp.y * 0.02);
+	col += w3 * (vein * 1.5 + halo) * pulse * vec3(1.0, 0.4, 0.1) * c.a;
+	COLOR = vec4(col, c.a) * COLOR;
 }
 """
 

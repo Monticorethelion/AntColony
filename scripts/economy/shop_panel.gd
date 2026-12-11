@@ -32,11 +32,15 @@ func _ready() -> void:
 func open() -> void:
 	visible = true
 	_target = 1.0
+	for c: EconShopCard in cards.values():
+		c.locked = false
 	_close_at = -1.0
 	_set_cam_drag(false)
 
 func close() -> void:
 	_target = 0.0
+	for c: EconShopCard in cards.values():
+		c.locked = true
 
 func is_open() -> bool:
 	return visible and _target > 0.5
@@ -82,6 +86,9 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _gui_input(e: InputEvent) -> void:
+	if _target < 0.5:
+		accept_event()
+		return
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		if e.pressed:
 			_x_down = _x_rect().grow(8).has_point(e.position)

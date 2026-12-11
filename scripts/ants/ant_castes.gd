@@ -18,42 +18,43 @@ const INDEX := {
 	"carrier": CARRIER, "diver": DIVER, "queen": QUEEN,
 }
 
-## Per caste: [head, mandible, gaster, leg length] — shape multipliers used by the body shader.
+## Per caste: [head, mandible, gaster, leg length] — top-down shape multipliers for the body shader.
 const SHAPE := [
 	Vector4(1.0, 1.0, 1.0, 1.0),     # worker
-	Vector4(1.6, 2.0, 0.95, 1.05),   # soldier: huge head + jaws
-	Vector4(1.25, 1.7, 1.15, 0.9),   # digger: heavy, short legs, big jaws
-	Vector4(0.9, 0.75, 0.95, 1.0),   # nurse: small, delicate
+	Vector4(1.65, 1.75, 0.95, 1.0),  # soldier: huge square head + jaws
+	Vector4(1.25, 1.5, 1.1, 0.85),   # digger: heavy, short legs, big jaws
+	Vector4(0.85, 0.75, 0.9, 1.05),  # nurse: small, delicate
 	Vector4(1.0, 1.15, 1.25, 1.3),   # carrier: long legs, big crop
-	Vector4(0.95, 0.9, 1.05, 1.2),   # diver: sleek, long legs
-	Vector4(1.1, 1.1, 1.9, 1.1),     # queen: enormous gaster
+	Vector4(0.95, 0.9, 1.0, 1.2),    # diver: sleek, long legs
+	Vector4(1.15, 1.1, 1.55, 1.05),  # queen: enormous gaster
 	Vector4(1.0, 1.0, 1.0, 1.0),     # fallback
 ]
 ## Per caste: [thorax, antenna length, leg thickness, gaster banding]
 const SHAPE2 := [
-	Vector4(1.0, 1.0, 1.0, 0.25),
-	Vector4(1.15, 0.9, 1.35, 0.2),
-	Vector4(1.3, 0.85, 1.6, 0.15),
-	Vector4(0.9, 1.15, 0.85, 0.45),
-	Vector4(1.05, 1.0, 1.1, 0.3),
-	Vector4(0.95, 1.25, 0.9, 0.6),
-	Vector4(1.45, 1.0, 1.25, 0.55),
+	Vector4(1.0, 1.0, 1.0, 0.3),
+	Vector4(1.1, 0.85, 1.3, 0.2),
+	Vector4(1.25, 0.85, 1.45, 0.15),
+	Vector4(0.9, 1.15, 0.85, 0.5),
+	Vector4(1.05, 1.0, 1.05, 0.35),
+	Vector4(0.95, 1.3, 0.9, 0.6),
+	Vector4(1.45, 1.0, 1.2, 0.6),
 	Vector4(1.0, 1.0, 1.0, 0.0),
 ]
-## Body colour (rgb) + sheen (a).
+## Body colour (rgb) + sheen (a). Kept fairly light/saturated: the tunnel back-wall is dark, so a
+## near-black ant would vanish; the shader's dark outline band supplies the contrast instead.
 const COLOR := [
-	Color(0.62, 0.25, 0.11, 0.55),   # worker: rust red
-	Color(0.36, 0.09, 0.06, 0.7),    # soldier: dark blood red
-	Color(0.48, 0.37, 0.24, 0.25),   # digger: dusty earth brown
-	Color(0.93, 0.72, 0.46, 0.6),    # nurse: pale amber
-	Color(0.80, 0.45, 0.12, 0.55),   # carrier: orange
-	Color(0.20, 0.33, 0.48, 0.95),   # diver: blue-black, glossy
-	Color(0.45, 0.17, 0.08, 0.85),   # queen
-	Color(0.42, 0.38, 0.35, 0.3),    # fallback: neutral grey-brown
+	Color(0.74, 0.30, 0.13, 0.5),    # worker: rust red
+	Color(0.50, 0.14, 0.10, 0.7),    # soldier: dark blood red
+	Color(0.62, 0.50, 0.33, 0.25),   # digger: dusty earth brown
+	Color(0.98, 0.84, 0.58, 0.55),   # nurse: pale cream
+	Color(0.95, 0.56, 0.14, 0.5),    # carrier: orange
+	Color(0.32, 0.50, 0.72, 0.9),    # diver: steel blue, glossy
+	Color(0.62, 0.24, 0.12, 0.8),    # queen
+	Color(0.55, 0.50, 0.45, 0.3),    # fallback: neutral grey-brown
 ]
 ## Visual scale and speed multiplier.
-const SIZE := [1.0, 1.32, 1.2, 0.8, 1.08, 0.95, 1.85, 1.0]
-const SPEED := [1.0, 0.85, 0.75, 1.0, 1.1, 1.08, 0.35, 1.0]
+const SIZE := [1.15, 1.4, 1.3, 1.0, 1.22, 1.1, 1.8, 1.15]
+const SPEED := [1.0, 0.85, 0.8, 0.9, 1.1, 1.1, 0.3, 1.0]
 
 ## Carried-item palette: resource id -> (colour, palette slot). Slot 0 = nothing.
 const CARRY_IDS := ["", "sugar", "dirt", "clay", "stone", "fiber", "iron", "amber", "fungus", "seed", "leaf", "food", "egg"]

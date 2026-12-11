@@ -5,7 +5,7 @@ extends Node2D
 ## AntArt silhouette at ant scale, walking when the ant moves, plus a floating caste badge.
 ## The ants piece can drop this once it draws castes itself; nothing else depends on it.
 
-const SCALE := 4.4         ## px per ant unit -> a worker is ~11 px long (one tile is 12)
+const SCALE := 4.9         ## px per ant unit -> a worker is ~13 px long (one tile is 12)
 
 var show_badge := true
 var _ant: Ant
@@ -39,13 +39,16 @@ func _draw() -> void:
 	var walking := _ant.moving
 	var art: Dictionary = d["art"]
 	var span := AntArt.span_x(art)
-	var cx := -(span.x + span.y) * 0.5 * SCALE * (-1.0 if flip else 1.0)
+	var sc: float = SCALE * float(d.get("size", 1.0))
+	var cx := -(span.x + span.y) * 0.5 * sc * (-1.0 if flip else 1.0)
 	draw_set_transform(Vector2.ZERO, ang)
 	# warm rim so a dark ant reads on a dark tunnel
 	var ground := Vector2(cx, 5.5)
-	AntArt.draw_profile(self, ground + Vector2(0, 0.6), SCALE * 1.12, art, d["color"], d["accent"], id, _t, 0.0, Color(1, 0.86, 0.66, 0.32), _gait if walking else -1.0, flip)
+	# rim so a dark ant reads on a dark tunnel; castes get a rim in their own accent colour
+	var rim := Color(1, 0.86, 0.66, 0.32) if id == "worker" else Color(d["accent"], 0.6)
+	AntArt.draw_profile(self, ground + Vector2(0, 0.6), sc * 1.14, art, d["color"], d["accent"], id, _t, 0.0, rim, _gait if walking else -1.0, flip)
 	draw_set_transform(Vector2.ZERO, ang)
-	AntArt.draw_profile(self, ground, SCALE, art, d["color"], d["accent"], id, _t, 1.0, Color.BLACK, _gait if walking else -1.0, flip)
+	AntArt.draw_profile(self, ground, sc, art, d["color"], d["accent"], id, _t, 1.0, Color.BLACK, _gait if walking else -1.0, flip)
 	draw_set_transform(Vector2.ZERO)
 	if _ant.carrying != "":
 		ResIcons.draw(self, _ant.carrying, Vector2(6.0 * (-1.0 if flip else 1.0), -3), 5)

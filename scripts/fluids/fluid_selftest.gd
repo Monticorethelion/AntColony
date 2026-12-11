@@ -90,7 +90,7 @@ func _test_drain() -> bool:
 		s.step(1.0 / 60.0)
 	var after := s.total_mass()
 	print("drain: %.2f -> %.2f (drained %.2f)" % [before, after, s.total_drained])
-	var ok := after < before * 0.3 and absf(before - after - s.total_drained) < 0.01
+	var ok := after < before * 0.3 and absf(before - after - s.total_drained - s.total_absorbed) < 0.01
 	s.free()
 	return ok
 

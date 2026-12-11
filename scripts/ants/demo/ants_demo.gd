@@ -1,16 +1,23 @@
 extends Node2D
 ## Ants look-and-feel showcase: a pre-dug nest with ~120 ants of every caste commuting between
 ## chambers and the surface, carrying food and spoil, laying pheromone trails.
-## By hand: drag to pan, pinch / wheel to zoom, tap open ground to drop a food crumb pile.
-## --autoplay: scripted camera tour + a real tap that drops food, plus an anatomy close-up shot.
+## Terrain is drawn by the dig piece's TerrainView, dig juice by its DigFx (used read-only).
+## By hand: drag to pan, pinch / wheel to zoom, tap a tunnel to drop food, tap dirt to have
+## diggers dig it out.
+## --autoplay: scripted camera tour with real taps (food drop, dig request) and a close-up that
+## follows one forager down into the nest.
 
 @onready var cam: CameraRig = $Camera
 @onready var colony: AntColony = $Colony
-@onready var backdrop: AntsTerrainBackdrop = $Backdrop
 @onready var hint: Label = $UI/Hint
+@onready var toast: Label = $UI/Toast
 
-const OVERVIEW_POS := Vector2(336, 400)
-const OVERVIEW_ZOOM := 1.5
+const OVERVIEW_POS := Vector2(318, 336)
+const OVERVIEW_ZOOM := 2.0
+
+var terrain: TerrainView
+var fx: DigFx
+var _toast_tw: Tween
 
 var _frame := 0
 var _press_pos := Vector2.ZERO
@@ -24,9 +31,19 @@ func _ready() -> void:
 	var wd := WorldGen.generate()
 	var areas := _carve(wd)
 	Game.setup_world(wd)
-	_allow_corner_wrapping()
+	AntSurface.bias_nav(Game.nav, wd)
 	Game.nest_cell = Vector2i(30, 13)
-	backdrop.setup(wd)
+	terrain = TerrainView.new()
+	terrain.name = "Terrain"
+	add_child(terrain)
+	move_child(terrain, 0)
+	terrain.setup(wd)
+	fx = DigFx.new()
+	fx.name = "DigFx"
+	add_child(fx)
+	fx.setup(wd)
+	fx.shake_scale = 0.35
+	Game.dig_tier = 0
 	# colony must find the world when it enters; it is already in the tree, so set up trails now
 	colony.pheromones.setup(Vector2(wd.width, wd.height) * Tiles.TILE_SIZE)
 	_populate(areas)
@@ -40,17 +57,6 @@ func _ready() -> void:
 			var v := arg.substr(6).split(",")
 			cam.position = Vector2(float(v[0]), float(v[1]))
 			cam.zoom = Vector2.ONE * float(v[2])
-
-## Core ColonyNav forbids diagonal steps past a solid corner, and the cell over a tunnel lip has no
-## 4-neighbour to cling to, so ants could never wrap around an outside corner (e.g. from a chamber
-## floor down into a shaft). Demo-local workaround (reported to the lead): allow corner diagonals.
-func _allow_corner_wrapping() -> void:
-	var nav := Game.nav
-	nav.astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ALWAYS
-	nav.astar.update()
-	for y in Game.world.height:
-		for x in Game.world.width:
-			nav._refresh(Vector2i(x, y))
 
 ## Dig the showcase nest; returns named cell groups.
 func _carve(wd: WorldData) -> Dictionary:
@@ -106,7 +112,7 @@ func _populate(a: Dictionary) -> void:
 			props.add_brood(Vector2((c.x + 0.5) * ts, (c.y + 1) * ts - 5.5), randi() % 3)
 	# the queen holds court; everybody else starts mid-errand somewhere in the nest
 	if Game.autoplay:
-		_star = colony.spawn("worker", Vector2i(46, 11), "forager")
+		_star = colony.spawn("worker", Vector2i(39, 11), "forager")
 		_star.job = "showcase"    # parked (grooming) until the tour sends it home with its load
 		_star.carrying = "sugar"
 	var q := colony.spawn("queen", colony.pick("queen", true))
@@ -125,37 +131,73 @@ func _populate(a: Dictionary) -> void:
 				ant.carrying = ["sugar", "seed", "leaf"][randi() % 3]
 			ant.dwell = randf_range(0.0, 1.2)
 
-# ---------------------------------------------------------------- input: tap to drop food
+# ---------------------------------------------------------------- input: tap food / tap dirt
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch and e.index == 0:
 		if e.pressed:
 			_press_pos = e.position
 			_press_t = Time.get_ticks_msec()
 		elif e.position.distance_to(_press_pos) < 24.0 and Time.get_ticks_msec() - _press_t < 450:
-			_drop_food(get_canvas_transform().affine_inverse() * e.position)
+			_tap(get_canvas_transform().affine_inverse() * e.position)
+
+func _tap(world_pos: Vector2) -> void:
+	var c := WorldData.pos_to_cell(world_pos)
+	var w := Game.world
+	if w.is_solid(c) and c.y >= w.surface_y:
+		_tap_dirt(c, world_pos)
+	else:
+		_drop_food(world_pos)
+
+## Tapped earth: diggable -> nearby diggers come and dig it out; too hard -> clink + padlock.
+func _tap_dirt(c: Vector2i, world_pos: Vector2) -> void:
+	var w := Game.world
+	if not w.can_dig(c, Game.dig_tier):
+		DigFx.reject(c)
+		_show_toast("Too hard for these jaws")
+		return
+	var sent := colony.request_dig(c, 3)
+	if sent == 0:
+		# not reachable from any tunnel: still answer the finger
+		w.apply_dig(c, 0.01, Game.dig_tier)
+		_ring(world_pos, Color(0.9, 0.7, 0.5, 0.9))
+		_show_toast("Dig next to a tunnel")
+		return
+	w.set_flag(c, WorldData.FLAG_DESIGNATED, true)
+	_ring(WorldData.cell_to_pos(c), Color(1.0, 0.75, 0.4, 0.95))
+	_show_toast("%d diggers on it!" % sent)
 
 func _drop_food(world_pos: Vector2) -> void:
 	var c := WorldData.pos_to_cell(world_pos)
 	# find the nearest standing spot on a floor near the tap
-	for r in 3:
+	for r in 4:
 		for dy in range(-r, r + 1):
 			for dx in range(-r, r + 1):
 				var t := c + Vector2i(dx, dy)
 				if Game.nav.is_walkable(t) and Game.world.is_solid(t + Vector2i(0, 1)):
 					colony.props.add_food_source(t, ["sugar", "seed", "leaf"][randi() % 3], 30)
-					_ring(WorldData.cell_to_pos(t) + Vector2(0, 4))
-					hint.text = "Food dropped! Foragers will find it."
+					_ring(WorldData.cell_to_pos(t) + Vector2(0, 4), Color(1.0, 0.9, 0.5, 0.9))
+					_show_toast("Food! Foragers incoming")
 					return
+	_ring(world_pos, Color(1, 1, 1, 0.5))
+
+func _show_toast(text: String) -> void:
+	toast.text = text
+	if _toast_tw:
+		_toast_tw.kill()
+	toast.modulate.a = 1.0
+	_toast_tw = create_tween()
+	_toast_tw.tween_interval(1.6)
+	_toast_tw.tween_property(toast, "modulate:a", 0.0, 0.6)
 
 ## Expanding ring where food landed, so the tap reads clearly.
-func _ring(p: Vector2) -> void:
+func _ring(p: Vector2, col: Color) -> void:
 	var r := Line2D.new()
 	var pts := PackedVector2Array()
 	for i in 33:
 		pts.append(Vector2.from_angle(TAU * i / 32.0) * 6.0)
 	r.points = pts
 	r.width = 1.5
-	r.default_color = Color(1.0, 0.9, 0.5, 0.9)
+	r.default_color = col
 	r.position = p
 	add_child(r)
 	var tw := create_tween().set_parallel()
@@ -167,22 +209,27 @@ func _ring(p: Vector2) -> void:
 func _physics_process(_d: float) -> void:
 	_frame += 1
 	if _follow != null:
-		cam.position = cam.position.lerp(_follow.position + Vector2(-14, -4), 0.2)
+		cam.position = cam.position.lerp(_follow.position, 0.12)
+	if _frame == 240 and not Game.autoplay:
+		var tw := create_tween()
+		tw.tween_property(hint, "modulate:a", 0.0, 1.0)
 	if not Game.autoplay:
 		return
 	match _frame:
-		130:
-			_move_cam(Vector2(300, 285), 2.4, 1.3)
-		200:
-			_tap_world(Vector2(26.5 * 12, 11.6 * 12))   # drop a food pile next to the entrance
-		290:
-			_star.go_to(Vector2i(56, 11), Game.nav)   # off the busy path: a clean profile
+		90:
+			_tap_world(Vector2(24.5 * 12, 11.5 * 12))   # drop a food pile on the surface by the entrance
+		150:
+			_tap_world(Vector2(27.5 * 12, 25.5 * 12))   # dig out the dirt beside the food store
+		250:
+			# follow one laden forager from the surface down the shaft, close up
+			_star.job = "idle"
+			_star.errand = "store"
+			_star.go_to(colony.pick("food_store", true), Game.nav)
 			_follow = _star
-			_zoom_cam(8.0, 1.2)
-		440:
+			_zoom_cam(5.0, 1.0)
+		420:
 			Capture.shot("anatomy_closeup")
 		470:
-			_star.job = "idle"   # back to ambient life: it carries the sugar down to the store
 			_follow = null
 			_move_cam(OVERVIEW_POS, OVERVIEW_ZOOM, 1.4)
 

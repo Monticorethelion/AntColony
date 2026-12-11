@@ -117,9 +117,11 @@ static func draw_profile(ci: CanvasItem, ground: Vector2, s: float, art: Diction
 	_legs(ci, hips, legs, col, bulk, kind, walk, Vector2.ZERO, false)
 	if kind == "diver":
 		# plastron: silvery air film hugging gaster and thorax, with rising bubbles
-		var film := ellipse_pts(gc, grx * 1.12, gry * 1.15, -0.12, 30)
+		var film := ellipse_pts(gc + Vector2(-0.02, 0.0), grx * 1.22, gry * 1.3, -0.12, 30)
+		ci.draw_colored_polygon(film, Color(0.85, 0.97, 1.0, 0.28 * reveal))
+		ci.draw_colored_polygon(ellipse_pts(gc + Vector2(grx * 0.1, -gry * 0.75), grx * 0.6, gry * 0.18, -0.2, 14), Color(1, 1, 1, 0.55 * reveal))
 		film.append(film[0])
-		ci.draw_polyline(film, Color(accent, 0.8 * reveal), 0.045, true)
+		ci.draw_polyline(film, Color(accent, 0.9 * reveal), 0.05, true)
 		var film2 := ellipse_pts(thc + Vector2(0.05, -0.04), tl * 0.62, tl * 0.36 * bulk, 0.0, 22)
 		film2.append(film2[0])
 		ci.draw_polyline(film2, Color(accent, 0.45 * reveal), 0.03, true)

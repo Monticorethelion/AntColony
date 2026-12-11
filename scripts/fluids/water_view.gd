@@ -5,8 +5,10 @@ extends Node2D
 ##    (vertex heights averaged with neighbouring columns) with gentle waves and
 ##    ripples, depth-tinted from bright surface to dark deep water,
 ##  - shimmering surface highlight line,
-##  - falling water as narrow streams hugging the ledge they pour from, thin
-##    trickles as drips, foam + splash droplets where streams land.
+##  - falling water as one continuous ribbon per column that starts at the lip it
+##    spills from and thins as it falls, thin trickles as drips; foam, mist,
+##    wavelets and splash droplets where streams land,
+##  - water sliding down slope troughs.
 
 var world: WorldData
 var sim: FluidSim
@@ -25,6 +27,8 @@ var _p_pos := PackedVector2Array()
 var _p_vel := PackedVector2Array()
 var _p_life := PackedFloat32Array()
 var _rng := RandomNumberGenerator.new()
+var _sw := PackedFloat32Array()   ## smoothed stream width per column
+var _sw_t := PackedFloat32Array() ## when that column last had a stream
 
 # triangle batch being built in _draw
 var _cls := PackedByteArray()   ## per-cell class for this frame: 0 dry, 1 pooled, 2 falling
@@ -38,6 +42,8 @@ func setup(wd: WorldData, s: FluidSim) -> void:
 	_ripple.resize(wd.width + 1)
 	_cls.resize(wd.width * wd.height)
 	_ripple_v.resize(wd.width + 1)
+	_sw.resize(wd.width)
+	_sw_t.resize(wd.width)
 	_rng.seed = 11
 
 func _process(delta: float) -> void:
@@ -88,28 +94,14 @@ func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, ca: Color, cb: Color,
 func _rect(r: Rect2, c: Color) -> void:
 	_quad(r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), c, c, c, c)
 
-## Water in cell i is falling (nothing to rest on), rather than part of a pool.
-func _falling(i: int, y: int) -> bool:
-	if y >= world.height - 1 or sim._kind[i] == FluidSim.K_GUTTER_L or sim._kind[i] == FluidSim.K_GUTTER_R:
-		return false
+## Water in the column just above a drain is a pool being sucked down, not a stream.
+func _over_drain(i: int) -> bool:
 	var w := world.width
-	var b := i + w
-	if world.tiles[b] != Tiles.AIR or world.water[b] >= 0.6:
-		return false
-	# inside a pool (e.g. above a drain sucking the floor cell dry) it is still pool water
-	var lp := world.tiles[i - 1] == Tiles.AIR and world.water[i - 1] >= 0.85
-	var rp := world.tiles[i + 1] == Tiles.AIR and world.water[i + 1] >= 0.85
-	if lp and rp:
-		return false
-	if (lp or rp) and y > 0 and world.tiles[i - w] == Tiles.AIR and world.water[i - w] >= 0.85:
-		return false
-	# a thin film on top of a pool whose surface cell is not quite full still rests on it
-	# (real streams carry more mass and keep falling until they hit the surface)
-	if world.water[i] < 0.15 and world.water[b] >= VIS and y + 2 < world.height:
-		var bb := b + w
-		if world.tiles[bb] != Tiles.AIR or world.water[bb] >= 0.6:
-			return false
-	return true
+	for k in range(1, 9):
+		var j := i + k * w
+		if sim.drains.has(j) or sim.drains.has(j - 1) or sim.drains.has(j + 1):
+			return true
+	return false
 
 ## Pixel y of the free surface of the pool containing (col, row); NAN if no pooled water there.
 func _surf_y(col: int, row: int) -> float:
@@ -164,43 +156,81 @@ func _draw() -> void:
 	var colwet := PackedByteArray()
 	colwet.resize(w)
 	var span := x1 - x0 + 1
-	for y in range(maxi(y0 - 8, 0), mini(y1 + 2, h)):
+	# bottom-up, so a cell is pooled only if it rests on a floor or on pooled water:
+	# a heavy stream in a shaft never reads as a stack of floating slabs
+	var ya := maxi(y0 - 8, 0)
+	var yb := mini(y1 + 2, h - 1)
+	var kind := sim._kind
+	var vf := sim.vflow
+	for y in range(yb, ya - 1, -1):
 		var row := y * w
 		if water.slice(row + x0, row + x1 + 1).count(0.0) == span:
 			continue
+		var any_fall := false
 		for x in range(x0, x1 + 1):
 			var i := row + x
-			if water[i] >= VIS and tiles[i] == Tiles.AIR:
-				cls[i] = 2 if _falling(i, y) else 1
-				colwet[x] = 1
+			var m: float = water[i]
+			if m < VIS or tiles[i] != Tiles.AIR:
+				continue
+			colwet[x] = 1
+			var k := kind[i]
+			if k == FluidSim.K_GUTTER_L or k == FluidSim.K_GUTTER_R:
+				cls[i] = 3
+				continue
+			var b := i + w
+			var c := 2
+			if y >= h - 1 or tiles[b] != Tiles.AIR:
+				c = 1
+			elif vf[i] > 0.12 and not _over_drain(i):
+				c = 2   # it is pouring down out of this cell: a stream, however heavy
+			elif y == yb:
+				c = 1 if water[b] >= 0.9 else 2
+			elif cls[b] == 1 and (water[b] >= 0.9 or (m < 0.15 and water[b] >= 0.5 and vf[i] < 0.02)):
+				c = 1
+			cls[i] = c
+			if c == 2:
+				any_fall = true
+		if any_fall:
+			# a hole sucked out of a pool (drain below) is still pool water
+			for x in range(maxi(x0, 1), mini(x1, w - 2) + 1):
+				var i := row + x
+				if cls[i] == 2 and cls[i - 1] == 1 and cls[i + 1] == 1 and water[i - 1] >= 0.85 and water[i + 1] >= 0.85:
+					cls[i] = 1
 	_cls = cls
 
-	# --- water, column by column
+	# --- water, column by column (streams are queued and drawn over the pools)
+	var streams: Array[Vector4] = []
 	for x in range(x0, x1 + 1):
 		if colwet[x] == 0:
 			continue
 		var y := y0
-		var fall_off := 0.0
-		var was_falling := false
 		while y <= y1:
 			var i := y * w + x
-			var m: float = water[i]
 			var ci := cls[i]
-			if ci == 0:
-				was_falling = false
+			if ci == 0 or ci == 3:
 				y += 1
 				continue
 			if ci == 2:
-				if not was_falling:
-					fall_off = _stream_offset(x, y)
-				# falling water moves in packets cell to cell; smooth along the stream
-				var ma: float = water[i - w] if y > 0 and tiles[i - w] == Tiles.AIR else m
-				var mb: float = water[i + w] if tiles[i + w] == Tiles.AIR else m
-				_draw_fall(x, y, (ma + 2.0 * m + minf(mb, 1.0)) * 0.25, fall_off)
-				was_falling = true
-				y += 1
+				# one continuous stream per column: bridge the packet gaps the cell sim
+				# leaves in free fall, so it reads as a single ribbon of water
+				var ytop := y
+				var sum := 0.0
+				var cnt := 0
+				var last := y
+				while y <= mini(y1 + 4, h - 2):
+					var c2 := cls[y * w + x]
+					if c2 == 2:
+						sum += water[y * w + x]
+						cnt += 1
+						last = y
+						y += 1
+					elif c2 == 0 and tiles[y * w + x] == Tiles.AIR and y - last <= 2:
+						y += 1
+					else:
+						break
+				y = last + 1
+				streams.append(Vector4(x, ytop, last, sum / maxf(cnt, 1)))
 				continue
-			was_falling = false
 			# a run of pooled cells
 			var ytop := y
 			var free_top := ytop > 0 and tiles[i - w] == Tiles.AIR
@@ -211,6 +241,16 @@ func _draw() -> void:
 			var ybot := y
 			_draw_run(x, ytop, ybot, free_top)
 			y += 1
+
+	# water sliding down slopes
+	for x in range(x0, x1 + 1):
+		if colwet[x] == 0:
+			continue
+		for y in range(y0, y1 + 1):
+			if cls[y * w + x] == 3:
+				_draw_slope_water(x, y, water[y * w + x])
+	for st in streams:
+		_draw_stream(int(st.x), int(st.y), int(st.z), st.w)
 
 	# --- splash droplets
 	for k in _p_pos.size():
@@ -241,73 +281,181 @@ func _stream_offset(x: int, y: int) -> float:
 		return 1.0
 	return 0.0
 
-func _draw_fall(x: int, y: int, m: float, off: float) -> void:
+## A sheet of water riding a slope plank, with ripples sliding downhill.
+func _draw_slope_water(x: int, y: int, m: float) -> void:
 	var ts := float(Tiles.TILE_SIZE)
-	var top := y * ts
-	var cx := (x + 0.5) * ts
-	if m < 0.04:
-		# thin trickle: individual drips sliding down
-		var ph := fposmod(_t * 260.0 + x * 37.0 + y * 11.0, ts * 2.0)
-		if ph < ts:
-			var dx := cx + off * (ts * 0.35)
-			_rect(Rect2(dx - 0.9, top + ph, 1.8, 2.6), Color(STREAM, 0.75))
-	else:
-		var sw := clampf(sqrt(m) * ts * 1.1 + 1.0, 2.0, ts * 0.8)
-		var sx := cx + off * (ts - sw) * 0.4 - sw * 0.5
-		var c := STREAM
-		var c2 := Color(0.85, 0.95, 1.0, 0.9)
-		# soft spray halo, then the solid core of the stream
-		var g := Color(0.7, 0.88, 1.0, 0.16)
-		_quad(Vector2(sx - 2, top), Vector2(sx + sw + 2, top), Vector2(sx + sw + 2, top + ts), Vector2(sx - 2, top + ts), g, g, g, g)
-		# neighbouring columns pouring too: join into one sheet instead of parallel strings
-		var w := world.width
-		var i := y * w + x
-		var sl := sx
-		var sr := sx + sw
-		if _cls[i - 1] == 2 and world.water[i - 1] >= 0.04:
-			sl = x * ts
-		if _cls[i + 1] == 2 and world.water[i + 1] >= 0.04:
-			sr = (x + 1) * ts
-		if sl < sx or sr > sx + sw:
-			var cs := Color(STREAM, 0.7)
-			_quad(Vector2(sl, top), Vector2(sr, top), Vector2(sr, top + ts), Vector2(sl, top + ts), cs, cs, cs, cs)
-		# turbulent bands travelling down the core (colour at the cell's top and bottom edge)
-		var dark := Color(0.36, 0.62, 0.86, 0.85)
-		var k0 := 0.5 + 0.5 * sin(y * 1.9 - _t * 22.0 + x * 2.3)
-		var k1 := 0.5 + 0.5 * sin((y + 1) * 1.9 - _t * 22.0 + x * 2.3)
-		var ct := dark.lerp(c, k0)
-		var cb := dark.lerp(c, k1)
-		_quad(Vector2(sx, top), Vector2(sx + sw, top), Vector2(sx + sw, top + ts), Vector2(sx, top + ts), ct, ct, cb, cb)
-		# bright streaks racing down give the stream speed
-		for s in 2:
-			var ph := fposmod(_t * (280.0 + s * 90.0) + x * 53.0 + s * 17.0 + y * 5.0, ts * 1.6)
-			if ph < ts:
-				var lx := sx + sw * (0.2 + 0.5 * s)
-				_rect(Rect2(lx, top + ph, maxf(1.0, sw * 0.18), minf(6.0, ts - ph)), c2)
-	# landing: foam, splashes, ripples
+	var c := Vector2i(x, y)
+	var e := FluidStructureView.slope_edges(sim, c)
+	var dir := sim.gutter_dir(c)
+	var th := clampf(m * ts * 0.9, 1.5, ts * 0.5)
+	var xl := x * ts
+	var xr := xl + ts
+	var top := Color(0.6, 0.84, 0.98, 0.9)
+	_quad(Vector2(xl, e.x - th), Vector2(xr, e.y - th), Vector2(xr, e.y), Vector2(xl, e.x), top, top, Color(SURF, 0.9), Color(SURF, 0.9))
+	_quad(Vector2(xl, e.x - th - 0.4), Vector2(xr, e.y - th - 0.4), Vector2(xr, e.y - th + 0.9), Vector2(xl, e.x - th + 0.9),
+		Color(0.92, 0.98, 1.0, 0.85), Color(0.92, 0.98, 1.0, 0.85), Color(0.92, 0.98, 1.0, 0.85), Color(0.92, 0.98, 1.0, 0.85))
+	for k in 3:
+		var ph := fposmod(_t * 2.6 + k / 3.0 + x * 0.37, 1.0)
+		var px := xl + ph * ts if dir > 0 else xr - ph * ts
+		var py := lerpf(e.x, e.y, (px - xl) / ts) - th * 0.55
+		_rect(Rect2(px - 1.5, py - 0.6, 3.0, 1.2), Color(1, 1, 1, 0.8 * sin(ph * PI)))
+
+## Soft disc / ellipse as a triangle fan (centre colour fading to `edge`).
+func _fan(c: Vector2, r: Vector2, col: Color, edge: Color, seg: int = 10) -> void:
+	var k0 := _pts.size()
+	_pts.append(c)
+	_cols.append(col)
+	for s in seg:
+		var a := TAU * s / seg
+		_pts.append(c + Vector2(cos(a) * r.x, sin(a) * r.y))
+		_cols.append(edge)
+	for s in seg:
+		_idx.append_array([k0, k0 + 1 + s, k0 + 1 + (s + 1) % seg])
+
+## One falling stream in column x from row ytop to ybot, average cell mass m:
+## a continuous ribbon that starts at the lip it spills from, wobbles and thins as
+## it falls, and ends in foam, mist and spreading wavelets where it lands.
+func _draw_stream(x: int, ytop: int, ybot: int, m: float) -> void:
+	var ts := float(Tiles.TILE_SIZE)
 	var w := world.width
-	var bi := (y + 1) * w + x
-	var lands := y + 1 < world.height and (world.tiles[bi] != Tiles.AIR or _cls[bi] == 1)
-	if lands and m > 0.02:
-		var ly := (y + 1) * ts
-		if world.tiles[bi] == Tiles.AIR:
-			var s := _surf_y(x, y + 1)
-			if not is_nan(s):
-				ly = s
-		var fa := clampf(m * 2.5, 0.15, 0.6) * (0.75 + 0.25 * sin(_t * 23.0 + x))
-		var fw := ts * (0.5 + minf(m, 1.0))
-		_quad(Vector2(cx - fw * 0.5, ly - 2), Vector2(cx + fw * 0.5, ly - 2), Vector2(cx + fw * 0.6, ly + 2.5), Vector2(cx - fw * 0.6, ly + 2.5),
-			Color(1, 1, 1, fa), Color(1, 1, 1, fa), Color(1, 1, 1, 0), Color(1, 1, 1, 0))
-		var rate := minf(m, 1.0) * 110.0 * _dt
-		var n := int(rate) + (1 if _rng.randf() < fmod(rate, 1.0) else 0)
-		for k in n:
-			if _p_pos.size() > 260:
-				break
-			_p_pos.append(Vector2(cx + _rng.randf_range(-3, 3), ly - 1))
-			_p_vel.append(Vector2(_rng.randf_range(-70, 70), _rng.randf_range(-150, -60) * (0.5 + minf(m, 1.0))))
-			_p_life.append(_rng.randf_range(0.25, 0.5))
-		_ripple_v[x] -= m * 120.0 * _dt
-		_ripple_v[x + 1] -= m * 120.0 * _dt
+	var air := Tiles.AIR
+	# stream width follows the flow, smoothed over frames (the sim moves water in packets)
+	var target := clampf(sqrt(minf(m, 1.0)) * ts * 1.2 + 1.2, 1.6, ts * 0.92)
+	if _t - _sw_t[x] > 0.25:
+		_sw[x] = target
+	_sw[x] = lerpf(_sw[x], target, 0.2)
+	_sw_t[x] = _t
+	var w0 := _sw[x]
+	var top := ytop * ts
+	var land := (ybot + 1) * ts
+	var bi := (ybot + 1) * w + x
+	if ybot + 1 < world.height and world.tiles[bi] == air and _cls[bi] == 1:
+		var sy := _surf_y(x, ybot + 1)
+		if not is_nan(sy):
+			land = sy
+	elif ybot + 1 < world.height and _cls[bi] == 3:
+		var e := FluidStructureView.slope_edges(sim, Vector2i(x, ybot + 1))
+		land = (e.x + e.y) * 0.5 - 1.0
+	if m < 0.03:
+		# a thin trickle: separate drips sliding down
+		var len := land - top
+		for k in 3:
+			var ph := fposmod(_t * 230.0 + x * 37.0 + k * 41.0, maxf(len, ts))
+			if ph < len:
+				_rect(Rect2((x + 0.5) * ts - 0.9, top + ph, 1.8, 3.0), Color(STREAM, 0.75))
+		return
+	# where does it pour from? water spilling over a ledge hugs that lip
+	var off := _stream_offset(x, ytop)
+	var src := 0
+	var above_falls := ytop > 0 and world.tiles[(ytop - 1) * w + x] == air and _cls[(ytop - 1) * w + x] == 2
+	if not above_falls:
+		if off < 0.0 and x > 0 and _cls[ytop * w + x - 1] == 1:
+			src = -1
+		elif off > 0.0 and x < w - 1 and _cls[ytop * w + x + 1] == 1:
+			src = 1
+	var cx := (x + 0.5) * ts + off * (ts - w0) * 0.4
+	if src != 0:
+		var edge := float(x) * ts if src < 0 else float(x + 1) * ts
+		cx = edge - src * (w0 * 0.5 + 0.3)
+		var sy := _surf_y(x + src, ytop)
+		if not is_nan(sy):
+			top = minf(sy, top + ts * 0.5)
+		# the sheet curling over the lip, joined to the pool surface
+		var hc := Color(0.85, 0.96, 1.0, 0.8)
+		_quad(Vector2(edge + src * 3.0, top), Vector2(edge, top - 0.5), Vector2(cx - src * w0 * 0.5, top + 4.0), Vector2(edge + src * 2.0, top + 3.0),
+			Color(SURF, 0.7), hc, Color(STREAM, 0.9), Color(SURF, 0.8))
+	var height := land - top
+	if height <= 0.5:
+		return
+	var loose := src == 0 and not above_falls and not (ytop > 0 and world.tiles[(ytop - 1) * w + x] == air and world.water[(ytop - 1) * w + x] > 0.02)
+	var nb_l := not loose and x > 0 and _cls[ytop * w + x - 1] == 2
+	var nb_r := not loose and x < w - 1 and _cls[ytop * w + x + 1] == 2
+	# a single cell of water heaved up beside a stream: churn, drawn as spray and foam only
+	var skip_body := loose and ybot == ytop
+	var segs := maxi(2, int(height / 6.0))
+	var edge_c := Color(STREAM, 0.45)
+	var core_c := Color(0.78, 0.92, 1.0, 0.9)
+	var dark := Color(0.32, 0.58, 0.84, 0.85)
+	var prev_l := Vector2.ZERO
+	var prev_r := Vector2.ZERO
+	var prev_cl := Vector2.ZERO
+	var prev_cr := Vector2.ZERO
+	var prev_band := dark
+	for k in (0 if skip_body else segs + 1):
+		var f := float(k) / segs
+		var yy := top + height * f
+		var d := yy - top
+		var thin := lerpf(1.0, 0.55, clampf(d / (ts * 9.0), 0.0, 1.0))
+		if loose:
+			# water thrown up with nothing feeding it from above: a tapering spout, not a slab
+			thin *= clampf(d / (ts * 0.9), 0.15, 1.0)
+		var hw := w0 * 0.5 * thin
+		var wob := sin(yy * 0.23 - _t * 17.0 + x * 1.7) * 0.7 * clampf(d / ts, 0.0, 1.0)
+		var cxx := cx + wob
+		var l := cxx - hw
+		var r := cxx + hw
+		# columns pouring side by side read as one wide sheet
+		if nb_l:
+			l = minf(l, x * ts)
+		if nb_r:
+			r = maxf(r, (x + 1) * ts)
+		var pl := Vector2(l, yy)
+		var pr := Vector2(r, yy)
+		var cl := Vector2(lerpf(l, r, 0.3), yy)
+		var cr := Vector2(lerpf(l, r, 0.62), yy)
+		var band := dark.lerp(STREAM, 0.5 + 0.5 * sin(yy * 0.16 - _t * 24.0 + x * 2.3))
+		if k > 0:
+			_quad(prev_l, prev_r, pr, pl, edge_c, edge_c, edge_c, edge_c)
+			_quad(prev_l + Vector2(0.6, 0), prev_cl, cl, pl + Vector2(0.6, 0), prev_band, prev_band, band, band)
+			_quad(prev_cl, prev_cr, cr, cl, core_c.lerp(prev_band, 0.4), core_c.lerp(prev_band, 0.4), core_c.lerp(band, 0.4), core_c.lerp(band, 0.4))
+			_quad(prev_cr, prev_r - Vector2(0.6, 0), pr - Vector2(0.6, 0), cr, prev_band, prev_band, band, band)
+		prev_l = pl
+		prev_r = pr
+		prev_cl = cl
+		prev_cr = cr
+		prev_band = band
+	# bright streaks racing down the core
+	for s in (0 if skip_body else 3):
+		var ph := fposmod(_t * (300.0 + s * 70.0) + x * 53.0 + s * 29.0, height + 8.0)
+		if ph < height - 2.0:
+			var lx := cx + (s - 1) * w0 * 0.22
+			_rect(Rect2(lx - 0.5, top + ph, 1.1, minf(7.0, height - ph)), Color(0.92, 0.98, 1.0, 0.8))
+	# landing
+	if ybot + 1 >= world.height:
+		return
+	var lands_solid := world.tiles[bi] != air
+	if not lands_solid and _cls[bi] != 1 and _cls[bi] != 3:
+		return
+	var mm := minf(m, 1.0)
+	var spread := w0 * 1.3 + 4.0
+	var fa := clampf(0.35 + mm, 0.35, 0.85)
+	# churned white water and a mist cloud
+	_fan(Vector2(cx, land), Vector2(spread, 3.2), Color(1, 1, 1, fa), Color(1, 1, 1, 0.0), 12)
+	for p in 3:
+		var ph := fposmod(_t * 0.9 + p * 0.33 + x * 0.17, 1.0)
+		var mp := Vector2(cx + (p - 1) * spread * 0.6 + sin(_t * 2.0 + p) * 2.0, land - 2.0 - ph * ts * 0.9)
+		_fan(mp, Vector2(3.0 + ph * 5.0, 2.5 + ph * 3.5), Color(0.9, 0.96, 1.0, 0.16 * (1.0 - ph) * (0.4 + mm)), Color(0.9, 0.96, 1.0, 0.0), 8)
+	# wavelets running outward along the surface
+	for side in [-1.0, 1.0]:
+		for k in 2:
+			var ph := fposmod(_t * 1.4 + k * 0.5 + x * 0.13, 1.0)
+			var px: float = cx + side * (spread * 0.6 + ph * ts * 3.0)
+			var pc := WorldData.pos_to_cell(Vector2(px, land - 1.0))
+			if not world.is_open(pc):
+				continue
+			var a := (1.0 - ph) * 0.6 * (0.3 + mm)
+			_rect(Rect2(px - 2.5, land - 1.2, 5.0, 1.4), Color(1, 1, 1, a))
+	var rate := (0.3 + mm) * 120.0 * _dt
+	var n := int(rate) + (1 if _rng.randf() < fmod(rate, 1.0) else 0)
+	for k in n:
+		if _p_pos.size() > 300:
+			break
+		_p_pos.append(Vector2(cx + _rng.randf_range(-w0 * 0.5, w0 * 0.5), land - 1.0))
+		_p_vel.append(Vector2(_rng.randf_range(-85, 85), _rng.randf_range(-170, -60) * (0.5 + mm)))
+		_p_life.append(_rng.randf_range(0.25, 0.55))
+	if x + 1 < _ripple_v.size():
+		_ripple_v[x] -= mm * 140.0 * _dt
+		_ripple_v[x + 1] -= mm * 140.0 * _dt
 
 func _draw_run(x: int, ytop: int, ybot: int, free_top: bool) -> void:
 	var ts := float(Tiles.TILE_SIZE)
@@ -360,7 +508,8 @@ func _draw_run(x: int, ytop: int, ybot: int, free_top: bool) -> void:
 			_rect(Rect2(xl, sy, ts, 2.5), Color(0.75, 0.9, 1.0, sh))
 	# surface highlight line
 	if free_top or mt < 0.9:
-		var a := 0.45 + 0.3 * sin(_t * 3.0 + x * 1.3)
+		# a film only a pixel deep gets no bright rim (it read as a pale line on the floor)
+		var a := (0.45 + 0.3 * sin(_t * 3.0 + x * 1.3)) * clampf(depth / 0.15, 0.0, 1.0)
 		var hc := Color(0.85, 0.96, 1.0, a)
 		var hc0 := Color(0.85, 0.96, 1.0, 0.0)
 		_quad(Vector2(xl, yl - 0.6), Vector2(xr, yr - 0.6), Vector2(xr, yr + 1.2), Vector2(xl, yl + 1.2), hc, hc, hc, hc)

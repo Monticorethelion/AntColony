@@ -1,16 +1,17 @@
 class_name BiomeBanner
 extends Control
-## Shows a biome's identity when the camera enters it: a big banner (name, tagline, what is plentiful)
-## that then folds itself into a compact legend in the corner that stays while you are in that biome.
+## Shows a biome's identity when the camera enters it: a slim banner under the resource strip (name +
+## what is plentiful here) that folds itself into a compact legend in the corner after a moment, and
+## stays while you are in that biome. Kept short and thin so the world stays visible behind it.
 
-const IN_TIME := 0.35
-const HOLD := 2.6
-const MORPH := 0.5
+const IN_TIME := 0.3
+const HOLD := 1.5
+const MORPH := 0.4
 
 var biome: Biome
 var _t := 99.0
-var banner_rect := Rect2(36, 150, 648, 300)
-var legend_rect := Rect2(12, 98, 360, 112)
+var banner_rect := Rect2(16, 98, 688, 128)
+var legend_rect := Rect2(12, 98, 330, 96)
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -32,19 +33,18 @@ func _draw() -> void:
 	m = m * m * (3.0 - 2.0 * m)
 	var appear := clampf(_t / IN_TIME, 0.0, 1.0)
 	var r := Rect2(banner_rect.position.lerp(legend_rect.position, m), banner_rect.size.lerp(legend_rect.size, m))
-	r.position.y -= (1.0 - UiKit.ease_out_back(appear)) * 60.0
+	r.position.y -= (1.0 - UiKit.ease_out_back(appear)) * 40.0
 	var a := appear
-	UiKit.panel(self, r, Color(0.07, 0.05, 0.04, 0.9 * a), 20, Color(biome.accent, 0.85 * a), 3, 10)
+	UiKit.panel(self, r, Color(0.07, 0.05, 0.04, 0.88 * a), 20, Color(biome.accent, 0.85 * a), 3, 8)
 	if m < 1.0:
-		_banner(r, a * (1.0 - m * 1.6))
+		_banner(r, a * (1.0 - m * 1.8))
 	if m > 0.0:
-		_legend(r, clampf(m * 1.6 - 0.6, 0.0, 1.0))
+		_legend(r, clampf(m * 1.8 - 0.8, 0.0, 1.0))
 
 func _swatch(p: Vector2, s: float, a: float) -> void:
 	# little terrain sample in the biome palette
-	var tiles := [Tiles.SOIL, Tiles.CLAY, Tiles.ROOT, Tiles.ORE_SUGAR] if biome.id == "rootweave" else [Tiles.CLAY, Tiles.ORE_IRON, Tiles.ROCK, Tiles.ORE_AMBER]
 	for i in 4:
-		var c := biome.tile_color(tiles[i])
+		var c := biome.tile_color(biome.swatch[i])
 		draw_rect(Rect2(p + Vector2((i % 2) * s, (i / 2) * s), Vector2(s, s)), Color(c, a))
 	draw_rect(Rect2(p, Vector2(s * 2, s * 2)), Color(biome.accent, a), false, 2)
 
@@ -53,43 +53,53 @@ func _banner(r: Rect2, a: float) -> void:
 		return
 	var p := r.position
 	var acc := Color(biome.accent, a)
-	_swatch(p + Vector2(24, 28), 30, a)
-	UiKit.text(self, p + Vector2(104, 48), "ENTERING BIOME", 22, acc, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-	UiKit.text(self, p + Vector2(104, 92), biome.name, 42, Color(1, 0.96, 0.88, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
-	UiKit.para(self, p + Vector2(24, 136), biome.tagline, 22, Color(0.92, 0.86, 0.76, a), r.size.x - 48, 2)
-	UiKit.text(self, p + Vector2(24, 210), "PLENTIFUL HERE", 22, acc, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-	var x := p.x + 24
-	for id in biome.specialties():
-		var w := 64.0 + UiKit.text_width(ResIcons.label(id), 24, true) + 50.0
-		var cr := Rect2(x, p.y + 226, w, 54)
-		UiKit.panel(self, cr, Color(0.18, 0.13, 0.1, a), 27, Color(ResIcons.color(id), 0.6 * a), 2)
-		ResIcons.draw(self, id, cr.position + Vector2(28, 27), 36, a)
-		UiKit.text(self, cr.position + Vector2(52, 36), ResIcons.label(id), 24, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-		_pips(cr.position + Vector2(w - 48, 19), biome.weights[id], a, false)
+	_swatch(p + Vector2(18, 18), 22, a)
+	UiKit.text(self, p + Vector2(76, 34), "ENTERING BIOME", 22, acc, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, p + Vector2(76, 66), biome.name, 32, Color(1, 0.96, 0.88, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
+	# chips: shrink until they fit the banner width
+	var ids := biome.specialties()
+	var fs := 24
+	var total := INF
+	while fs > 22 and total > r.size.x - 36:
+		total = 0.0
+		for id in ids:
+			total += _chip_w(id, fs) + 10
+		if total > r.size.x - 36:
+			fs -= 1
+	var x := p.x + 18
+	for id in ids:
+		var w := _chip_w(id, fs)
+		if x + w > r.end.x - 12:
+			break
+		var cr := Rect2(x, p.y + 80, w, 40)
+		UiKit.panel(self, cr, Color(0.18, 0.13, 0.1, a), 20, Color(ResIcons.color(id), 0.6 * a), 2)
+		ResIcons.draw(self, id, cr.position + Vector2(22, 20), 28, a)
+		UiKit.text(self, cr.position + Vector2(42, 28), ResIcons.label(id), fs, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		_pips(cr.position + Vector2(w - 50, 12), biome.weights[id], a)
 		x += w + 10
-	# a shine sweeping across on entry
-	var sweep := clampf(_t / 0.9, 0.0, 1.0)
+	var sweep := clampf(_t / 0.8, 0.0, 1.0)
 	if sweep < 1.0:
 		var sx := r.position.x + r.size.x * sweep
 		draw_colored_polygon(PackedVector2Array([Vector2(sx, r.position.y + 4), Vector2(sx + 40, r.position.y + 4), Vector2(sx + 10, r.end.y - 4), Vector2(sx - 30, r.end.y - 4)]), Color(1, 1, 1, 0.08 * a))
+
+func _chip_w(id: String, fs: int) -> float:
+	return 42.0 + UiKit.text_width(ResIcons.label(id), fs, true) + 62.0
 
 func _legend(r: Rect2, a: float) -> void:
 	if a <= 0.01:
 		return
 	var p := r.position
-	_swatch(p + Vector2(14, 14), 15, a)
-	UiKit.text(self, p + Vector2(56, 38), biome.name, 24, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	_swatch(p + Vector2(12, 12), 13, a)
+	UiKit.text(self, p + Vector2(48, 34), biome.name, 24, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 56, true)
 	var x := p.x + 14
 	for id in biome.specialties():
-		ResIcons.draw(self, id, Vector2(x + 20, p.y + 80), 36, a)
-		_pips(Vector2(x + 44, p.y + 72), biome.weights[id], a, false)
-		x += 112
+		ResIcons.draw(self, id, Vector2(x + 16, p.y + 68), 32, a)
+		_pips(Vector2(x + 38, p.y + 60), biome.weights[id], a)
+		x += 104
 
-func _pips(p: Vector2, n: int, a: float, vertical: bool) -> void:
+func _pips(p: Vector2, n: int, a: float) -> void:
 	for i in 3:
-		var c := p + (Vector2(0, i * 9 - 0) if vertical else Vector2(i * 14, 8))
-		if vertical:
-			c = p + Vector2(0, 18 - i * 9)
+		var c := p + Vector2(i * 14, 8)
 		if i < n:
 			draw_circle(c, 5, Color(1, 0.85, 0.4, a))
 		else:

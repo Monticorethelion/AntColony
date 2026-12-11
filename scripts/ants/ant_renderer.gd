@@ -5,7 +5,7 @@ extends MultiMeshInstance2D
 ## The colony fills `buf` (STRIDE floats per ant) and calls commit(count) once per frame.
 
 const FLOATS := 16            ## per instance: 8 transform + 4 colour + 4 custom
-const QUAD := Rect2(-14, -10, 28, 15)  ## local box that fits every caste's pose
+const QUAD := Rect2(-11.5, -8, 24, 16)  ## local box (top-down, x = forward) that fits every caste
 
 var buf := PackedFloat32Array()
 var capacity := 0

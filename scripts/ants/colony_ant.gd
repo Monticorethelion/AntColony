@@ -1,39 +1,43 @@
 class_name ColonyAnt
 extends Ant
 ## A living ant built on the core Ant API (place / go_to / stop / arrived / path_failed / job / caste /
-## carrying / stats stay intact). Adds:
-##  - Catmull-Rom spline locomotion through the nav path (no grid zigzag), with speed jitter and pauses
-##  - surface-hugging orientation: feet toward floor, wall or ceiling; body tilts on slopes
-##  - tripod gait whose phase advances with distance walked (no foot sliding)
-##  - antennae that probe ahead, greeting taps, idle grooming, work bobbing, smooth turn-arounds
-## An AntColony ticks and renders managed ants in bulk; a standalone ColonyAnt ticks/draws itself.
+## carrying / stats stay intact). Rendered top-down by AntRenderer; this script owns locomotion:
+##  - the path is turned into a "contact line": each cell's point is pushed toward the floor / wall /
+##    ceiling it touches (AntSurface.grip), then smoothed with a Catmull-Rom spline. Ants walk ON
+##    surfaces and round corners instead of cutting across open chambers.
+##  - body rotation follows the spline tangent continuously (rate-limited, never snaps or flips)
+##  - tripod gait phase advances with distance walked, so feet don't slide
+##  - stop-and-sniff pauses, antenna sweeps, greeting drums, grooming, work lunges
+##  - `sep_target` / `block` are set by AntColony's crowd pass (separation, queueing)
 
-const STRIDE_PX := 5.6     ## body travel per gait cycle at size 1 (4 x shader stride amplitude)
-const FOOT_Y := 3.7        ## local foot line (shader GROUND)
-const ANT_MIN := -1.2      ## antenna angle encoding range (see ant_body.gdshader)
+const STRIDE_PX := 8.4     ## body travel per gait cycle at size 1 (= 4 x shader foot reach A)
+const ANT_MIN := -1.2      ## antenna sweep encoding range (see ant_body.gdshader)
 const ANT_RANGE := 3.2
+const TURN_RATE := 14.0    ## max body rotation, rad/s
 
 var managed := false               ## true while an AntColony ticks + renders this ant
 var caste_index := 0
 var size := 1.0                    ## final visual scale (caste x individual variation)
 var tint := Color.WHITE
-var line_pos := Vector2.ZERO       ## position on the path centre line (cell centres)
-var up := Vector2.UP               ## smoothed surface normal, points away from the surface
-var body_rot := 0.0
-var facing := 1.0                  ## +1 / -1 along the body tangent
-var facing_vis := 1.0              ## animated through 0 for a quick turn-around
+var line_pos := Vector2.ZERO       ## position on the contact line (ant centre hugging the surface)
+var up := Vector2.UP               ## smoothed surface normal, points away from the gripped surface
+var body_rot := 0.0                ## drawn rotation (continuous)
+var facing := 1.0                  ## kept for API compatibility (top-down ants never flip)
 var gait := 0.0
 var stride_amt := 0.0
-var antenna_near := 0.0
-var antenna_far := 0.0
+var antenna_l := 0.0
+var antenna_r := 0.0
 var groom := 0.0
-var pause_t := 0.0
+var pause_t := 0.0                 ## stop-and-sniff
 var greet_t := 0.0
 var greet_cd := 0.0
 var idle_t := 0.0
-var work_t := 0.0                  ## > 0 while handling/digging in place: body bobs, legs shuffle
+var work_t := 0.0                  ## > 0 while handling/digging in place: lunges, legs shuffle
 var cur_speed := 0.0               ## px/s actually travelled this frame
-var lane := 0.0                    ## small offset off the surface so crowds don't stack exactly
+var look := Vector2.ZERO           ## when idle/working, turn to face this world direction
+var sep := Vector2.ZERO            ## crowd separation offset (px), smoothed; never into the surface
+var sep_target := Vector2.ZERO
+var block := 1.0                   ## crowd speed factor (queueing behind a slower ant)
 ## ambient-life bookkeeping (used by AntLife when job == "idle")
 var role := ""
 var errand := ""
@@ -45,38 +49,53 @@ var _carry_cache := ""
 var _carry_slot := 0
 var _speed_mul := 1.0
 var _leg_len := 1.0
-var _surf_key := Vector3i(-9999, 0, 0)
-var _surf_up := Vector2.UP
 var _seed := 0.0
 var _jf := 1.0
 var _pts := PackedVector2Array()
+var _grips := PackedVector2Array()
 var _seg := 0
 var _seg_t := 0.0
-var _surf := Vector2i(0, 1)        ## grid direction of the surface we cling to
+var _grip := Vector2.DOWN          ## current (interpolated) grip direction
 var _time := 0.0
+var _next_sniff := 2.0
+var _snap := Vector2.ZERO          ## smoothed pull from the path line onto the nearest surface
+var _yaw := 0.0                    ## extra head-swing yaw during sniffs (radians)
 
 func _init() -> void:
-	speed = 52.0
+	speed = 66.0
 	_seed = randf() * 100.0
 	_jf = randf_range(1.3, 2.6)
-	lane = randf_range(-0.6, 0.8)
-	var v := randf_range(0.88, 1.12)
+	var v := randf_range(0.9, 1.1)
 	tint = Color(v, v * randf_range(0.95, 1.04), v, 1.0)
 	gait = randf() * TAU
+	body_rot = randf() * TAU
+	_next_sniff = randf_range(0.8, 3.5)
 
 func _apply_caste() -> void:
 	_caste_cache = caste
 	caste_index = AntCastes.index_of(caste)
-	size = AntCastes.SIZE[caste_index] * randf_range(0.94, 1.06)
+	size = AntCastes.SIZE[caste_index] * randf_range(0.95, 1.05)
 	_speed_mul = AntCastes.SPEED[caste_index]
 	_leg_len = AntCastes.SHAPE[caste_index].w
 
+## How far the body centre sits from the cell centre toward the gripped surface.
+func _hug() -> float:
+	return maxf(Tiles.TILE_SIZE * 0.5 - 2.6 * size, 0.8)
+
+func contact_point(c: Vector2i) -> Vector2:
+	return WorldData.cell_to_pos(c) + AntSurface.grip(c) * _hug()
+
 func place(c: Vector2i) -> void:
+	if caste != _caste_cache:
+		_apply_caste()
 	super.place(c)
-	line_pos = position
+	_grip = AntSurface.grip(c)
+	if _grip == Vector2.ZERO:
+		_grip = Vector2.DOWN
+	line_pos = contact_point(c)
+	up = -_grip
+	body_rot = up.orthogonal().angle() + (PI if randf() < 0.5 else 0.0)
 	_pts.clear()
-	_surf = Vector2i(0, 1)
-	up = _surface_up(c)
 	_sync_visual(0.0)
 
 func go_to(target: Vector2i, nav: ColonyNav) -> bool:
@@ -90,11 +109,46 @@ func stop() -> void:
 	super.stop()
 	_pts.clear()
 
-func _build_pts() -> void:
-	_pts.clear()
-	_pts.append(line_pos)
+## A* happily cuts diagonally across an inside corner (wall -> floor) through open air. Real ants
+## follow the surface into the corner, so for every diagonal step insert the orthogonal in-between
+## cell that touches the most solid ground.
+func _refine_path() -> void:
+	var w := Game.world
+	if w == null or path.is_empty():
+		return
+	var out: Array[Vector2i] = []
+	var prev := cell
 	for c in path:
-		_pts.append(WorldData.cell_to_pos(c))
+		var d := c - prev
+		if d.x != 0 and d.y != 0:
+			var m1 := Vector2i(c.x, prev.y)
+			var m2 := Vector2i(prev.x, c.y)
+			var s1 := _solid_count(m1) if Game.nav.is_walkable(m1) else -1
+			var s2 := _solid_count(m2) if Game.nav.is_walkable(m2) else -1
+			if s1 >= 0 or s2 >= 0:
+				out.append(m1 if s1 >= s2 else m2)
+		out.append(c)
+		prev = c
+	path = out
+
+func _solid_count(c: Vector2i) -> int:
+	var n := 0
+	for d: Vector2i in AntSurface.ORTHO:
+		if Game.world.is_solid(c + d):
+			n += 1
+	return n
+
+func _build_pts() -> void:
+	_refine_path()
+	_pts.clear()
+	_grips.clear()
+	_pts.append(line_pos)
+	_grips.append(_grip)
+	var hug := _hug()
+	for c in path:
+		var g := AntSurface.grip(c)
+		_pts.append(WorldData.cell_to_pos(c) + g * hug)
+		_grips.append(g if g != Vector2.ZERO else _grips[_grips.size() - 1])
 	_seg = 0
 	_seg_t = 0.0
 
@@ -107,18 +161,20 @@ func tick(dt: float, t: float) -> void:
 	if moving and _pts.is_empty():
 		_build_pts()   # someone filled `path` directly through the base API
 	var spd := 0.0
-	var walking := moving
-	if walking:
+	if moving:
 		if pause_t > 0.0:
 			pause_t -= dt
 		elif greet_t <= 0.0:
-			var j := 1.0 + 0.16 * sin(t * _jf + _seed) + 0.07 * sin(t * _jf * 2.9 + _seed * 3.0)
-			spd = speed * stats.speed * _speed_mul * j
+			var j := 1.0 + 0.12 * sin(t * _jf + _seed) + 0.06 * sin(t * _jf * 2.9 + _seed * 3.0)
+			spd = speed * stats.speed * _speed_mul * j * block
 			if carrying != "":
-				spd *= 0.82   # laden ants are a little slower
+				spd *= 0.85   # laden ants are a little slower
 			_advance(spd * dt)
-			if randf() < dt * 0.09:
-				pause_t = randf_range(0.12, 0.45)   # brief hesitation, very ant-like
+			_next_sniff -= dt
+			if _next_sniff <= 0.0:
+				# stop-and-sniff: brief halt, antennae flick, head swings to test the air
+				pause_t = randf_range(0.18, 0.5)
+				_next_sniff = randf_range(1.6, 4.5)
 	if greet_t > 0.0:
 		greet_t -= dt
 	cur_speed = spd
@@ -126,19 +182,20 @@ func tick(dt: float, t: float) -> void:
 		idle_t = 0.0
 	else:
 		idle_t += dt
-	# grooming in idle bouts
 	var gtarget := 0.0
-	if not moving and idle_t > 1.0 and work_t <= 0.0 and fmod(idle_t + _seed, 6.0) < 3.2:
+	if not moving and idle_t > 1.2 and work_t <= 0.0 and fmod(idle_t + _seed, 6.0) < 2.6:
 		gtarget = 1.0
 	groom = move_toward(groom, gtarget, dt * 3.0)
 	# gait locked to ground speed
 	if work_t > 0.0:
 		work_t -= dt
-		gait += dt * 9.0   # shuffle in place while working
-		stride_amt = move_toward(stride_amt, 0.35, dt * 6.0)
+		gait += dt * 10.0   # shuffle in place while working
+		stride_amt = move_toward(stride_amt, 0.4, dt * 6.0)
+	elif pause_t > 0.0 and moving:
+		stride_amt = move_toward(stride_amt, 0.15, dt * 10.0)
 	else:
 		gait += spd * dt / (STRIDE_PX * _leg_len * size) * TAU
-		stride_amt = move_toward(stride_amt, 1.0 if spd > 0.0 else 0.0, dt * 7.0)
+		stride_amt = move_toward(stride_amt, 1.0 if spd > 0.0 else 0.0, dt * 8.0)
 	gait = fmod(gait, TAU * 64.0)
 	_animate_antennae(t, spd > 0.0)
 	_sync_visual(dt)
@@ -146,23 +203,31 @@ func tick(dt: float, t: float) -> void:
 		queue_redraw()
 
 func _animate_antennae(t: float, walking: bool) -> void:
-	var f := 3.0
-	var amp := 0.45
-	var bias := -0.15
+	var f := 2.6
+	var amp := 0.4
+	var bias := 0.2
+	var sniffing := pause_t > 0.0 and moving
 	if walking:
-		f = 7.5
-		amp = 0.32
-		bias = 0.4      # probing the ground ahead
+		f = 6.5
+		amp = 0.35
+		bias = 0.35      # tapping the ground ahead, left and right alternating
 	if greet_t > 0.0:
-		f = 24.0
-		amp = 0.5
-		bias = 0.35     # rapid drumming on the other ant
+		f = 22.0
+		amp = 0.45
+		bias = 0.75      # rapid drumming forward on the other ant
+	elif sniffing:
+		f = 13.0
+		amp = 0.6
+		bias = 0.1
 	elif work_t > 0.0:
-		f = 12.0
+		f = 11.0
 		amp = 0.3
-		bias = 0.8
-	antenna_near = bias + amp * sin(t * f + _seed) + 0.15 * sin(t * f * 0.37 + _seed * 2.0)
-	antenna_far = bias + amp * sin(t * f * 1.13 + _seed + 2.1) + 0.15 * sin(t * f * 0.41 + _seed)
+		bias = 0.7
+	antenna_l = bias + amp * sin(t * f + _seed) + 0.12 * sin(t * f * 0.37 + _seed * 2.0)
+	antenna_r = bias + amp * sin(t * f + _seed + PI * 0.9) + 0.12 * sin(t * f * 0.41 + _seed)
+	_yaw = 0.0
+	if sniffing:
+		_yaw = 0.22 * sin(t * 9.0 + _seed)
 
 func _advance(d: float) -> void:
 	var n := _pts.size()
@@ -181,9 +246,13 @@ func _advance(d: float) -> void:
 				path.remove_at(0)
 	var np := _spline(_seg, _seg_t)
 	var mv := np - line_pos
-	if mv.length_squared() > 0.0001:
+	if mv.length_squared() > 0.0004:
 		heading = mv.normalized()
 	line_pos = np
+	if _seg < n - 1:
+		_grip = _grips[_seg].slerp(_grips[_seg + 1], _seg_t) if _grips[_seg].dot(_grips[_seg + 1]) > -0.9 else (_grips[_seg] if _seg_t < 0.5 else _grips[_seg + 1])
+	else:
+		_grip = _grips[n - 1]
 	if _seg >= n - 1:
 		_pts.clear()
 		path.clear()
@@ -202,77 +271,81 @@ func _spline(i: int, t: float) -> Vector2:
 	var t3 := t2 * t
 	return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3)
 
-## Which way is "up" for an ant in this cell: away from the floor / wall / ceiling it clings to.
-## Keeps the current surface while it still exists (hysteresis), prefers floors when travelling
-## sideways and walls when climbing.
-func _surface_up(c: Vector2i) -> Vector2:
+func _sync_visual(dt: float) -> void:
+	var g := _grip if _grip != Vector2.ZERO else -up
+	if dt <= 0.0:
+		up = -g
+	else:
+		up = up.slerp(-g, 1.0 - exp(-dt * 10.0)).normalized()
+	# body yaw: along the direction of travel; at rest, toward what it works on, else along the surface
+	var target := body_rot
+	if moving and cur_speed > 0.0:
+		target = heading.angle()
+	elif look != Vector2.ZERO:
+		target = look.angle()
+	if dt <= 0.0:
+		body_rot = target
+	else:
+		var diff := wrapf(target - body_rot, -PI, PI)
+		var k := diff * (1.0 - exp(-dt * 16.0))
+		var lim := TURN_RATE * dt
+		body_rot = wrapf(body_rot + clampf(k, -lim, lim), -PI, PI)
+	# crowding spreads ants ALONG the surface; they may only lift ~2 px off it (never float, never sink)
+	var st := sep_target
+	var off := st.dot(up)
+	st += up * (clampf(off, 0.0, 2.0) - off)
+	sep = sep.move_toward(st, dt * 16.0)
+	var sn := _surface_pull(line_pos)
+	_snap = sn if dt <= 0.0 else _snap.move_toward(sn, dt * 220.0)
+	var lunge := 0.0
+	if work_t > 0.0:
+		lunge = maxf(sin(_time * 13.0 + _seed), 0.0) * 1.3
+	position = line_pos + _snap + sep + Vector2.from_angle(body_rot) * lunge
+
+## Guarantee feet on the ground: wherever the smoothed path line drifts off a surface (stair-stepped
+## diagonal tunnels, corner cuts), pull the body back so its centre sits ~3 px from the nearest solid.
+func _surface_pull(p: Vector2) -> Vector2:
 	var w := Game.world
 	if w == null:
-		return Vector2.UP
-	var vertical := moving and absf(heading.y) > absf(heading.x) * 1.2
-	if w.is_solid(c + _surf):
-		var on_wall := _surf.x != 0
-		if not moving or on_wall == vertical:
-			return -Vector2(_surf)
-	var order: Array[Vector2i]
-	if vertical:
-		order = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(0, -1)]
-	else:
-		order = [Vector2i(0, 1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0)]
-	for d in order:
-		if w.is_solid(c + d):
-			_surf = d
-			return -Vector2(d)
-	return -Vector2(_surf)
+		return Vector2.ZERO
+	var c := WorldData.pos_to_cell(p)
+	var best := INF
+	var bq := p
+	var ts := float(Tiles.TILE_SIZE)
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var n := c + Vector2i(dx, dy)
+			if w.is_solid(n):
+				var r0 := Vector2(n) * ts
+				var q := p.clamp(r0, r0 + Vector2(ts, ts))
+				var d := q.distance_squared_to(p)
+				if d < best:
+					best = d
+					bq = q
+	if best == INF:
+		return Vector2.ZERO
+	var gap := sqrt(best)
+	var want := 3.0 * size
+	if gap <= want + 0.5 or gap < 0.01:
+		return Vector2.ZERO
+	return (bq - p) / gap * (gap - want)
 
-func _sync_visual(dt: float) -> void:
-	var c := WorldData.pos_to_cell(line_pos)
-	var vertical := moving and absf(heading.y) > absf(heading.x) * 1.2
-	# the surface only changes when the cell or travel mode changes (re-check now and then for digs)
-	var key := Vector3i(c.x, c.y, (2 if moving else 0) + (1 if vertical else 0))
-	if key != _surf_key or (Engine.get_process_frames() + int(_seed)) % 30 == 0:
-		_surf_key = key
-		_surf_up = _surface_up(c)
-	var n := _surf_up
-	var target := n
-	if moving and cur_speed > 0.0:
-		# tilt the body along the direction of travel (slopes, corners), feet still toward the surface
-		var o := heading.orthogonal()
-		if o.dot(n) < 0.0:
-			o = -o
-		if o.dot(n) > 0.3:
-			target = (o * 1.4 + n).normalized()
-	if dt <= 0.0:
-		up = target
-	else:
-		up = up.slerp(target, 1.0 - exp(-dt * 13.0)).normalized()
-	body_rot = atan2(up.x, -up.y)
-	var tangent := Vector2(cos(body_rot), sin(body_rot))
-	if moving and cur_speed > 0.0:
-		var fd := heading.dot(tangent)
-		if absf(fd) > 0.3:
-			facing = signf(fd)
-	facing_vis = move_toward(facing_vis, facing, dt * 9.0) if dt > 0.0 else facing
-	var bob := 0.0
-	if work_t > 0.0:
-		bob = absf(sin(_time * 15.0 + _seed)) * 0.9
-	position = line_pos - up * (Tiles.TILE_SIZE * 0.5 - FOOT_Y * size - lane - bob)
+## Rotation actually drawn: body yaw plus the sniffing head swing and a faint gait wiggle.
+func draw_rot() -> float:
+	return body_rot + _yaw + sin(gait) * 0.035 * stride_amt
 
 ## Encoded per-instance shader data (see ant_body.gdshader header).
 func shader_custom() -> Color:
-	var an := clampf((antenna_near - ANT_MIN) / ANT_RANGE, 0.0, 0.999)
-	var af := clampf((antenna_far - ANT_MIN) / ANT_RANGE, 0.0, 0.999)
+	var al := clampf((antenna_l - ANT_MIN) / ANT_RANGE, 0.0, 0.999)
+	var ar := clampf((antenna_r - ANT_MIN) / ANT_RANGE, 0.0, 0.999)
 	if carrying != _carry_cache:
 		_carry_cache = carrying
 		_carry_slot = AntCastes.carry_slot(carrying)
-	return Color(gait, caste_index + stride_amt * 0.98, _carry_slot + an, floorf(groom * 15.0) + af)
+	return Color(gait, caste_index + stride_amt * 0.98, _carry_slot + al, floorf(groom * 15.0) + ar)
 
-## Visual x scale: shrinks through zero while turning around (reads as the ant swinging round).
+## Kept for API compatibility: uniform scale (top-down ants never mirror).
 func x_scale() -> float:
-	var f := facing_vis
-	if absf(f) < 0.3:
-		f = 0.3 * (signf(f) if f != 0.0 else facing)
-	return f * size
+	return size
 
 func _process(delta: float) -> void:
 	if managed:
@@ -283,15 +356,20 @@ func _draw() -> void:
 	if managed:
 		return
 	# standalone fallback silhouette (the colony renderer is the real look)
-	draw_set_transform(Vector2.ZERO, body_rot, Vector2(x_scale(), size))
+	draw_set_transform(Vector2.ZERO, draw_rot(), Vector2(size, size))
 	var col := Color(AntCastes.COLOR[caste_index]) * tint
 	col.a = 1.0
-	draw_circle(Vector2(-4.5, 0.0), 2.3, col)
-	draw_circle(Vector2(0.2, -0.2), 1.5, col)
-	draw_circle(Vector2(3.2, -0.6), 1.3, col)
 	for i in 3:
 		var hx := 1.0 - i * 0.8
-		var sw := sin(gait + i * PI) * 1.4 * stride_amt
-		draw_line(Vector2(hx, 0.4), Vector2(hx * 2.4 + sw, FOOT_Y), col.darkened(0.3), 0.6)
+		var sw := sin(gait + i * PI) * 2.0 * stride_amt
+		draw_line(Vector2(hx, 0), Vector2(hx * 2.4 + sw, -4.0), col.darkened(0.4), 0.7)
+		draw_line(Vector2(hx, 0), Vector2(hx * 2.4 - sw, 4.0), col.darkened(0.4), 0.7)
+	draw_circle(Vector2(-4.0, 0.0), 2.4, col)
+	draw_circle(Vector2(0.3, 0.0), 1.3, col)
+	draw_circle(Vector2(3.4, 0.0), 1.4, col)
 	if carrying != "":
-		draw_circle(Vector2(5.8, 0.6), 1.3, AntCastes.carry_color(carrying))
+		draw_circle(Vector2(6.0, 0.0), 1.4, AntCastes.carry_color(carrying))
+
+## Personal resting offset along the surface, so ants parked at one spot spread out.
+func home_slide() -> float:
+	return (fmod(_seed * 7.31, 1.0) - 0.5) * 6.0

@@ -6,6 +6,7 @@ extends Node2D
 
 var js: JobsSystem
 var input: JobsInput            ## for the paint cursor (optional)
+var scen: JobsScenario          ## optional: brood + raider burrow
 var _born := {}                 ## cell -> time it was marked (pop-in animation)
 var _t := 0.0
 var _built := {}                ## cells walled by builders -> time built (brick pattern + flash)
@@ -49,6 +50,9 @@ func _draw() -> void:
 	if js == null:
 		return
 	var vis := _visible_rect()
+	if scen:
+		_draw_burrow()
+		_draw_brood()
 	_draw_depot()
 	_draw_built(vis)
 	_draw_dig_marks(vis)
@@ -200,8 +204,10 @@ func _draw_ants(vis: Rect2) -> void:
 			continue
 		var col: Color = JobsDef.COLOR[a.job]
 		var b: JobsBrain = js.brains[a]
-		draw_circle(a.position, 6.0, Color(col, 0.22))
-		draw_arc(a.position, 6.0, 0, TAU, 16, Color(col, 0.85), 1.0)
+		# a soft job-coloured glow under the ant (the body itself wears a wash of the job colour)
+		if a.job != JobsDef.IDLE:
+			draw_circle(a.position, 6.5, Color(col, 0.10))
+			draw_circle(a.position, 4.0, Color(col, 0.12))
 		if b.target != JobsSystem.NO_CELL:
 			tethers.append(a.position)
 			tethers.append(WorldData.cell_to_pos(b.target))
@@ -216,3 +222,47 @@ func _draw_cursor() -> void:
 	var c := input.cursor_cell
 	var r := _cell_rect(c).grow(2.0 if input.tool != JobsDef.TOOL_CANCEL else TS + 2.0)
 	draw_rect(r, Color(col, 0.9 * input.cursor_alpha), false, 1.5)
+
+func _draw_burrow() -> void:
+	var p := WorldData.cell_to_pos(JobsStormLevel.BURROW) + Vector2(TS * 0.35, TS * 0.1)
+	draw_set_transform(p, 0.0, Vector2(0.55, 1.0))
+	draw_circle(Vector2.ZERO, TS * 0.9, Color("3a2716"))
+	draw_circle(Vector2(1, 0), TS * 0.7, Color("0b0705"))
+	draw_set_transform(Vector2.ZERO)
+	for i in 5:
+		draw_circle(p + Vector2(-TS * 0.6 - i * 1.6, TS * 0.42 - absf(i - 2.0) * 0.6), 1.3, Color("6b4a2b"))
+
+func _draw_brood() -> void:
+	for b in scen.brood:
+		var p: Vector2 = b.pos
+		var wet := clampf(js.water_at(b.cell) * 2.0, 0.0, 1.0)
+		if b.lost:
+			draw_set_transform(p + Vector2(0, 1.2), 0.0, Vector2(1.6, 0.5))
+			draw_circle(Vector2.ZERO, 1.8, Color("6d6a5e"))
+			draw_set_transform(Vector2.ZERO)
+			continue
+		var tint := Color(1, 1, 1).lerp(Color(0.55, 0.65, 0.8), wet)
+		match int(b.kind):
+			0:
+				draw_set_transform(p, 0.3, Vector2(0.8, 1.15))
+				draw_circle(Vector2.ZERO, 1.9, Color("e9e0c8") * tint)
+				draw_circle(Vector2(-0.2, -0.2), 1.5, Color("f8f4ea") * tint)
+				draw_circle(Vector2(-0.6, -0.7), 0.5, Color(1, 1, 1))
+				draw_set_transform(Vector2.ZERO)
+			1:
+				var wv := sin(_t * 2.3 + b.ph) * 0.35
+				var pts := PackedVector2Array()
+				for k in 7:
+					var a := -0.4 + k * 0.62 + wv
+					pts.append(p + Vector2(cos(a), sin(a) * 0.9) * 2.4)
+				draw_polyline(pts, Color("d8c79c") * tint, 3.0, true)
+				draw_polyline(pts, Color("f3e9cc") * tint, 1.9, true)
+			_:
+				draw_set_transform(p, b.ph * 0.2, Vector2(1.5, 0.85))
+				draw_circle(Vector2.ZERO, 2.2, Color("c9a574") * tint)
+				draw_circle(Vector2(-0.3, -0.4), 1.6, Color("e2c79a") * tint)
+				draw_set_transform(Vector2.ZERO)
+		if wet > 0.3:
+			# air bubbles rising off drowning brood
+			var k2 := fmod(_t * 1.5 + b.ph, 1.0)
+			draw_arc(p + Vector2(sin(b.ph * 3.0) * 1.5, -2.0 - k2 * 7.0), 0.9, 0, TAU, 8, Color(0.85, 0.95, 1.0, 0.8 * (1.0 - k2)), 0.6)

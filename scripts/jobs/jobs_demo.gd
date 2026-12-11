@@ -1,55 +1,114 @@
 extends Node2D
-## Demo scene for the jobs piece. Builds the world, a 12-ant colony and the jobs UI.
-## With --autoplay a scripted player uses REAL input events (Input.parse_input_event) to pick tools,
-## paint a staircase + chamber, staff diggers/haulers, wall the nest roof and plant a rally flag.
+## Demo scene for the jobs piece: "Storm Night". One screen, twelve real ants, two threats.
+## A storm is coming and the nest shaft is open; a raider beetle is digging toward the sugar store.
+## The player only gives orders (wall here, dig there, rally there, N ants on each job); the brains
+## do the rest, including reflexes (flee water, scatter from / charge the raider).
+## With --autoplay a scripted player uses REAL input events (Input.parse_input_event): walls the
+## shaft, marks a drain into the old cave, staffs the jobs, plants a rally flag in the east tunnel and
+## inspects a few ants. Rain still gets in before the wall closes; the drain and the guards save it.
 
 var js: JobsSystem
 var bar: JobsBar
 var hud: JobsHud
 var cam: CameraRig
+var scen: JobsScenario
+var weather: FluidWeather
+var sim: FluidSim
 var finger: Node2D
+var _mod: CanvasModulate
 var _finger_pos := Vector2(-100, -100)
 var _finger_down := false
 var _finger_t := 9.0
 
 func _ready() -> void:
 	Game.reset()
-	Game.setup_world()
-	Game.dig_power = 3.0          # demo pacing: a colony with a few dig-speed upgrades
-	Game.add_res("dirt", 3)      # a little starting stock
-	var view := WorldView.new()
-	add_child(view)
-	view.setup(Game.world)
+	seed(4242)                    # ant animation jitter uses the global RNG: keep runs repeatable
+	var wd := JobsStormLevel.build()
+	Game.setup_world(wd)
+	Game.nest_cell = JobsStormLevel.DEPOT
+	Game.dig_power = 2.4          # demo pacing: a colony with a couple of dig upgrades
+	Game.add_res("dirt", 3)
+	Game.add_res("sugar", 6)
+
+	sim = FluidSim.new()
+	sim.name = "FluidSim"
+	add_child(sim)
+	sim.setup(wd)
+	sim.time_scale = 1.4
+	weather = FluidWeather.new()
+	weather.name = "Weather"
+	weather.max_rain_rate = 0.4
+	add_child(weather)
+	weather.setup(sim)
+
+	var sky := FluidSkyView.new()
+	add_child(sky)
+	sky.setup(wd, weather)
+	var terrain := TerrainView.new()
+	add_child(terrain)
+	terrain.setup(wd)
+	terrain.sky.visible = false          # the storm sky replaces the fair-weather one
+	terrain.fog.visible = false          # the whole level is known: it's a puzzle, not exploration
+	terrain.designation.visible = false  # the jobs overlay draws marks with frontier/claim detail
+	var wet := FluidWetView.new()
+	add_child(wet)
+	wet.setup(wd, sim)
 
 	var overlay := JobsOverlay.new()
 	add_child(overlay)
-	var ant_layer := Node2D.new()
-	ant_layer.name = "Ants"
-	add_child(ant_layer)
-
-	cam = CameraRig.new()
-	add_child(cam)
-	var ts := Tiles.TILE_SIZE
-	cam.bounds = Rect2(0, -300, Game.world.width * ts, Game.world.height * ts + 300 + JobsBar.PANEL_H)
-	cam.set_zoom_level(2.9)
-	cam.position = Vector2(36.3 * ts, 318.0)
-	cam.clamp_to_bounds()
+	var colony := AntColony.new()
+	colony.name = "Colony"
+	colony.ambient = false               # job brains drive every ant, idle ones included
+	colony.greet_chance = 0.12           # fewer antenna-greeting stops in the busy corridor
+	add_child(colony)
 
 	js = JobsSystem.new()
 	js.name = "Jobs"
 	add_child(js)
-	js.setup(Game.world, ant_layer)
+	js.setup(wd, colony)
+	js.sim = sim
+	js.visual_scale = 1.5
 	js.spawn_ants(12)
 	for a in js.ants:
-		a.speed = 72.0       # demo pacing (core default 40 px/s)
+		a.speed = 64.0                     # demo pacing
+	var raider := JobsRaider.new()
+	raider.name = "Raider"
+	add_child(raider)
+	raider.setup(js, JobsStormLevel.BURROW, JobsStormLevel.DEPOT)
+
+	var water := FluidWaterView.new()
+	add_child(water)
+	water.setup(wd, sim)
+	var rain := FluidRainView.new()
+	add_child(rain)
+	rain.setup(wd, weather)
+	var fx := DigFx.new()
+	add_child(fx)
+	fx.setup(wd)
+	fx.shake_scale = 0.0                 # keep the camera still: the whole level is on one screen
+	_mod = CanvasModulate.new()
+	add_child(_mod)
+
+	scen = JobsScenario.new()
+	scen.name = "Scenario"
+	add_child(scen)
+	if Game.autoplay:
+		scen.storm_at = 2.6
+		scen.storm_buildup = 1.6
+		scen.storm_len = 6.0
+		scen.raider_at = 5.2
+	scen.setup(js, sim, weather, raider)
+	overlay.scen = scen
 	overlay.setup(js)
 
-	var labels_layer := CanvasLayer.new()
-	labels_layer.layer = 5
-	add_child(labels_layer)
-	var labels := JobsLabels.new()
-	labels_layer.add_child(labels)
-	labels.setup(js)
+	cam = CameraRig.new()
+	add_child(cam)
+	var ts := Tiles.TILE_SIZE
+	cam.bounds = Rect2(0, -40, wd.width * ts, wd.height * ts + 40 + JobsBar.PANEL_H / 2.0)
+	cam.set_zoom_level(cam.min_zoom())
+	var vis := get_viewport_rect().size / cam.zoom
+	cam.position = Vector2(wd.width * ts * 0.5, -26 + vis.y * 0.5)
+	cam.clamp_to_bounds()
 
 	var ui := CanvasLayer.new()
 	ui.layer = 10
@@ -59,11 +118,19 @@ func _ready() -> void:
 	bar.setup(js)
 	hud = JobsHud.new()
 	ui.add_child(hud)
-	hud.setup(js, bar)
+	hud.setup(js, bar, scen)
+
+	var labels_layer := CanvasLayer.new()
+	labels_layer.layer = 5
+	add_child(labels_layer)
+	var labels := JobsLabels.new()
+	labels_layer.add_child(labels)
+	labels.setup(js, hud)
 
 	var input := JobsInput.new()
 	add_child(input)
 	input.setup(js, bar, cam)
+	input.hud = hud
 	overlay.input = input
 
 	if Game.autoplay:
@@ -79,6 +146,9 @@ func _process(delta: float) -> void:
 	_finger_t += delta
 	if finger:
 		finger.queue_redraw()
+	# storm light: the scene dims under the clouds, lightning flashes it (UI layers are unaffected)
+	var base := Color(1, 1, 1).lerp(Color(0.8, 0.83, 0.9), weather.cloud)
+	_mod.color = base.lerp(Color(1.15, 1.15, 1.25), weather.flash * 0.6)
 
 # ---------------------------------------------------------------- scripted player
 
@@ -144,47 +214,59 @@ func _drag_cells(cells: Array, frames: int) -> void:
 	_touch(last, false)
 	await _frames(3)
 
-func _idle_ant_screen() -> Vector2:
+func _ant_screen(job: String, prefer_right := true) -> Vector2:
 	var best: Ant = null
 	for a in js.ants:
-		if a.job == JobsDef.IDLE and (best == null or a.position.x > best.position.x):
+		if a.job == job and (best == null or (a.position.x > best.position.x) == prefer_right):
 			best = a
-	return _cell_screen(best.cell) if best else Vector2.ZERO
+	return get_viewport().get_canvas_transform() * best.position if best else Vector2.ZERO
 
 func _autoplay() -> void:
-	await _frames(20)
-	# 1) Mark a staircase down from the nest, then a chamber at its foot.
-	await _tap_ui("tool", JobsDef.TOOL_DIG)
-	await _drag_cells([Vector2i(33, 15), Vector2i(37, 19)], 16)
-	await _drag_cells([Vector2i(38, 19), Vector2i(44, 19)], 9)
-	await _drag_cells([Vector2i(44, 20), Vector2i(37, 20)], 9)
-	await _drag_cells([Vector2i(37, 21), Vector2i(44, 21)], 9)
-	# A side tunnel that runs into a root: too tough at tier 0, so it is flagged and skipped.
-	await _drag_cells([Vector2i(36, 16), Vector2i(40, 16)], 8)
-	Capture.shot("jobs_marked")
-	# 2) Staff it: "+" grabs the idle ant nearest the work.
-	for i in 4:
-		await _tap_ui("plus", JobsDef.DIG)
-	# 3) Lemmings-style: arm Haul, then tap two ants.
-	await _tap_ui("card", JobsDef.HAUL)
-	for i in 2:
-		await _frames(4)
-		await _tap(_idle_ant_screen())
-	# 4) Rain is coming: wall over the open nest crater with dirt.
-	hud.show_toast("Rain coming! Wall over the nest.", 0)
+	await _frames(12)
+	# 1) Storm first: wall the shaft at the crater lip, put two builders on it.
 	await _tap_ui("tool", JobsDef.TOOL_BUILD)
-	await _drag_cells([Vector2i(26, 11), Vector2i(34, 11)], 14)
+	var seal := JobsStormLevel.seal_cells()
+	await _drag_cells([seal[0], seal[seal.size() - 1]], 8)
 	for i in 2:
 		await _tap_ui("plus", JobsDef.BUILD)
-	# 5) Rally point by the stairs, one guard.
+	# 2) A spillway from the chamber floor into the old sinkhole, so whatever gets in runs off to the
+	#    cave. Four diggers: two can bite each tile from different sides.
+	await _tap_ui("tool", JobsDef.TOOL_DIG)
+	await _drag_cells([Vector2i(JobsStormLevel.SPILL_X1, JobsStormLevel.SPILL_Y1), Vector2i(JobsStormLevel.SPILL_X0, JobsStormLevel.SPILL_Y1)], 8)
+	await _drag_cells([Vector2i(JobsStormLevel.SPILL_X0, JobsStormLevel.SPILL_Y0), Vector2i(JobsStormLevel.SPILL_X1, JobsStormLevel.SPILL_Y0)], 8)
+	for i in 4:
+		await _tap_ui("plus", JobsDef.DIG)
+	# 3) Lemmings-style: arm Haul and tap two ants by the store.
+	await _tap_ui("card", JobsDef.HAUL)
+	for i in 2:
+		await _frames(3)
+		await _tap(_ant_screen(JobsDef.IDLE, true))
+	await _tap_ui("card", JobsDef.HAUL)
+	Capture.shot("jobs_orders")
+	# 4) Something is digging in the east: rally flag in that tunnel, two guards.
 	await _tap_ui("tool", JobsDef.TOOL_FLAG)
-	await _tap(_cell_screen(Vector2i(37, 18)))
-	await _tap_ui("plus", JobsDef.GUARD)
+	await _tap(_cell_screen(Vector2i(22, 21)))
+	for i in 2:
+		await _tap_ui("plus", JobsDef.GUARD)
+	# 5) Look mode: inspect a digger.
 	await _tap_ui("tool", JobsDef.TOOL_LOOK)
-	await _frames(150)
-	Capture.shot("jobs_digging")
-	# 6) Spoil piles up and the Haul card pulses: put the idle ants on hauling.
-	for i in 3:
-		await _tap_ui("plus", JobsDef.HAUL)
-	await _frames(300)
-	Capture.shot("jobs_late")
+	await _frames(20)
+	await _tap(_ant_screen(JobsDef.DIG, false))
+	await _frames(120)
+	Capture.shot("jobs_storm")
+	# 6) The raider shows up: inspect it, then a guard.
+	while not scen.raider_active():
+		await _frames(5)
+	await _frames(40)
+	await _tap(get_viewport().get_canvas_transform() * scen.raider.position)
+	await _frames(70)
+	Capture.shot("jobs_fight")
+	await _tap(_ant_screen(JobsDef.GUARD, false))
+	await _frames(120)
+	Capture.shot("jobs_drain")
+	while scen.result.is_empty():
+		await _frames(10)
+	await _frames(40)
+	Capture.shot("jobs_result")
+
+

@@ -3,6 +3,7 @@ extends Control
 ## Bottom sheet for choosing which caste the queen raises next. Locked castes show as silhouettes.
 
 signal caste_chosen(id: String)
+signal denied(msg: String, col: Color)   ## tapped a caste that can't be raised yet (feedback toast)
 signal closed
 
 const TOP := 792.0
@@ -12,6 +13,7 @@ var _open := 0.0
 var _opening := false
 var _t := 0.0
 var _flash := {}
+var _shake := {}
 var close_button: TouchButton
 
 func _ready() -> void:
@@ -58,6 +60,16 @@ func _gui_input(e: InputEvent) -> void:
 				_flash[id] = 1.0
 				if Castes.is_unlocked(id) and Game.can_afford(Castes.brood_cost(id)):
 					caste_chosen.emit(id)
+				elif not Castes.is_unlocked(id):
+					_shake[id] = 1.0
+					denied.emit("Evolve the %s first (Evolve tab)" % Castes.display_name(id), Color(1, 0.6, 0.45))
+				else:
+					_shake[id] = 1.0
+					var miss := Castes.shortfall(Castes.brood_cost(id))
+					var parts: Array[String] = []
+					for k in miss:
+						parts.append("%d %s" % [miss[k], ResIcons.label(k).to_lower()])
+					denied.emit("Need %s more" % ", ".join(parts), Color(1, 0.6, 0.45))
 		accept_event()
 
 func _process(dt: float) -> void:
@@ -67,6 +79,8 @@ func _process(dt: float) -> void:
 		visible = false
 	for k in _flash:
 		_flash[k] = maxf(0.0, _flash[k] - dt * 3.0)
+	for k in _shake:
+		_shake[k] = maxf(0.0, _shake[k] - dt * 2.5)
 	close_button.position.y = TOP + 18 + _offset()
 	queue_redraw()
 
@@ -80,17 +94,36 @@ func _draw() -> void:
 	UiKit.text(self, Vector2(32, TOP + 98), "Choose a caste for the queen to raise", 22, Color(0.85, 0.78, 0.68))
 	for i in Castes.ORDER.size():
 		_card(Castes.ORDER[i], card_rect(i))
-	# life-cycle strip
-	var y := TOP + 420.0
+	# life-cycle strip: egg, larva, pupa, adult with drawn chevrons between
+	var y := TOP + 432.0
 	var labels := ["Egg", "Larva", "Pupa", "Adult"]
 	for i in 4:
-		var x := 60.0 + i * 168.0
-		UiKit.text(self, Vector2(x, y), labels[i], 22, Color(0.85, 0.78, 0.68), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		var x := 44.0 + i * 170.0
+		_stage_icon(i, Vector2(x + 18, y - 8))
+		UiKit.text(self, Vector2(x + 42, y), labels[i], 22, Color(0.85, 0.78, 0.68), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		if i < 3:
-			UiKit.text(self, Vector2(x + 96, y), "->", 22, Color(0.9, 0.65, 0.35), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+			var cx := x + 140.0
+			draw_polyline(PackedVector2Array([Vector2(cx - 6, y - 18), Vector2(cx + 4, y - 8), Vector2(cx - 6, y + 2)]), Color(0.9, 0.65, 0.35), 4, true)
 	draw_set_transform(Vector2.ZERO)
 
+func _stage_icon(i: int, c: Vector2) -> void:
+	var cream := Color(0.97, 0.93, 0.82)
+	match i:
+		0:
+			draw_colored_polygon(AntArt.ellipse_pts(c, 8, 11, 0.2, 16), cream)
+		1:
+			for k in 5:
+				var a := PI * 0.2 + k * 0.32 * PI
+				draw_circle(c + Vector2(cos(a), sin(a)) * 7.0, 5.0 - absf(k - 2) * 0.6, cream.darkened(0.06 * (k % 2)))
+		2:
+			draw_colored_polygon(AntArt.ellipse_pts(c, 14, 8, -0.1, 18), Color(0.92, 0.84, 0.66))
+			draw_arc(c, 6, -PI * 0.8, -PI * 0.2, 6, Color(0.5, 0.35, 0.2), 2)
+		_:
+			AntArt.draw_caste(self, c + Vector2(-8, 8), 9.0, "worker", _t, 1.0)
+
 func _card(id: String, r: Rect2) -> void:
+	var sh: float = _shake.get(id, 0.0)
+	r.position.x += sin(sh * 40.0) * 10.0 * sh
 	var d := Castes.info(id)
 	var acc: Color = d["accent"]
 	var unlocked := Castes.is_unlocked(id)
@@ -102,7 +135,7 @@ func _card(id: String, r: Rect2) -> void:
 	var span := AntArt.span_x(art)
 	var ps := 24.0
 	var ground := Vector2(r.get_center().x - ps * (span.x + span.y) * 0.5, r.position.y + 100)
-	AntArt.draw_caste(self, ground, ps, id, _t + r.position.x, 1.0 if unlocked else 0.0, Color(0.03, 0.02, 0.02))
+	AntArt.draw_caste(self, ground, ps, id, _t + r.position.x, 1.0 if unlocked else 0.4, (d["color"] as Color).darkened(0.65))
 	UiKit.text(self, Vector2(r.position.x, r.position.y + 140), d["name"], 24, Color(1, 0.95, 0.85) if unlocked else Color(0.55, 0.5, 0.45), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, true)
 	if not unlocked:
 		UiKit.lock_icon(self, Vector2(r.get_center().x, r.position.y + 190), 40, Color(0.55, 0.5, 0.45))

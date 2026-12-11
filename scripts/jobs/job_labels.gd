@@ -1,91 +1,184 @@
 class_name JobsLabels
 extends Node2D
 ## Screen-space annotations drawn crisply at screen resolution (lives in a CanvasLayer):
-## job pips over ants, grouped problem bubbles ("need dirt ×3"), rising floaters and
-## assignment bursts. World positions are mapped through the viewport canvas transform.
+## job pips over ants, grouped problem bubbles ("need dirt ×3"), floaters that ride the ant they are
+## about, the raider's health bar and the inspect selection ring.
+## Every text label goes through one layout pass per frame: labels are placed by priority and pushed
+## up (or down) until they overlap nothing already placed and sit inside the safe area between the
+## top HUD and the bottom panel. A label pushed off its anchor gets a thin leader line back to it.
 
 var js: JobsSystem
-var _floats: Array = []   ## {text, pos(world), col, t}
+var hud: JobsHud
+var _floats: Array = []   ## {text, pos(world), col, t, anchor, off, n}
 var _bursts: Array = []   ## {ant, col, t}
 var font: Font
+var _t := 0.0
 
 const BUBBLE_FS := 22
 const FLOAT_FS := 24
+const FLOAT_LIFE := 1.4
+const TOP_SAFE := 80.0
 
-func setup(sys: JobsSystem) -> void:
+func setup(sys: JobsSystem, h: JobsHud) -> void:
 	js = sys
+	hud = h
 	font = ThemeDB.fallback_font
 	js.floater.connect(_add_float)
 	js.ant_assigned.connect(func(a: Ant, job: String):
 		_bursts.append({"ant": a, "col": JobsDef.COLOR[job], "t": 0.0}))
 
-## Stack floaters that spawn on top of each other instead of overprinting.
-func _add_float(text: String, pos: Vector2, col: Color) -> void:
+## Same text spawning near a young copy merges into one label with a count instead of stacking.
+func _add_float(text: String, pos: Vector2, col: Color, anchor: Node2D) -> void:
 	for f in _floats:
-		if f.t < 0.5 and (f.pos as Vector2).distance_to(pos) < 14.0:
-			pos.y = minf(pos.y, f.pos.y) - 11.0
-	_floats.append({"text": text, "pos": pos, "col": col, "t": 0.0})
+		if f.text == text and f.t < 0.7 and f.anchor == anchor and (f.pos as Vector2).distance_to(pos) < 24.0:
+			f.n += 1
+			f.t = minf(f.t, 0.15)
+			return
+	var off := Vector2.ZERO
+	if anchor != null and is_instance_valid(anchor):
+		off = pos - anchor.position
+	_floats.append({"text": text, "pos": pos, "col": col, "t": 0.0, "anchor": anchor, "off": off, "n": 1})
 
 func _process(delta: float) -> void:
+	_t += delta
 	for f in _floats:
 		f.t += delta
-	_floats = _floats.filter(func(f): return f.t < 1.3)
+	_floats = _floats.filter(func(f): return f.t < FLOAT_LIFE)
 	for b in _bursts:
 		b.t += delta
-	_bursts = _bursts.filter(func(b): return b.t < 0.5)
+	_bursts = _bursts.filter(func(b): return b.t < 0.5 and is_instance_valid(b.ant))
 	queue_redraw()
 
 func _to_screen(p: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform() * p
 
+func _zoom() -> float:
+	return get_viewport().get_canvas_transform().get_scale().x
+
 func _draw() -> void:
 	if js == null:
 		return
-	var vr := get_viewport_rect().grow(40)
-	var zoom := get_viewport().get_canvas_transform().get_scale().x
-	var groups: Array = []   # {text, pos, n, col}
+	var vr := get_viewport_rect()
+	var bottom_safe := vr.size.y - JobsBar.PANEL_H - 64.0 - (hud.inspect_height() if hud else 0.0)
+	var zoom := _zoom()
+	var items: Array = []   # {prio, text, anchor(screen), col, fs, kind, alpha}
+	# --- selection ring (under everything else)
+	var sel := js.selected
+	if sel != null and is_instance_valid(sel):
+		var sp := _to_screen((sel as Node2D).position)
+		var r := 13.0 * zoom * (1.6 if sel is JobsRaider else 1.0)
+		var pulse := 0.5 + 0.5 * sin(_t * 5.0)
+		draw_arc(sp, r + 2.0 * pulse, 0, TAU, 40, Color(1, 1, 1, 0.9), 2.5)
+		draw_arc(sp, r + 6.0 + 2.0 * pulse, 0, TAU, 40, Color(1, 1, 1, 0.25), 2.0)
+	# --- pips + grouped status bubbles
+	var groups: Array = []
 	for a in js.ants:
 		var sp := _to_screen(a.position)
-		if not vr.has_point(sp):
+		if not vr.grow(40).has_point(sp):
 			continue
 		var b: JobsBrain = js.brains[a]
-		# pip: job colour dot above the ant (plus a small secondary dot when helping another job)
-		var pp := sp + Vector2(0, -7.5 * zoom - 6)
-		draw_circle(pp, 6.5, Color(0, 0, 0, 0.7))
-		draw_circle(pp, 5.0, JobsDef.COLOR[a.job])
+		var pp := sp + Vector2(0, -7.0 * zoom - 4)
+		draw_circle(pp, 5.0, Color(0, 0, 0, 0.75))
+		draw_circle(pp, 3.6, JobsDef.COLOR[a.job])
 		if b.helping != "":
-			draw_circle(pp + Vector2(8, -3), 4.5, Color(0, 0, 0, 0.7))
-			draw_circle(pp + Vector2(8, -3), 3.2, JobsDef.COLOR[b.helping])
+			draw_circle(pp + Vector2(7, -2), 3.8, Color(0, 0, 0, 0.75))
+			draw_circle(pp + Vector2(7, -2), 2.6, JobsDef.COLOR[b.helping])
 		if b.warn and b.status != "":
 			var merged := false
 			for g in groups:
-				if g.text == b.status and g.pos.distance_to(pp) < 90.0:
+				if g.text == b.status and g.anchor.distance_to(pp) < 110.0:
 					g.n += 1
+					g.anchor = g.anchor.lerp(pp, 1.0 / g.n)
 					merged = true
 					break
 			if not merged:
-				groups.append({"text": b.status, "pos": pp, "n": 1})
+				groups.append({"text": b.status, "anchor": pp, "n": 1})
 	for g in groups:
-		_bubble(g.pos + Vector2(0, -10), g.text + ("  ×%d" % g.n if g.n > 1 else ""))
+		var txt: String = g.text + ("  ×%d" % g.n if g.n > 1 else "")
+		var col := Color("ffb347")
+		if g.text.begins_with("flood") or g.text.begins_with("raider"):
+			col = Color("8fd0ff") if g.text.begins_with("flood") else Color("ff8a8a")
+		elif g.text.begins_with("too hard") or g.text.begins_with("can't") or g.text.begins_with("no path"):
+			col = Color("ff6b6b")
+		items.append({"prio": 1, "text": txt, "anchor": g.anchor + Vector2(0, -8), "col": col, "fs": BUBBLE_FS, "kind": "bubble", "alpha": 1.0})
+	# --- raider: name + hp bar
+	for r in js.raiders:
+		var rd := r as JobsRaider
+		if rd == null or not rd.visible_in_world():
+			continue
+		var sp := _to_screen(rd.position)
+		items.append({"prio": 0, "text": "RAIDER", "anchor": sp + Vector2(0, -12.0 * zoom), "col": Color("ff8a8a"), "fs": 22, "kind": "raider", "alpha": 1.0, "raider": rd})
+	# --- floaters (ride their ant)
+	for f in _floats:
+		var k: float = f.t / FLOAT_LIFE
+		var wp: Vector2 = f.pos
+		if f.anchor != null and is_instance_valid(f.anchor):
+			wp = (f.anchor as Node2D).position + f.off
+		var p := _to_screen(wp) + Vector2(0, -12.0 - 30.0 * ease(k, 0.5))
+		var txt: String = f.text + ("  ×%d" % f.n if f.n > 1 else "")
+		items.append({"prio": 2, "text": txt, "anchor": p, "col": f.col, "fs": FLOAT_FS, "kind": "float",
+			"alpha": 1.0 - clampf((k - 0.65) / 0.35, 0.0, 1.0)})
+	# --- bursts on assignment
 	for bu in _bursts:
 		var a: Ant = bu.ant
-		var k: float = bu.t / 0.5
-		draw_arc(_to_screen(a.position), 8.0 + k * 34.0, 0, TAU, 32, Color(bu.col, 1.0 - k), 3.0 * (1.0 - k) + 1.0)
-	for f in _floats:
-		var k2: float = f.t / 1.3
-		var p := _to_screen(f.pos) + Vector2(0, -44.0 * ease(k2, 0.5))
-		var w := font.get_string_size(f.text, HORIZONTAL_ALIGNMENT_LEFT, -1, FLOAT_FS).x
-		var col: Color = f.col
-		col.a = 1.0 - clampf((k2 - 0.6) / 0.4, 0.0, 1.0)
-		draw_string_outline(font, p - Vector2(w * 0.5, 0), f.text, HORIZONTAL_ALIGNMENT_LEFT, -1, FLOAT_FS, 6, Color(0, 0, 0, col.a * 0.85))
-		draw_string(font, p - Vector2(w * 0.5, 0), f.text, HORIZONTAL_ALIGNMENT_LEFT, -1, FLOAT_FS, col)
+		var k2: float = bu.t / 0.5
+		draw_arc(_to_screen(a.position), 8.0 + k2 * 34.0, 0, TAU, 32, Color(bu.col, 1.0 - k2), 3.0 * (1.0 - k2) + 1.0)
+	_layout_and_draw(items, maxf(TOP_SAFE, hud.top_used + 8.0) if hud else TOP_SAFE, bottom_safe)
 
-func _bubble(anchor: Vector2, text: String) -> void:
-	var sz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, BUBBLE_FS)
-	var r := Rect2(anchor - Vector2(sz.x * 0.5 + 10, sz.y + 8), Vector2(sz.x + 20, sz.y + 8))
-	var col := Color("ffb347")
-	if text.begins_with("too hard") or text.begins_with("no path") or text.begins_with("blocked"):
-		col = Color("ff6b6b")
-	draw_colored_polygon(PackedVector2Array([anchor + Vector2(-6, -1), anchor + Vector2(6, -1), anchor + Vector2(0, 7)]), Color(0.08, 0.06, 0.05, 0.92))
-	JobsDef.draw_round_frame(self, r, 9, Color(0.08, 0.06, 0.05, 0.92), col, 2)
-	draw_string(font, Vector2(r.position.x + 10, r.end.y - 9), text, HORIZONTAL_ALIGNMENT_LEFT, -1, BUBBLE_FS, col.lightened(0.3))
+## Greedy declutter: highest priority first; each label slides up past anything it overlaps, and if
+## that pushes it above the safe area it tries sliding down instead.
+func _layout_and_draw(items: Array, top: float, bottom: float) -> void:
+	items.sort_custom(func(x, y): return x.prio < y.prio)
+	var placed: Array[Rect2] = []
+	var w := get_viewport_rect().size.x
+	for it in items:
+		var sz := font.get_string_size(it.text, HORIZONTAL_ALIGNMENT_LEFT, -1, it.fs)
+		var pad := Vector2(10, 6) if it.kind != "float" else Vector2(4, 2)
+		var size := Vector2(sz.x + pad.x * 2.0, sz.y + pad.y * 2.0)
+		if it.kind == "raider":
+			size.y += 10.0
+		var anchor: Vector2 = it.anchor
+		var r := Rect2(anchor - Vector2(size.x * 0.5, size.y), size)
+		r.position.x = clampf(r.position.x, 6.0, w - 6.0 - size.x)
+		r = _clamp_y(r, top, bottom)
+		var up := _resolve(r, placed, -1)
+		if up.position.y < top:
+			up = _resolve(r, placed, 1)
+		r = _clamp_y(up, top, bottom)
+		placed.append(r.grow(2.0))
+		var a: float = it.alpha
+		if (r.get_center() + Vector2(0, size.y * 0.5)).distance_to(anchor) > 10.0 and it.kind != "float":
+			draw_line(Vector2(r.get_center().x, r.end.y), anchor, Color(1, 1, 1, 0.35 * a), 1.5)
+		match it.kind:
+			"bubble":
+				JobsDef.draw_round_frame(self, r, 9, Color(0.08, 0.06, 0.05, 0.92 * a), Color(it.col, a), 2)
+				draw_string(font, Vector2(r.position.x + pad.x, r.end.y - pad.y - 5), it.text, HORIZONTAL_ALIGNMENT_LEFT, -1, it.fs, Color(it.col.lightened(0.3), a))
+			"raider":
+				var rd: JobsRaider = it.raider
+				JobsDef.draw_round_frame(self, r, 9, Color(0.12, 0.04, 0.04, 0.9), Color("ff6b6b"), 2)
+				draw_string(font, Vector2(r.position.x + pad.x, r.position.y + pad.y + sz.y - 6), it.text, HORIZONTAL_ALIGNMENT_LEFT, -1, it.fs, Color("ffc0c0"))
+				var bar := Rect2(r.position.x + pad.x, r.end.y - pad.y - 7, size.x - pad.x * 2.0, 6)
+				draw_rect(bar, Color(0, 0, 0, 0.6))
+				draw_rect(Rect2(bar.position, Vector2(bar.size.x * rd.hp_frac(), bar.size.y)), Color("ff5050").lerp(Color("ffd060"), 1.0 - rd.hp_frac()))
+			_:
+				var col: Color = it.col
+				col.a = a
+				var tp := Vector2(r.position.x + pad.x, r.end.y - pad.y - 5)
+				draw_string_outline(font, tp, it.text, HORIZONTAL_ALIGNMENT_LEFT, -1, it.fs, 6, Color(0, 0, 0, a * 0.85))
+				draw_string(font, tp, it.text, HORIZONTAL_ALIGNMENT_LEFT, -1, it.fs, col)
+
+func _clamp_y(r: Rect2, top: float, bottom: float) -> Rect2:
+	r.position.y = clampf(r.position.y, top, maxf(top, bottom - r.size.y))
+	return r
+
+func _resolve(r: Rect2, placed: Array[Rect2], dir: int) -> Rect2:
+	for i in 12:
+		var hit := false
+		for p in placed:
+			if p.intersects(r):
+				r.position.y = (p.position.y - r.size.y - 1.0) if dir < 0 else (p.end.y + 1.0)
+				hit = true
+				break
+		if not hit:
+			break
+	return r

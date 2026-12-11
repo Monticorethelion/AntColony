@@ -1,0 +1,345 @@
+class_name DigCrew
+extends RefCounted
+## Demo-only crew brain for the dig showcase (the jobs piece owns the real brains). Drives ColonyAnts
+## through the core Ant API in two roles:
+##  - "dig":   picks the best exposed designated tile, walks beside it and bites it in a heavy rhythm
+##             (WorldData.apply_dig). Too-hard tiles get pecked anyway: DigFx.reject -> the ant recoils.
+##  - "haul":  takes the nearest loose spoil (Game.pickups), carries it up to its heap at the nest and
+##             hands it in with Economy.deposit (which banks it + plays the deposit juice).
+## Dug spoil falls to the tunnel floor (see settle()), so haulers walk down to the dig front for it.
+
+const BITE := 0.18          ## seconds between bites
+const BITE_DMG := 0.8       ## damage per bite at dig_power 1 (soil 2 bites, clay 4, slate 8)
+const REJECT_GAP := 0.6
+const NONE := Vector2i(-1, -1)
+const ORES := ["sugar", "iron", "amber"]
+
+var ants: Array[ColonyAnt] = []
+var st := {}                ## ColonyAnt -> state Dictionary
+var claimed := {}           ## tile -> ant
+var designated: Array[Vector2i] = []
+var unreachable := {}       ## designated tile -> true when no ant can get next to it
+var frozen := false         ## hit-stop: skip ticks
+var _reach := {}            ## walkable cells reachable from the nest (refreshed when the world changes)
+var _reach_dirty := true
+var _tier := -1
+
+func _init() -> void:
+	Game.world.tile_changed.connect(func(_c: Vector2i) -> void: _reach_dirty = true)
+	Game.world.tile_dug.connect(_on_dug)
+
+func add(a: ColonyAnt, role: String) -> void:
+	ants.append(a)
+	a.job = role
+	st[a] = {"role": role, "state": "idle", "wait": randf_range(0.0, 0.3), "target": NONE, "item": {},
+		"bite": 0.0, "base": Vector2.ZERO, "lunge": Vector2.ZERO, "rejects": 0}
+	a.arrived.connect(_on_arrived.bind(a))
+
+# ------------------------------------------------------------------ spoil physics
+
+## A dug tile's pickup drops to the floor below it; anything resting above a freshly dug floor falls too.
+func _on_dug(c: Vector2i, _old: int) -> void:
+	for it in Game.pickups.items:
+		var ic: Vector2i = it.cell
+		if ic.x == c.x and ic.y <= c.y:
+			it.cell = settle(ic)
+
+static func settle(c: Vector2i) -> Vector2i:
+	var w := Game.world
+	while w.is_open(c + Vector2i(0, 1)):
+		c.y += 1
+	return c
+
+# ------------------------------------------------------------------ reachability
+
+func _refresh_reach() -> void:
+	if _tier != Game.dig_tier:
+		_tier = Game.dig_tier
+		_reach_dirty = true
+	if not _reach_dirty:
+		return
+	_reach_dirty = false
+	_reach.clear()
+	var start := Game.nest_cell
+	if not Game.nav.is_walkable(start):
+		for a in ants:
+			if Game.nav.is_walkable(a.cell):
+				start = a.cell
+				break
+	var q: Array[Vector2i] = [start]
+	_reach[start] = true
+	var head := 0
+	while head < q.size():
+		var c := q[head]
+		head += 1
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+			var n := c + d
+			if not _reach.has(n) and Game.nav.is_walkable(n):
+				_reach[n] = true
+				q.append(n)
+	_update_unreachable()
+
+## A marked region (4-connected marked tiles the colony can bite now) is workable if any of its tiles
+## touches a reachable cell: ants eat inward from there. Regions with no such contact - e.g. sealed
+## behind a layer the mandibles can't bite yet - are flagged so the UI can say so. Locked tiles
+## themselves are never flagged (they already show red + padlock).
+func _update_unreachable() -> void:
+	unreachable.clear()
+	var w := Game.world
+	var seen := {}
+	for c in designated:
+		if seen.has(c) or not w.can_dig(c, Game.dig_tier):
+			continue
+		var comp: Array[Vector2i] = []
+		var q: Array[Vector2i] = [c]
+		seen[c] = true
+		var ok := false
+		while not q.is_empty():
+			var p: Vector2i = q.pop_back()
+			comp.append(p)
+			if not ok and stand_for(p, p).x >= 0:
+				ok = true
+			for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var n := p + d
+				if not seen.has(n) and w.has_flag(n, WorldData.FLAG_DESIGNATED) and w.can_dig(n, Game.dig_tier):
+					seen[n] = true
+					q.append(n)
+		if not ok:
+			for p in comp:
+				unreachable[p] = true
+
+func reachable(c: Vector2i) -> bool:
+	return _reach.has(c)
+
+## Reachable cell next to a tile to dig from; prefers above/beside (digging downward reads best).
+func stand_for(target: Vector2i, from: Vector2i) -> Vector2i:
+	var best := NONE
+	var bd := INF
+	for d: Vector2i in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]:
+		var c := target + d
+		if _reach.has(c):
+			var dd := Vector2(c - from).length() + (0.6 if d.y > 0 else 0.0) + (0.4 if d.x != 0 and d.y != 0 else 0.0)
+			if dd < bd:
+				bd = dd
+				best = c
+	return best
+
+## Digging can leave an ant hanging in a cell that is no longer walkable (its floor was just dug), where
+## nav can't start a path. Re-anchor it to the nearest walkable cell; the spline glides it there.
+func _go(a: ColonyAnt, target: Vector2i) -> bool:
+	if not Game.nav.is_walkable(a.cell):
+		var best := NONE
+		var bd := INF
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				var c := a.cell + Vector2i(dx, dy)
+				if Game.nav.is_walkable(c) and Vector2(dx, dy).length() < bd:
+					bd = Vector2(dx, dy).length()
+					best = c
+		if best.x >= 0:
+			a.cell = best
+	return a.go_to(target, Game.nav)
+
+# ------------------------------------------------------------------ tick
+
+func tick(dt: float) -> void:
+	for i in range(designated.size() - 1, -1, -1):
+		if Game.world.is_open(designated[i]):
+			designated.remove_at(i)
+	_refresh_reach()
+	if frozen:
+		return
+	for a in ants:
+		var s: Dictionary = st[a]
+		s.wait -= dt
+		match s.state:
+			"idle":
+				if s.wait <= 0.0:
+					if s.role == "dig":
+						_next_dig(a, s)
+					else:
+						_next_haul(a, s)
+			"to_dig":
+				if Game.world.is_open(s.target):
+					_release(a, s)
+			"dig":
+				_dig(a, s, dt)
+			"to_pick":
+				if not Game.pickups.items.has(s.item):
+					a.stop()
+					s.state = "idle"
+			"drop_retry":
+				if s.wait <= 0.0:
+					s.state = "to_drop"
+					if not _go(a, Economy.drop_cell_for(a.carrying)):
+						s.state = "drop_retry"
+						s.wait = 0.3
+		# bite lunge / recoil: offset the resting ant along its line position
+		if not a.moving and s.state == "dig":
+			s.lunge = (s.lunge as Vector2).lerp(Vector2.ZERO, minf(dt * 12.0, 1.0))
+			a.line_pos = s.base + s.lunge
+
+func _release(a: ColonyAnt, s: Dictionary) -> void:
+	if claimed.get(s.target) == a:
+		claimed.erase(s.target)
+	if s.state == "dig":
+		a.line_pos = s.base
+	s.target = NONE
+	s.state = "idle"
+	s.wait = 0.0
+	s.rejects = 0
+
+func _next_dig(a: ColonyAnt, s: Dictionary) -> void:
+	var w := Game.world
+	var opts: Array = []
+	var has_open := false
+	for c in designated:
+		if claimed.has(c) or unreachable.has(c):
+			continue
+		var stand := stand_for(c, a.cell)
+		if stand.x < 0:
+			continue
+		var ok := w.can_dig(c, Game.dig_tier)
+		has_open = has_open or ok
+		# top-down, near first; locked tiles only when nothing else is open (they get pecked + rejected)
+		var score := c.y * 1.0 + Vector2(stand - a.cell).length() * 0.3 + (0.0 if ok else 60.0)
+		opts.append([score, c, stand])
+	if opts.is_empty():
+		s.wait = 0.25
+		if s.role == "dig" and Game.pickups.items.size() > 0:
+			_next_haul(a, s) # nothing to dig: lend a hand hauling
+		return
+	opts.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	for o in opts.slice(0, 4):
+		var c: Vector2i = o[1]
+		var stand: Vector2i = o[2]
+		if stand == a.cell or _go(a, stand):
+			s.target = c
+			claimed[c] = a
+			s.rejects = 0
+			if stand == a.cell or not a.moving:
+				_start_dig(a, s)
+			else:
+				s.state = "to_dig"
+			return
+	s.wait = 0.3
+
+func _start_dig(a: ColonyAnt, s: Dictionary) -> void:
+	s.state = "dig"
+	s.bite = 0.08
+	s.base = a.line_pos
+	s.lunge = Vector2.ZERO
+
+func _dig(a: ColonyAnt, s: Dictionary, dt: float) -> void:
+	var w := Game.world
+	var t: Vector2i = s.target
+	if w.is_open(t):
+		_release(a, s)
+		return
+	var dir: Vector2 = (WorldData.cell_to_pos(t) - (s.base as Vector2)).normalized()
+	a.heading = dir
+	a.work_t = 0.3
+	s.bite -= dt
+	if s.bite > 0.0:
+		return
+	if w.can_dig(t, Game.dig_tier):
+		s.bite = BITE
+		s.rejects = 0
+		s.lunge = dir * 2.2
+		var old := w.get_tile(t)
+		if w.apply_dig(t, Game.dig_power * float(a.stats.dig) * BITE_DMG, Game.dig_tier):
+			_after_break(a, s, t, old)
+	else:
+		s.bite = REJECT_GAP
+		s.rejects += 1
+		s.lunge = -dir * 3.5
+		DigFx.reject(t)
+		# step back now and then if something diggable is waiting elsewhere
+		if s.rejects >= 3 and _has_open_work():
+			_release(a, s)
+
+func _has_open_work() -> bool:
+	for c in designated:
+		if not claimed.has(c) and not unreachable.has(c) and Game.world.can_dig(c, Game.dig_tier):
+			return true
+	return false
+
+## Diggers stay at the front; every drop (ore first) is left for the haulers to bring home.
+func _after_break(a: ColonyAnt, s: Dictionary, t: Vector2i, _old: int) -> void:
+	claimed.erase(t)
+	a.line_pos = s.base
+	s.target = NONE
+	s.state = "idle"
+	s.wait = 0.05
+
+func _next_haul(a: ColonyAnt, s: Dictionary) -> void:
+	var best := {}
+	var bd := INF
+	for it in Game.pickups.items:
+		if it.claimed or not _reach.has(it.cell):
+			continue
+		# heavier ore first, then nearest
+		var d := Vector2(it.cell - a.cell).length() - (8.0 if ORES.has(it.res) else 0.0)
+		if d < bd:
+			bd = d
+			best = it
+	if best.is_empty():
+		s.wait = 0.2
+		if s.role == "haul" and Vector2(a.cell - Game.nest_cell).length() > 4.0 and not a.moving:
+			_go(a, Game.nest_cell) # wait at the nest for the next load
+		return
+	best.claimed = true
+	s.item = best
+	if a.cell == best.cell:
+		_pick_up(a, s)
+	elif _go(a, best.cell):
+		s.state = "to_pick"
+	else:
+		best.claimed = false
+		s.wait = 0.4
+
+func _pick_up(a: ColonyAnt, s: Dictionary) -> void:
+	var it: Dictionary = s.item
+	Game.pickups.take(it)
+	a.carrying = it.res
+	a.carry_amount = it.amount
+	a.work_t = 0.25
+	Game.emit_event("pickup", {"ant": a, "res": it.res, "amount": it.amount, "cell": it.cell})
+	s.state = "to_drop"
+	if not _go(a, Economy.drop_cell_for(it.res)):
+		s.state = "drop_retry"
+		s.wait = 0.3
+
+func _on_arrived(a: ColonyAnt) -> void:
+	var s: Dictionary = st[a]
+	match s.state:
+		"to_dig":
+			if Game.world.is_open(s.target):
+				_release(a, s)
+			else:
+				_start_dig(a, s)
+		"to_pick":
+			if Game.pickups.items.has(s.item):
+				_pick_up(a, s)
+			else:
+				s.state = "idle"
+		"to_drop":
+			Economy.deposit(a, a.carrying, a.carry_amount)
+			a.carrying = ""
+			a.carry_amount = 0
+			s.item = {}
+			s.state = "idle"
+			s.wait = 0.1
+
+## Every busy digger is stuck on a locked tile and nothing diggable is waiting.
+func all_blocked() -> bool:
+	if designated.is_empty() or _has_open_work():
+		return false
+	var any := false
+	for a in ants:
+		var s: Dictionary = st[a]
+		if s.state == "dig" or s.state == "to_dig":
+			any = true
+			if Game.world.can_dig(s.target, Game.dig_tier):
+				return false
+	return any

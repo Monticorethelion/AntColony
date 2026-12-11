@@ -14,12 +14,15 @@ var _frame := 0
 var _mod: CanvasModulate
 var water: FluidWaterView
 var _profile := OS.get_cmdline_user_args().has("--fluid-profile")
-var _prof := Vector3.ZERO  # sim usec sum, draw usec sum, frames
+var _prof := Vector3.ZERO
+var _probe := OS.get_cmdline_user_args().has("--fluid-probe")  # sim usec sum, draw usec sum, frames
 
 const ENTRANCE := Vector2i(29, 15)
 const SUMP_FLOOR := Vector2i(13, 45)
-const GUTTER_A := Vector2i(29, 31)
-const GUTTER_B := Vector2i(30, 31)
+const SLOPE_TAP := Vector2i(29, 31)
+const BOTTOM_SEAL := Vector2i(23, 40)
+const ROCK_TAP := Vector2i(24, 35)
+const TUNNEL_DRAIN := Vector2i(32, 41)
 const CISTERN_FLOOR := Vector2i(44, 33)
 const POCKET_FLOOR := Vector2i(36, 44)
 
@@ -67,6 +70,7 @@ func _ready() -> void:
 	cam.set_zoom_level(1.42)
 	cam.position = Vector2(30 * ts, 31 * ts)
 	cam.clamp_to_bounds()
+	_debug_cam()
 	if Game.autoplay:
 		weather.start_storm(4.6, 0.8)
 	else:
@@ -129,35 +133,45 @@ func _physics_process(_d: float) -> void:
 		if _frame % 100 == 0:
 			print("fluids profile f%d: sim %.2f ms, water draw %.2f ms, active cells %d" % [_frame, _prof.x / _prof.z / 1000.0, _prof.y / _prof.z / 1000.0, sim._next.size()])
 			_prof = Vector3.ZERO
+	if _probe and _frame % 10 == 0:
+		_print_probe()
 	if not Game.autoplay:
 		return
 	match _frame:
-		120:
-			Capture.shot("fluids_pour")
-		205:
-			Capture.shot("fluids_flooded")
-		200:
-			_tap(tools.button_center("gutter"))
-		215:
-			_tap_world(GUTTER_A)
-		228:
-			_tap_world(GUTTER_B)
-		280:
-			Capture.shot("fluids_diverted")
-		300:
+		70:
 			_tap(tools.button_center("seal"))
-		318:
+		84:
+			_tap_world(ROCK_TAP)       # a miss: the tool says why
+		100:
+			_tap_world(BOTTOM_SEAL)    # first tap previews the cut across the tunnel
+		110:
+			Capture.shot("fluids_seal_preview")
+		122:
+			_tap_world(BOTTOM_SEAL)    # second tap builds it
+		160:
+			Capture.shot("fluids_pour")
+		172:
+			_tap(tools.button_center("slope"))
+		186:
+			_tap_world(SLOPE_TAP)
+		225:
+			Capture.shot("fluids_diverted")
+		235:
+			_tap(tools.button_center("seal"))
+		248:
 			_tap_world(ENTRANCE)
-		340:
+		266:
+			_tap_world(ENTRANCE)
+		288:
 			_tap(tools.button_center("drain"))
-		358:
-			_tap_world(SUMP_FLOOR)
-		440:
-			Capture.shot("fluids_draining")
-		455:
+		300:
+			_tap_world(TUNNEL_DRAIN)
+		316:
 			_tap_world(CISTERN_FLOOR)
-		475:
+		332:
 			_tap_world(POCKET_FLOOR)
+		365:
+			Capture.shot("fluids_draining")
 		600:
 			Capture.shot("fluids_fixed")
 
@@ -177,3 +191,27 @@ func _tap(p: Vector2) -> void:
 	up.position = p
 	up.pressed = false
 	Input.parse_input_event(up)
+
+## Dev aid: `--fluid-cam=x,y,zoom` (cell coords) frames a close-up for screenshots.
+func _debug_cam() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--fluid-cam="):
+			var v := a.substr(12).split(",")
+			cam.set_zoom_level(float(v[2]))
+			cam.position = Vector2(float(v[0]), float(v[1])) * Tiles.TILE_SIZE
+			cam.clamp_to_bounds()
+
+## Dev aid: prints the bottom tunnel's per-column water depth (tenths of a tile) and its tilt.
+func _print_probe() -> void:
+	var line := ""
+	var lo := 99.0
+	var hi := -1.0
+	for x in range(17, 34):
+		var d := 0.0
+		for y in range(39, 42):
+			d += minf(sim.water_at(Vector2i(x, y)), 1.0)
+		line += "%2d " % roundi(d * 10.0)
+		if d > 0.05:
+			lo = minf(lo, d)
+			hi = maxf(hi, d)
+	print("f%d tilt %.2f | %s" % [_frame, maxf(hi - lo, 0.0), line])

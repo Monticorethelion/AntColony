@@ -1,10 +1,12 @@
 class_name JobsBrain
 extends RefCounted
-## Per-ant decision maker. Drives a core `Ant` only through go_to()/stop() and its public fields.
-## Each job is a tiny loop: find work -> claim it -> walk -> do it -> repeat. Claims live in
-## JobsSystem so two ants never chase the same tile or item.
+## Per-ant decision maker. Drives a core `Ant` only through go_to()/stop()/place() and its public
+## fields. Each job is a tiny loop: find work -> claim it -> walk -> do it -> repeat. Claims live in
+## JobsSystem so ants never pile onto the same tile or item.
+## On top of the job loop sit reflexes the player never orders: an ant standing in rising water
+## drops its work and runs for dry ground; workers scatter from a raider; guards charge it.
 
-enum S { THINK, WALK, DIG, PICKUP, DELIVER, FETCH, BUILD, WAIT }
+enum S { THINK, WALK, DIG, PICKUP, DELIVER, FETCH, BUILD, WAIT, FLEE, FIGHT }
 
 var ant: Ant
 var js: JobsSystem
@@ -19,13 +21,21 @@ var status := ""                   ## short text shown over the ant when it matt
 var warn := false                  ## status is a problem the player should notice
 var helping := ""                  ## e.g. "haul" when an out-of-work digger hauls instead
 var skip := {}                     ## cell -> time until which we don't retry it (unreachable)
+var fear := ""                     ## "water" / "raider" while fleeing
+var foe: JobsRaider = null         ## raider a guard is fighting
+var submerged := 0.0               ## seconds spent fully under water
 var _check := 0.0
+var _hazard := 0.0
 var _wait_time := 0.0              ## pause length applied on arriving in WAIT
+var _swimming := false
+var _base_speed := 1.0              ## the ant's own speed stat (reflexes scale it)
 
 func _init(a: Ant, sys: JobsSystem) -> void:
 	ant = a
 	js = sys
 	timer = Game.rng.randf_range(0.0, 0.4)
+	_hazard = Game.rng.randf_range(0.0, 0.2)
+	_base_speed = a.stats.speed
 
 func reset() -> void:
 	_release()
@@ -34,6 +44,8 @@ func reset() -> void:
 	state = S.THINK
 	timer = 0.0
 	helping = ""
+	fear = ""
+	foe = null
 	_set_status("")
 
 ## Lower = cheaper to take off this job (used by "−").
@@ -41,7 +53,7 @@ func busy_score() -> float:
 	var s := 0.0
 	if ant.carrying != "":
 		s += 3.0
-	if state == S.DIG or state == S.BUILD:
+	if state == S.DIG or state == S.BUILD or state == S.FIGHT:
 		s += 2.0
 	if target != JobsSystem.NO_CELL:
 		s += 1.0
@@ -58,8 +70,7 @@ func drop_everything() -> void:
 
 func _release() -> void:
 	if target != JobsSystem.NO_CELL:
-		if js.dig_claims.get(target) == ant:
-			js.dig_claims.erase(target)
+		js.release_dig(target, ant)
 		if js.build_claims.get(target) == ant:
 			js.build_claims.erase(target)
 	target = JobsSystem.NO_CELL
@@ -76,17 +87,25 @@ func tick(dt: float) -> void:
 	timer -= dt
 	if not ant.moving and (state == S.THINK or state == S.WAIT) and not js.nav.is_walkable(ant.cell):
 		_settle()
+	_hazard -= dt
+	if _hazard <= 0.0:
+		_hazard = 0.2
+		if _check_hazards():
+			return
+	_track_drowning(dt)
 	match state:
 		S.THINK:
 			if timer <= 0.0:
 				_prune_skip()
 				_think()
-		S.WALK:
+		S.WALK, S.FLEE:
 			_walk_tick(dt)
 		S.DIG:
 			_dig_tick(dt)
 		S.BUILD:
 			_build_tick(dt)
+		S.FIGHT:
+			_fight_tick(dt)
 		S.WAIT:
 			if timer <= 0.0:
 				state = S.THINK
@@ -112,6 +131,8 @@ func _prune_skip() -> void:
 
 func _think() -> void:
 	helping = ""
+	fear = ""
+	_set_speed(1.0)
 	match ant.job:
 		JobsDef.DIG:
 			_think_dig()
@@ -124,6 +145,88 @@ func _think() -> void:
 		_:
 			_set_status("")
 			_wander(js.depot, 3, 1.0, 3.0)
+
+# ---------------------------------------------------------------- reflexes
+
+## Returns true when a reflex took over this tick.
+func _check_hazards() -> bool:
+	# Guards: a raider near the rally point (or near the guard) is engaged, not fled from.
+	if ant.job == JobsDef.GUARD and state != S.FLEE:
+		# guards hold the flag and meet the raider there (or jump it if it gets right next to them)
+		var r := js.raider_near(ant.cell, 2.5)
+		if r == null:
+			r = js.raider_near(js.rally_cell(), 2.5)
+		if r != null and r != foe:
+			_engage(r)
+			return true
+	if state == S.FLEE:
+		return false
+	var wet := js.water_at(ant.cell)
+	var limit := _water_limit()
+	var ahead := limit <= JobsSystem.DANGER_WATER and ant.moving and not ant.path.is_empty() \
+		and js.is_dangerous(ant.path[0]) and wet > 0.15
+	if wet >= limit or ahead:
+		_flee("water", JobsSystem.NO_CELL)
+		return true
+	if ant.job != JobsDef.GUARD:
+		var r2 := js.raider_near(ant.cell, 3.5)
+		if r2 != null:
+			_flee("raider", r2.cell)
+			return true
+	return false
+
+## How much water this ant puts up with right now. Ants committed to a task (biting a tile, laying a
+## wall, carrying material up to one, fighting) push on through streams and shallows and only bail
+## when they are going under; everyone else gets out of the water early.
+func _water_limit() -> float:
+	var dig_work := ant.job == JobsDef.DIG and helping == "" and js.dig_marks.size() > js.rejected.size()
+	if dig_work or state == S.DIG or state == S.FIGHT or (state == S.WALK and arrive_state == S.DIG):
+		# diggers and fighters hold their breath and keep at it until they're nearly out of air
+		return INF if submerged < JobsSystem.DROWN_TIME * 0.55 else JobsSystem.SUBMERGED
+	if state == S.BUILD or (ant.job == JobsDef.BUILD and ant.carrying != ""):
+		return JobsSystem.SUBMERGED
+	return JobsSystem.DANGER_WATER
+
+func _flee(why: String, avoid: Vector2i) -> void:
+	var to := js.refuge(ant.cell, avoid, 7.0 if avoid != JobsSystem.NO_CELL else 0.0)
+	_release()
+	ant.stop()
+	ant.place(ant.cell)
+	fear = why
+	helping = ""
+	_set_status("flood!" if why == "water" else "raider!", true)
+	if to == JobsSystem.NO_CELL:
+		state = S.WAIT
+		timer = 0.5
+		return
+	_set_speed(1.6)
+	dest = to
+	arrive_state = S.WAIT
+	_wait_time = 1.2
+	if ant.cell == to or not ant.go_to(to, js.nav):
+		state = S.WAIT
+		timer = 0.8
+		return
+	state = S.FLEE
+
+func _track_drowning(dt: float) -> void:
+	if js.sim == null:
+		return
+	if js.water_at(ant.cell) >= JobsSystem.SUBMERGED:
+		submerged += dt
+		if not _swimming:
+			_swimming = true
+			_set_speed(0.6)
+		if submerged >= JobsSystem.DROWN_TIME:
+			js.lose_ant(ant, "water")
+	else:
+		submerged = maxf(0.0, submerged - dt * 2.0)
+		if _swimming:
+			_swimming = false
+			_set_speed(1.6 if state == S.FLEE else 1.0)
+
+func _set_speed(k: float) -> void:
+	ant.stats.speed = _base_speed * k
 
 # ---------------------------------------------------------------- movement
 
@@ -142,7 +245,7 @@ func _walk_tick(dt: float) -> void:
 	_check -= dt
 	if _check <= 0.0:
 		_check = 0.25
-		if not _target_still_valid():
+		if state == S.WALK and not _target_still_valid():
 			_release()
 			ant.stop()
 			ant.place(ant.cell)
@@ -156,6 +259,12 @@ func _walk_tick(dt: float) -> void:
 	if ant.moving:
 		return
 	if ant.cell == dest:
+		if state == S.FLEE:
+			_set_speed(1.0)
+			_set_status("phew", false)
+			state = S.WAIT
+			timer = 1.0
+			return
 		_arrive()
 	elif not ant.go_to(dest, js.nav):
 		_fail("no path")
@@ -191,7 +300,7 @@ func _fail(why: String) -> void:
 func _target_still_valid() -> bool:
 	match arrive_state:
 		S.DIG:
-			return js.dig_marks.has(target) and js.dig_claims.get(target) == ant
+			return js.dig_marks.has(target) and js.holds_dig(target, ant)
 		S.BUILD:
 			return js.build_marks.has(target) and js.build_claims.get(target) == ant and js.world.is_open(target)
 		S.PICKUP:
@@ -205,26 +314,46 @@ func _wander(center: Vector2i, r: int, tmin: float, tmax: float) -> void:
 	if p == JobsSystem.NO_CELL or not _walk(p, S.WAIT):
 		state = S.WAIT
 
+# ---------------------------------------------------------------- poses
+
+## Work pose: face `toward`, nudge the body toward it by `reach` px, play the working shuffle.
+func _pose(toward: Vector2, reach: float) -> void:
+	var base := WorldData.cell_to_pos(ant.cell)
+	var dir := (toward - base).normalized()
+	ant.heading = dir
+	var ca := ant as ColonyAnt
+	if ca != null:
+		ca.work_t = 0.2
+		ca.line_pos = base + dir * reach
+		var tangent := Vector2(cos(ca.body_rot), sin(ca.body_rot))
+		var fd := dir.dot(tangent)
+		if absf(fd) > 0.25:
+			ca.facing = signf(fd)
+	else:
+		ant.position = base + dir * reach
+		ant.queue_redraw()
+
 # ---------------------------------------------------------------- dig
 
 func _think_dig() -> void:
 	var t := js.find_dig_target(ant, skip)
 	if not t.is_empty():
 		target = t.cell
-		js.dig_claims[target] = ant
+		js.claim_dig(target, ant, t.stand)
 		_set_status("")
 		if not _walk(t.stand, S.DIG):
 			_fail("no path")
 		return
-	# Nothing diggable right now: help clear the spoil so the tunnel keeps flowing.
-	if js.unclaimed_pickups() > 0 and _think_haul(true):
+	# Out of dig work entirely: help clear the spoil. (With a full face, wait by it instead: a
+	# digger hauling to the store is far away when a spot opens up.)
+	if js.dig_marks.size() <= js.rejected.size() and js.unclaimed_pickups() > 0 and _think_haul(true):
 		helping = JobsDef.HAUL
 		return
 	var why: Array = js.dig_idle_reason()
 	_set_status(why[0], why[1])
 	if why[0] == "" and js.dig_marks.is_empty():
 		_set_status("mark tiles", false)
-	_wander(js.depot if js.dig_marks.is_empty() else ant.cell, 2, 0.6, 1.2)
+	_wander(js.depot if js.dig_marks.is_empty() else js.job_focus(JobsDef.DIG), 2, 0.4, 0.8)
 
 func _dig_tick(dt: float) -> void:
 	if not js.dig_marks.has(target) or js.world.is_open(target):
@@ -236,13 +365,10 @@ func _dig_tick(dt: float) -> void:
 		Game.emit_event("dig_rejected", {"cell": target, "tile": js.world.get_tile(target)})
 		_end_work()
 		return
-	# Face the tile and bob into it so the work reads from a distance.
-	var to := WorldData.cell_to_pos(target) - WorldData.cell_to_pos(ant.cell)
-	ant.heading = to.normalized()
 	work += dt
-	ant.position = WorldData.cell_to_pos(ant.cell) + ant.heading * (2.0 + 1.8 * sin(work * 22.0))
-	ant.queue_redraw()
-	if js.world.apply_dig(target, Game.dig_power * ant.stats.dig * dt, Game.dig_tier):
+	_pose(WorldData.cell_to_pos(target), 1.5 + 2.2 * absf(sin(work * 11.0)))
+	var wade := 1.0 if js.sim == null else js.sim.wade_factor(ant.cell)
+	if js.world.apply_dig(target, Game.dig_power * ant.stats.dig * wade * dt, Game.dig_tier):
 		_end_work()
 
 func _end_work() -> void:
@@ -255,6 +381,10 @@ func _end_work() -> void:
 
 ## Returns false when there is nothing to haul.
 func _think_haul(is_helping: bool) -> bool:
+	if ant.carrying != "":
+		if not _walk(js.depot, S.DELIVER):
+			_fail("no path home")
+		return true
 	var it := js.find_pickup(ant, skip)
 	if it.is_empty():
 		if not is_helping:
@@ -320,6 +450,7 @@ func _think_build() -> void:
 		if not it.is_empty():
 			it.claimed = true
 			item = it
+			_set_status("")
 			if not _walk(js.nearest_walkable(it.cell, 2), S.PICKUP):
 				_fail("no path")
 			return
@@ -333,6 +464,10 @@ func _think_build() -> void:
 		return
 	var site := js.find_build_site(ant, skip)
 	if site.is_empty():
+		if js.build_claims.size() >= js.build_marks.size():
+			_set_status("")          # every site has a builder on it: stand by
+			_wander(ant.cell, 2, 0.5, 1.0)
+			return
 		_set_status("can't reach", true)
 		state = S.WAIT
 		timer = 0.8
@@ -366,14 +501,11 @@ func _build_tick(dt: float) -> void:
 		_end_work()
 		return
 	if js.site_occupied(target):
-		_set_status("move!", true)
+		_set_status("waiting", false)
 		return
 	_set_status("")
-	var to := WorldData.cell_to_pos(target) - WorldData.cell_to_pos(ant.cell)
-	ant.heading = to.normalized()
-	work += dt * 1.4
-	ant.position = WorldData.cell_to_pos(ant.cell) + ant.heading * (2.0 + 1.2 * absf(sin(work * 14.0)))
-	ant.queue_redraw()
+	work += dt * 1.3
+	_pose(WorldData.cell_to_pos(target), 1.5 + 1.8 * absf(sin(work * 12.0)))
 	js.build_marks[target] = clampf(work, 0.0, 1.0)
 	if work >= 1.0:
 		var c := target
@@ -390,17 +522,101 @@ func _build_tick(dt: float) -> void:
 # ---------------------------------------------------------------- guard
 
 func _think_guard() -> void:
-	if js.guard_flag == JobsSystem.NO_CELL:
-		_set_status("no rally flag", true)
-		_wander(js.depot, 2, 1.0, 2.0)
-		return
+	foe = null
+	var rally := js.rally_cell()
 	_set_status("")
-	var p := js.random_walkable_near(js.guard_flag, JobsSystem.GUARD_RADIUS, ant.cell)
+	var p := js.random_walkable_near(rally, JobsSystem.GUARD_RADIUS, ant.cell)
 	timer = Game.rng.randf_range(0.6, 1.6)
 	_wait_time = timer
 	if p == JobsSystem.NO_CELL:
-		if not _walk(js.guard_flag, S.WAIT):
+		if not _walk(rally, S.WAIT):
 			_fail("no path")
 		return
 	if not _walk(p, S.WAIT):
 		_fail("no path")
+
+func _engage(r: JobsRaider) -> void:
+	_release()
+	foe = r
+	fear = ""
+	_set_status("charge!", false)
+	_set_speed(1.45)
+	state = S.FIGHT
+	work = 0.0
+	_check = 0.0
+	ant.stop()
+	ant.place(ant.cell)
+
+## Close in on the raider and bite. Damage is dealt by the raider itself (it counts the guards
+## touching it), so the guard only has to get there and look like it means it.
+func _fight_tick(dt: float) -> void:
+	if foe == null or not is_instance_valid(foe) or not foe.is_threat():
+		foe = null
+		_set_speed(1.0)
+		_set_status("")
+		state = S.THINK
+		timer = 0.3
+		return
+	var d := ant.position.distance_to(foe.position)
+	if d <= JobsRaider.REACH:
+		if ant.moving:
+			ant.stop()
+			ant.place(ant.cell)
+		work += dt
+		_set_status("")
+		_pose(foe.position, 2.0 + 3.5 * absf(sin(work * 9.0 + float(js.ant_number(ant)))))
+		return
+	_check -= dt
+	if not ant.moving or _check <= 0.0:
+		_check = 0.4
+		var goal := js.nearest_walkable(foe.cell, 2)
+		if goal == JobsSystem.NO_CELL or (goal != ant.cell and not ant.go_to(goal, js.nav)):
+			_set_status("can't reach", true)
+
+# ---------------------------------------------------------------- inspect card text
+
+func describe() -> String:
+	if state == S.FLEE:
+		return "Fleeing the flood!" if fear == "water" else "Running from the raider!"
+	if submerged > 0.5 and state != S.DIG and state != S.FIGHT:
+		return "Under water! Swimming for air"
+	match state:
+		S.FIGHT:
+			return "Biting the raider" if foe != null and ant.position.distance_to(foe.position) <= JobsRaider.REACH else "Charging the raider"
+		S.DIG:
+			if submerged > 0.3:
+				return "Digging under water! (%.0fs of air left)" % maxf(0.0, JobsSystem.DROWN_TIME * 0.55 - submerged)
+			return "Digging on, though the water is rising!" if js.water_at(ant.cell) > 0.25 else "Digging a marked tile"
+		S.BUILD:
+			return "Laying wall (%d %s left)" % [ant.carry_amount, ant.carrying] if ant.carrying != "" else "Laying wall"
+	var carrying := ant.carrying
+	match ant.job:
+		JobsDef.DIG:
+			if helping == JobsDef.HAUL:
+				return "Face is full: hauling spoil meanwhile"
+			if state == S.WALK and arrive_state == S.DIG:
+				return "Heading to the dig face"
+			if status == "face full":
+				return "Dig face is full: waiting for a spot"
+			if status == "can't reach":
+				return "Can't reach the marked tiles"
+			if status == "too hard!":
+				return "Marked tiles are too hard"
+			return "Waiting for dig marks"
+		JobsDef.HAUL:
+			if carrying != "":
+				return "Carrying %s to the store" % carrying
+			if state == S.WALK:
+				return "Fetching loose spoil"
+			return "Nothing loose to haul"
+		JobsDef.BUILD:
+			if js.build_marks.is_empty():
+				return "No walls marked"
+			if carrying != "":
+				return "Taking %d %s to the wall" % [ant.carry_amount, carrying]
+			if status == "need dirt":
+				return "Needs dirt: dig or haul some"
+			return "Fetching dirt for the wall"
+		JobsDef.GUARD:
+			return "Holding the rally flag" if js.guard_flag != JobsSystem.NO_CELL else "Guarding the store (no flag)"
+	return "Idle: pick a job card, then tap me"

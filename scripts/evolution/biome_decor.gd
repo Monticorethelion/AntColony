@@ -1,0 +1,283 @@
+class_name BiomeDecor
+extends Node2D
+## Signature formations drawn over the terrain shader, so each biome says what it is good for at a
+## glance: Rootweave's living root strands (from the surface plants down to nectar pools at their
+## tips), Rustvein's rust-stained stalactites, stalagmites and rusty floor pools, Amberdeep's amber
+## geode crystals and fossil ancestors. Chunk-cached: a chunk re-records only when a nearby tile changes.
+
+const ROWS := 16
+
+var world: WorldData
+var _chunks: Array[Chunk] = []
+
+func setup(wd: WorldData) -> void:
+	world = wd
+	for y0 in range(0, wd.height, ROWS):
+		var ch := Chunk.new()
+		ch.world = wd
+		ch.y0 = y0
+		ch.y1 = mini(y0 + ROWS, wd.height)
+		_chunks.append(ch)
+	for b in Biomes.all():
+		for d in b.decor:
+			var i: int = clampi(d["cell"].y / ROWS, 0, _chunks.size() - 1)
+			_chunks[i].items.append(d)
+	var rw := Biomes.by_id("rootweave") as RootweaveBiome
+	if rw != null:
+		_chunks[0].plants = rw.plants
+		_chunks[0].root_w = rw.root_w
+		for ch in _chunks:
+			ch.root_w = rw.root_w
+		for e in rw.root_edges:
+			_chunks[clampi(e[1].y / ROWS, 0, _chunks.size() - 1)].edges.append(e)
+	for ch in _chunks:
+		add_child(ch)
+	wd.tile_changed.connect(_on_tile_changed)
+
+func _on_tile_changed(c: Vector2i) -> void:
+	var seen := {}
+	for dy in [-2, 0, 2]:
+		var i: int = (c.y + int(dy)) / ROWS
+		if i >= 0 and i < _chunks.size() and not seen.has(i):
+			seen[i] = true
+			_chunks[i].queue_redraw()
+
+class Chunk extends Node2D:
+	var world: WorldData
+	var y0 := 0
+	var y1 := 0
+	var items: Array = []
+	var plants: Array = []
+	var root_w := {}
+	var edges: Array = []
+
+	func _draw() -> void:
+		if not plants.is_empty():
+			_surface()
+		_roots()
+		for d in items:
+			match d["kind"]:
+				"pool": _pool(d)
+				"stalactite": _stalactite(d)
+				"stalagmite": _stalagmite(d)
+				"rustpool": _rustpool(d)
+				"fossil": _fossil(d)
+				"geode": _geode(d)
+
+	# --- Rootweave ------------------------------------------------------------------------
+	## Strands follow the recorded root graph; each node is nudged off the cell centre (stable hash)
+	## so roots meander organically instead of tracing the grid.
+	func _node(c: Vector2i) -> Vector2:
+		if c.y <= world.surface_y:
+			return WorldData.cell_to_pos(c) + Vector2(0, -2)
+		return WorldData.cell_to_pos(c) + Vector2(BiomeView.hash01(c.x, c.y, 31) - 0.5, BiomeView.hash01(c.x, c.y, 32) - 0.5) * 6.0
+
+	func _roots() -> void:
+		var bark := Color("a07a48")
+		var dark := Color("3e2818")
+		for pass_i in 3:
+			for e in edges:
+				var a: Vector2i = e[0]
+				var b: Vector2i = e[1]
+				if world.get_tile(a) != Tiles.ROOT or world.get_tile(b) != Tiles.ROOT:
+					continue
+				var wa: float = root_w.get(a, 3.0)
+				var wb: float = root_w.get(b, 3.0)
+				var pa := _node(a)
+				var pb := _node(b)
+				if pass_i == 0:
+					_seg(pa, pb, wa + 2.5, wb + 2.5, dark)
+					draw_circle(pb, (wb + 2.5) * 0.5, dark)
+					if a.y == world.surface_y:
+						_seg(pa + Vector2(0, -6), pa, wa + 2.5, wa + 2.5, dark)
+				elif pass_i == 1:
+					_seg(pa, pb, wa, wb, bark)
+					draw_circle(pb, wb * 0.5, bark)
+					draw_circle(pa, wa * 0.5, bark)
+					if a.y == world.surface_y:
+						_seg(pa + Vector2(0, -6), pa, wa, wa, bark)
+				else:
+					# bark highlight down the lit side, and fine root hairs
+					var d := (pb - pa).normalized()
+					var n := Vector2(-d.y, d.x)
+					if wa > 3.0:
+						draw_line(pa + n * wa * 0.22, pb + n * wb * 0.22, Color(1, 0.92, 0.7, 0.3), maxf(1.0, wa * 0.18))
+					var h := BiomeView.hash01(b.x, b.y, 7)
+					if h > 0.55:
+						var s := 1.0 if h > 0.77 else -1.0
+						var m := pa.lerp(pb, 0.5) + n * s * wb * 0.5
+						draw_line(m, m + n * s * (3.0 + h * 5.0) + d * 3.0, Color(bark, 0.6), 1.0)
+
+	func _seg(a: Vector2, b: Vector2, wa: float, wb: float, col: Color) -> void:
+		var d := (b - a).normalized()
+		var n := Vector2(-d.y, d.x)
+		draw_colored_polygon(PackedVector2Array([a + n * wa * 0.5, b + n * wb * 0.5, b - n * wb * 0.5, a - n * wa * 0.5]), col)
+
+	func _pool(d: Dictionary) -> void:
+		var c: Vector2i = d["cell"]
+		if not world.is_open(c):
+			return
+		# find the pocket floor under the centre
+		var fy := c.y
+		while fy < c.y + 3 and world.is_open(Vector2i(c.x, fy + 1)):
+			fy += 1
+		var ts := float(Tiles.TILE_SIZE)
+		var bottom := (fy + 1) * ts
+		var rx: float = d["rx"] * ts * 0.82
+		var depth := 9.0
+		var cx := (c.x + 0.5) * ts
+		var surf := bottom - depth
+		var pts := PackedVector2Array()
+		for i in 13:
+			var a := PI * i / 12.0
+			pts.append(Vector2(cx + cos(a) * rx, surf + sin(a) * depth))
+		draw_colored_polygon(pts, Color(0.95, 0.62, 0.12, 0.92))
+		var inner := PackedVector2Array()
+		for i in 13:
+			var a := PI * i / 12.0
+			inner.append(Vector2(cx + cos(a) * rx * 0.8, surf + 1.5 + sin(a) * depth * 0.6))
+		draw_colored_polygon(inner, Color(1.0, 0.8, 0.3, 0.7))
+		draw_line(Vector2(cx - rx, surf), Vector2(cx + rx, surf), Color(1, 0.95, 0.7), 1.5)
+		draw_circle(Vector2(cx - rx * 0.4, surf + 3), 1.2, Color(1, 1, 0.9))
+		# the root tip dangling into the pool
+		var tip: Vector2i = d["tip"]
+		if world.get_tile(tip) == Tiles.ROOT:
+			var tp := WorldData.cell_to_pos(tip)
+			draw_line(tp, Vector2(tp.x + 1, surf - 1), Color("8a6a40"), 2.0)
+			draw_circle(Vector2(tp.x + 1, surf - 2), 1.6, Color(1, 0.85, 0.4))
+
+	func _surface() -> void:
+		var ts := float(Tiles.TILE_SIZE)
+		var sy := world.surface_y
+		# grass fringe along every exposed surface tile
+		for x in world.width:
+			var c := Vector2i(x, sy)
+			if world.is_open(c) or not world.is_open(c + Vector2i(0, -1)):
+				continue
+			var p := Vector2(x * ts, sy * ts)
+			draw_rect(Rect2(p + Vector2(0, -2), Vector2(ts, 4)), Color("4f7f32"))
+			for k in 4:
+				var bx := 1.0 + k * 3.0 + BiomeView.hash01(x, k) * 2.0
+				var hh := 3.0 + BiomeView.hash01(x, k, 3) * 6.0
+				draw_line(p + Vector2(bx, 1), p + Vector2(bx + (BiomeView.hash01(k, x) - 0.5) * 3.0, -hh), Color("5d8f3a").lightened(0.08 * k), 1.0)
+			if BiomeView.hash01(x, 9) > 0.82:
+				draw_circle(p + Vector2(6, -7), 1.8, [Color("f2d24a"), Color("e86f8a"), Color("f4f0ea")][int(BiomeView.hash01(x, 10) * 2.99)])
+		for pl in plants:
+			var x: int = pl["x"]
+			if world.is_open(Vector2i(x, sy)):
+				continue
+			var base := Vector2((x + 0.5) * ts, sy * ts)
+			var s: float = pl["size"]
+			if pl["kind"] == "tree":
+				var h := 70.0 + 50.0 * s
+				var tw := 7.0 + 3.0 * s
+				draw_colored_polygon(PackedVector2Array([base + Vector2(-tw, 2), base + Vector2(-tw * 0.45, -h), base + Vector2(tw * 0.45, -h), base + Vector2(tw, 2)]), Color("5a3e26"))
+				draw_line(base + Vector2(-tw * 0.3, 0), base + Vector2(-tw * 0.15, -h), Color(1, 0.9, 0.7, 0.2), 1.5)
+				# root flare
+				draw_colored_polygon(PackedVector2Array([base + Vector2(-tw - 6, 2), base + Vector2(-tw * 0.5, -10), base + Vector2(tw * 0.5, -10), base + Vector2(tw + 6, 2)]), Color("5a3e26"))
+				draw_line(base + Vector2(0, -h * 0.6), base + Vector2(18 * s + 8, -h * 0.85), Color("5a3e26"), 3.0)
+				var cc := base + Vector2(0, -h - 10)
+				var blobs := [Vector2(0, 0), Vector2(-22, 8), Vector2(22, 6), Vector2(-12, -14), Vector2(14, -16), Vector2(0, -26)]
+				for i in blobs.size():
+					var r := (20.0 + 8.0 * s) * (1.0 - i * 0.06)
+					draw_circle(cc + blobs[i] * (0.8 + 0.4 * s) + Vector2(0, 4), r, Color("2f5a2a"))
+				for i in blobs.size():
+					var r := (20.0 + 8.0 * s) * (1.0 - i * 0.06)
+					draw_circle(cc + blobs[i] * (0.8 + 0.4 * s), r * 0.9, Color("3f7a34").lerp(Color("5c9a3e"), i / 6.0))
+					draw_circle(cc + blobs[i] * (0.8 + 0.4 * s) + Vector2(-r * 0.3, -r * 0.35), r * 0.35, Color(0.75, 0.9, 0.5, 0.25))
+			else:
+				var r := 10.0 + 10.0 * s
+				for i in 4:
+					var o := Vector2((i - 1.5) * r * 0.6, -r * 0.6 - (6.0 if i % 2 else 0.0))
+					draw_circle(base + o, r * 0.7, Color("41753a").lerp(Color("5f9644"), i / 4.0))
+				for i in 4:
+					var fp := base + Vector2((BiomeView.hash01(x, i, 2) - 0.5) * r * 2.0, -r * 0.4 - BiomeView.hash01(x, i, 3) * r)
+					draw_circle(fp, 2.4, Color("f0b84a") if i % 2 else Color("f4ecf0"))
+					draw_circle(fp, 0.9, Color("c0542a"))
+
+	# --- Rustvein -------------------------------------------------------------------------
+	func _stalactite(d: Dictionary) -> void:
+		var c: Vector2i = d["cell"]
+		if not world.is_open(c) or world.is_open(c + Vector2i(0, -1)):
+			return
+		var ts := float(Tiles.TILE_SIZE)
+		var top := Vector2((c.x + 0.5) * ts, c.y * ts)
+		var L: float = d["len"] * ts
+		var hw: float = d["w"] * ts * 0.45
+		var tip := top + Vector2(0, L)
+		draw_colored_polygon(PackedVector2Array([top + Vector2(-hw, -1), top + Vector2(0, -1), tip]), Color("b0603c"))
+		draw_colored_polygon(PackedVector2Array([top + Vector2(0, -1), top + Vector2(hw, -1), tip]), Color("6e3020"))
+		draw_line(top + Vector2(-hw * 0.4, 2), tip.lerp(top, 0.25) + Vector2(-1, 0), Color("e07a3a"), 1.0)
+		draw_circle(tip + Vector2(0, 1.5), 1.5, Color(1.0, 0.62, 0.32, 0.9))
+
+	func _stalagmite(d: Dictionary) -> void:
+		var c: Vector2i = d["cell"]
+		if not world.is_open(c) or world.is_open(c + Vector2i(0, 1)):
+			return
+		var ts := float(Tiles.TILE_SIZE)
+		var bot := Vector2((c.x + 0.5) * ts, (c.y + 1) * ts)
+		var L: float = d["len"] * ts
+		var hw: float = d["w"] * ts * 0.55
+		var tip := bot - Vector2(0, L)
+		draw_colored_polygon(PackedVector2Array([bot + Vector2(-hw, 1), tip, bot + Vector2(0, 1)]), Color("b0603c"))
+		draw_colored_polygon(PackedVector2Array([bot + Vector2(0, 1), tip, bot + Vector2(hw, 1)]), Color("7a3824"))
+		draw_line(tip + Vector2(-1, 2), bot + Vector2(-hw * 0.5, -1), Color("d8844a"), 1.0)
+
+	func _rustpool(d: Dictionary) -> void:
+		var c: Vector2i = d["cell"]
+		var n: int = d["len"]
+		for i in n:
+			var cc := c + Vector2i(i, 0)
+			if not world.is_open(cc) or world.is_open(cc + Vector2i(0, 1)):
+				return
+		var ts := float(Tiles.TILE_SIZE)
+		var y := (c.y + 1) * ts
+		var x0 := c.x * ts + 4.0
+		var x1 := (c.x + n) * ts - 4.0
+		var pts := PackedVector2Array([Vector2(x0 - 4, y - 6), Vector2(x1 + 4, y - 6), Vector2(x1, y), Vector2(x0, y)])
+		draw_colored_polygon(pts, Color(0.55, 0.22, 0.08, 0.92))
+		draw_rect(Rect2(x0, y - 4, x1 - x0, 3), Color(0.7, 0.32, 0.12, 0.6))
+		draw_line(Vector2(x0 - 3, y - 6), Vector2(x1 + 3, y - 6), Color(1.0, 0.62, 0.34, 0.85), 1.4)
+		draw_line(Vector2(x0 + 6, y - 4), Vector2(x0 + 16, y - 4), Color(1, 0.8, 0.6, 0.4), 1.0)
+
+	# --- Amberdeep ------------------------------------------------------------------------
+	func _fossil(d: Dictionary) -> void:
+		var c: Vector2i = d["cell"]
+		if world.get_tile(c) != Tiles.ORE_AMBER:
+			return
+		var p := WorldData.cell_to_pos(c)
+		# a clearer bubble of resin around the trapped ancestor
+		draw_circle(p, 6.5, Color(1.0, 0.78, 0.35, 0.35))
+		var g := p + Vector2(-1.5 if not d["flip"] else 1.5, 3.2)
+		AntArt.draw_profile(self, g, 3.4, Castes.info("worker")["art"], Color.BLACK, Color.BLACK, "worker", 1.0, 0.0, Color(0.22, 0.07, 0.01, 0.95), -1.0, d["flip"])
+
+	func _geode(d: Dictionary) -> void:
+		var s: Vector2i = d["cell"]
+		var rx := int(ceil(d["rx"])) + 1
+		var ry := int(ceil(d["ry"])) + 1
+		var ts := float(Tiles.TILE_SIZE)
+		# warm resin light filling the hollow
+		var ctr := WorldData.cell_to_pos(s)
+		for k in 5:
+			draw_set_transform(ctr, 0.0, Vector2(float(d["rx"]) / float(d["ry"]), 1.0))
+			draw_circle(Vector2.ZERO, float(d["ry"]) * ts * (1.0 - k * 0.17), Color(1.0, 0.6, 0.18, 0.06))
+		draw_set_transform(Vector2.ZERO)
+		for y in range(s.y - ry, s.y + ry + 1):
+			for x in range(s.x - rx, s.x + rx + 1):
+				var c := Vector2i(x, y)
+				if not world.is_open(c):
+					continue
+				var p := WorldData.cell_to_pos(c)
+				for dd in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+					if world.get_tile(c + dd) != Tiles.ORE_AMBER:
+						continue
+					var h := BiomeView.hash01(x * 3 + dd.x, y * 5 + dd.y, 11)
+					var dir := -Vector2(dd)
+					var nrm := Vector2(-dir.y, dir.x)
+					var edge := p - dir * ts * 0.5
+					for k in 2:
+						var off := nrm * ((k - 0.5) * 5.0 + (h - 0.5) * 3.0)
+						var L := 4.0 + h * 5.0 - k * 1.5
+						var b0 := edge + off
+						draw_colored_polygon(PackedVector2Array([b0 + nrm * 2.2, b0 + dir * L, b0 - nrm * 2.2]), Color(1.0, 0.62, 0.15, 0.95))
+						draw_colored_polygon(PackedVector2Array([b0 + nrm * 2.2, b0 + dir * L, b0]), Color(1.0, 0.86, 0.45, 0.9))

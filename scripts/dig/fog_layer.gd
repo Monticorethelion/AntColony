@@ -1,7 +1,8 @@
 class_name FogLayer
 extends Sprite2D
 ## Fog of war for undiscovered earth. One texel per tile, scaled up with linear filtering so fog edges
-## are soft for free. Shallow ground is only lightly veiled; deep unexplored earth is near-black.
+## are soft for free. Shallow ground is only lightly veiled; deeper unexplored earth gets a heavier haze
+## in its stratum's own dark colour (Strata.fog_color), so the layers ahead stay readable.
 ## Digging reveals a radius around each opened cell and sets WorldData.FLAG_DISCOVERED.
 
 const REVEAL_R := 5.0
@@ -43,7 +44,7 @@ func setup(wd: WorldData) -> void:
 static func base_alpha(depth: int) -> float:
 	if depth < 2:
 		return 0.0
-	return clampf(0.12 + (depth - 2) / 38.0 * 0.76, 0.12, 0.88)
+	return clampf(0.12 + (depth - 2) / 38.0 * 0.4, 0.12, 0.48)
 
 func _reveal(c: Vector2i) -> void:
 	var r := int(ceil(REVEAL_R))
@@ -60,15 +61,20 @@ func _reveal(c: Vector2i) -> void:
 			var a := _alpha[i] * k
 			if a < _alpha[i]:
 				_alpha[i] = a
-				_img.set_pixel(p.x, p.y, Color(0.03, 0.022, 0.03, a))
+				_img.set_pixel(p.x, p.y, _fog_col(p.y, a))
 				_dirty = true
 			if d < REVEAL_R - 1.0:
 				world.set_flag(p, WorldData.FLAG_DISCOVERED, true)
 
+func _fog_col(row: int, a: float) -> Color:
+	var c := Strata.fog_color(float(row - world.surface_y))
+	c.a = a
+	return c
+
 func _write_all() -> void:
 	for y in world.height:
 		for x in world.width:
-			_img.set_pixel(x, y, Color(0.03, 0.022, 0.03, _alpha[y * world.width + x]))
+			_img.set_pixel(x, y, _fog_col(y, _alpha[y * world.width + x]))
 
 func _process(_d: float) -> void:
 	if _dirty and _itex != null:

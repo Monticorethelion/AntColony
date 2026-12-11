@@ -1,24 +1,30 @@
 class_name DepthHud
 extends CanvasLayer
-## Depth meter: big depth readout + strata name (top right), a full-height strata gauge on the right
-## edge with the camera position, deepest tunnel, and the next layer your mandibles can't bite yet.
-## Also marks that hard layer's top edge in the world when it's on screen.
+## Depth meter: depth readout + strata name + the next lock below you (top right, under the resource
+## bar), and a strata gauge on the right edge with the camera window, the deepest tunnel and a padlock
+## at the first depth of every material your mandibles can't bite yet (in its tier colour).
+## When diggers actually bounce off a hard layer, its top edge is flagged across the screen.
 
-const GAUGE_X := 664.0
-const GAUGE_W := 30.0
-const GAUGE_TOP := 250.0
-const GAUGE_BOTTOM := 1060.0
+const GAUGE_X := 668.0
+const GAUGE_W := 28.0
+const GAUGE_TOP := 252.0
+const GAUGE_BOTTOM := 1040.0
+const PANEL := Rect2(424, 78, 282, 160)
+const TIER_COL := [Color("e05050"), Color("d9924e"), Color("f2c544"), Color("b9a2f5")]
 
 var world: WorldData
 var camera: Camera2D
 var _ctl: Control
 var _font: Font
 var _hard_rows := PackedByteArray()   ## 1 per row that is mostly too hard for the current tier
-var _hard_tier := -1
-var _hard_count := PackedInt32Array() ## too-hard tiles per row, kept current on every dig
+var _locks: Array = []                ## [row, tile, tier]: first row of each locked material / layer
+var _scan_t := 0.0
 var _deepest := 0
 var _shown_depth := 0.0
 var _t := 0.0
+var _reject_row := -1                 ## row of the last tile an ant bounced off
+var _reject_t := -100.0
+var _reject_tier := 0
 
 func setup(wd: WorldData, cam: Camera2D) -> void:
 	world = wd
@@ -31,20 +37,24 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 	_ctl.draw.connect(_draw_hud)
 	add_child(_ctl)
 	_deepest = wd.surface_y
-	wd.tile_dug.connect(_on_dug)
+	wd.tile_dug.connect(func(c: Vector2i, _o: int) -> void: _deepest = maxi(_deepest, c.y))
+	Game.event.connect(func(kind: String, data: Dictionary) -> void:
+		if kind == "dig_rejected" and data.has("cell"):
+			_reject_row = (data.cell as Vector2i).y
+			_reject_tier = int(data.get("tier", 1))
+			_reject_t = _t)
+	_scan()
 
-func _on_dug(c: Vector2i, old: int) -> void:
-	_deepest = maxi(_deepest, c.y)
-	if _hard_count.size() == world.height and Tiles.tier(old) > _hard_tier:
-		_hard_count[c.y] -= 1
-		_hard_rows[c.y] = 1 if c.y >= world.surface_y and _hard_count[c.y] / float(world.width - 2) >= 0.45 else 0
+func deepest_row() -> int:
+	return _deepest
 
 func _process(delta: float) -> void:
 	if world == null:
 		return
 	_t += delta
-	if _hard_tier != Game.dig_tier:
-		_scan_hard()
+	_scan_t -= delta
+	if _scan_t <= 0.0:
+		_scan()
 	var d := cam_depth()
 	_shown_depth = lerpf(_shown_depth, d, minf(delta * 8.0, 1.0))
 	_ctl.queue_redraw()
@@ -55,32 +65,47 @@ func cam_depth() -> float:
 		return 0.0
 	return camera.get_screen_center_position().y / Tiles.TILE_SIZE - world.surface_y
 
-func _scan_hard() -> void:
-	_hard_tier = Game.dig_tier
+## Rescan (cheap: ~13k bytes, twice a second): hard layers, and where each locked material first appears.
+## Bulk materials only count as a layer (>= 45 % of a row); ore and granite count from a single tile,
+## so a lone amber nodule still shows up as "next lock". Roots are ignored (scattered, never a wall).
+func _scan() -> void:
+	_scan_t = 0.5
 	_hard_rows.resize(world.height)
-	_hard_count.resize(world.height)
+	_locks.clear()
+	var first := {}   ## tile -> row
 	var inner := float(world.width - 2)
-	for y in world.height:
+	for y in range(world.surface_y, world.height - 1):
 		var n := 0
+		var row_first := {}
 		for x in range(1, world.width - 1):
 			var t := world.tiles[y * world.width + x]
-			if t != Tiles.AIR and Tiles.tier(t) > Game.dig_tier:
-				n += 1
-		_hard_count[y] = n
-		_hard_rows[y] = 1 if y >= world.surface_y and n / inner >= 0.45 else 0
+			if t == Tiles.AIR or Tiles.tier(t) <= Game.dig_tier or t == Tiles.BEDROCK:
+				continue
+			n += 1
+			if t != Tiles.ROOT and t != Tiles.ROCK:
+				row_first[t] = true
+		_hard_rows[y] = 1 if n / inner >= 0.45 else 0
+		if _hard_rows[y] == 1 and not first.has(Tiles.ROCK) and _dominant_hard(y) == Tiles.ROCK:
+			first[Tiles.ROCK] = y
+		for t in row_first:
+			if not first.has(t):
+				first[t] = y
+	for t in first:
+		_locks.append([first[t], t, Tiles.tier(t)])
+	_locks.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 
-## First row of the next too-hard layer at/below a depth; returns [row, tile type] or [] if none.
-func next_hard(from_row: int) -> Array:
-	if _hard_rows.size() != world.height:
-		_scan_hard()
-	var y := maxi(from_row, world.surface_y)
-	# if we're inside a hard layer, report that layer's top
-	while y > world.surface_y and _hard_rows[y] == 1 and _hard_rows[y - 1] == 1:
-		y -= 1
-	for r in range(y, world.height - 1):
-		if _hard_rows[r] == 1:
-			return [r, _dominant_hard(r)]
+## Next locked material at/below a row: [row, tile, tier] or [] if none.
+func next_lock(from_row: int) -> Array:
+	for l: Array in _locks:
+		if l[0] >= from_row:
+			return l
 	return []
+
+## Top row of the hard layer containing `row` (or row itself).
+func _layer_top(row: int) -> int:
+	while row > world.surface_y and _hard_rows[row - 1] == 1:
+		row -= 1
+	return row
 
 func _dominant_hard(row: int) -> int:
 	var counts := {}
@@ -105,17 +130,17 @@ func _draw_hud() -> void:
 	var c := _ctl
 	var depth := _shown_depth
 	var cam_row := cam_depth() + world.surface_y
+	_strata_marks(c)
 	# ---- readout panel
-	var panel := Rect2(416, 26, 286, 196)
-	c.draw_rect(panel, Color(0.07, 0.05, 0.04, 0.78))
-	c.draw_rect(panel, Color(1, 0.8, 0.45, 0.35), false, 2.0)
-	_txt(c, Vector2(panel.position.x + 18, 62), "DEPTH", 22, Color(0.85, 0.78, 0.66))
+	var panel := PANEL
+	EconDraw.panel(c, panel, Color(0.07, 0.05, 0.04, 0.86), 16, Color(1, 0.8, 0.45, 0.35), 2, 6)
+	var px := panel.position.x + 18
+	_txt(c, Vector2(px, panel.position.y + 30), "DEPTH", 22, Color(0.85, 0.78, 0.66))
 	var meters := maxf(Strata.meters(depth), 0.0)
-	_txt(c, Vector2(panel.position.x + 18, 118), "%.1f m" % meters, 50, Color(1, 0.97, 0.9))
+	_txt_r(c, Vector2(panel.end.x - 16, panel.position.y + 34), "best %.1f m" % Strata.meters(float(_deepest - world.surface_y + 1)), 22, Color(0.75, 0.7, 0.62))
+	_txt(c, Vector2(px, panel.position.y + 78), "%.1f m" % meters, 46, Color(1, 0.97, 0.9))
 	var band_col: Color = Strata.BANDS[Strata.band_at(maxf(depth, 0.0))][3]
-	_txt(c, Vector2(panel.position.x + 18, 158), Strata.name_at(depth), 24, band_col.lightened(0.7))
-	var deep_m := Strata.meters(float(_deepest - world.surface_y + 1))
-	_txt(c, Vector2(panel.position.x + 18, 182), "deepest %.1f m" % deep_m, 20, Color(0.75, 0.7, 0.62))
+	_txt(c, Vector2(px, panel.position.y + 112), Strata.name_at(depth), 24, band_col.lightened(0.6))
 	# ---- strata gauge
 	var gx := GAUGE_X
 	c.draw_rect(Rect2(gx - 4, GAUGE_TOP - 4, GAUGE_W + 8, GAUGE_BOTTOM - GAUGE_TOP + 8), Color(0.05, 0.04, 0.03, 0.8))
@@ -125,7 +150,6 @@ func _draw_hud() -> void:
 		var bc: Color = Strata.BANDS[i][3]
 		c.draw_rect(Rect2(gx, y0, GAUGE_W, y1 - y0), bc)
 		c.draw_line(Vector2(gx, y0), Vector2(gx + GAUGE_W, y0), Color(0, 0, 0, 0.6), 2.0)
-	# hard rows hatched red
 	for r in range(world.surface_y, world.height - 1):
 		if _hard_rows.size() > r and _hard_rows[r] == 1:
 			var y := _row_to_gauge(r)
@@ -134,6 +158,12 @@ func _draw_hud() -> void:
 	var yd := _row_to_gauge(_deepest + 1)
 	c.draw_rect(Rect2(gx + GAUGE_W * 0.5 - 3, GAUGE_TOP, 6, yd - GAUGE_TOP), Color(0.08, 0.05, 0.03, 0.95))
 	c.draw_rect(Rect2(gx + GAUGE_W * 0.5 - 1, GAUGE_TOP, 2, yd - GAUGE_TOP), Color(1, 0.85, 0.5, 0.8))
+	# every locked material: a padlock in its tier colour at the depth it first appears
+	for l: Array in _locks:
+		var yl := _row_to_gauge(l[0])
+		var tc: Color = TIER_COL[clampi(l[2], 0, 3)]
+		c.draw_rect(Rect2(gx - 4, yl - 2, GAUGE_W + 8, 4), tc)
+		_lock(c, Vector2(gx - 18, yl), tc)
 	# camera view bracket + pointer
 	var half_rows := 0.0
 	if camera != null:
@@ -141,40 +171,66 @@ func _draw_hud() -> void:
 	var yv0 := _row_to_gauge(cam_row - half_rows)
 	var yv1 := _row_to_gauge(cam_row + half_rows)
 	c.draw_rect(Rect2(gx - 6, yv0, GAUGE_W + 12, maxf(yv1 - yv0, 4)), Color(1, 1, 1, 0.9), false, 2.0)
-	var yc := _row_to_gauge(cam_row)
-	c.draw_colored_polygon(PackedVector2Array([Vector2(gx - 8, yc), Vector2(gx - 22, yc - 10), Vector2(gx - 22, yc + 10)]), Color(1, 0.97, 0.9))
-	# ---- next hard layer
-	var nh := next_hard(int(cam_row - half_rows * 0.5))
-	if not nh.is_empty():
-		var row: int = nh[0]
-		var need := Tiles.tier(nh[1])
-		var yh := _row_to_gauge(row)
-		var pulse := 0.7 + 0.3 * sin(_t * 4.0)
-		c.draw_rect(Rect2(gx - 6, yh - 3, GAUGE_W + 12, 6), Color(1, 0.3, 0.2, pulse))
-		_lock(c, Vector2(gx - 32, yh), Color(1, 0.35, 0.25, pulse))
-		var dist := Strata.meters(row - cam_row)
-		var sub := "%s · T%d · %s" % [Strata.material_name(nh[1]), need, ("%.1f m" % dist) if dist > 0.05 else "here"]
-		_lock(c, Vector2(panel.position.x + 28, 204), Color(1, 0.4, 0.3))
-		_txt(c, Vector2(panel.position.x + 46, 212), sub, 20, Color(1, 0.72, 0.62))
-		_world_line(c, row, need, pulse)
+	# ---- next lock below the dig front
+	var nl := next_lock(_deepest - 4)
+	var ly := panel.position.y + 142
+	if nl.is_empty():
+		_txt(c, Vector2(px, ly), "Nothing can stop you", 22, Color(0.6, 0.9, 0.6))
+	else:
+		var tier: int = nl[2]
+		var tc2: Color = TIER_COL[clampi(tier, 0, 3)]
+		var dist := Strata.meters(nl[0] - _deepest - 1)
+		var sub := "%s %s · %s" % [Strata.material_name(nl[1]), _roman(tier), ("%.1f m" % dist) if dist > 0.05 else "here"]
+		_lock(c, Vector2(px + 9, ly), tc2)
+		_txt(c, Vector2(px + 26, ly + 8), sub, 22, tc2.lightened(0.35))
+	# ---- the wall the diggers are bouncing off right now
+	if _t - _reject_t < 2.5 and _reject_row >= 0:
+		var pulse := 0.7 + 0.3 * sin(_t * 6.0)
+		var fade := clampf((2.5 - (_t - _reject_t)) / 0.5, 0.0, 1.0)
+		var tier2 := _reject_tier
+		if tier2 > Game.dig_tier:
+			_world_line(c, _layer_top(_reject_row) if _hard_rows[_reject_row] == 1 else _reject_row, tier2, pulse * fade)
 
-## Dashed warning line across the screen at the top of the hard layer, if it's in view.
-func _world_line(c: Control, row: int, need: int, pulse: float) -> void:
+## Where a stratum boundary is on screen: a faint rule with the new layer's name and depth.
+func _strata_marks(c: Control) -> void:
 	if camera == null:
 		return
 	var xf := camera.get_viewport().canvas_transform
-	var y := (xf * Vector2(0, row * Tiles.TILE_SIZE)).y
-	if y < 0 or y > _ctl.get_viewport_rect().size.y:
+	for i in range(1, Strata.BANDS.size()):
+		var row: int = world.surface_y + Strata.BANDS[i][0]
+		var y := (xf * Vector2(0, row * Tiles.TILE_SIZE)).y
+		if y < 250 or y > 1100:
+			continue
+		var col: Color = (Strata.BANDS[i][3] as Color).lightened(0.55)
+		var x := 0.0
+		while x < GAUGE_X - 20:
+			c.draw_line(Vector2(x, y), Vector2(x + 10, y), Color(col, 0.35), 2.0)
+			x += 20
+		var tag := "%s  %.1f m" % [String(Strata.BANDS[i][1]).to_upper(), Strata.meters(Strata.BANDS[i][0])]
+		_txt(c, Vector2(16, y + 26), tag, 22, Color(col, 0.85))
+
+static func _roman(n: int) -> String:
+	return ["", "I", "II", "III", "IV"][clampi(n, 0, 4)]
+
+## Dashed warning line across the screen at the top of the hard layer the diggers just bounced off.
+func _world_line(c: Control, row: int, need: int, a: float) -> void:
+	if camera == null or a <= 0.01:
 		return
+	var xf := camera.get_viewport().canvas_transform
+	var y := (xf * Vector2(0, row * Tiles.TILE_SIZE)).y
+	if y < 260 or y > 1060:
+		return
+	var col: Color = TIER_COL[clampi(need, 0, 3)]
 	var x := 0.0
 	while x < GAUGE_X - 40:
-		c.draw_line(Vector2(x, y), Vector2(x + 18, y), Color(1, 0.3, 0.2, 0.55 * pulse), 3.0)
+		c.draw_line(Vector2(x, y), Vector2(x + 18, y), Color(col, 0.6 * a), 3.0)
 		x += 30
-	var tag := "TIER %d MANDIBLES NEEDED" % need
-	var r := Rect2(14, y - 40, _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 56, 34)
-	c.draw_rect(r, Color(0.25, 0.04, 0.02, 0.8))
-	_lock(c, Vector2(r.position.x + 22, r.position.y + 17), Color(1, 0.45, 0.35))
-	_txt(c, Vector2(r.position.x + 42, r.position.y + 25), tag, 22, Color(1, 0.8, 0.72))
+	var tag := "NEEDS MANDIBLES %s" % _roman(need)
+	var r := Rect2(14, y - 44, _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 60, 36)
+	c.draw_rect(r, Color(0.2, 0.06, 0.02, 0.85 * a))
+	c.draw_rect(r, Color(col, a), false, 2.0)
+	_lock(c, Vector2(r.position.x + 22, r.position.y + 18), Color(col, a))
+	_txt(c, Vector2(r.position.x + 42, r.position.y + 26), tag, 22, Color(1, 0.9, 0.8, a))
 
 func _lock(c: Control, p: Vector2, col: Color) -> void:
 	c.draw_rect(Rect2(p + Vector2(-9, -3), Vector2(18, 14)), col)

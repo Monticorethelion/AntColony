@@ -160,15 +160,16 @@ func _card_info(job: String, cnt: int) -> Array:
 	var warn := Color("ffb347")
 	match job:
 		JobsDef.DIG:
-			var live := 0
-			for c in js.dig_marks:
-				if not js.rejected.has(c):
-					live += 1
-			if live == 0 and js.rejected.size() > 0:
-				return ["%d too hard" % js.rejected.size(), true, Color("ff6b6b")]
-			if live > 0 and cnt == 0:
-				return ["%d to dig" % live, true, warn]
-			return ["%d to dig" % live if live > 0 else "no marks", false, warn]
+			var s := js.dig_summary()
+			if s.live == 0 and s.hard > 0:
+				return ["%d too hard" % s.hard, true, Color("ff6b6b")]
+			if s.live > 0 and s.face == 0 and s.no_path > 0:
+				return ["%d no path" % s.no_path, true, Color("ff6b6b")]
+			if s.live > 0 and cnt == 0:
+				return ["%d to dig" % s.live, true, warn]
+			if s.live > 0 and cnt > s.face * JobsSystem.DIGGERS_PER_TILE and s.face > 0:
+				return ["face full", false, warn]
+			return ["%d to dig" % s.live if s.live > 0 else "no marks", false, warn]
 		JobsDef.HAUL:
 			var p := js.unclaimed_pickups()
 			if p > 0 and (cnt == 0 or p > cnt * 3):
@@ -182,9 +183,14 @@ func _card_info(job: String, cnt: int) -> Array:
 				return ["%d to wall" % s, true, warn]
 			return ["%d to wall" % s if s > 0 else "no walls", false, warn]
 		JobsDef.GUARD:
+			var threat := js.raider_near(js.depot, 99.0) != null
+			if threat and cnt == 0:
+				return ["raider!", true, Color("ff6b6b")]
+			if threat:
+				return ["fighting", false, warn]
 			if js.guard_flag == JobsSystem.NO_CELL:
-				return ["no flag", cnt > 0, warn]
-			return ["patrolling" if cnt > 0 else "flag set", false, warn]
+				return ["at store" if cnt > 0 else "no flag", false, warn]
+			return ["on flag" if cnt > 0 else "flag set", false, warn]
 		JobsDef.IDLE:
 			var work := js.unclaimed_pickups() > 0 or not js.build_marks.is_empty() or js.dig_marks.size() > js.rejected.size()
 			return ["ready" if cnt > 0 else "none", cnt > 0 and work, Color("e8e2c8")]

@@ -26,3 +26,11 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 | fluids | NOT YET | 5/10 | Surface water humps and tilts instead of levelling quickly; ledge spills draw as floating slabs. |
 | evolution | NOT YET | 5/10 | Deeper biome looks like plain grey stone despite its label; biomes lack signature formations. |
 - **lead fix:** camera can no longer zoom out past the world width (two critics found a black void on pinch-out); pinch baseline resets when a finger lifts.
+
+## Pass 2 — builders (fixing each critic's biggest flaw)
+- **dig:** real haul → bank → paid upgrade → breakthrough loop (dig crew + haulers via `Economy.deposit`, cost card greyed until affordable); unreachable marks shown in blue with a toast; distinct strata looks with lighter fog; heavier bites, chunk bursts, hit-stop; uses `ColonyAnt`; explicit MARK/ERASE/PAN toggle.
+- **ants:** one continuously rotating top-down ant (no sprite swaps), tripod gait tied to distance, ants hug floors/walls/ceilings, crowd separation, subtle smoothed forager trails, faster busier colony, demo uses `TerrainView`.
+- **jobs:** "Storm Night" scenario: real rain via FluidSim floods the nest, an original scrap-beetle raider attacks; wall + spillway + guards save the colony with a visible result card; label declutter pass, inspect card, idle reasons on job cards, parallel digging, real `ColonyAnt`s.
+- **economy:** continuous locked rock band with hatching and badges; breakthrough plays in the world after the sheet closes (shock ring, cracks, camera push, diggers smash in, first stone hauled up); single source of truth for counts; merged popups; bigger growing heaps; cleaner shop cards and HUD.
+- **fluids:** pressure levelling pass so surfaces go flat; continuous spill ribbons with foam and splashes; full-cross-section seals with preview; readable Slope troughs with flow chevrons; visible drain vortex; ponds soak away; reasons on invalid taps.
+- **evolution:** biomes own the whole depth (Rootweave Loam / Rustvein Caverns / Amberdeep Hollows) with GPU terrain shader, wavy transitions, signature formations and ambient life; 13-node tree with consistent states; strong caste colours; close-up hatch; brood UI fixes; slimmer banner, Clay slot.

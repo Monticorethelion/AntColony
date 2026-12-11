@@ -13,7 +13,7 @@ const RES_NAME := {"sugar": "Sugar", "iron": "Iron", "amber": "Amber"}
 const HIT_GAP := 0.16
 const REJECT_GAP := 0.4
 
-enum { DUST, CRUMB, SPARK, GEM, RING }
+enum { DUST, CRUMB, SPARK, GEM, RING, SHARD, FLASH }
 
 static var instance: DigFx
 static var _reject_last := {}
@@ -21,6 +21,10 @@ static var _reject_last := {}
 var world: WorldData
 var sfx: DigSfx
 var shake_scale := 1.0
+var hitstop := 0.0          ## > 0: the scene should freeze its ants (a felt "thunk" on hard breaks)
+var _kick := Vector2.ZERO   ## directional camera punch (world px), decays fast
+var _stage := {}            ## cell -> last crack stage seen (stage changes knock chips loose)
+var _last_breakthrough := -10.0
 var _parts: Array[Dictionary] = []
 var _labels: Array[Dictionary] = []
 var _locks: Array[Dictionary] = []
@@ -81,11 +85,37 @@ func _on_damaged(c: Vector2i, frac: float) -> void:
 		_spawn(CRUMB, p, face * _rng.randf_range(30, 70) + _rand_dir() * 30.0 + Vector2(0, -25), _crumb_col(t, c), _rng.randf_range(0.8, 1.6), _rng.randf_range(0.6, 1.0))
 	sfx.play("thunk", lerpf(1.3, 0.8, clampf(Tiles.hp(t) / 6.0, 0.0, 1.0)) * lerpf(1.0, 1.2, 1.0 - frac), -6.0)
 	_trauma = maxf(_trauma, minf(Tiles.hp(t) / 40.0, 0.12))
+	# each bite punches the camera toward the tile; harder tiles punch harder
+	_kick += -face * (0.9 + Tiles.hp(t) * 0.12)
+	# a new crack stage knocks a couple of real chips off the face
+	var stage := clampi(int((1.0 - frac) * 4.0), 0, 3)
+	if stage != int(_stage.get(c, 0)):
+		_stage[c] = stage
+		for i in 2 + stage:
+			_spawn_shard(p, face * _rng.randf_range(40, 90) + _rand_dir() * 30.0 + Vector2(0, -40), _crumb_col(t, c), _rng.randf_range(1.6, 2.4))
 
 func _on_dug(c: Vector2i, old: int) -> void:
 	_last_hit.erase(c)
+	# a tile the colony once bounced off finally gives way: that's a breakthrough, make it land
+	if _reject_last.has(c):
+		_reject_last.erase(c)
+		if _time - _last_breakthrough > 3.0:
+			_last_breakthrough = _time
+			callout(WorldData.cell_to_pos(c) + Vector2(0, -14), "BREAKTHROUGH!", Color(1, 0.86, 0.4))
+			_trauma = minf(_trauma + 0.55, 0.8)
+			hitstop = maxf(hitstop, 0.12)
+			sfx.play("fanfare", 1.25, -4.0)
+	_stage.erase(c)
 	var hp := Tiles.hp(old)
 	var center := WorldData.cell_to_pos(c)
+	# the tile itself bursts into a few big tumbling chunks, plus a flash where it stood
+	for i in 3 + int(hp * 0.6):
+		var v := _rand_dir() * _rng.randf_range(30, 60 + hp * 10.0) + Vector2(0, -70 - hp * 6.0)
+		_spawn_shard(center + _rand_dir() * 3.5, v, _crumb_col(old, c), _rng.randf_range(2.2, 3.2 + hp * 0.12))
+	_spawn(FLASH, center, Vector2.ZERO, Color(1, 0.95, 0.85), Tiles.TILE_SIZE, 0.12)
+	_kick += Vector2(0, 1.6 + hp * 0.25)
+	if hp >= 4.0:
+		hitstop = maxf(hitstop, 0.05 + minf(hp, 12.0) * 0.004)
 	var n := clampi(8 + int(hp * 3.0), 8, 40)
 	for i in n:
 		var v := _rand_dir() * _rng.randf_range(40, 70 + hp * 14.0) + Vector2(0, -40)
@@ -109,18 +139,22 @@ func _on_dug(c: Vector2i, old: int) -> void:
 			_add_label(center + Vector2(0, -8), res, amt, col)
 			sfx.play("chime", 1.0 if res == "sugar" else (0.8 if res == "iron" else 1.15), -4.0)
 
-## Resource popups merge into a growing combo ("+3 Sugar" -> "+9 Sugar") when ore breaks in quick
-## succession nearby, which reads better than a pile of overlapping labels and rewards rich veins.
+## "Found it" callouts when ore breaks ("Sugar!"); nearby repeats re-pop one label instead of stacking.
+## The amount is only counted once a hauler banks it at the nest (Economy deposit juice).
 func _add_label(pos: Vector2, res: String, amt: int, col: Color) -> void:
 	for l in _labels:
 		if l.res == res and l.t < 0.9 and (l.pos as Vector2).distance_to(pos) < 60.0:
 			l.amt += amt
-			l.text = "+%d %s" % [l.amt, RES_NAME[res]]
+			l.text = "%s!" % RES_NAME[res]
 			l.t = 0.0
 			l.pop = 1.0
 			l.pos = (l.pos as Vector2).lerp(pos, 0.3)
 			return
-	_labels.append({"pos": pos, "res": res, "amt": amt, "text": "+%d %s" % [amt, RES_NAME[res]], "col": col, "t": 0.0, "life": 1.4, "pop": 1.0})
+	_labels.append({"pos": pos, "res": res, "amt": amt, "text": "%s!" % RES_NAME[res], "col": col, "t": 0.0, "life": 1.4, "pop": 1.0})
+
+## Big world-space shout (e.g. "BREAKTHROUGH!"), same pop-and-rise as the ore callouts but larger.
+func callout(pos: Vector2, text: String, col: Color) -> void:
+	_labels.append({"pos": pos, "res": "", "amt": 40, "text": text, "col": col, "t": 0.0, "life": 1.8, "pop": 1.0})
 
 func _do_reject(c: Vector2i) -> void:
 	var t := world.get_tile(c)
@@ -138,7 +172,9 @@ func _do_reject(c: Vector2i) -> void:
 			fresh = false
 			break
 	if fresh:
-		_locks.append({"cell": c, "pos": p + face * 5.0, "tier": Tiles.tier(t), "t": 0.0, "life": 1.1})
+		# padlock pops off the tile's far corner so it never hides the ant that bit it
+		var side := Vector2(6.5, 0) if face.y != 0 else Vector2(0, -6.5)
+		_locks.append({"cell": c, "pos": WorldData.cell_to_pos(c) + side - face * 2.0, "tier": Tiles.tier(t), "t": 0.0, "life": 1.1})
 	sfx.play("clink", 1.0, -4.0)
 	_trauma = maxf(_trauma, 0.16)
 
@@ -176,12 +212,23 @@ func _dust_col(t: int) -> Color:
 func _spawn(kind: int, pos: Vector2, vel: Vector2, col: Color, size: float, life: float) -> void:
 	if _parts.size() > 700:
 		return
-	_parts.append({"k": kind, "p": pos, "v": vel, "c": col, "s": size, "t": 0.0, "life": life, "rest": false})
+	_parts.append({"k": kind, "p": pos, "v": vel, "c": col, "s": size, "t": 0.0, "life": life, "rest": false, "r": 0.0, "w": 0.0})
+
+## A chunky rotating tile fragment (rattles down the tunnel like the crumbs, but reads at a glance).
+func _spawn_shard(pos: Vector2, vel: Vector2, col: Color, size: float) -> void:
+	_spawn(SHARD, pos, vel, col, size, _rng.randf_range(1.2, 2.0))
+	var q: Dictionary = _parts[_parts.size() - 1]
+	q.r = _rng.randf() * TAU
+	q.w = _rng.randf_range(-14.0, 14.0)
 
 # ------------------------------------------------------------------ simulation
 
 func _process(delta: float) -> void:
 	_time += delta
+	if hitstop > 0.0:
+		hitstop -= delta
+		_apply_shake(delta)
+		return
 	var ts := float(Tiles.TILE_SIZE)
 	for i in range(_parts.size() - 1, -1, -1):
 		var q: Dictionary = _parts[i]
@@ -194,9 +241,10 @@ func _process(delta: float) -> void:
 				q.v *= 1.0 - 3.0 * delta
 				q.v.y -= 6.0 * delta
 				q.p += q.v * delta
-			CRUMB, GEM:
+			CRUMB, GEM, SHARD:
 				if q.rest:
 					continue
+				q.r += q.w * delta
 				q.v.y += 420.0 * delta
 				var np: Vector2 = q.p + q.v * delta
 				# bounce off solid terrain so chunks rattle down the tunnel
@@ -207,6 +255,7 @@ func _process(delta: float) -> void:
 					else:
 						q.v.y *= -0.35
 						q.v.x *= 0.6
+						q.w *= 0.5
 						if absf(q.v.y) < 25.0:
 							q.v = Vector2.ZERO
 							q.rest = true
@@ -237,7 +286,8 @@ func _apply_shake(delta: float) -> void:
 	if cam == null:
 		return
 	var k := _trauma * _trauma * 7.0 * shake_scale
-	cam.offset = Vector2(sin(_time * 71.0), cos(_time * 63.0)) * k
+	_kick = _kick.lerp(Vector2.ZERO, minf(delta * 16.0, 1.0)).limit_length(6.0)
+	cam.offset = Vector2(sin(_time * 71.0), cos(_time * 63.0)) * k + _kick * shake_scale
 
 # ------------------------------------------------------------------ drawing
 
@@ -254,6 +304,20 @@ func _draw() -> void:
 				var s: float = q.s
 				draw_rect(Rect2(q.p + Vector2(-s * 0.5, -s * 0.5 + 0.5), Vector2(s, s)), Color(0, 0, 0, col.a * 0.5))
 				draw_rect(Rect2(q.p - Vector2(s, s) * 0.5, Vector2(s, s)), col)
+			SHARD:
+				col.a = 1.0 - maxf(f - 0.75, 0.0) / 0.25
+				var hs: float = q.s * 0.5
+				var rot := Transform2D(q.r, q.p)
+				var pts := PackedVector2Array([rot * Vector2(-hs, -hs * 0.7), rot * Vector2(hs * 0.8, -hs), rot * Vector2(hs, hs * 0.6), rot * Vector2(-hs * 0.6, hs)])
+				var sh := PackedVector2Array()
+				for pt in pts:
+					sh.append(pt + Vector2(0.4, 0.6))
+				draw_colored_polygon(sh, Color(0, 0, 0, col.a * 0.55))
+				draw_colored_polygon(pts, col)
+				draw_line(pts[0], pts[1], Color(col.lightened(0.35), col.a), 0.6)
+			FLASH:
+				var hs2: float = q.s * 0.5 * (1.0 + f * 0.5)
+				draw_rect(Rect2(q.p - Vector2(hs2, hs2), Vector2(hs2, hs2) * 2.0), Color(col, 0.75 * (1.0 - f)))
 			GEM:
 				col.a = 1.0 - maxf(f - 0.75, 0.0) / 0.25
 				var s2: float = q.s * (1.0 - maxf(f - 0.75, 0.0) * 2.0)
@@ -273,8 +337,7 @@ func _draw() -> void:
 		var a := 1.0 - maxf(f - 0.6, 0.0) / 0.4
 		var pos: Vector2 = lk.pos + Vector2(0, -8.0 * minf(f * 4.0, 1.0))
 		var pop := 1.0 + 0.5 * maxf(0.0, 1.0 - f * 8.0)
-		_padlock(pos, pop, a)
-		_text(pos + Vector2(0, -9 * pop), "TIER %d" % lk.tier, 7.0, Color(1, 0.45, 0.35, a))
+		_padlock(pos, pop * 0.8, a)
 		var r := Rect2(Vector2(lk.cell) * Tiles.TILE_SIZE, Vector2.ONE * Tiles.TILE_SIZE)
 		draw_rect(r, Color(1, 0.25, 0.15, 0.8 * (1.0 - f)), false, 1.0)
 

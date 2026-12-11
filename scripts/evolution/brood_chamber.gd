@@ -5,10 +5,13 @@ extends Node2D
 ## with the caste applied and a CasteMarker, and it walks out to exit_cell.
 
 signal queued(caste: String)
+signal hatching(pos: Vector2)   ## a player-raised pupa is about to crack open (camera close-up cue)
 signal emerged(ant: Ant)
 
 const STAGES := [["Egg", 0.22], ["Larva", 0.55], ["Pupa", 1.0]]
 const LAY_TIME := 0.55
+const HATCH_AT := 0.86            ## pupa progress where the cocoon starts to split
+const STEP_OUT := 1.1             ## seconds a new adult stands at its cocoon before walking off
 
 var world: WorldData
 var rect: Rect2i                ## open interior cells of the chamber
@@ -22,6 +25,8 @@ var _fx: Array[Dictionary] = []   ## shell fragments / sparkles
 var _rings: Array[Dictionary] = []
 var _t := 0.0
 var _lay_pulse := 0.0
+var _holding: Array = []          ## [ant, seconds left] newly emerged adults finding their feet
+var _halves: Array[Dictionary] = [] ## falling cocoon halves
 
 func setup(wd: WorldData, interior: Rect2i, exit: Vector2i, parent_for_ants: Node, nslots := 6) -> void:
 	world = wd
@@ -101,12 +106,47 @@ func _process(dt: float) -> void:
 				_ring(slots[it["slot"]] + Vector2(0, -3), Color(1, 0.95, 0.8), 10.0)
 			continue
 		var before := stage_of(it["t"])
-		it["t"] += dt * speed * float(it.get("boost", 1.0)) / float(Castes.info(it["caste"])["brood_time"])
+		var t_before: float = it["t"]
+		if it["player"] and t_before >= HATCH_AT:
+			it["t"] += dt * (1.0 - HATCH_AT) / 1.3   # the hatch itself always plays at a watchable pace
+		else:
+			it["t"] += dt * speed * float(it.get("boost", 1.0)) / float(Castes.info(it["caste"])["brood_time"])
+		if it["player"] and t_before < HATCH_AT and it["t"] >= HATCH_AT:
+			hatching.emit(slots[it["slot"]] + Vector2(0, -6))
 		if stage_of(it["t"]) != before and it["t"] < 1.0:
 			_ring(slots[it["slot"]] + Vector2(0, -4), Castes.info(it["caste"])["accent"], 12.0)
 		if it["t"] >= 1.0:
 			items.remove_at(i)
 			_emerge(it)
+	for i in range(_holding.size() - 1, -1, -1):
+		var h: Array = _holding[i]
+		h[1] -= dt
+		var ant: Ant = h[0]
+		if not is_instance_valid(ant):
+			_holding.remove_at(i)
+			continue
+		# shake off the silk: little side-to-side wiggle, then walk out
+		ant.heading = Vector2.from_angle(sin(h[1] * 18.0) * 0.25)
+		if h[1] <= 0.0:
+			_holding.remove_at(i)
+			ant.heading = Vector2.RIGHT
+			ant.z_as_relative = true
+			ant.z_index = 0
+			if Game.nav != null:
+				ant.go_to(exit_cell, Game.nav)
+			emerged.emit(ant)
+	for i in range(_halves.size() - 1, -1, -1):
+		var hv := _halves[i]
+		hv["t"] += dt
+		hv["v"] += Vector2(0, 90) * dt
+		hv["p"] += hv["v"] * dt
+		hv["rot"] += hv["spin"] * dt
+		if hv["p"].y > hv["floor"]:
+			hv["p"].y = hv["floor"]
+			hv["v"] = Vector2(hv["v"].x * 0.5, 0)
+			hv["spin"] *= 0.5
+		if hv["t"] > 1.6:
+			_halves.remove_at(i)
 	for i in range(_fx.size() - 1, -1, -1):
 		var f := _fx[i]
 		f["v"] += Vector2(0, 160) * dt
@@ -126,21 +166,26 @@ func _ring(p: Vector2, col: Color, r: float) -> void:
 func _emerge(it: Dictionary) -> void:
 	var g: Vector2 = slots[it["slot"]]
 	var acc: Color = Castes.info(it["caste"])["accent"]
-	for k in 16:
+	# the cocoon splits in two halves that tumble aside; a few silk flakes drift down
+	for side in [-1.0, 1.0]:
+		_halves.append({"p": g + Vector2(side * 3.0, -5.0), "v": Vector2(side * randf_range(14, 22), -26), "rot": 0.0,
+			"spin": side * randf_range(2.0, 3.5), "side": side, "t": 0.0, "floor": g.y - 2.0})
+	for k in 8:
 		var a := -PI * randf()
-		_fx.append({"p": g + Vector2(0, -4), "v": Vector2.from_angle(a) * randf_range(30, 80), "life": randf_range(0.5, 1.0),
-			"c": Color(0.95, 0.88, 0.7) if k % 2 == 0 else acc, "s": randf_range(0.8, 1.6)})
-	_ring(g + Vector2(0, -5), acc, 22.0)
+		_fx.append({"p": g + Vector2(0, -5), "v": Vector2.from_angle(a) * randf_range(12, 30), "life": randf_range(0.6, 1.1),
+			"c": Color(0.97, 0.93, 0.82), "s": randf_range(0.5, 0.9)})
+	_ring(g + Vector2(0, -5), acc, 16.0)
 	var ant := Ant.new()
 	Castes.apply(ant, it["caste"])
 	ant.add_child(CasteMarker.new())
 	ants_parent.add_child(ant)
 	ant.place(WorldData.pos_to_cell(g + Vector2(0, -6)))
+	ant.position = g + Vector2(0, -5)
+	ant.z_as_relative = false
+	ant.z_index = 6   # in front of the brood while it steps out of its cocoon
 	ant.heading = Vector2.RIGHT
-	if Game.nav != null:
-		ant.go_to(exit_cell, Game.nav)
+	_holding.append([ant, STEP_OUT if it["player"] else 0.2])
 	Game.emit_event("ant_emerged", {"caste": it["caste"]})
-	emerged.emit(ant)
 
 # --- drawing ---------------------------------------------------------------------------
 
@@ -165,14 +210,16 @@ func _draw() -> void:
 		_egg(e, 0.75, 0.0)
 	for it in items:
 		_draw_item(it)
+	for hv in _halves:
+		_draw_half(hv)
 	for f in _fx:
 		draw_circle(f["p"], f["s"], Color(f["c"], clampf(f["life"] * 2.0, 0.0, 1.0)))
 	for rg in _rings:
 		var u: float = rg["t"] / 0.6
 		draw_arc(rg["p"], rg["r"] * (0.3 + u), 0, TAU, 24, Color(rg["c"], 1.0 - u), 1.6, true)
-	for it in items:
-		if it["player"]:
-			_draw_label(it)
+	var tr := tracked()
+	if not tr.is_empty():
+		_draw_label(tr)
 
 func _draw_queen() -> void:
 	var pulse := _lay_pulse
@@ -198,8 +245,10 @@ func _draw_item(it: Dictionary) -> void:
 		return
 	var st := stage_of(it["t"])
 	var u := stage_u(it["t"])
-	if it["player"]:
-		draw_circle(g + Vector2(0, -5), 11.0, Color(acc, 0.12 + 0.05 * sin(_t * 4.0)))
+	if it["player"] and it["t"] < HATCH_AT:
+		# small marker on the floor under the brood you are raising (no glow over the body itself)
+		var bob := sin(_t * 4.0) * 0.6
+		draw_colored_polygon(PackedVector2Array([g + Vector2(-3, 3.5 + bob), g + Vector2(3, 3.5 + bob), g + Vector2(0, 1 + bob)]), acc)
 	match st:
 		0:
 			_egg(g + Vector2(0, -3.5), 1.0 + u * 0.3, sin(_t * 2.0 + it["slot"]) * 0.08)
@@ -226,19 +275,51 @@ func _larva(g: Vector2, u: float, it: Dictionary) -> void:
 
 func _pupa(g: Vector2, u: float, it: Dictionary) -> void:
 	var d := Castes.info(it["caste"])
-	var twitch := sin(_t * 30.0) * 0.6 * maxf(0.0, u - 0.8) * 5.0
+	var hu := clampf((it["t"] - HATCH_AT) / (1.0 - HATCH_AT), 0.0, 1.0)
+	var twitch := sin(_t * 30.0) * (0.6 * maxf(0.0, u - 0.8) * 5.0 + hu * 0.8)
 	var pale := Color(0.94, 0.88, 0.74)
-	# body hardens: pale cream darkens to the caste colour as it matures
+	# body hardens: pale cream darkens to the caste colour as it matures; while hatching the adult's
+	# real colours come through and it strains against the silk
 	var sil := pale.lerp(d["color"], u * 0.8)
-	AntArt.draw_profile(self, g + Vector2(twitch - 1.0, 0), 4.6, d["art"], d["color"], d["accent"], it["caste"], _t * 0.2, 0.0, sil, -1.0, false)
-	# silk cocoon thins as it ripens, revealing the shape
-	var coc := AntArt.ellipse_pts(g + Vector2(-0.5, -5.0), 9.6, 5.6, -0.08, 20)
-	draw_colored_polygon(coc, Color(0.95, 0.9, 0.78, lerpf(0.4, 0.06, u)))
-	var cl := coc.duplicate()
-	cl.append(coc[0])
-	draw_polyline(cl, Color(1, 0.97, 0.9, lerpf(0.8, 0.3, u)), 0.8, true)
-	if u > 0.75:
-		draw_line(g + Vector2(2, -8), g + Vector2(4, -5), Color(0.4, 0.3, 0.2, (u - 0.75) * 4.0), 0.8)
+	AntArt.draw_profile(self, g + Vector2(twitch - 1.0 + hu * 1.5, 0), 4.6 + hu * 0.6, d["art"], d["color"], d["accent"], it["caste"], _t * (0.2 + hu * 3.0), hu * 0.85, sil, -1.0, false)
+	# silk cocoon thins as it ripens, revealing the shape; when hatching it splits into two halves
+	# that are pushed apart by the adult inside
+	var cc := g + Vector2(-0.5, -5.0)
+	var silk_a := lerpf(0.4, 0.1, u) + hu * 0.3
+	if hu <= 0.0:
+		var coc := AntArt.ellipse_pts(cc, 9.6, 5.6, -0.08, 20)
+		draw_colored_polygon(coc, Color(0.95, 0.9, 0.78, silk_a))
+		var cl := coc.duplicate()
+		cl.append(coc[0])
+		draw_polyline(cl, Color(1, 0.97, 0.9, lerpf(0.5, 0.2, u)), 0.6, true)
+		return
+	var push := hu * hu * 3.5
+	for side in [-1.0, 1.0]:
+		var pts := PackedVector2Array()
+		for i in 11:
+			var ang := -PI * 0.5 + PI * i / 10.0
+			pts.append(Vector2(cos(ang) * 9.6 * side, sin(ang) * 5.6))
+		var xf := Transform2D(side * hu * 0.35, cc + Vector2(side * push, -hu * 0.8))
+		var tp := xf * pts
+		draw_colored_polygon(tp, Color(0.95, 0.9, 0.78, silk_a))
+		draw_polyline(tp, Color(1, 0.97, 0.9, 0.75), 0.7, true)
+	# torn silk fibres stretching across the split
+	for k in 3:
+		var y := cc.y - 3.0 + k * 3.0
+		draw_line(Vector2(cc.x - push, y), Vector2(cc.x + push, y + sin(_t * 20.0 + k) * 0.5), Color(1, 0.97, 0.9, 0.6 * (1.0 - hu)), 0.4)
+
+func _draw_half(hv: Dictionary) -> void:
+	var side: float = hv["side"]
+	var a := clampf((1.6 - hv["t"]) * 1.5, 0.0, 1.0)
+	draw_set_transform(hv["p"], hv["rot"])
+	var pts := PackedVector2Array()
+	for i in 11:
+		var ang := -PI * 0.5 + side * PI * i / 10.0
+		pts.append(Vector2(absf(cos(ang)) * 4.8 * side, sin(ang) * 5.6))
+	draw_colored_polygon(pts, Color(0.95, 0.9, 0.78, 0.85 * a))
+	var ol := pts.duplicate()
+	draw_polyline(ol, Color(1, 0.97, 0.9, a), 0.6, true)
+	draw_set_transform(Vector2.ZERO)
 
 func _draw_label(it: Dictionary) -> void:
 	var g: Vector2 = slots[it["slot"]]
@@ -249,6 +330,8 @@ func _draw_label(it: Dictionary) -> void:
 	var name: String = Castes.display_name(it["caste"])
 	var stage: String = "Egg" if it["lay"] < 1.0 else STAGES[stage_of(it["t"])][0]
 	var label := "%s %s" % [name, stage.to_lower()]
+	if it["t"] >= HATCH_AT:
+		label = "%s hatching!" % name
 	var w := UiKit.text_width(label, 22, true) + 64.0
 	UiKit.panel(self, Rect2(-w * 0.5, -26, w, 46), Color(0.1, 0.07, 0.05, 0.88), 23, Castes.info(it["caste"])["accent"], 2)
 	AntArt.draw_badge(self, Vector2(-w * 0.5 + 24, -3), it["caste"], 14)

@@ -39,8 +39,12 @@ func update(a: ColonyAnt, dt: float) -> void:
 ## Handle what happens on reaching the errand's destination.
 func _arrive(a: ColonyAnt) -> void:
 	var props := colony.props
+	if a.errand == "dig_at":
+		_dig_at(a)
+		return
 	match a.errand:
 		"food":
+			a.look = WorldData.cell_to_pos(a.errand_cell) + Vector2(0, 4) - a.line_pos
 			var k := props.take_food(a.errand_cell)
 			if k != "":
 				a.carrying = k
@@ -54,6 +58,7 @@ func _arrive(a: ColonyAnt) -> void:
 				a.work_t = 0.4
 				a.dwell = randf_range(0.4, 1.6)
 		"dig":
+			a.look = _face_solid(a)
 			a.work_t = randf_range(1.2, 2.2)
 			a.dwell = a.work_t
 			a.carrying = "dirt" if randf() < 0.7 else "clay"
@@ -74,7 +79,7 @@ func _arrive(a: ColonyAnt) -> void:
 			a.work_t = 0.4
 			a.dwell = 0.5
 		_:
-			a.dwell = randf_range(0.3, 2.5)
+			a.dwell = randf_range(0.15, 1.2)
 	a.errand = ""
 
 func _next(a: ColonyAnt) -> void:
@@ -86,7 +91,7 @@ func _next(a: ColonyAnt) -> void:
 				var src := colony.nearest_food(a.cell)
 				if src.x >= 0:
 					# crowd around the pile rather than all onto one cell
-					var t := src + Vector2i(randi_range(-1, 1), 0)
+					var t := src + Vector2i(randi_range(-2, 2), 0)
 					_send(a, "food", t if Game.nav.is_walkable(t) else src, src)
 				else:
 					_send(a, "walk", colony.pick("surface"))
@@ -117,6 +122,7 @@ func _next(a: ColonyAnt) -> void:
 
 func _send(a: ColonyAnt, errand: String, c: Vector2i, key := Vector2i(-1, -1)) -> void:
 	a.errand = errand
+	a.look = Vector2.ZERO
 	a.errand_cell = key if key.x >= 0 else c
 	if c.x < 0 or not a.go_to(c, Game.nav):
 		a.errand = ""
@@ -134,3 +140,29 @@ func _dig_frontier(a: ColonyAnt) -> void:
 				a.carrying = "dirt" if old == Tiles.SOIL else "clay"
 			colony.extend_site("dig", t, 16)
 			return
+
+## Direction from the ant to the nearest diggable solid it is standing against (to face its work).
+func _face_solid(a: ColonyAnt) -> Vector2:
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(0, -1)]:
+		if Game.world.is_solid(a.cell + d):
+			return Vector2(d)
+	return Vector2.ZERO
+
+## Player-requested dig (AntColony.request_dig): bite at the tile a few times, then carry the spoil.
+func _dig_at(a: ColonyAnt) -> void:
+	var w := Game.world
+	var t := a.errand_cell
+	if not w.can_dig(t, Game.dig_tier):
+		a.errand = ""
+		a.look = Vector2.ZERO
+		return
+	a.look = WorldData.cell_to_pos(t) - a.line_pos
+	a.work_t = 0.55
+	a.dwell = 0.55
+	var old := w.get_tile(t)
+	colony.emit_signal("ant_event", a, "dig_bite")
+	if w.apply_dig(t, Tiles.hp(old) * 0.34 + 0.01, Game.dig_tier):
+		a.errand = ""
+		if a.role == "digger":
+			a.carrying = "clay" if old == Tiles.CLAY else "dirt"
+		colony.emit_signal("ant_event", a, "dig_done")

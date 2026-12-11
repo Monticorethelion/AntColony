@@ -1,162 +1,176 @@
 class_name BiomeView
 extends Node2D
-## Terrain renderer that paints each biome with its own palette and texture details.
-## Chunked: each band of CHUNK_ROWS rows is its own CanvasItem that only re-records its draw list when a
-## tile inside it changes, so steady-state cost is just replaying cached commands (and offscreen chunks cull).
+## Biome-aware terrain renderer. The ground is a single GPU quad (biome_terrain.gdshader) fed by three
+## small data textures (tile ids, smoothed biome weights, glow lightmap) - a dig only rewrites one texel.
+## On top: BiomeDecor (roots, nectar pools, stalactites, fossils, surface plants; chunk-cached) and
+## BiomeLife (spores, drips, motes - only around the camera). Behind: a sky layer.
 
-const CHUNK_ROWS := 16
+const SHADER := preload("res://scripts/evolution/biome_terrain.gdshader")
+const GLOW_TILES := {Tiles.ORE_AMBER: [Color(1.0, 0.5, 0.12), 4.5, 0.16], Tiles.FUNGUS: [Color(0.6, 0.85, 0.3), 2.5, 0.14],
+	Tiles.ORE_SUGAR: [Color(1.0, 0.9, 0.6), 2.0, 0.07]}
 
 var world: WorldData
-var _chunks: Array[Chunk] = []
+var decor: BiomeDecor
+var life: BiomeLife
+var _quad: Node2D
+var _mat: ShaderMaterial
+var _cells_img: Image
+var _cells_tex: ImageTexture
+var _light_img: Image
+var _light_tex: ImageTexture
+var _cells_dirty := false
+var _light_dirty: Array[Vector2i] = []
 
 func setup(wd: WorldData) -> void:
 	world = wd
-	for c in _chunks:
-		c.queue_free()
-	_chunks.clear()
+	for ch in get_children():
+		ch.queue_free()
 	var sky := SkyLayer.new()
 	sky.world = wd
 	add_child(sky)
-	for y0 in range(0, wd.height, CHUNK_ROWS):
-		var ch := Chunk.new()
-		ch.world = wd
-		ch.y0 = y0
-		ch.y1 = mini(y0 + CHUNK_ROWS, wd.height)
-		add_child(ch)
-		_chunks.append(ch)
+	_mat = ShaderMaterial.new()
+	_mat.shader = SHADER
+	_cells_img = Image.create(wd.width, wd.height, false, Image.FORMAT_RGBA8)
+	for y in wd.height:
+		for x in wd.width:
+			_cells_img.set_pixel(x, y, Color8(wd.tiles[y * wd.width + x], 0, 0, 255))
+	_cells_tex = ImageTexture.create_from_image(_cells_img)
+	_light_img = Image.create(wd.width, wd.height, false, Image.FORMAT_RGBA8)
+	_rebuild_light(Rect2i(0, 0, wd.width, wd.height))
+	_light_tex = ImageTexture.create_from_image(_light_img)
+	_mat.set_shader_parameter("cells", _cells_tex)
+	_mat.set_shader_parameter("bw", ImageTexture.create_from_image(_blend_image(wd)))
+	_mat.set_shader_parameter("lightmap", _light_tex)
+	_mat.set_shader_parameter("pal", ImageTexture.create_from_image(_palette_image()))
+	_mat.set_shader_parameter("noise", ImageTexture.create_from_image(_noise_image()))
+	_mat.set_shader_parameter("grid", Vector2(wd.width, wd.height))
+	_mat.set_shader_parameter("surface_y", float(wd.surface_y))
+	_quad = Quad.new()
+	_quad.size = Vector2(wd.width, wd.height) * Tiles.TILE_SIZE
+	_quad.top = (wd.surface_y - 1) * Tiles.TILE_SIZE
+	_quad.material = _mat
+	add_child(_quad)
+	decor = BiomeDecor.new()
+	add_child(decor)
+	decor.setup(wd)
+	life = BiomeLife.new()
+	add_child(life)
+	life.setup(wd)
 	wd.tile_changed.connect(_on_tile_changed)
+	wd.tile_dug.connect(func(_c: Vector2i, old: int):
+		if GLOW_TILES.has(old):
+			_light_dirty.append(_c))
 
 func _on_tile_changed(c: Vector2i) -> void:
-	# a change also alters edge shading of neighbours, which may sit in the next chunk
-	for dy in [-1, 0, 1]:
-		var i: int = (c.y + int(dy)) / CHUNK_ROWS
-		if i >= 0 and i < _chunks.size():
-			_chunks[i].queue_redraw()
+	_cells_img.set_pixel(c.x, c.y, Color8(world.get_tile(c), 0, 0, 255))
+	_cells_dirty = true
+
+func _process(_dt: float) -> void:
+	if _cells_dirty:
+		_cells_dirty = false
+		_cells_tex.update(_cells_img)
+	if not _light_dirty.is_empty():
+		# only the neighbourhood of a dug glow tile changes
+		var r := Rect2i(_light_dirty[0], Vector2i.ONE)
+		for c in _light_dirty:
+			r = r.expand(c)
+		_light_dirty.clear()
+		_rebuild_light(r.grow(6).intersection(Rect2i(0, 0, world.width, world.height)))
+		_light_tex.update(_light_img)
+
+## Glow lightmap: amber, fungus mats, sugar and nectar pools light the cells around them.
+## Recomputes the cells inside `area` from every source that can reach it.
+func _rebuild_light(area: Rect2i) -> void:
+	var w := world.width
+	var h := world.height
+	var acc := PackedColorArray()
+	acc.resize(w * h)
+	acc.fill(Color(0, 0, 0))
+	var sources: Array = []
+	var src_area := area.grow(6)
+	for y in range(maxi(world.surface_y, src_area.position.y), mini(h, src_area.end.y)):
+		for x in range(maxi(0, src_area.position.x), mini(w, src_area.end.x)):
+			var t := world.tiles[y * w + x]
+			if GLOW_TILES.has(t):
+				# only exposed or near-surface glow counts fully; buried tiles glow faintly
+				var g: Array = GLOW_TILES[t]
+				var exposed := world.is_open(Vector2i(x, y - 1)) or world.is_open(Vector2i(x, y + 1)) or world.is_open(Vector2i(x - 1, y)) or world.is_open(Vector2i(x + 1, y))
+				sources.append([Vector2i(x, y), g[0], g[1], g[2] * (1.0 if exposed else 0.45)])
+	for b in Biomes.all():
+		for d in b.decor:
+			if d["kind"] == "pool" and world.is_open(d["cell"]) and src_area.has_point(d["cell"]):
+				sources.append([d["cell"], Color(1.0, 0.75, 0.3), 4.0, 0.55])
+	for s in sources:
+		var c: Vector2i = s[0]
+		var r: float = s[2]
+		var ri := int(ceil(r))
+		for dy in range(-ri, ri + 1):
+			var yy := c.y + dy
+			if yy < 0 or yy >= h:
+				continue
+			for dx in range(-ri, ri + 1):
+				var xx := c.x + dx
+				if xx < 0 or xx >= w:
+					continue
+				var d := sqrt(float(dx * dx + dy * dy)) / r
+				if d >= 1.0:
+					continue
+				var k: float = (1.0 - d) * (1.0 - d) * s[3]
+				acc[yy * w + xx] += s[1] * k
+	for y in range(area.position.y, area.end.y):
+		for x in range(area.position.x, area.end.x):
+			var a: Color = acc[y * w + x]
+			# soft tone-map so clusters of glowing tiles saturate gracefully instead of blowing out
+			_light_img.set_pixel(x, y, Color(1.0 - exp(-a.r), 1.0 - exp(-a.g), 1.0 - exp(-a.b), 1.0))
+
+static func _blend_image(wd: WorldData) -> Image:
+	var img := Image.create(wd.width, wd.height, false, Image.FORMAT_RGBA8)
+	for y in wd.height:
+		for x in wd.width:
+			var v := Biomes.weights_at(Vector2i(x, y))
+			img.set_pixel(x, y, Color(v.x, v.y, v.z, 1.0))
+	return img
+
+static func _palette_image() -> Image:
+	var bl := Biomes.all()
+	var img := Image.create(16, maxi(3, bl.size()), false, Image.FORMAT_RGBA8)
+	for bi in img.get_height():
+		var b: Biome = bl[mini(bi, bl.size() - 1)]
+		for t in 12:
+			img.set_pixel(t, bi, b.tile_color(t))
+		img.set_pixel(14, bi, Color(b.exposure, 0, 0, 1))
+		img.set_pixel(15, bi, b.wall)
+	return img
+
+## R: smooth seamless simplex noise (features ~16 texels), G: white per-texel grain.
+static func _noise_image() -> Image:
+	var fn := FastNoiseLite.new()
+	fn.seed = 77
+	fn.frequency = 0.06
+	fn.fractal_octaves = 2
+	var smooth := fn.get_seamless_image(256, 256)
+	var img := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	for y in 256:
+		for x in 256:
+			img.set_pixel(x, y, Color(smooth.get_pixel(x, y).r, rng.randf(), 0, 1))
+	return img
 
 static func hash01(x: int, y: int, k := 0) -> float:
-	var h := (x * 73856093) ^ (y * 19349663) ^ (k * 83492791)
-	h = (h ^ (h >> 13)) * 1274126177
-	return float((h >> 8) & 0xffff) / 65535.0
+	var hh := (x * 73856093) ^ (y * 19349663) ^ (k * 83492791)
+	hh = (hh ^ (hh >> 13)) * 1274126177
+	return float((hh >> 8) & 0xffff) / 65535.0
 
-static func tile_color(wd: WorldData, b: Biome, t: int, y: int) -> Color:
-	var col: Color = b.tile_color(t) if b != null else Tiles.BASE_COLOR.get(t, Color.MAGENTA)
-	return col.darkened(clampf((y - wd.surface_y) / 360.0, 0.0, 0.45))
-
-class Chunk extends Node2D:
-	var world: WorldData
-	var y0 := 0
-	var y1 := 0
+## The terrain quad (drawn once; the shader does the rest every frame on the GPU).
+class Quad extends Node2D:
+	var size := Vector2.ZERO
+	var top := 0.0
 
 	func _draw() -> void:
-		var ts := Tiles.TILE_SIZE
-		for y in range(y0, y1):
-			if y < world.surface_y - 1:
-				continue
-			var b := Biomes.at_row(world, y)
-			var air := (b.air_color if b != null else Color("1e140d")).darkened(clampf((y - world.surface_y) / 300.0, 0.0, 0.4))
-			for x in world.width:
-				var c := Vector2i(x, y)
-				var t := world.get_tile(c)
-				var r := Rect2(x * ts, y * ts, ts, ts)
-				var h := BiomeView.hash01(x, y)
-				if t == Tiles.AIR:
-					if y < world.surface_y:
-						continue
-					_air(c, r, air, h)
-				else:
-					_solid(c, r, t, b, h)
+		draw_rect(Rect2(0, top, size.x, size.y - top), Color.WHITE)
 
-	func _air(c: Vector2i, r: Rect2, air: Color, h: float) -> void:
-		var ts := float(Tiles.TILE_SIZE)
-		draw_rect(r, air.lightened(h * 0.04))
-		# ambient occlusion: darken the air strip that touches each solid neighbour
-		var sh := Color(0, 0, 0, 0.28)
-		if world.is_solid(c + Vector2i(0, -1)):
-			draw_rect(Rect2(r.position, Vector2(ts, 3)), sh)
-		if world.is_solid(c + Vector2i(-1, 0)):
-			draw_rect(Rect2(r.position, Vector2(2, ts)), sh)
-		if world.is_solid(c + Vector2i(1, 0)):
-			draw_rect(Rect2(r.position + Vector2(ts - 2, 0), Vector2(2, ts)), sh)
-		if h > 0.86:
-			draw_rect(Rect2(r.position + Vector2(h * 7.0, 5), Vector2(2, 1)), Color(1, 1, 1, 0.04))
-
-	func _solid(c: Vector2i, r: Rect2, t: int, b: Biome, h: float) -> void:
-		var ts := float(Tiles.TILE_SIZE)
-		var y := c.y
-		var base := BiomeView.tile_color(world, b, t, y)
-		var ground := BiomeView.tile_color(world, b, Tiles.SOIL if (b == null or b.id != "rustvein") else Tiles.CLAY, y)
-		var p := r.position
-		match t:
-			Tiles.ORE_SUGAR:
-				draw_rect(r, ground.darkened(0.05))
-				var k := Color(0.96, 0.94, 0.86).darkened(clampf((y - world.surface_y) / 500.0, 0.0, 0.3))
-				_crystal(p + Vector2(3 + h * 2, 7), 3.5, k)
-				_crystal(p + Vector2(8, 4 + h * 3), 2.6, k.darkened(0.08))
-				draw_rect(Rect2(p + Vector2(2 + h * 6, 2), Vector2(1, 1)), Color(1, 1, 1, 0.9))
-			Tiles.ORE_IRON:
-				# dark iron-stone with a rust rim, big steel nuggets and a bright glint: reads as a vein
-				draw_rect(r, Color("3a2622").darkened(clampf((y - world.surface_y) / 500.0, 0.0, 0.3)))
-				draw_rect(Rect2(p, Vector2(ts, ts)), Color(0.9, 0.42, 0.16, 0.35), false, 1.0)
-				var n1 := PackedVector2Array([p + Vector2(1, 7), p + Vector2(2.5 + h * 2, 1.5), p + Vector2(8.5, 1.5), p + Vector2(9, 6.5), p + Vector2(4, 9)])
-				draw_colored_polygon(n1, Color("9aa4b4"))
-				draw_colored_polygon(PackedVector2Array([n1[1], n1[2], p + Vector2(5.5, 5)]), Color("d8e0ea"))
-				var n2 := PackedVector2Array([p + Vector2(6, 10.5), p + Vector2(8, 7), p + Vector2(11.5, 7.5), p + Vector2(11, 11.5)])
-				draw_colored_polygon(n2, Color("7b8494"))
-				draw_rect(Rect2(p + Vector2(4 + h * 2, 2.5), Vector2(1.5, 1.5)), Color(1, 1, 1))
-				draw_rect(Rect2(p + Vector2(1, 9.5), Vector2(3, 2)), Color("e0702e"))
-			Tiles.ORE_AMBER:
-				draw_rect(r, base.darkened(0.55))
-				draw_circle(p + Vector2(6, 6.5), 3.8, Color("e08a1c"))
-				draw_circle(p + Vector2(5, 5.3), 1.3, Color(1, 0.92, 0.6, 0.9))
-			Tiles.ROOT:
-				draw_rect(r, ground)
-				var cx := 6.0 + (h - 0.5) * 2.0
-				draw_rect(Rect2(p + Vector2(cx - 3.5, 0), Vector2(7, ts)), base)
-				draw_line(p + Vector2(cx - 1.5, 0), p + Vector2(cx - 0.5, ts), base.lightened(0.25), 1.0)
-				draw_line(p + Vector2(cx + 2, 0), p + Vector2(cx + 1.2, ts), base.darkened(0.3), 1.0)
-				if h > 0.7:
-					draw_line(p + Vector2(cx + 3, 6), p + Vector2(ts, 6 + h * 5), base.darkened(0.1), 1.0)
-			Tiles.FUNGUS:
-				draw_rect(r, base)
-				draw_line(p + Vector2(0, 3 + h * 4), p + Vector2(ts, 5 + h * 2), Color(0.95, 0.95, 0.85, 0.35), 1.0)
-				draw_line(p + Vector2(4 + h * 4, 0), p + Vector2(3, ts), Color(0.95, 0.95, 0.85, 0.25), 1.0)
-				draw_rect(Rect2(p + Vector2(2 + h * 7, 8), Vector2(2, 2)), Color(0.85, 0.9, 0.55, 0.7))
-			_:
-				draw_rect(r, base * Color(0.93 + h * 0.12, 0.93 + h * 0.12, 0.93 + h * 0.12))
-				match t:
-					Tiles.SOIL:
-						if h > 0.6:
-							draw_rect(Rect2(p + Vector2(h * 9, 3 + h * 5), Vector2(2, 2)), base.darkened(0.3))
-						if h < 0.25:
-							draw_rect(Rect2(p + Vector2(2 + h * 20, 8), Vector2(1, 1)), base.lightened(0.25))
-					Tiles.CLAY:
-						var sy := 3.0 + floorf(h * 3.0) * 3.0
-						draw_line(p + Vector2(0, sy), p + Vector2(ts, sy + 0.5), base.lightened(0.12), 1.0)
-					Tiles.ROCK, Tiles.GRANITE:
-						draw_line(p + Vector2(2 + h * 4, 2), p + Vector2(6 + h * 3, 9), base.darkened(0.3), 1.0)
-						draw_rect(Rect2(p + Vector2(1, 1), Vector2(4, 1)), base.lightened(0.15))
-		# exposed edges: sunlit lip on top faces, shadow under overhangs
-		if world.is_open(c + Vector2i(0, -1)):
-			draw_rect(Rect2(p, Vector2(ts, 2)), Color(1, 0.95, 0.85, 0.16))
-		if world.is_open(c + Vector2i(0, 1)):
-			draw_rect(Rect2(p + Vector2(0, ts - 2), Vector2(ts, 2)), Color(0, 0, 0, 0.3))
-		if world.is_open(c + Vector2i(-1, 0)):
-			draw_rect(Rect2(p, Vector2(1, ts)), Color(0, 0, 0, 0.18))
-		if world.is_open(c + Vector2i(1, 0)):
-			draw_rect(Rect2(p + Vector2(ts - 1, 0), Vector2(1, ts)), Color(0, 0, 0, 0.18))
-		# grass on the surface
-		if y == world.surface_y and world.is_open(c + Vector2i(0, -1)):
-			var g := Color("5d8a3a")
-			draw_rect(Rect2(p + Vector2(0, -2), Vector2(ts, 3)), g)
-			for k in 3:
-				var bx := 1.5 + k * 4.0 + BiomeView.hash01(c.x, k) * 2.0
-				draw_line(p + Vector2(bx, 0), p + Vector2(bx + (BiomeView.hash01(k, c.x) - 0.5) * 3.0, -4 - BiomeView.hash01(c.x, k, 3) * 4.0), g.lightened(0.1 * k), 1.0)
-
-	func _crystal(c: Vector2, s: float, col: Color) -> void:
-		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.7, 0), c + Vector2(0, s * 0.8), c + Vector2(-s * 0.7, 0)]), col)
-		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -s), c + Vector2(s * 0.7, 0), c + Vector2(0, 0)]), Color(1, 1, 1, 0.6))
-
-## SkyLayer gradient with distant hills, drawn once.
+## Sky gradient with layered hills, drawn once.
 class SkyLayer extends Node2D:
 	var world: WorldData
 
@@ -166,15 +180,17 @@ class SkyLayer extends Node2D:
 	func _draw() -> void:
 		var w := world.width * Tiles.TILE_SIZE
 		var top := -1200.0
-		var bottom := float(world.surface_y * Tiles.TILE_SIZE)
-		var cols := PackedColorArray([Color("4f86c6"), Color("4f86c6"), Color("bfe0f0"), Color("bfe0f0")])
+		var bottom := float(world.surface_y * Tiles.TILE_SIZE) + 6.0
+		var cols := PackedColorArray([Color("3f74b8"), Color("3f74b8"), Color("cde6ee"), Color("cde6ee")])
 		draw_polygon(PackedVector2Array([Vector2(0, top), Vector2(w, top), Vector2(w, bottom), Vector2(0, bottom)]), cols)
-		for layer in 2:
+		draw_circle(Vector2(w * 0.8, bottom - 110), 22, Color(1, 0.97, 0.85, 0.9))
+		draw_circle(Vector2(w * 0.8, bottom - 110), 34, Color(1, 0.97, 0.85, 0.15))
+		for layer in 3:
 			var pts := PackedVector2Array()
-			var base_y := bottom - 10.0 + layer * 6.0
+			var base_y := bottom - 8.0 + layer * 7.0
 			pts.append(Vector2(0, bottom))
-			for i in 25:
-				var x := w * i / 24.0
-				pts.append(Vector2(x, base_y - 22.0 - layer * -8.0 - sin(i * 0.9 + layer * 2.0) * 10.0 - sin(i * 0.37) * 14.0))
+			for i in 33:
+				var x := w * i / 32.0
+				pts.append(Vector2(x, minf(bottom - 3.0, base_y - 34.0 + layer * 6.0 - sin(i * 0.7 + layer * 2.0) * 9.0 - sin(i * 0.29 + layer) * 14.0)))
 			pts.append(Vector2(w, bottom))
-			draw_colored_polygon(pts, Color("7fa86a") if layer == 0 else Color("6a9456"))
+			draw_colored_polygon(pts, [Color("9cbfa8"), Color("7fa86a"), Color("5f8f48")][layer])

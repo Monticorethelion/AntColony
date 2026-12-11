@@ -1,14 +1,18 @@
 class_name Economy
 extends Node2D
 ## Economy piece root: nest stockpiles, deposit juice, resource HUD, goal banner, upgrade shop and
-## lock/reveal feedback. Drop it into a scene after the world view (so ants drawn later appear in
-## front of the heaps). It finds the world via Game.world and sets itself up as soon as it exists.
+## lock/breakthrough feedback. Drop it into a scene after the terrain view (so ants drawn later appear
+## in front of the heaps). It finds the world via Game.world and sets itself up as soon as it exists.
 ##
 ## Integration API:
-##   Economy.deposit(ant, res, amount)  - hauler hands in a load (adds resources + juice)
+##   Economy.deposit(ant, res, amount)  - hauler hands in a load. The load hops onto its heap and is
+##                                        credited to Game.resources when it lands (one source of truth).
 ##   Economy.drop_cell_for(res)         - floor cell next to that resource's heap, for haulers
-##   listens: Game.event "deposit" {ant,res,amount}, "dig_rejected" {cell}; Game.upgrade_bought
+##   listens: Game.event "deposit" {ant,res,amount} (already credited, e.g. jobs piece) -> juice only,
+##            "dig_rejected" {cell}; Game.upgrade_bought
 ##   emits:   Game.event "spawn_ants" {count} (Brood Chamber)
+##            Game.event "breakthrough" {tier, origin, count} when the post-upgrade wave fires (after
+##            the shop sheet has closed) - diggers / cameras can react to it.
 
 static var instance: Economy
 
@@ -28,17 +32,21 @@ var shop: EconShop
 var _setup_done := false
 var _known_tier := 0
 var _last_reject := Vector2i(-1, -1)
-var _last_reject_time := -100.0
 var _toast_times := {}
 var _time := 0.0
 var _known_res := {} ## resources the colony has ever banked (first deposit of a new one gets a callout)
+var _pending_reveal := {} ## {tier, origin, count} waiting for the shop to close
 
-## A hauler hands in `amount` of `res`: adds it to the colony and fires the deposit event (juice).
+## A hauler hands in `amount` of `res`. Credited when the load lands on its heap (~0.3 s).
 static func deposit(ant: Node, res: String, amount: int) -> void:
 	if amount <= 0:
 		return
-	Game.add_res(res, amount)
-	Game.emit_event("deposit", {"ant": ant, "res": res, "amount": amount})
+	if instance != null and instance.fx != null:
+		instance._deposit_fx(ant, res, amount, true)
+		Game.emit_event("deposit", {"ant": ant, "res": res, "amount": amount, "deferred": true})
+	else:
+		Game.add_res(res, amount)
+		Game.emit_event("deposit", {"ant": ant, "res": res, "amount": amount})
 
 static func drop_cell_for(res: String) -> Vector2i:
 	if instance != null and instance.storage != null:
@@ -75,23 +83,27 @@ func setup() -> void:
 	ui = CanvasLayer.new()
 	ui.layer = 10
 	add_child(ui)
-	hud = EconHud.new()
-	ui.add_child(hud)
 	goal = EconGoal.new()
+	hud = EconHud.new()
+	hud.goal = goal
+	ui.add_child(hud)
 	ui.add_child(goal)
 	shop_button = EconShopButton.new()
 	ui.add_child(shop_button)
-	toast = EconToast.new()
-	ui.add_child(toast)
 	fx = EconDepositFx.new()
 	ui.add_child(fx)
-	fx.setup(storage, hud)
+	fx.setup(storage, hud, goal)
+	toast = EconToast.new()
+	ui.add_child(toast)
 	shop = EconShop.new()
 	ui.add_child(shop)
 
-	shop_button.pressed.connect(shop.open)
+	shop_button.pressed.connect(func() -> void:
+		toast.dismiss_prefix("Need ")
+		shop.open())
 	shop.purchased.connect(_on_purchased)
 	shop.denied.connect(_on_denied)
+	shop.closed.connect(_on_shop_closed)
 	Game.event.connect(_on_event)
 	Game.upgrade_bought.connect(_on_upgrade_bought)
 
@@ -100,14 +112,20 @@ func _process(delta: float) -> void:
 	if not _setup_done and Game.world != null:
 		setup()
 
+func _deposit_fx(ant: Node, res: String, amount: int, credit: bool) -> void:
+	fx.on_deposit(ant, res, amount, credit)
+	if not _known_res.has(res):
+		_known_res[res] = true
+		# callout lands together with the first load
+		get_tree().create_timer(EconDepositFx.HOP_T).timeout.connect(func() -> void:
+			toast.show_toast("First %s banked!" % str(EconIcons.LABEL.get(res, res)).to_lower(), res, EconIcons.color(res), 2.0, true))
+
 func _on_event(kind: String, data: Dictionary) -> void:
 	match kind:
 		"deposit":
-			var res := str(data.get("res", ""))
-			fx.on_deposit(data.get("ant"), res, int(data.get("amount", 0)))
-			if not _known_res.has(res):
-				_known_res[res] = true
-				toast.show_toast("New resource: %s!" % EconIcons.LABEL.get(res, res), res, EconIcons.color(res), 2.2, true)
+			if data.get("deferred", false):
+				return # our own deposit, juice already running
+			_deposit_fx(data.get("ant"), str(data.get("res", "")), int(data.get("amount", 0)), false)
 		"dig_rejected":
 			var c: Vector2i = data.get("cell", Vector2i(-1, -1))
 			var tier := Tiles.tier(Game.world.get_tile(c))
@@ -115,8 +133,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 				return
 			lock_fx.hit(c)
 			_last_reject = c
-			_last_reject_time = _time
-			_toast_once("Needs " + EconUpgrades.tier_name(tier), "lock", EconLockOverlay.tier_color(tier), 6.0)
+			_toast_once("Rock band: needs " + EconUpgrades.tier_name(tier), "lock", EconLockOverlay.tier_color(tier), 8.0)
 
 func _toast_once(text: String, kind: String, col: Color, gap: float) -> void:
 	if _time - float(_toast_times.get(text, -100.0)) < gap:
@@ -125,35 +142,46 @@ func _toast_once(text: String, kind: String, col: Color, gap: float) -> void:
 	toast.show_toast(text, kind, col)
 
 func _on_purchased(id: String) -> void:
+	toast.dismiss_prefix("Need ")
+	toast.dismiss_prefix("Rock band")
 	if id == "mandibles":
-		shop.close_after(0.7) # get out of the way so the reveal is seen
+		shop.close_after(0.4) # get out of the way: the breakthrough plays in the world
 	elif id == "brood":
 		toast.show_toast("+%d workers hatching" % EconUpgrades.BROOD_COUNT, "up", Color("8fe07a"))
 	else:
 		toast.show_toast("%s %s" % [EconUpgrades.title(id), EconDraw.roman(Game.level(id))], "up", Color("8fe07a"))
 
 func _on_denied(_id: String, missing: Dictionary) -> void:
+	toast.dismiss_prefix("Need ")
 	for k: String in missing:
-		toast.show_toast("Need %d more %s" % [missing[k], k], k, Color("ff8a70"), 1.6)
+		toast.show_toast("Need %d more %s" % [missing[k], str(EconIcons.LABEL.get(k, k)).to_lower()], k, Color("ff8a70"), 1.4, true)
 		break
 
-## Any source of a tier increase (shop or elsewhere) triggers the reveal of what just opened.
+## Any tier increase (shop or elsewhere) arms the breakthrough; it fires once the shop is closed.
 func _on_upgrade_bought(_id: String) -> void:
 	if Game.dig_tier <= _known_tier:
 		return
 	var old := _known_tier
 	_known_tier = Game.dig_tier
 	var origin := _reveal_origin()
-	var delay := 0.85 if shop.is_open() else 0.15
-	var n := lock_fx.reveal(old, Game.dig_tier, origin, delay)
-	toast.dismiss_prefix("Needs ")
-	var nm := EconUpgrades.tier_name(Game.dig_tier)
-	var col := EconLockOverlay.tier_color(Game.dig_tier)
-	get_tree().create_timer(delay).timeout.connect(func() -> void:
-		var msg := "%s: %d tiles opened up!" % [nm, n] if n > 0 else "%s: %s" % [nm, EconUpgrades.desc("mandibles", Game.dig_tier)]
-		toast.show_toast(msg, "check", col, 2.4))
+	var n := lock_fx.reveal(old, Game.dig_tier, origin)
+	_pending_reveal = {"tier": Game.dig_tier, "origin": origin, "count": n}
+	if not shop.is_open():
+		_fire_reveal()
 
-## Wave starts where the colony was last blocked (if recent and on screen), else the view centre.
+func _on_shop_closed() -> void:
+	if not _pending_reveal.is_empty():
+		_fire_reveal()
+
+func _fire_reveal() -> void:
+	var pr := _pending_reveal
+	_pending_reveal = {}
+	lock_fx.start(pr.origin)
+	var nm := EconUpgrades.tier_name(pr.tier)
+	toast.show_toast("%s: %s" % [nm, EconUpgrades.desc("mandibles", pr.tier)], "check", EconLockOverlay.tier_color(pr.tier), 2.6, true)
+	Game.emit_event("breakthrough", pr)
+
+## Wave starts where the colony was last blocked (if on screen), else the view centre.
 func _reveal_origin() -> Vector2:
 	var xf := get_canvas_transform().affine_inverse()
 	var vr := get_viewport_rect()
