@@ -5,7 +5,7 @@ extends Node2D
 @onready var cam: CameraRig = $Camera
 
 func _ready() -> void:
-	Game.world = WorldGen.generate()
+	Game.setup_world()
 	view.setup(Game.world)
 	var ts := Tiles.TILE_SIZE
 	cam.bounds = Rect2(0, -300, Game.world.width * ts, Game.world.height * ts + 300)

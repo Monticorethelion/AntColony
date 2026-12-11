@@ -36,3 +36,13 @@ tools/shoot.sh res://scenes/demos/dig.tscn /tmp/strip 1 --every=6 --quit=240 --a
 ## Android
 `.github/workflows/android.yml` exports `build/AntColony-debug.apk` and uploads artifact `AntColony-debug-apk`.
 Keep everything touch-first: big tap targets (>= 64 px), no hover, no keyboard required.
+
+## Ants, navigation, pickups (core baseline)
+- `Game.setup_world()` builds `Game.world`, `Game.nav` (`ColonyNav`, AStarGrid2D over walkable cells, auto-updates
+  on dig) and `Game.pickups` (every dug tile with a `Tiles.DROP` becomes a pickup).
+- `scripts/core/ant.gd` — `Ant` (Node2D): `place(cell)`, `go_to(cell, nav)`, signals `arrived`, `path_failed`;
+  fields `job`, `caste`, `carrying`, `carry_amount`, `stats {dig, speed, carry, swim, fight}`. Brains drive ants
+  through this API. The ants piece may subclass or rewrite visuals/locomotion but must keep the API.
+- Digging by an ant: stand on `nav.stand_cell_for(target, ant.cell)`, then repeatedly
+  `world.apply_dig(target, Game.dig_power * ant.stats.dig * dt, Game.dig_tier)`.
+- Designations: `WorldData.FLAG_DESIGNATED` marks tiles the player wants dug.
