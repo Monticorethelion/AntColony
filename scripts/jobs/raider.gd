@@ -111,6 +111,10 @@ func _physics_process(dt: float) -> void:
 				_anim = 1.0
 				_set_course(goal)
 				state = S.ADVANCE
+				if _path.is_empty() and cell != goal:
+					# no way in (e.g. the nest mouth is sealed): it sniffs around and goes home
+					state = S.LEAVE
+					js.toast.emit("The raider found no way in and turned back.", 2)
 		S.ADVANCE:
 			if _count_biters() > 0:
 				state = S.FIGHT

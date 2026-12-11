@@ -6,6 +6,7 @@ extends Control
 ## "+" grabs the idle ant nearest to the job's work; "−" sends that job's least-busy ant back to idle.
 
 signal mode_changed
+signal extra_pressed(id: String)   ## a game-added button in the tool row (e.g. "menu")
 
 const PANEL_H := 290.0
 const MARGIN := 10.0
@@ -19,6 +20,15 @@ var font: Font
 var _hits: Array = []           ## {rect, kind, id}
 var _flash := {}                ## hit key -> time pressed
 var _t := 0.0
+## Game-added buttons at the end of the tool row: {id, name, color, badge (String), pulse (bool)}.
+var extras: Array = []
+## Water sub-row: the tool row swaps to Back / Seal / Drain / Slope (FluidTools engineering). The
+## active water tool shows as `tool` = "w_seal" / "w_drain" / "w_slope".
+var water_mode := false
+var slope_dir := 1
+const WATER_TOOLS: Array[String] = ["w_back", "w_seal", "w_drain", "w_slope"]
+const WATER_NAME := {"w_back": "Back", "w_seal": "Seal", "w_drain": "Drain", "w_slope": "Slope"}
+const WATER_COLOR := Color("6fc3ff")
 
 func setup(sys: JobsSystem) -> void:
 	js = sys
@@ -29,7 +39,19 @@ func setup(sys: JobsSystem) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	js.jobs_changed.connect(queue_redraw)
 
+func set_water_mode(on: bool) -> void:
+	water_mode = on
+	set_tool(JobsDef.TOOL_LOOK if not on else "w_seal")
+
+func is_water_tool() -> bool:
+	return tool.begins_with("w_")
+
 func set_tool(t: String) -> void:
+	if t == "w_back":
+		water_mode = false
+		t = JobsDef.TOOL_LOOK
+	elif t == "w_slope" and tool == "w_slope":
+		slope_dir = -slope_dir
 	tool = t
 	armed_job = ""
 	mode_changed.emit()
@@ -64,6 +86,8 @@ func _activate(h: Dictionary) -> void:
 	match h.kind:
 		"tool":
 			set_tool(h.id)
+		"extra":
+			extra_pressed.emit(h.id)
 		"card":
 			arm_job(h.id)
 		"plus":
@@ -92,11 +116,24 @@ func _draw() -> void:
 	var n := JobsDef.TOOLS.size()
 	var bw := (w - MARGIN * (n + 1)) / n
 	var y := MARGIN
-	for i in n:
-		var id: String = JobsDef.TOOLS[i]
-		var r := Rect2(MARGIN + i * (bw + MARGIN), y, bw, TOOL_H)
+	var row: Array = []
+	row.append_array(WATER_TOOLS if water_mode else JobsDef.TOOLS)
+	for e in extras:
+		row.append(e)
+	var tn := row.size()
+	var tw := (w - MARGIN * (tn + 1)) / tn
+	for i in tn:
+		var r := Rect2(MARGIN + i * (tw + MARGIN), y, tw, TOOL_H)
+		if row[i] is Dictionary:
+			_hits.append({"rect": r, "kind": "extra", "id": row[i].id})
+			_draw_extra(r, row[i])
+			continue
+		var id: String = row[i]
 		_hits.append({"rect": r, "kind": "tool", "id": id})
-		_draw_tool(r, id)
+		if id.begins_with("w_"):
+			_draw_water_tool(r, id)
+		else:
+			_draw_tool(r, id)
 	y += TOOL_H + MARGIN
 	for i in n:
 		var job: String = JobsDef.ORDER[i]
@@ -116,6 +153,52 @@ func _draw_tool(r: Rect2, id: String) -> void:
 	var icon_col := col if on else Color(col, 0.75)
 	JobsDef.draw_icon(self, id, r.position + Vector2(r.size.x * 0.5, 30), 32, icon_col)
 	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95 if on else 0.7))
+
+func _draw_extra(r: Rect2, e: Dictionary) -> void:
+	var col: Color = e.get("color", Color("f2c544"))
+	var fl := _flash_k("extra" + str(e.id))
+	var hot: bool = e.get("pulse", false)
+	var fill := Color(col, 0.16 + (0.14 * (0.5 + 0.5 * sin(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.35), fl)
+	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 0.9 if hot else 0.55), 3 if hot else 2)
+	var c := r.position + Vector2(r.size.x * 0.5, 30)
+	for k in 3:   # "menu" glyph: three bars
+		draw_line(c + Vector2(-15, -10 + k * 10), c + Vector2(15, -10 + k * 10), col, 4.0)
+	_text_c(str(e.get("name", e.id)), Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95))
+	var badge: String = e.get("badge", "")
+	if badge != "":
+		var bc := Vector2(r.end.x - 14, r.position.y + 14)
+		draw_circle(bc, 14 + 2 * sin(_t * 5.0), Color("f2c544"))
+		_text_c(badge, bc + Vector2(0, 8), 22, Color(0.15, 0.08, 0.02))
+
+func _draw_water_tool(r: Rect2, id: String) -> void:
+	var on := tool == id
+	var col := WATER_COLOR if id != "w_back" else Color("d9d2c5")
+	var fl := _flash_k("tool" + id)
+	var fill := (Color(col, 0.30) if on else Color(0.3, 0.6, 0.9, 0.08)).lerp(Color(1, 1, 1, 0.35), fl)
+	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.35), 3 if on else 2)
+	var c := r.position + Vector2(r.size.x * 0.5, 30)
+	var ic := col if on else Color(col, 0.8)
+	match id:
+		"w_back":
+			draw_line(c + Vector2(14, 0), c + Vector2(-14, 0), ic, 4.0)
+			draw_line(c + Vector2(-14, 0), c + Vector2(-4, -10), ic, 4.0)
+			draw_line(c + Vector2(-14, 0), c + Vector2(-4, 10), ic, 4.0)
+		"w_seal":
+			for k in 3:
+				draw_rect(Rect2(c + Vector2(-16, -14 + k * 10), Vector2(32, 7)), ic)
+			draw_line(c + Vector2(-20, -18), c + Vector2(-20, 18), ic, 3.0)
+			draw_line(c + Vector2(20, -18), c + Vector2(20, 18), ic, 3.0)
+		"w_drain":
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-16, -12), c + Vector2(16, -12), c + Vector2(4, 4), c + Vector2(4, 14), c + Vector2(-4, 14), c + Vector2(-4, 4)]), ic)
+			draw_line(c + Vector2(-10, -16), c + Vector2(10, -16), ic, 3.0)
+		"w_slope":
+			var d := float(slope_dir)
+			draw_line(c + Vector2(-16 * d, -8), c + Vector2(16 * d, 8), ic, 5.0)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(16 * d, 8), c + Vector2(6 * d, 9), c + Vector2(12 * d, -1)]), ic)
+	var name: String = WATER_NAME[id]
+	if id == "w_slope":
+		name += " " + ("→" if slope_dir > 0 else "←")
+	_text_c(name, Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95 if on else 0.7))
 
 func _draw_card(r: Rect2, job: String) -> void:
 	var col: Color = JobsDef.COLOR[job]

@@ -18,6 +18,9 @@ const PULL_T := 1.05
 const HOLD_END := 4.4
 const BACK_T := 0.8
 
+## false (default): the camera eases back to where the player had it. true: it settles at play zoom on
+## the newly opened ground (just under the break), so the player sees what was unlocked.
+var end_on_new_ground := false
 var frontier: EconFrontier
 var card: EconRevealCard
 var _cam: Camera2D
@@ -75,6 +78,8 @@ func play(origin: Vector2, summary: Dictionary, tier: int) -> void:
 		_wide_zoom = clampf(z, zmin, 3.0)
 		# leave room for the HUD + reveal card at the top of the screen
 		_wide_pos = Vector2(origin.x, (top + bot) * 0.5 - 150.0 / _wide_zoom)
+	if end_on_new_ground and int(summary.get("cells", 0)) > 0:
+		_home_pos = Vector2(origin.x, origin.y + 6.0 * Tiles.TILE_SIZE)
 	_set_drag(false)
 
 func _set_drag(on: bool) -> void:

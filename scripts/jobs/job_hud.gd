@@ -19,6 +19,10 @@ var _bump := {}        ## res -> time it last changed (chip bounce)
 var _t := 0.0
 var _result_t := -1.0
 var top_used := 74.0   ## screen y below the top bar, banners and toast (labels stay under it)
+var show_top := true   ## draw the colony store bar (off when another piece owns the top HUD)
+var show_toasts := true ## draw js.toast news in the hint slot (off when the game has one toast system)
+var hint_override := "" ## when set, the hint pill shows this (e.g. a game's opening coach) instead
+var top_reserved := 0.0 ## screen px at the top owned by other HUD pieces (labels stay below it)
 
 const SHOWN_RES: Array[String] = ["dirt", "clay", "sugar", "stone", "fiber", "iron", "amber", "fungus"]
 const INSPECT_H := 96.0
@@ -82,8 +86,10 @@ func _draw() -> void:
 	if js == null:
 		return
 	var w := size.x
-	_draw_top(w)
 	var y := 74.0
+	if show_top:
+		_draw_top(w)
+	y = maxf(y, top_reserved)
 	if _result_t >= 0.0 and scen and not scen.result.is_empty():
 		# the result card owns the screen: no banners, toasts, inspector or hint around it
 		top_used = y
@@ -98,7 +104,7 @@ func _draw() -> void:
 		_draw_inspect(Rect2(10, hy - INSPECT_H - 8, w - 20, INSPECT_H), tgt)
 	# news ("Shaft sealed!") takes the hint pill's place for a moment instead of stacking under
 	# the threat banners
-	if _toast != "" and _toast_t < 3.0:
+	if show_toasts and _toast != "" and _toast_t < 3.0:
 		_draw_toast(w, hy)
 	else:
 		_draw_hint(w, hy)
@@ -269,6 +275,9 @@ func _job_queue(job: String) -> String:
 func _draw_hint(w: float, hy: float) -> void:
 	var hint := _hint()
 	var hc := _hint_color()
+	if hint_override != "":
+		hint = hint_override
+		hc = Color(1, 0.82, 0.4).lerp(Color.WHITE, 0.25 + 0.25 * sin(_t * 4.0))
 	var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 	var hr := Rect2((w - hw) * 0.5 - 18, hy, hw + 36, 42)
 	JobsDef.draw_round_frame(self, hr, 21, Color(0.09, 0.07, 0.06, 0.9), Color(hc, 0.8), 2)
@@ -336,6 +345,12 @@ func _hint() -> String:
 			JobsDef.DIG: "diggers", JobsDef.HAUL: "haulers", JobsDef.BUILD: "builders",
 			JobsDef.GUARD: "guards", JobsDef.IDLE: "rest"}[bar.armed_job]
 	match bar.tool:
+		"w_seal":
+			return "Tap a tunnel to preview a seal, tap again to build"
+		"w_drain":
+			return "Tap a low floor to place a drain"
+		"w_slope":
+			return "Tap a tunnel to lay a slope (tap Slope to flip)"
 		JobsDef.TOOL_DIG:
 			return "Drag over earth to mark it for digging"
 		JobsDef.TOOL_BUILD:
@@ -352,4 +367,6 @@ func _hint() -> String:
 func _hint_color() -> Color:
 	if bar.armed_job != "":
 		return JobsDef.COLOR[bar.armed_job]
+	if bar.tool.begins_with("w_"):
+		return JobsBar.WATER_COLOR
 	return JobsDef.TOOL_COLOR.get(bar.tool, Color("d9d2c5"))

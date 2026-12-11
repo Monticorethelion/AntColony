@@ -36,6 +36,9 @@ var rect: Rect2i                ## open interior cells of the chamber
 var exit_cell := Vector2i.ZERO
 var ants_parent: Node           ## where new adults are added
 var speed := 1.0                ## brood growth multiplier
+## Optional: func(caste: String, cell: Vector2i) -> Ant. When set, a hatching adult is made by the game
+## (e.g. a real ColonyAnt on the jobs roster) instead of a core Ant with a CasteMarker.
+var spawn_hook: Callable
 var items: Array[Dictionary] = [] ## {caste, t, slot, lay, player, h}
 var slots: Array[Vector2] = []    ## niche centres on the floor line, door side first
 var queen_ground := Vector2.ZERO
@@ -203,21 +206,25 @@ func _process(dt: float) -> void:
 			_holding.remove_at(i)
 			continue
 		var u: float = clampf(hd[2] / hd[3], 0.0, 1.0)
-		mk.callow = u
-		# shudders the silk off while colour floods in from the head back
-		ant.heading = Vector2.from_angle(PI + sin(hd[2] * 22.0) * 0.12 * u)
+		if mk != null:
+			mk.callow = u
+			# shudders the silk off while colour floods in from the head back
+			ant.heading = Vector2.from_angle(PI + sin(hd[2] * 22.0) * 0.12 * u)
+		elif ant is ColonyAnt:
+			(ant as ColonyAnt).tint = Color(1, 1, 1).lerp(Color(1.7, 1.55, 1.3), u)   # pale callow, darkening
 		if randf() < dt * 10.0 * u:
 			_fx.append({"p": ant.position + Vector2(randf_range(-8, 8), -randf_range(2, 9)), "v": Vector2(randf_range(-8, 8), randf_range(4, 14)),
 				"life": randf_range(0.5, 0.9), "c": PALE, "s": randf_range(0.4, 0.8)})
 		if hd[2] <= 0.0:
 			_holding.remove_at(i)
-			mk.callow = 0.0
+			if mk != null:
+				mk.callow = 0.0
 			var acc: Color = Castes.info(ant.caste)["accent"]
 			_ring(ant.position + Vector2(0, 1), acc, 15.0)
 			_ring(ant.position + Vector2(0, 1), Color(1, 1, 1, 0.8), 9.0)
 			ant.z_as_relative = true
 			ant.z_index = 0
-			if Game.nav != null:
+			if Game.nav != null and mk != null:
 				ant.go_to(exit_cell, Game.nav)
 			emerged.emit(ant)
 	for sh in _shells:
@@ -261,18 +268,26 @@ func _out_pos(it: Dictionary) -> Vector2:
 func _spawn_adult(it: Dictionary) -> void:
 	var caste: String = it["caste"]
 	_shells.append({"slot": it["slot"], "caste": caste, "t": 0.0})
-	var ant := Ant.new()
-	Castes.apply(ant, caste)
-	var mk := CasteMarker.new()
-	mk.callow = 1.0
-	ant.add_child(mk)
-	ants_parent.add_child(ant)
 	var p := _out_pos(it)
-	ant.place(WorldData.pos_to_cell(p))
-	ant.position = p
-	ant.heading = Vector2.LEFT
-	ant.z_as_relative = false
-	ant.z_index = 6
+	var ant: Ant
+	var mk: CasteMarker = null
+	if spawn_hook.is_valid():
+		var at := WorldData.pos_to_cell(p)
+		if Game.nav != null and not Game.nav.is_walkable(at):
+			at = exit_cell
+		ant = spawn_hook.call(caste, at)
+	else:
+		ant = Ant.new()
+		Castes.apply(ant, caste)
+		mk = CasteMarker.new()
+		mk.callow = 1.0
+		ant.add_child(mk)
+		ants_parent.add_child(ant)
+		ant.place(WorldData.pos_to_cell(p))
+		ant.position = p
+		ant.heading = Vector2.LEFT
+		ant.z_as_relative = false
+		ant.z_index = 6
 	var dur := CALLOW_TIME if it["player"] else 0.5
 	_holding.append([ant, mk, dur, dur])
 	Game.emit_event("ant_emerged", {"caste": caste})

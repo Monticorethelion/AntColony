@@ -19,6 +19,10 @@ extends Node2D
 static var instance: Economy
 
 @export var carve_chambers := true
+## Game scenes: start the breakthrough wave at the last tile the colony bounced off even when it is off
+## screen (the staging camera flies there), and fall back to `reveal_fallback` (world px) if none.
+var reveal_at_reject := false
+var reveal_fallback := Vector2(-1, -1)
 
 var storage: EconStorage
 var lock_overlay: EconLockOverlay
@@ -284,6 +288,8 @@ func _reveal_origin() -> Vector2:
 	var view := Rect2(xf * vr.position, (xf * vr.end) - (xf * vr.position))
 	if _last_reject.x >= 0:
 		var p := WorldData.cell_to_pos(_last_reject)
-		if view.has_point(p):
+		if view.has_point(p) or reveal_at_reject:
 			return p
+	if reveal_at_reject and reveal_fallback.x >= 0:
+		return reveal_fallback
 	return view.get_center()

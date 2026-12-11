@@ -62,3 +62,10 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 | economy | NOT YET | 6/10 | Breakthrough only lands in autoplay: shop can open over the cinematic and the hand-play camera hides the new ground. |
 | fluids | NOT YET | 6/10 | Water in a full shaft renders as a different navy material and flickers to waterfall; slopes can be placed uselessly; surface lake never goes away. |
 | evolution | NOT YET | 5/10 | The new soldier's payoff is weak (no strike, Shield Head never shown); Rustvein doesn't show iron/clay; terrain blurs when zoomed. |
+
+## Integration — vertical slice (scenes/main.tscn)
+- One world: Rootweave Loam from the surface to the first deep layer (Rustvein hall), built by `SliceWorld` on top of `Biomes.generate`: starter nest + brood chamber, rock band with a hidden crystal cave, iron seams and pebble beds, amber band, ore glints in every layer.
+- One renderer (dig `TerrainView` + `DigFx`, cracks, fog, DUG DEPTH), one ant system (`ColonyAnt` driven by `JobsBrain`, castes via `Castes.apply`), one HUD (resources, goal banner, depth, toasts, job/tool bar, Menu → Shop / Evolve / Brood / Water tools).
+- Economy deposits, shop and frontier reveal (input blocked during the reveal, camera ends on the new ground); storms on a timer with a mild first shower and soak-away; raider beetles after the first upgrade; queen replaces workers below 10 ants.
+- Performance: biome decor batched (draw calls ~2,700 → ~1,500 at the nest view).
+- `--autoplay` scenario for critics covering mark → haul → Mandibles I → breakthrough → storm → evolve/raise.

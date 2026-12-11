@@ -50,6 +50,10 @@ class Chunk extends Node2D:
 	var plants: Array = []
 	var root_w := {}
 	var edges: Array = []
+	## Solid shapes are gathered into one triangle list and sent as a single draw call (instead of
+	## one call per polygon / circle), which keeps the decor cheap on phones.
+	var _tp := PackedVector2Array()
+	var _tc := PackedColorArray()
 
 	func _draw() -> void:
 		if not plants.is_empty():
@@ -76,6 +80,8 @@ class Chunk extends Node2D:
 		var bark := Color("a07a48")
 		var dark := Color("3e2818")
 		for pass_i in 3:
+			if pass_i == 2:
+				_flush()
 			for e in edges:
 				var a: Vector2i = e[0]
 				var b: Vector2i = e[1]
@@ -87,13 +93,13 @@ class Chunk extends Node2D:
 				var pb := _node(b)
 				if pass_i == 0:
 					_seg(pa, pb, wa + 2.5, wb + 2.5, dark)
-					draw_circle(pb, (wb + 2.5) * 0.5, dark)
+					_disc(pb, (wb + 2.5) * 0.5, dark)
 					if a.y == world.surface_y:
 						_seg(pa + Vector2(0, -6), pa, wa + 2.5, wa + 2.5, dark)
 				elif pass_i == 1:
 					_seg(pa, pb, wa, wb, bark)
-					draw_circle(pb, wb * 0.5, bark)
-					draw_circle(pa, wa * 0.5, bark)
+					_disc(pb, wb * 0.5, bark)
+					_disc(pa, wa * 0.5, bark)
 					if a.y == world.surface_y:
 						_seg(pa + Vector2(0, -6), pa, wa, wa, bark)
 				else:
@@ -111,7 +117,38 @@ class Chunk extends Node2D:
 	func _seg(a: Vector2, b: Vector2, wa: float, wb: float, col: Color) -> void:
 		var d := (b - a).normalized()
 		var n := Vector2(-d.y, d.x)
-		draw_colored_polygon(PackedVector2Array([a + n * wa * 0.5, b + n * wb * 0.5, b - n * wb * 0.5, a - n * wa * 0.5]), col)
+		_fan(PackedVector2Array([a + n * wa * 0.5, b + n * wb * 0.5, b - n * wb * 0.5, a - n * wa * 0.5]), col)
+
+	## Queue a convex polygon (as a triangle fan) into the batch.
+	func _fan(pts: PackedVector2Array, col: Color) -> void:
+		for i in range(1, pts.size() - 1):
+			_tp.append(pts[0]); _tp.append(pts[i]); _tp.append(pts[i + 1])
+			for k in 3:
+				_tc.append(col)
+
+	## Queue a filled circle into the batch.
+	func _disc(c: Vector2, r: float, col: Color) -> void:
+		var segs := clampi(int(r * 1.2) + 6, 8, 24)
+		var prev := c + Vector2(r, 0)
+		for i in range(1, segs + 1):
+			var a := TAU * i / segs
+			var p := c + Vector2(cos(a), sin(a)) * r
+			_tp.append(c); _tp.append(prev); _tp.append(p)
+			for k in 3:
+				_tc.append(col)
+			prev = p
+
+	## Draw everything queued so far in one call (keeps draw order relative to later draws).
+	func _flush() -> void:
+		if _tp.is_empty():
+			return
+		var idx := PackedInt32Array()
+		idx.resize(_tp.size())
+		for i in _tp.size():
+			idx[i] = i
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), idx, _tp, _tc)
+		_tp = PackedVector2Array()
+		_tc = PackedColorArray()
 
 	func _pool(d: Dictionary) -> void:
 		var c: Vector2i = d["cell"]
@@ -171,29 +208,30 @@ class Chunk extends Node2D:
 			if pl["kind"] == "tree":
 				var h := 70.0 + 50.0 * s
 				var tw := 7.0 + 3.0 * s
-				draw_colored_polygon(PackedVector2Array([base + Vector2(-tw, 2), base + Vector2(-tw * 0.45, -h), base + Vector2(tw * 0.45, -h), base + Vector2(tw, 2)]), Color("5a3e26"))
-				draw_line(base + Vector2(-tw * 0.3, 0), base + Vector2(-tw * 0.15, -h), Color(1, 0.9, 0.7, 0.2), 1.5)
+				_fan(PackedVector2Array([base + Vector2(-tw, 2), base + Vector2(-tw * 0.45, -h), base + Vector2(tw * 0.45, -h), base + Vector2(tw, 2)]), Color("5a3e26"))
+				_seg(base + Vector2(-tw * 0.3, 0), base + Vector2(-tw * 0.15, -h), 1.5, 1.5, Color(1, 0.9, 0.7, 0.2))
 				# root flare
-				draw_colored_polygon(PackedVector2Array([base + Vector2(-tw - 6, 2), base + Vector2(-tw * 0.5, -10), base + Vector2(tw * 0.5, -10), base + Vector2(tw + 6, 2)]), Color("5a3e26"))
-				draw_line(base + Vector2(0, -h * 0.6), base + Vector2(18 * s + 8, -h * 0.85), Color("5a3e26"), 3.0)
+				_fan(PackedVector2Array([base + Vector2(-tw - 6, 2), base + Vector2(-tw * 0.5, -10), base + Vector2(tw * 0.5, -10), base + Vector2(tw + 6, 2)]), Color("5a3e26"))
+				_seg(base + Vector2(0, -h * 0.6), base + Vector2(18 * s + 8, -h * 0.85), 3.0, 3.0, Color("5a3e26"))
 				var cc := base + Vector2(0, -h - 10)
 				var blobs := [Vector2(0, 0), Vector2(-22, 8), Vector2(22, 6), Vector2(-12, -14), Vector2(14, -16), Vector2(0, -26)]
 				for i in blobs.size():
 					var r := (20.0 + 8.0 * s) * (1.0 - i * 0.06)
-					draw_circle(cc + blobs[i] * (0.8 + 0.4 * s) + Vector2(0, 4), r, Color("2f5a2a"))
+					_disc(cc + blobs[i] * (0.8 + 0.4 * s) + Vector2(0, 4), r, Color("2f5a2a"))
 				for i in blobs.size():
 					var r := (20.0 + 8.0 * s) * (1.0 - i * 0.06)
-					draw_circle(cc + blobs[i] * (0.8 + 0.4 * s), r * 0.9, Color("3f7a34").lerp(Color("5c9a3e"), i / 6.0))
-					draw_circle(cc + blobs[i] * (0.8 + 0.4 * s) + Vector2(-r * 0.3, -r * 0.35), r * 0.35, Color(0.75, 0.9, 0.5, 0.25))
+					_disc(cc + blobs[i] * (0.8 + 0.4 * s), r * 0.9, Color("3f7a34").lerp(Color("5c9a3e"), i / 6.0))
+					_disc(cc + blobs[i] * (0.8 + 0.4 * s) + Vector2(-r * 0.3, -r * 0.35), r * 0.35, Color(0.75, 0.9, 0.5, 0.25))
 			else:
 				var r := 10.0 + 10.0 * s
 				for i in 4:
 					var o := Vector2((i - 1.5) * r * 0.6, -r * 0.6 - (6.0 if i % 2 else 0.0))
-					draw_circle(base + o, r * 0.7, Color("41753a").lerp(Color("5f9644"), i / 4.0))
+					_disc(base + o, r * 0.7, Color("41753a").lerp(Color("5f9644"), i / 4.0))
 				for i in 4:
 					var fp := base + Vector2((BiomeView.hash01(x, i, 2) - 0.5) * r * 2.0, -r * 0.4 - BiomeView.hash01(x, i, 3) * r)
-					draw_circle(fp, 2.4, Color("f0b84a") if i % 2 else Color("f4ecf0"))
-					draw_circle(fp, 0.9, Color("c0542a"))
+					_disc(fp, 2.4, Color("f0b84a") if i % 2 else Color("f4ecf0"))
+					_disc(fp, 0.9, Color("c0542a"))
+		_flush()
 
 	# --- Rustvein -------------------------------------------------------------------------
 	func _stalactite(d: Dictionary) -> void:

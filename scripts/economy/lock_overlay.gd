@@ -41,8 +41,14 @@ static func visible_cells(ci: CanvasItem, wd: WorldData, margin := 0, snap := 1)
 	b = b.clamp(Vector2i.ZERO, Vector2i(wd.width, wd.height))
 	return Rect2i(a, b - a)
 
+## Games whose roots wander through every layer (Rootweave) can leave them unmarked: thin scattered
+## strands are not a "band", and hatching them all buries the real hard layers in noise.
+static var skip_roots := false
+
 static func is_locked(wd: WorldData, c: Vector2i, tier: int) -> bool:
 	var t := wd.get_tile(c)
+	if skip_roots and t == Tiles.ROOT:
+		return false
 	var tt := Tiles.tier(t)
 	return wd.in_bounds(c) and t != Tiles.AIR and tt > tier and Tiles.hp(t) < INF
 
@@ -77,24 +83,32 @@ func _draw() -> void:
 		return
 	var tier := effective_tier()
 	var badges: Array[Vector2i] = []
+	var cells: Array[Vector2i] = []
+	var ts := float(Tiles.TILE_SIZE)
+	# washes first, then every stripe/rim: keeping like commands together lets them batch
 	for y in range(_range.position.y, _range.end.y):
 		for x in range(_range.position.x, _range.end.x):
 			var c := Vector2i(x, y)
 			if not is_locked(world, c, tier):
 				continue
-			draw_cell(self, world, c, tier, 1.0)
-			if is_badge(world, c, tier):
-				badges.append(c)
+			cells.append(c)
+			var col := tier_color(Tiles.tier(world.get_tile(c)))
+			draw_rect(Rect2(Vector2(c) * ts, Vector2(ts, ts)), Color(col.r * 0.4, col.g * 0.3, col.b * 0.25, 0.22))
+	for c in cells:
+		draw_cell(self, world, c, tier, 1.0, false)
+		if is_badge(world, c, tier):
+			badges.append(c)
 	for c in badges:
 		draw_badge(self, c, Tiles.tier(world.get_tile(c)), 1.0)
 
 ## Hatch + wash + rim for one locked tile (rim only on sides facing non-locked cells).
-static func draw_cell(ci: CanvasItem, wd: WorldData, c: Vector2i, tier: int, a: float) -> void:
+static func draw_cell(ci: CanvasItem, wd: WorldData, c: Vector2i, tier: int, a: float, wash := true) -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	var tt := Tiles.tier(wd.get_tile(c))
 	var col := tier_color(tt)
 	var p := Vector2(c) * ts
-	ci.draw_rect(Rect2(p, Vector2(ts, ts)), Color(col.r * 0.4, col.g * 0.3, col.b * 0.25, 0.22 * a))
+	if wash:
+		ci.draw_rect(Rect2(p, Vector2(ts, ts)), Color(col.r * 0.4, col.g * 0.3, col.b * 0.25, 0.22 * a))
 	# world-aligned diagonal stripes (x + y = k * STRIPE), clipped to the tile
 	var hc := Color(col, 0.2 * a)
 	var s0 := ceilf((p.x + p.y) / STRIPE) * STRIPE

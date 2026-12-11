@@ -30,6 +30,8 @@ func _ready() -> void:
 		cards[id] = c
 
 func open() -> void:
+	if Economy.is_staging():
+		return   # the breakthrough owns the screen: no shopping over the cinematic
 	visible = true
 	_target = 1.0
 	for c: EconShopCard in cards.values():

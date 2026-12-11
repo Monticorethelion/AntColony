@@ -6,12 +6,19 @@ extends RefCounted
 const METERS_PER_TILE := 0.1
 
 ## [start_depth_tiles, name, tint, gauge colour]. Tint is a multiplier around 0.5 = neutral (shader doubles it).
-const BANDS := [
+const DEFAULT_BANDS := [
 	[0, "Rootmat Loam", Color(0.47, 0.44, 0.42), Color("5e4434")],
 	[25, "Ochre Clayrun", Color(0.84, 0.62, 0.26), Color("c8902e")],
 	[70, "Slatebone Deeps", Color(0.36, 0.47, 0.68), Color("4f6690")],
 	[140, "Ember Gneiss", Color(0.64, 0.32, 0.38), Color("843c58")],
 ]
+
+## Live band table (a game scene may swap in its own biome-specific bands before building views;
+## call reset_bands() to restore the dig piece's defaults).
+static var BANDS: Array = DEFAULT_BANDS.duplicate(true)
+
+static func reset_bands() -> void:
+	BANDS = DEFAULT_BANDS.duplicate(true)
 
 ## Index of the band at a depth (tiles below surface).
 static func band_at(depth: float) -> int:

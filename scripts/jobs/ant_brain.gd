@@ -436,7 +436,7 @@ func _think_haul(is_helping: bool) -> bool:
 		_carry_brood_to_shelter()
 		return true
 	if ant.carrying != "":
-		if not _walk(js.depot, S.DELIVER):
+		if not _walk(js.drop_cell(ant.carrying), S.DELIVER):
 			_fail("no path home")
 		return true
 	# brood getting wet comes before any spoil: carry it to the highest dry spot in reach
@@ -526,8 +526,25 @@ func _do_pickup() -> void:
 		state = S.THINK   # builders use loose spoil directly
 		timer = 0.0
 		return
-	if not _walk(js.depot, S.DELIVER):
+	_scoop_more(it)
+	if not _walk(js.drop_cell(ant.carrying), S.DELIVER):
 		_fail("no path home")
+
+## Bigger Loads (Game.carry_capacity) and big-crop castes (stats.carry) scoop up extra loose loads of
+## the same resource lying right next to the first one.
+func _scoop_more(first: Dictionary) -> void:
+	var cap := maxi(Game.carry_capacity, 1) + maxi(int(ant.stats.get("carry", 1)), 1) - 1
+	var loads := 1
+	for other in Game.pickups.items.duplicate():
+		if loads >= cap:
+			break
+		if other.claimed or other.res != first.res:
+			continue
+		if Vector2(other.cell - first.cell).length() > 2.5:
+			continue
+		Game.pickups.take(other)
+		ant.carry_amount += int(other.amount)
+		loads += 1
 
 func _do_deliver() -> void:
 	if ant.carrying != "":
@@ -543,13 +560,13 @@ func _do_deliver() -> void:
 func _think_build() -> void:
 	if js.build_marks.is_empty():
 		if ant.carrying != "" and not JobsDef.BUILD_MATERIALS.has(ant.carrying):
-			_walk(js.depot, S.DELIVER)
+			_walk(js.drop_cell(ant.carrying), S.DELIVER)
 			return
 		_set_status("")
 		_park(js.depot, 5, false, 0.8, 2.0)
 		return
 	if ant.carrying != "" and not JobsDef.BUILD_MATERIALS.has(ant.carrying):
-		_walk(js.depot, S.DELIVER)
+		_walk(js.drop_cell(ant.carrying), S.DELIVER)
 		return
 	if ant.carrying == "":
 		# Material: colony store first, otherwise grab loose dirt/clay lying around.

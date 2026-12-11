@@ -53,6 +53,8 @@ var brood: Array = []         ## brood items (set by a scenario): {pos, cell, lo
 var brood_saved := 0          ## brood carried to dry ground by haulers
 var posts := {}               ## Ant -> cell it parks on while waiting (keeps idle ants spread out)
 var _names := {}
+var _next_name := 0
+var use_economy := true       ## deliver through Economy (heaps, HUD juice) when an Economy is in the scene
 
 func setup(wd: WorldData, layer: Node2D) -> void:
 	world = wd
@@ -72,24 +74,35 @@ func spawn_ants(n: int) -> void:
 				if nav.is_walkable(c) and world.is_solid(c + Vector2i.DOWN) and not spots.has(c):
 					spots.append(c)
 	for i in n:
-		var a: Ant
 		var at := spots[i % spots.size()]
+		var a: Ant
 		if colony != null:
 			a = colony.spawn("worker", at)
-			var ca := a as ColonyAnt
-			ca._apply_caste()   # resolve the caste's size now, then scale it for readability
-			ca.size *= visual_scale
 		else:
 			a = Ant.new()
 			ant_layer.add_child(a)
 			a.place(at)
 			a.heading = Vector2.RIGHT.rotated(Game.rng.randf() * TAU)
 		a.stats.speed = Game.rng.randf_range(0.94, 1.06)
-		ants.append(a)
-		_names[a] = i + 1
-		brains[a] = JobsBrain.new(a, self)
-		_tint(a)
+		adopt(a, false)
 	jobs_changed.emit()
+
+## Put an existing ant (e.g. a freshly hatched caste adult) on the roster with its own brain.
+## Its stats are kept (castes set them); a ColonyAnt is scaled by visual_scale.
+func adopt(a: Ant, notify := true) -> void:
+	if ants.has(a):
+		return
+	var ca := a as ColonyAnt
+	if ca != null:
+		ca._apply_caste()   # resolve the caste's size now, then scale it for readability
+		ca.size *= visual_scale
+	ants.append(a)
+	_next_name += 1
+	_names[a] = _next_name
+	brains[a] = JobsBrain.new(a, self)
+	_tint(a)
+	if notify:
+		jobs_changed.emit()
 
 func ant_number(a: Ant) -> int:
 	return _names.get(a, 0)
@@ -684,8 +697,20 @@ func random_walkable_near(c: Vector2i, r: int, from: Vector2i) -> Vector2i:
 			return p
 	return NO_CELL
 
+## Where a hauler drops a load of `res`: the resource's own heap when the Economy piece is in the
+## scene, else the depot.
+func drop_cell(res: String) -> Vector2i:
+	if use_economy and Economy.instance != null and Economy.instance.storage != null:
+		var c := nearest_walkable(Economy.drop_cell_for(res), 2)
+		if c != NO_CELL:
+			return c
+	return depot
+
 ## Economy hook: every delivery goes through here.
 func deposit(a: Ant, res: String, amount: int) -> void:
+	if use_economy and Economy.instance != null and Economy.instance.fx != null:
+		Economy.deposit(a, res, amount)   # heap + HUD juice; credited when the load lands
+		return
 	Game.add_res(res, amount)
 	Game.emit_event("deposit", {"ant": a, "res": res, "amount": amount, "cell": depot})
 	floater.emit("+%d %s" % [amount, res], WorldData.cell_to_pos(depot) + Vector2(0, -12), JobsDef.res_color(res).lightened(0.2), null)

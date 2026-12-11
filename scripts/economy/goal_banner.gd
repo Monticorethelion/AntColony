@@ -11,6 +11,8 @@ extends Control
 const Y := 78.0
 const H := 104.0
 const BREAK_N := 12
+## How the banner tells the player to open the shop (a game with a different menu can change it).
+static var shop_hint := "tap UPGRADES"
 const LAYER := {1: "rock band", 2: "amber seams", 3: "granite"}
 
 var _goal := {}
@@ -81,7 +83,7 @@ func compute() -> Dictionary:
 		var nm := EconUpgrades.tier_name(m + 1)
 		var cost := EconUpgrades.cost("mandibles", m + 1)
 		if Game.can_afford(cost):
-			return {"key": "ready%d" % m, "kind": "ready", "text": "%s is ready - tap UPGRADES!" % nm, "prog": 1.0,
+			return {"key": "ready%d" % m, "kind": "ready", "text": "%s is ready - %s!" % [nm, shop_hint], "prog": 1.0,
 				"cost": cost, "done": "%s bought!" % nm, "m": m,
 				"done_detail": "Watch the %s crack open" % str(LAYER.get(m + 1, "layer"))}
 		var have := 0.0

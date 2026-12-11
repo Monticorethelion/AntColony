@@ -45,7 +45,13 @@ func _world(p: Vector2) -> Vector2:
 func _over_ui(p: Vector2) -> bool:
 	return p.y > get_viewport().get_visible_rect().size.y - JobsBar.PANEL_H
 
+var blocked := false            ## true while a cinematic owns the screen (world taps do nothing)
+
 func _unhandled_input(e: InputEvent) -> void:
+	if blocked or Economy.is_staging():
+		_touches.clear()
+		_painting = false
+		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
 			if _touches.is_empty() and _over_ui(e.position):

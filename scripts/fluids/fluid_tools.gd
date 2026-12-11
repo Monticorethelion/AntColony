@@ -50,11 +50,37 @@ var _tip: PanelContainer
 var _tip_label: Label
 var _stats_t := 0.0   ## seconds until the HUD numbers refresh
 
+var show_ui := true   ## false: no own HUD / toolbar (a game drives `tool` from its own tool row)
+
 func setup(wd: WorldData, s: FluidSim, wx: FluidWeather) -> void:
 	world = wd
 	sim = s
 	weather = wx
-	_build_ui()
+	if show_ui:
+		_build_ui()
+	else:
+		_layer = CanvasLayer.new()
+		_layer.layer = 10
+		add_child(_layer)
+		_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), Color(1.0, 0.55, 0.5))
+		_toast_label = _toast.get_child(0)
+		_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
+		_tip_label = _tip.get_child(0)
+
+## Screen bands (px) the world taps ignore (top HUD, bottom toolbar). For games with their own UI.
+func set_screen_margins(top: float, bottom: float) -> void:
+	_hud_h = top
+	_bar_h = bottom
+
+## Pick a tool from outside ("" / "seal" / "drain" / "slope").
+func set_tool(id: String, dir := 0) -> void:
+	if dir != 0:
+		slope_dir = dir
+	if id != tool:
+		_preview.clear()
+	tool = id
+	if show_ui:
+		_refresh_buttons()
 
 func _style(bg: Color, border: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
