@@ -16,6 +16,7 @@ var scen: JobsScenario
 var weather: FluidWeather
 var sim: FluidSim
 var finger: Node2D
+var storm_fx: JobsStormFx
 var _mod: CanvasModulate
 var _finger_pos := Vector2(-100, -100)
 var _finger_down := false
@@ -26,6 +27,7 @@ const AUTO_CLOCK := {"storm_at": 7.2, "buildup": 1.2, "len": 3.0, "raider_at": 8
 
 func _ready() -> void:
 	Game.reset()
+	Engine.time_scale = 1.0       # a fast-forwarded night must not carry into the retry
 	seed(4242)                    # ant animation jitter uses the global RNG: keep runs repeatable
 	var wd := JobsStormLevel.build()
 	Game.setup_world(wd)
@@ -91,6 +93,8 @@ func _ready() -> void:
 	var water := FluidWaterView.new()
 	add_child(water)
 	water.setup(wd, sim)
+	storm_fx = JobsStormFx.new()
+	add_child(storm_fx)
 	var rain := FluidRainView.new()
 	add_child(rain)
 	rain.setup(wd, weather)
@@ -122,6 +126,7 @@ func _ready() -> void:
 		for a in js.ants:
 			a.speed = AUTO_CLOCK.speed
 	scen.setup(js, sim, weather, raider)
+	storm_fx.setup(js, scen, weather)
 	scen.started = Game.autoplay or plan != ""   # hand play opens on the briefing card
 	overlay.scen = scen
 	overlay.setup(js)
@@ -145,6 +150,7 @@ func _ready() -> void:
 	ui.add_child(hud)
 	hud.setup(js, bar, scen)
 	hud.retry_tip = "tap to try another plan"
+	hud.show_ff = true
 	hud.result_dismissed.connect(func(): get_tree().reload_current_scene())
 
 	var labels_layer := CanvasLayer.new()
@@ -285,7 +291,7 @@ func _autoplay() -> void:
 	Capture.shot("jobs_raider")
 	while scen.result.is_empty():
 		await _frames(5)
-	await _frames(30)
+	await _frames(70)          # let all three stars pop in
 	Capture.shot("jobs_result")
 
 func _trace_builders() -> void:
@@ -325,6 +331,14 @@ func _test_plan(plan: String) -> void:
 				js.designate_build(Vector2i(8, 16))
 			js.set_guard_flag(Vector2i(21, 20))
 			_staff({JobsDef.DIG: 2, JobsDef.BUILD: 3, JobsDef.GUARD: 3})
+		"lean_wall":   # brute force on a budget: wall both ways in, two guards
+			for x in range(15, 18):
+				js.designate_dig(Vector2i(x, 16))
+			for c in L.shaft_foot_cells():
+				js.designate_build(c)
+			js.designate_build(Vector2i(8, 16))
+			js.set_guard_flag(Vector2i(21, 20))
+			_staff({JobsDef.DIG: 1, JobsDef.BUILD: 1, JobsDef.GUARD: 2})
 		"moat", "moat_only", "moat_low":   # cut the sill, wall the shaft with its two clods
 			for c in L.SILL:
 				js.designate_dig(c)
@@ -371,7 +385,8 @@ func _test_plan(plan: String) -> void:
 		return
 	print("RESULT %s stars=%d %s %s t=%.1f sealed=%s moat=%s drained=%s peak=%d" % [plan, scen.result.stars,
 		scen.result.rows, scen.result.story, scen.t, scen.sealed_inlets.keys(), scen.moat, scen.drained, scen._peak_rows])
-	get_tree().quit()
+	if not OS.get_cmdline_user_args().has("--hold"):   # --hold keeps the result card up (screenshots)
+		get_tree().quit()
 
 const PLAN_DELAY := 6.0
 

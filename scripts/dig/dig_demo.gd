@@ -9,35 +9,45 @@ extends Node2D
 ## whole vein; tap the Mandibles card to buy.
 ## With --autoplay: a scripted run with real touch events (Input.parse_input_event), ~900 frames.
 
-const ZOOM := 2.6
-const CAVE_ZOOM := 2.5
+const ZOOM := 2.3
+const PLAN_ZOOM := 1.45   ## autoplay: zoomed out to mark a long run, then the camera plunges with the front
+const CAVE_ZOOM := 2.3
 const NEST := Vector2i(30, 13)
 const SHAFT_X := 29       ## shaft is SHAFT_X .. SHAFT_X + 2
-const BAND := 22          ## slate shelf row (tier 1); the sealed cave lies right under it
-const CAVE_C := Vector2(30.5, 26.9)
+## A Motherload-style column, ~29 m deep. Each Mandibles level opens a long run of new ground (rows):
+##   12..49   Rootmat Loam: soft loam that crumbles away under the bite (the first plunge, 3.8 m)
+##   50..51   SLATE SHELF (Mandibles I) - and right under it a sealed crystal cave
+##   52..139  Ochre Clayrun: hot-orange clay, iron seams, sugar geodes, amber glinting out of reach (8.8 m)
+##   140..141 AMBER CRUST (Mandibles II)
+##   142..229 Slatebone Deeps: blue slate, fat iron lodes, amber pockets (8.8 m)
+##   230..231 GNEISS WALL (Mandibles III)
+##   232..298 Ember Gneiss: molten-veined granite full of amber
+const BAND := 51          ## lower slate shelf row (the shelf is BAND - 1 .. BAND); the cave lies right under it
+const CAVE_C := Vector2(30.5, 56.4)
 const CAVE_R := Vector2(9.6, 4.3)
-const CAVE_FLOOR := 30    ## lowest open row of the cave
-const H := 112            ## world rows: four strata down to ~10 m
-const CRUST := 31         ## amber crust row (Mandibles II): the cave's floor
-const ROW_OCHRE := 32
-const WALL := 58          ## gneiss wall rows WALL, WALL + 1 (Mandibles III): top of Slatebone Deeps
-const ROW_SLATE := 58
-const ROW_EMBER := 84
-## Strata of the showcase (depth in tiles below the surface): a gate at nearly every boundary.
+const CAVE_FLOOR := 60    ## lowest open row of the cave
+const H := 300            ## world rows
+const CRUST := 140        ## amber crust rows CRUST, CRUST + 1 (Mandibles II)
+const ROW_OCHRE := 61
+const WALL := 230         ## gneiss wall rows WALL, WALL + 1 (Mandibles III): top of Ember Gneiss
+const ROW_SLATE := 142
+const ROW_EMBER := 232
+## Strata of the showcase (depth in tiles below the surface), each starting at its gate.
 const BANDS := [
-	[0, "Rootmat Loam", Color(0.47, 0.44, 0.42), Color("5e4434")],
-	[20, "Ochre Clayrun", Color(0.7, 0.55, 0.34), Color("c8902e")],
-	[46, "Slatebone Deeps", Color(0.4, 0.47, 0.62), Color("4f6690")],
-	[72, "Ember Gneiss", Color(0.6, 0.34, 0.38), Color("843c58")],
+	[0, "Rootmat Loam", Color(0.46, 0.4, 0.33), Color("6a4a30")],
+	[40, "Ochre Clayrun", Color(1.0, 0.76, 0.3), Color("d08a2a")],
+	[130, "Slatebone Deeps", Color(0.33, 0.45, 0.74), Color("4f6ea0")],
+	[220, "Ember Gneiss", Color(0.74, 0.3, 0.3), Color("9a3a4a")],
 ]
 const PILLAR_X := 32      ## rock column under the breach that ants climb down
-const AMBER := Vector2i(40, 26)
-const BOULDER := [Vector2i(30, 30), Vector2i(31, 30), Vector2i(31, 29)]  ## iron lump at the pillar's foot
+const AMBER := Vector2i(40, 56)
+const BOULDER := [Vector2i(30, 60), Vector2i(31, 60), Vector2i(31, 59)]  ## iron lump at the pillar's foot
 const DIGGERS := 6
 const HAULERS := 12
-## The colony has already banked some stone and fiber up top; Mandibles I itself costs topsoil only.
-const START_STOCK := {"dirt": 17, "clay": 5, "stone": 30, "fiber": 8, "iron": 6}
-const CAPTION_T := 2.4
+## The colony has already banked some topsoil, clay and fiber up top; Mandibles I costs topsoil + clay.
+const START_STOCK := {"dirt": 12, "clay": 6, "stone": 16, "fiber": 8, "iron": 4}
+const CAPTION_T := 2.6
+const UNLOCK_T := 1.2     ## the gold "opened" sweep is over well before the diggers bite through
 
 var terrain: TerrainView
 var econ: Economy
@@ -110,13 +120,13 @@ func _ready() -> void:
 	econ = Economy.new()          # carves the nest hall + stockpile galleries, banks deposits, top HUD
 	add_child(econ)
 	_tame_economy()
-	econ.toast.position.y = 840.0      # toasts sit just above the cost card, clear of the depth panel
+	econ.toast.position.y = 724.0      # toasts sit above the upgrade cards (y ~950), clear of the depth panel
 	var light := DigFrontLight.new()   # under the ants
 	add_child(light)
 	colony = AntColony.new()
 	add_child(colony)
 	colony.ambient = false
-	colony.greet_chance = 0.08   # busy work crews rarely stop to chat
+	colony.greet_chance = 0.0    # a dig crew on a plunge doesn't stop to chat
 	spoil = DigSpoil.new()        # before the crew: sees each pickup where its tile broke
 	add_child(spoil)
 	crew = DigCrew.new()
@@ -136,14 +146,14 @@ func _ready() -> void:
 	var ts := Tiles.TILE_SIZE
 	cam.bounds = Rect2(0, -150, wd.width * ts, wd.height * ts + 150)   # a strip of sky, not two-thirds
 	cam.set_zoom_level(ZOOM)
-	cam.position = Vector2(30.5 * ts, 26.0 * ts)
+	cam.position = Vector2(30.5 * ts, 30.0 * ts)
 	cam.clamp_to_bounds()
 	cam.drag_enabled = false
 	_cam_target = cam.position
 
 	for i in DIGGERS:
 		var a := colony.spawn("worker", Vector2i(28 + i, NEST.y + 2))   # rust-red: reads on dark walls
-		a.stats = {"dig": 2.0, "speed": 3.4, "carry": 1, "swim": 0.0, "fight": 1.0}
+		a.stats = {"dig": 2.1, "speed": 4.4, "carry": 1, "swim": 0.0, "fight": 1.0}
 		crew.add(a, "dig")
 	var spots := [Vector2i(20, 18), Vector2i(23, 18), Vector2i(27, 15), Vector2i(33, 15), Vector2i(37, 18), Vector2i(40, 18), Vector2i(25, 18), Vector2i(35, 18), Vector2i(31, 15), Vector2i(29, 15)]
 	for i in HAULERS:
@@ -169,6 +179,7 @@ func _ready() -> void:
 			cam.clamp_to_bounds()
 			return
 	if Game.autoplay:
+		cam.set_zoom_level(PLAN_ZOOM)
 		_run_script()
 
 ## The dig screen stages its own breakthrough at the moment the diggers actually bite through (not at
@@ -192,67 +203,83 @@ func _tame_economy() -> void:
 func _build_world() -> WorldData:
 	var wd := WorldGen.generate(60, H, 12)
 	var s := wd.surface_y
-	# above the shelf the showcase area is all starting-mandible earth: loam with a clay band
-	for y in range(s + 3, BAND):
-		for x in range(14, 47):
+	var n := FastNoiseLite.new()
+	n.seed = 3
+	n.frequency = 0.07
+	# Rootmat Loam: soft loam all the way down to the shelf, wavy clay lenses (Mandibles I wants clay),
+	# sugar crumbs and a few root snarls off to the sides
+	for y in range(s + 3, BAND - 1):
+		for x in range(1, wd.width - 1):
 			var c := Vector2i(x, y)
-			var t := wd.get_tile(c)
-			if Tiles.tier(t) > 0 or t == Tiles.ORE_SUGAR:
-				wd.tiles[wd.idx(c)] = Tiles.SOIL
-			if y >= 19 and y <= 20 and x >= 24 and x <= 36:
-				wd.tiles[wd.idx(c)] = Tiles.CLAY
-	# the slate shelf: a full-width band the starting mandibles can't bite, with an iron seam in it
-	for x in range(1, wd.width - 1):
-		wd.tiles[wd.idx(Vector2i(x, BAND))] = Tiles.ROCK
-	for x in [18, 22, 29, 30, 36, 41]:
+			if wd.get_tile(c) == Tiles.AIR:
+				continue
+			var v := n.get_noise_2d(x, y * 2.2)
+			var t := Tiles.CLAY if v > 0.32 else Tiles.SOIL
+			if y >= s + 9 and y <= s + 11 and x >= 25 and x <= 35:
+				t = Tiles.CLAY   # a clay lens right where the shaft goes: the first clay for Mandibles I
+			if (x < 22 or x > 38) and y < s + 9 and (x * 13 + y * 7) % 23 == 0:
+				t = Tiles.ROOT
+			wd.tiles[wd.idx(c)] = t
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
+	for at in [Vector2i(16, 24), Vector2i(43, 29), Vector2i(20, 38), Vector2i(41, 44), Vector2i(12, 33)]:
+		DigDeposits.pocket(wd, at, Tiles.ORE_SUGAR, 4, rng)
+	# the slate shelf: a two-row band the starting mandibles can't bite, flecked with iron
+	for y in [BAND - 1, BAND]:
+		for x in range(1, wd.width - 1):
+			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.ROCK
+	for x in [9, 18, 22, 36, 41, 50]:
 		wd.tiles[wd.idx(Vector2i(x, BAND))] = Tiles.ORE_IRON
 	_deep_strata(wd)
-	# plain earth around the cave so its deposits are the only treasure in sight
-	for y in range(BAND + 1, CRUST):
-		for x in range(14, 47):
-			var c := Vector2i(x, y)
-			var t := wd.get_tile(c)
-			if Tiles.tier(t) > 0 or t == Tiles.ORE_SUGAR:
-				wd.tiles[wd.idx(c)] = Tiles.CLAY if (x + y) % 3 == 0 else Tiles.SOIL
 	_carve_cave(wd)
 	return wd
 
-## Below the cave the earth is a ladder of strata, each with its own bulk, its own deposits (richer and
-## worth more the deeper they lie, see DigDeposits) and a gate every stratum or so:
-##   AMBER CRUST (Mandibles II) right under the cave floor -> Ochre Clayrun: clay with iron seams,
-##   amber nodules and sugar geodes -> GNEISS WALL (Mandibles III) -> Slatebone Deeps: slate with big
-##   iron lodes and amber pockets -> Ember Gneiss: granite veined with amber.
+## Below the cave the earth is a ladder of strata, each a long run of its own ground, with a full-width
+## gate between them (Mandibles II, then III). Deeper strata are harder bulk but hold richer ore, and
+## DigDeposits pays more per ore tile the deeper it was dug.
 func _deep_strata(wd: WorldData) -> void:
 	var n := FastNoiseLite.new()
 	n.seed = 21
 	n.frequency = 0.09
-	for y in range(CRUST, wd.height - 1):
+	var m := FastNoiseLite.new()
+	m.seed = 22
+	m.frequency = 0.03
+	for y in range(BAND + 1, wd.height - 1):
 		for x in range(1, wd.width - 1):
-			var v := n.get_noise_2d(x, y * 1.6)   # squashed: lenses lie flat, like bedding
+			var v := n.get_noise_2d(x, y * 1.8)   # squashed: lenses lie flat, like bedding
+			var big := m.get_noise_2d(x, y)
 			var t := Tiles.CLAY
 			if y >= ROW_EMBER:
-				t = Tiles.ROCK if v > 0.3 else Tiles.GRANITE
+				t = Tiles.ROCK if v > 0.35 else Tiles.GRANITE
 			elif y >= ROW_SLATE:
-				t = Tiles.CLAY if v > 0.42 else Tiles.ROCK
+				t = Tiles.CLAY if v > 0.45 else Tiles.ROCK
 			else:
-				t = Tiles.SOIL if v > 0.5 else (Tiles.ROCK if v < -0.6 else Tiles.CLAY)
+				# Ochre: clay streaked with soft sand-loam beds (quick digging) and slate lenses (stone)
+				t = Tiles.SOIL if v > 0.12 else (Tiles.ROCK if v < -0.45 and big < 0.1 else Tiles.CLAY)
 			wd.tiles[wd.idx(Vector2i(x, y))] = t
-	for x in range(1, wd.width - 1):
-		wd.tiles[wd.idx(Vector2i(x, CRUST))] = Tiles.ORE_AMBER
+	for y in [CRUST, CRUST + 1]:
+		for x in range(1, wd.width - 1):
+			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.ORE_AMBER
 	for y in [WALL, WALL + 1]:
 		for x in range(1, wd.width - 1):
 			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.GRANITE
-	# hand-placed lures right under the breach: an iron seam the shaft cuts through, an amber nodule
-	# beside it, a sugar geode further out (so the first bite into Ochre pays at once)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8
-	for c in [Vector2i(26, 33), Vector2i(27, 33), Vector2i(28, 32), Vector2i(29, 32), Vector2i(30, 32), Vector2i(31, 33), Vector2i(32, 33), Vector2i(30, 33), Vector2i(33, 34)]:
+	# hand-placed lures along the shaft line: an iron seam the shaft cuts right under the cave, amber
+	# nodules glinting beside it (Mandibles II: visible, out of reach), sugar geodes and stone beds lower
+	for c in [Vector2i(26, 64), Vector2i(27, 64), Vector2i(28, 63), Vector2i(29, 63), Vector2i(30, 63), Vector2i(31, 64), Vector2i(32, 64), Vector2i(30, 64), Vector2i(33, 65)]:
 		wd.tiles[wd.idx(c)] = Tiles.ORE_IRON
-	for c in [Vector2i(33, 37), Vector2i(34, 37), Vector2i(33, 38), Vector2i(34, 38), Vector2i(35, 38)]:
-		wd.tiles[wd.idx(c)] = Tiles.ORE_AMBER
-	DigDeposits.pocket(wd, Vector2i(23, 38), Tiles.ORE_SUGAR, 5, rng)
-	DigDeposits.enrich(wd, CRUST + 1, wd.height - 2, 1, wd.width - 2, 77, func(c: Vector2i) -> bool:
-		return (c.y < CRUST + 8 and c.x >= 22 and c.x <= 38) or c.y == WALL or c.y == WALL + 1)
+	for at in [Vector2i(35, 70), Vector2i(24, 88), Vector2i(36, 104), Vector2i(25, 121)]:
+		DigDeposits.pocket(wd, at, Tiles.ORE_AMBER, 5, rng)
+	for at in [Vector2i(23, 77), Vector2i(37, 95), Vector2i(23, 112), Vector2i(36, 130)]:
+		DigDeposits.pocket(wd, at, Tiles.ORE_SUGAR, 6, rng)
+	for at in [Vector2i(33, 82), Vector2i(27, 99), Vector2i(32, 117), Vector2i(29, 134)]:
+		DigDeposits.pocket(wd, at, Tiles.ORE_IRON, 6, rng)
+	for at in [Vector2i(27, 74), Vector2i(33, 92), Vector2i(28, 108), Vector2i(31, 126)]:
+		DigDeposits.pocket(wd, at, Tiles.ROCK, 7, rng)
+	DigDeposits.enrich(wd, BAND + 1, wd.height - 2, 1, wd.width - 2, 77, func(c: Vector2i) -> bool:
+		return (c.y < CAVE_FLOOR + 6 and c.x >= 16 and c.x <= 44) or (c.x >= 27 and c.x <= 33) \
+			or c.y == CRUST or c.y == CRUST + 1 or c.y == WALL or c.y == WALL + 1)
 
 ## The sealed hollow under the shelf: an irregular lens with a flat floor. It is AIR in the world from
 ## the start (DigCaveBreach hides it until the shelf is broken), lined with deposits worth hauling.
@@ -260,6 +287,12 @@ func _carve_cave(wd: WorldData) -> void:
 	var n := FastNoiseLite.new()
 	n.seed = 5
 	n.frequency = 0.25
+	# plain earth around it so its deposits are the only treasure in sight
+	for y in range(BAND + 1, CAVE_FLOOR + 3):
+		for x in range(16, 45):
+			var c := Vector2i(x, y)
+			if Tiles.tier(wd.get_tile(c)) > 0 or wd.get_tile(c) in [Tiles.ORE_SUGAR, Tiles.ORE_IRON]:
+				wd.tiles[wd.idx(c)] = Tiles.CLAY if (x + y) % 3 == 0 else Tiles.SOIL
 	for y in range(BAND + 1, CAVE_FLOOR + 1):
 		for x in range(18, 44):
 			var d := Vector2((x - CAVE_C.x) / CAVE_R.x, (y - CAVE_C.y) / CAVE_R.y).length()
@@ -286,40 +319,32 @@ func _carve_cave(wd: WorldData) -> void:
 		wd.tiles[wd.idx(c)] = Tiles.ROCK
 	var iron_l: Array[Vector2i] = []
 	var iron_r: Array[Vector2i] = []
-	var roots: Array[Vector2i] = []
 	for c: Vector2i in _wall_cells(wd):
 		var t := -1
-		if c.y == BAND or wd.get_tile(c) == Tiles.ORE_IRON:
+		if c.y <= BAND or wd.get_tile(c) == Tiles.ORE_IRON or c.x == PILLAR_X:
 			continue
-		if c.x == PILLAR_X:
-			continue
-		if c.y >= CRUST:
-			continue   # the cave's floor is the amber crust (Mandibles II), glittering over Ochre
 		if c.y > CAVE_FLOOR and c.x >= 25 and c.x <= 36:
 			t = Tiles.ROCK
-		elif c.x <= 23 and c.y >= 27 and iron_l.size() < 4:
+		elif c.x <= 23 and c.y >= CAVE_FLOOR - 3 and iron_l.size() < 4:
 			t = Tiles.ORE_IRON
 			iron_l.append(c)
-		elif c.x >= 38 and c.y >= 27 and iron_r.size() < 3:
+		elif c.x >= 38 and c.y >= CAVE_FLOOR - 3 and iron_r.size() < 3:
 			t = Tiles.ORE_IRON
 			iron_r.append(c)
 		elif c == AMBER or c == AMBER + Vector2i(0, 1):
 			t = Tiles.ORE_AMBER
-		elif c.y <= BAND + 1 and c.x >= 24 and c.x <= 25 or c == Vector2i(37, BAND + 1):
+		elif c.y <= BAND + 2 and c.x >= 24 and c.x <= 25 or c == Vector2i(37, BAND + 2):
 			t = Tiles.ROOT
-			roots.append(c)
-		elif c.y <= 26 and (c.x <= 23 or c.x >= 38 or c.y == BAND + 1) and (c.x * 7 + c.y * 3) % 4 != 0:
+		elif c.y <= CAVE_C.y and (c.x <= 23 or c.x >= 38 or c.y == BAND + 2) and (c.x * 7 + c.y * 3) % 4 != 0:
 			t = Tiles.ORE_SUGAR
 		if t >= 0:
 			if t == Tiles.ROCK:
 				_disguise[c] = wd.get_tile(c)
 			wd.tiles[wd.idx(c)] = t
 	# autoplay taps one tile of each deposit (a tap marks the whole vein)
-	# (the iron the next upgrade needs; roots are left for the player)
 	for group: Array[Vector2i] in [[BOULDER[0]] as Array[Vector2i], iron_r, iron_l]:
 		if not group.is_empty():
 			_tap_spots.append(group[0])
-	_tap_spots.append(AMBER)   # locked for now (red): the diggers bounce off it until Mandibles II
 
 func _wall_cells(wd: WorldData) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
@@ -507,7 +532,7 @@ func _draw_overlay() -> void:
 		var a2 := minf(t * 6.0, 1.0) * clampf((CAPTION_T - t) / 0.45, 0.0, 1.0)
 		var sc := 1.0 + 0.6 * exp(-t * 9.0) * cos(t * 26.0)
 		var y := 330.0
-		var fs := int(78 * sc)
+		var fs := int(66 * sc)
 		var gold := Color(1, 0.86, 0.38, a2)
 		c.draw_rect(Rect2(0, y - 70, 720, 150), Color(0.05, 0.03, 0.02, 0.45 * a2))
 		EconDraw.text_c(c, Vector2(340, y - 6), "BREAKTHROUGH!", fs, gold, 12, Color(0.18, 0.07, 0.0, a2))
@@ -524,7 +549,7 @@ func _draw_overlay() -> void:
 			c.draw_arc(_finger2, 30, 0, TAU, 32, Color(1, 1, 1, 0.85 * a), 3.0)
 			c.draw_circle(_finger2, 12, Color(1, 1, 1, 0.85 * a))
 	# stratum banner (held back while something bigger is on screen)
-	if _banner_t >= 0.0 and _banner_t < 2.4 and _quiet <= 0.0:
+	if _banner_t >= 0.0 and _banner_t < 2.4 and _quiet <= 0.0 and _caption_t < 0.0:
 		var t := _banner_t
 		var a2 := minf(t * 5.0, 1.0) * (1.0 - maxf(t - 1.9, 0.0) / 0.5)
 		var y := 330.0   # up in the sky/nest band: never over the dig front
@@ -660,8 +685,8 @@ func _draw_unlock() -> void:
 	if _unlock_t < 0.0:
 		return
 	var ts := float(Tiles.TILE_SIZE)
-	var front_r := _unlock_t * 260.0
-	var fade := clampf((2.4 - _unlock_t) / 0.6, 0.0, 1.0)
+	var front_r := _unlock_t * 320.0
+	var fade := clampf((UNLOCK_T - _unlock_t) / 0.4, 0.0, 1.0)
 	for c in _unlock_cells:
 		if not Game.world.is_solid(c):
 			continue
@@ -671,8 +696,8 @@ func _draw_unlock() -> void:
 			continue
 		var flash := exp(-e / 40.0)
 		var r := Rect2(Vector2(c) * ts, Vector2(ts, ts))
-		_preview.draw_rect(r, Color(1, 0.85, 0.35, (0.15 + 0.65 * flash) * fade))
-		_preview.draw_rect(r, Color(1, 0.97, 0.8, (0.3 + 0.7 * flash) * fade), false, 1.0)
+		_preview.draw_rect(r, Color(1, 0.85, 0.35, (0.08 + 0.4 * flash) * fade))
+		_preview.draw_rect(r, Color(1, 0.97, 0.8, (0.2 + 0.6 * flash) * fade), false, 1.0)
 
 # ------------------------------------------------------------------ simulation
 
@@ -710,7 +735,9 @@ func _watch_strata() -> void:
 	if b > _band_seen:
 		_band_seen = b
 		_banner_title = Strata.BANDS[b][1].to_upper()
-		_banner_sub = "New stratum reached at %.1f m" % Strata.meters(Strata.BANDS[b][0])
+		var g := hud.next_gate(hud.deepest_row())
+		var to := "" if g.is_empty() else ": open down to %.1f m" % Strata.meters(int(g[0]) - Game.world.surface_y)
+		_banner_sub = "Reached at %.1f m%s" % [Strata.meters(Strata.BANDS[b][0]), to]
 		_banner_col = (Strata.BANDS[b][3] as Color).lightened(0.45)
 		_banner_t = 0.0
 		fx.sfx.play("chime", 0.7, -2.0)
@@ -727,10 +754,12 @@ func _follow_front(delta: float) -> void:
 	elif front.x >= 0 and _follow:
 		var fy := float(front.y) * ts
 		if Game.autoplay:
-			if not cave.is_open:
-				_cam_target = Vector2(30.5 * ts, maxf(26.0 * ts, fy - 3.0 * ts))
-			elif front.y > CAVE_FLOOR:
-				_cam_target = Vector2(30.5 * ts, maxf(cave.center().y - 10.0, fy - 4.0 * ts))
+			# ride just above the front, so the ground it is plunging into fills the lower screen
+			# (inside the cave, keep the whole hollow framed until the front drops below its floor)
+			if cave.is_open and front.y <= CAVE_FLOOR + 3:
+				_cam_target = Vector2(30.5 * ts, cave.center().y - 10.0)
+			else:
+				_cam_target = Vector2(30.5 * ts, fy + 1.0 * ts)
 		elif not _finger_touching():
 			# only drift when the front sinks below (or rises above) the comfortable middle band,
 			# then ease until it is back near the middle
@@ -747,7 +776,7 @@ func _follow_front(delta: float) -> void:
 		_cam_target = cam.position   # the player has the camera
 		return
 	_zoom_punch = maxf(_zoom_punch - delta * 0.9, 0.0)
-	cam.position = cam.position.lerp(_cam_target, minf(delta * (1.8 if Game.autoplay else 2.4), 1.0))
+	cam.position = cam.position.lerp(_cam_target, minf(delta * (2.6 if Game.autoplay else 2.4), 1.0))
 	if Game.autoplay:
 		var z := lerpf(cam.zoom.x, _cam_zoom + _zoom_punch * _zoom_punch * 1.2, minf(delta * 2.0, 1.0))
 		cam.set_zoom_level(z)
@@ -766,8 +795,8 @@ func _jump_to_front() -> void:
 
 func _process(delta: float) -> void:
 	if fx.hitstop <= 0.0:
-		if _banner_t >= 0.0:
-			_banner_t += delta
+		if _banner_t >= 0.0 and _caption_t < 0.0 and _quiet <= 0.0:
+			_banner_t += delta   # a banner waits its turn behind the breakthrough caption
 		if _caption_t >= 0.0:
 			_caption_t += delta
 			if _caption_t > CAPTION_T:
@@ -785,7 +814,7 @@ func _process(delta: float) -> void:
 		_finger_fade = maxf(_finger_fade - delta * 3.0, 0.0)
 	if _unlock_t >= 0.0:
 		_unlock_t += delta
-		if _unlock_t > 2.4:
+		if _unlock_t > UNLOCK_T:
 			_unlock_t = -1.0
 		_preview.queue_redraw()
 	_overlay.queue_redraw()
@@ -793,38 +822,78 @@ func _process(delta: float) -> void:
 # ------------------------------------------------------------------ autoplay scenario
 
 func _run_script() -> void:
-	await _wait(15)
-	# 1. the shaft, straight down to (and into) the slate shelf
-	await _drag(Vector2i(SHAFT_X, NEST.y + 3), Vector2i(SHAFT_X + 2, BAND), 14)
+	# 0. overview: the whole loam column down to the slate shelf; mark one long shaft down to it
+	_plan_view(NEST.y + 2, BAND + 6)
+	await _wait(40)
+	await _drag(Vector2i(SHAFT_X, NEST.y + 3), Vector2i(SHAFT_X + 2, BAND), 24)
+	# 1. the plunge: the camera dives with the dig front as the loam slumps away under the bites
+	await _wait(8)
+	_dive()
 	# 2. diggers reach the shelf and bounce off while the haulers bank the spoil; buy once both happened
-	while _frame < 420 and not (card.affordable() and _blocked_frames > 20):
+	while _frame < 1200 and not (card.affordable() and (_blocked_frames > 12 or hud.deepest_row() >= BAND - 2)):
 		await get_tree().physics_frame
 	await _wait(6)
-	await _tap(card.center_global())
-	# 3. they bite through the shelf -> breakthrough (the cave breach plays itself)
-	while _frame < 560 and not cave.is_open:
+	while not card.affordable() and _frame < 1500:
 		await get_tree().physics_frame
-	await _wait(int(CAPTION_T * 60.0) - 80)
-	# 4. mark the cave's riches: tap each iron vein, the hanging roots, drag across the rock floor
+	await _tap(card.center_global())
+	# 3. they grind through the slate (cracks building, chips flying) -> breakthrough (plays itself)
+	while _frame < 760 and not cave.is_open:
+		await get_tree().physics_frame
+	await _wait(30)
+	while _caption_t >= 0.0:
+		await get_tree().physics_frame
+	# 4. mark the cave's iron (a tap marks a whole vein)...
 	for v: Vector2i in _tap_spots:
 		if not Game.world.is_solid(v):
 			continue
 		await _tap(_cell_to_screen(v))
-		await _wait(4)
-	# 5. ...and a shaft down through the cave floor: the diggers bounce off the amber crust under it
-	#    (red, NEEDS MANDIBLES II) while Ochre's iron and amber glint just below
-	await _drag(Vector2i(29, CAVE_FLOOR + 1), Vector2i(31, CRUST), 8)
-	# 6. the cave's iron and stone stream up and fill the Mandibles II card; buy it when it lights up
-	while _frame < 1100 and not card.affordable():
-		await get_tree().physics_frame
-	if not card.affordable():
-		return
+		await _wait(3)
+	# 5. ...then pull back: all of Ochre Clayrun lies open under the cave now. Mark a long run down
+	#    through it and dive again
+	_plan_view(CAVE_FLOOR - 4, CAVE_FLOOR + 62)
+	await _wait(36)
+	await _drag(Vector2i(29, CAVE_FLOOR), Vector2i(31, CAVE_FLOOR + 56), 20)
 	await _wait(6)
-	await _tap(card.center_global())
-	# 7. the crust lights up gold (the "opened" wave); mark on down into Ochre Clayrun through its iron
-	#    seam: the diggers bite through the crust, a new stratum banner, "+3 Iron" (deeper pays more)
-	await _wait(12)
-	await _drag(Vector2i(29, ROW_OCHRE), Vector2i(31, ROW_OCHRE + 6), 10)
+	_dive()
+	var jaws_tapped := false
+	# 6. (past the showcase window) keep plunging to the amber crust, buy Mandibles II with the cave's
+	#    iron and Ochre's stone, and open the next 9 m into Slatebone Deeps
+	while _frame < 2400 and crew.designated.size() > 12:
+		await get_tree().physics_frame
+		if jaws.affordable() and Game.level("jaws") == 0 and _caption_t < 0.0 and not jaws_tapped:
+			jaws_tapped = true
+			await _tap(jaws.center_global())   # Ochre's clay pays for Strong Jaws: faster bites, deeper slumps
+	await _mark_run(CAVE_FLOOR + 57, CRUST + 1)
+	while _frame < 3600 and not card.affordable():
+		await get_tree().physics_frame
+	if card.affordable():
+		await _tap(card.center_global())
+		await _wait(30)
+		await _mark_run(CRUST + 2, WALL + 1)
+
+## Pull the camera back to frame rows [r0, r1] for marking a long run (no auto-follow meanwhile).
+func _plan_view(r0: int, r1: int) -> void:
+	var ts := float(Tiles.TILE_SIZE)
+	_follow = false
+	_cam_zoom = PLAN_ZOOM
+	_cam_target = Vector2(30.5 * ts, (r0 + r1) * 0.5 * ts + 40.0)
+
+## Zoom back in and ride the dig front down.
+func _dive() -> void:
+	_follow = true
+	_cam_zoom = ZOOM
+
+## Mark a 3-wide run from row r0 to r1 (r1 may lie below the screen: the drag is done in screen pieces).
+func _mark_run(r0: int, r1: int) -> void:
+	var y := r0
+	while y <= r1:
+		var y1 := mini(y + 50, r1)
+		_plan_view(y - 4, y1 + 4)
+		await _wait(40)
+		await _drag(Vector2i(29, y - 1), Vector2i(31, y1), 16)
+		y = y1 + 1
+	await _wait(6)
+	_dive()
 
 func _wait(frames: int) -> void:
 	for i in frames:

@@ -16,7 +16,7 @@ extends Node2D
 signal reveal_finished
 
 const REVEAL_SPEED := 330.0 ## world px / s of the veil front
-const WASH := {1: Color(1.0, 0.86, 0.64), 2: Color(1.0, 0.9, 0.55), 3: Color(0.82, 0.78, 1.0)}
+const WASH := {1: Color(1.0, 0.95, 0.86), 2: Color(1.0, 0.9, 0.55), 3: Color(0.82, 0.78, 1.0)}
 
 const VEIL_SHADER := """
 shader_type canvas_item;
@@ -39,19 +39,31 @@ void fragment() {
 	float before = smoothstep(0.32, 0.68, m.r + (n - 0.5) * 0.22);
 	float after = smoothstep(0.32, 0.68, m.g + (n - 0.5) * 0.22);
 	float s = before;
-	float edge = 0.0;
+	float rim = 0.0;
+	float glow = 0.0;
+	float soot = 0.0;
 	if (radius >= 0.0) {
-		float k = smoothstep(radius - 26.0, radius + 6.0, d); // 0 inside the front, 1 outside
+		float k = smoothstep(radius - 8.0, radius + 3.0, d); // 0 inside the front, 1 outside
 		s = mix(after, before, k);
-		edge = (1.0 - smoothstep(0.0, 30.0, abs(d - radius))) * clamp(before - after, 0.0, 1.0);
+		float opened = clamp(before - after, 0.0, 1.0);
+		float dd = d - radius;   // < 0: already burnt through
+		// a crisp burning edge: thin hot core, flickering ember glow just outside it, and a short
+		// band of soot left behind that fades as the front moves on
+		rim = (1.0 - smoothstep(1.5, 5.0, abs(dd))) * opened;
+		float fl = 0.55 + 0.45 * vn(wp * 0.22 + vec2(TIME * 4.0, -TIME * 3.0));
+		glow = (1.0 - smoothstep(0.0, 16.0, abs(dd - 4.0))) * opened * fl;
+		soot = (dd < 0.0 ? 1.0 - smoothstep(0.0, 34.0, -dd) : 0.0) * opened;
 	}
 	vec3 col = veil_col.rgb * (0.7 + 0.6 * n);
 	// thin drifting wisps so the veil reads as murk, not a flat black cut-out
 	float wisp = smoothstep(0.62, 0.9, vn(wp * 0.03 + vec2(-TIME * 0.09, TIME * 0.03)));
 	col += vec3(0.10, 0.07, 0.05) * wisp;
 	float a = s * veil_col.a;
-	col = mix(col, edge_col.rgb, edge);
-	a = max(a, edge * edge_col.a);
+	col = mix(col, vec3(0.08, 0.04, 0.02), soot * (1.0 - s));
+	a = max(a, soot * 0.5);
+	col = mix(col, vec3(0.95, 0.32, 0.06), glow);
+	col = mix(col, edge_col.rgb, rim);
+	a = max(a, max(glow * 0.85, rim * edge_col.a));
 	COLOR = vec4(col, a);
 }
 """
@@ -135,7 +147,7 @@ func setup(wd: WorldData) -> void:
 	_veil_mat.shader.code = VEIL_SHADER
 	_veil_mat.set_shader_parameter("world_px", wpx)
 	_veil_mat.set_shader_parameter("veil_col", Color(0.045, 0.03, 0.025, 0.96))
-	_veil_mat.set_shader_parameter("edge_col", Color(1.0, 0.82, 0.45, 0.95))
+	_veil_mat.set_shader_parameter("edge_col", Color(1.0, 0.93, 0.62, 1.0))
 	_veil.material = _veil_mat
 	add_child(_veil)
 

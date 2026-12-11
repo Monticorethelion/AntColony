@@ -47,6 +47,7 @@ const HINTS := {
 var _preview: Array[Vector2i] = []   ## seal cells awaiting a confirming tap
 var _slope_prev: Array[Vector2i] = []  ## slope cells awaiting a confirming tap
 var _slope_path := PackedVector2Array()  ## world points: where water on that slope will go
+var _slope_tap := Vector2i(-99, -99)     ## where the pending slope was first tapped
 var _preview_t := 0.0
 var _builds: Array[Dictionary] = []  ## {cells, t} recent builds, for the build flash
 var _toast: PanelContainer
@@ -366,6 +367,11 @@ func _drain(c: Vector2i) -> bool:
 		return _fail(c, "A slope is already here")
 	if not sim.is_underground(o.x, o.y):
 		return _fail(c, "Open ground: drains go on tunnel floors")
+	# each drain needs its own patch of rock for its pipe and soak tank
+	for i in sim.drains:
+		var d := Vector2i(i % world.width, i / world.width)
+		if absi(d.x - o.x) <= 2 and absi(d.y - o.y) <= 3:
+			return _fail(c, "Too close to another drain")
 	# the pipe runs down to a soak tank buried in the rock under the grate
 	for d in range(1, 4):
 		if world.is_open(o + Vector2i(0, d)):
@@ -415,6 +421,18 @@ func slope_span(c: Vector2i) -> Array:
 	while cells.size() < MAX_SLOPE and world.is_open(p) and world.is_open(p + Vector2i(0, 1)) and sim.gutter_dir(p) == 0 and not sim.is_drain(p):
 		cells.append(p)
 		p.x += slope_dir
+	# a trough bridging a shaft reaches one tile onto the side tunnel's floor, so it visibly
+	# hands its water into that tunnel (and is big enough to see)
+	var bridged := false
+	for q in cells:
+		if world.is_open(q + Vector2i(0, 1)):
+			bridged = true
+	if bridged and cells.size() < MAX_SLOPE and world.is_open(p) and sim.gutter_dir(p) == 0 and not sim.is_drain(p) \
+			and world.is_open(p + Vector2i(slope_dir, 0)):
+		if slope_dir > 0:
+			cells.append(p)
+		else:
+			cells.push_front(p)
 	var low_end: Vector2i = cells[cells.size() - 1] if slope_dir > 0 else cells[0]
 	if not world.is_open(low_end + Vector2i(slope_dir, 0)) and not world.is_open(low_end + Vector2i(0, 1)):
 		return [[], "Water would have nowhere to go: flip it or move it"]
@@ -438,6 +456,13 @@ func _water_path(cells: Array[Vector2i]) -> PackedVector2Array:
 		return pts
 	var hi: Vector2i = cells[0] if slope_dir > 0 else cells[cells.size() - 1]
 	var lo: Vector2i = cells[cells.size() - 1] if slope_dir > 0 else cells[0]
+	# in a shaft, the path starts up in the falling water the trough will catch
+	var mid := (cells[0] + cells[cells.size() - 1]) / 2
+	var up := 0
+	while up < 4 and world.is_open(Vector2i(hi.x, hi.y - up - 1)) and world.is_open(Vector2i(mid.x, hi.y - up - 1)):
+		up += 1
+	if up >= 2:
+		pts.append(Vector2((hi.x + 0.5 + slope_dir * 0.4) * ts, (hi.y - up + 0.5) * ts))
 	pts.append(Vector2((hi.x + 0.5) * ts, (hi.y + 0.15) * ts))
 	pts.append(Vector2((lo.x + 0.5 + slope_dir * 0.5) * ts, (lo.y + 0.7) * ts))
 	var p := lo + Vector2i(slope_dir, 0)
@@ -469,20 +494,25 @@ func _slope(c: Vector2i) -> bool:
 			sim.remove_structure(Vector2i(x, o.y))
 			x += 1
 		return true
-	# second tap on (or near) the ghost builds it
+	# second tap on (or near) the ghost, or on the spot first tapped (the ghost may have
+	# snapped down from there), or anywhere between the two, builds it
 	if not _slope_prev.is_empty():
-		for p in _slope_prev:
-			if absi(p.x - c.x) <= 1 and absi(p.y - c.y) <= 2:
-				var cells := _slope_prev.duplicate()
-				_slope_prev.clear()
-				for q in cells:
-					sim.add_gutter(q, slope_dir)
-				_builds.append({"cells": cells, "t": 0.0})
-				return true
+		var a: Vector2i = _slope_prev[0]
+		var b: Vector2i = _slope_prev[_slope_prev.size() - 1]
+		var zone := Rect2i(mini(a.x, _slope_tap.x) - 1, mini(a.y, _slope_tap.y) - 2, 0, 0)
+		zone.end = Vector2i(maxi(b.x, _slope_tap.x) + 2, maxi(b.y, _slope_tap.y) + 2)
+		if zone.has_point(c):
+			var cells := _slope_prev.duplicate()
+			_slope_prev.clear()
+			for q in cells:
+				sim.add_gutter(q, slope_dir)
+			_builds.append({"cells": cells, "t": 0.0})
+			return true
 	var r := slope_span(c)
 	if (r[0] as Array).is_empty():
 		_slope_prev.clear()
 		return _fail(c, r[1])
+	_slope_tap = c
 	_set_slope_preview(r[0])
 	return false
 
@@ -502,7 +532,7 @@ func _process(delta: float) -> void:
 	if not _preview.is_empty() and tool == "seal":
 		_place_bubble(_tip, _tip_label, "Tap again to seal (%d tile%s)" % [_preview.size(), "" if _preview.size() == 1 else "s"], _preview[0])
 	elif not _slope_prev.is_empty() and tool == "slope":
-		_place_bubble(_tip, _tip_label, "Tap again to build: water runs %s" % ("right →" if slope_dir > 0 else "← left"), _slope_prev[_slope_prev.size() / 2])
+		_place_bubble(_tip, _tip_label, "Tap again to build: water turns %s" % ("right →" if slope_dir > 0 else "← left"), _slope_tap)
 	else:
 		_tip.visible = false
 	queue_redraw()
@@ -560,7 +590,9 @@ func _draw() -> void:
 			draw_line(p - Vector2(4, -4), p + Vector2(4, -4), col, 2.0)
 
 ## Ghost trough at its snapped spot, tilted the way it will be built, with water drops
-## running along the path the caught water will take.
+## running along the path the caught water will take. If the ghost snapped away from the
+## tap, a pulsing ring marks the tap spot (tapping there builds too) and an arrow leads
+## from it down to the ghost.
 func _draw_slope_preview() -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	var pulse := 0.5 + 0.5 * sin(_preview_t * 7.0)
@@ -572,12 +604,33 @@ func _draw_slope_preview() -> void:
 	var xr := (b.x + 1) * ts
 	var yl := hi if slope_dir > 0 else lo
 	var yr := lo if slope_dir > 0 else hi
-	var wood := Color(0.95, 0.75, 0.45, 0.45 + 0.25 * pulse)
-	draw_colored_polygon(PackedVector2Array([Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, yr + 5), Vector2(xl, yl + 5)]), wood)
-	draw_line(Vector2(xl, yl), Vector2(xr, yr), Color(1.0, 0.92, 0.65, 0.9), 1.5)
+	var gold := Color(1.0, 0.92, 0.65, 0.95)
+	# the build zone: the ghost and the tap spot, one big target
+	var tapc := WorldData.cell_to_pos(_slope_tap)
+	if _slope_tap.y < a.y - 1:
+		var top := tapc.y
+		var zone := Rect2(Vector2(minf(xl, tapc.x - ts) - 3.0, top - ts * 1.2), Vector2.ZERO)
+		zone.end = Vector2(maxf(xr, tapc.x + ts) + 3.0, lo + ts * 0.9)
+		draw_rect(zone, Color(1.0, 0.9, 0.6, 0.07 + 0.05 * pulse))
+		draw_rect(zone, Color(1.0, 0.9, 0.6, 0.35 + 0.25 * pulse), false, 1.2)
+		draw_arc(tapc, ts * (0.9 + 0.15 * pulse), 0, TAU, 28, gold, 2.0)
+		draw_circle(tapc, 2.5, gold)
+		# arrow: the slope drops from the finger down to the floor it snaps to
+		var y0 := tapc.y + ts * 1.1
+		var y1 := hi - 5.0
+		var n := maxi(1, int((y1 - y0) / 5.0))
+		for j in n:
+			if j % 2 == 0:
+				draw_line(Vector2(tapc.x, lerpf(y0, y1, float(j) / n)), Vector2(tapc.x, lerpf(y0, y1, float(j + 1) / n)), Color(gold, 0.8), 1.6)
+		draw_colored_polygon(PackedVector2Array([Vector2(tapc.x, y1 + 3.0), Vector2(tapc.x - 4.0, y1 - 3.0), Vector2(tapc.x + 4.0, y1 - 3.0)]), gold)
+	# the ghost plank, full size and thickness
+	var th := 7.0
+	var wood := Color(0.95, 0.75, 0.45, 0.55 + 0.3 * pulse)
+	draw_colored_polygon(PackedVector2Array([Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, yr + th), Vector2(xl, yl + th)]), wood)
+	draw_polyline(PackedVector2Array([Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, yr + th), Vector2(xl, yl + th), Vector2(xl, yl)]), gold, 1.5)
 	# the high end's back lip
 	var hx := xl if slope_dir > 0 else xr
-	draw_line(Vector2(hx, hi - 6), Vector2(hx, hi + 5), Color(1.0, 0.92, 0.65, 0.9), 2.0)
+	draw_line(Vector2(hx, hi - 7), Vector2(hx, hi + th), gold, 2.5)
 	# the water's path: a dashed line with drops travelling along it and an arrowhead
 	if _slope_path.size() < 2:
 		return

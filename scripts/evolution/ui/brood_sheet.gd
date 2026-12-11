@@ -15,6 +15,10 @@ var _t := 0.0
 var _flash := {}
 var _shake := {}
 var close_button: TouchButton
+var brood: BroodChamber           ## optional: lets the sheet say "niches full" and count brood per caste
+var _since_choice := 99.0
+var _close_in := -1.0             ## a close requested right after a choice waits, so quick extra taps count
+var _pops: Array[Dictionary] = []
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -28,12 +32,19 @@ func _ready() -> void:
 	add_child(close_button)
 
 func open() -> void:
+	_close_in = -1.0
 	visible = true
 	_opening = true
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	close_button.mouse_filter = Control.MOUSE_FILTER_STOP
 
 func close() -> void:
+	if _opening and _since_choice < 0.05:
+		# closed by the scene in reaction to a choice: stay up a moment longer so a quick second or
+		# third tap (soldier, soldier, worker) queues too instead of falling through to the world
+		_close_in = 0.45
+		return
+	_close_in = -1.0
 	_opening = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE  # let taps through while fading out
 	close_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -58,8 +69,14 @@ func _gui_input(e: InputEvent) -> void:
 			if r.has_point(e.position):
 				var id := Castes.ORDER[i]
 				_flash[id] = 1.0
-				if Castes.is_unlocked(id) and Game.can_afford(Castes.brood_cost(id)):
+				if Castes.is_unlocked(id) and brood != null and brood.free_slot() < 0:
+					_shake[id] = 1.0
+					denied.emit("All brood niches are full: wait for a hatch", Color(1, 0.75, 0.45))
+				elif Castes.is_unlocked(id) and Game.can_afford(Castes.brood_cost(id)):
+					_since_choice = 0.0
+					_pops.append({"p": r.get_center() - Vector2(0, _offset()) + Vector2(0, -r.size.y * 0.5), "t": 0.0, "c": Castes.info(id)["accent"]})
 					caste_chosen.emit(id)
+					_since_choice = 99.0
 				elif not Castes.is_unlocked(id):
 					_shake[id] = 1.0
 					denied.emit("Evolve the %s first (Evolve tab)" % Castes.display_name(id), Color(1, 0.6, 0.45))
@@ -74,6 +91,17 @@ func _gui_input(e: InputEvent) -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
+	if _close_in > 0.0:
+		_close_in -= dt
+		if _close_in <= 0.0:
+			_close_in = -1.0
+			_opening = false
+			mouse_filter = Control.MOUSE_FILTER_IGNORE
+			close_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			closed.emit()
+	for p in _pops:
+		p["t"] += dt
+	_pops = _pops.filter(func(p): return p["t"] < 0.8)
 	_open = move_toward(_open, 1.0 if _opening else 0.0, dt / 0.3)
 	if _open <= 0.0 and not _opening:
 		visible = false
@@ -104,6 +132,9 @@ func _draw() -> void:
 		if i < 3:
 			var cx := x + 140.0
 			draw_polyline(PackedVector2Array([Vector2(cx - 6, y - 18), Vector2(cx + 4, y - 8), Vector2(cx - 6, y + 2)]), Color(0.9, 0.65, 0.35), 4, true)
+	for p in _pops:
+		var k: float = p["t"] / 0.8
+		UiKit.text(self, p["p"] + Vector2(-60, -30.0 * k), "+1 egg", 28, Color(p["c"], 1.0 - k * k), HORIZONTAL_ALIGNMENT_CENTER, 120, true, 5)
 	draw_set_transform(Vector2.ZERO)
 
 func _stage_icon(i: int, c: Vector2) -> void:
@@ -148,5 +179,13 @@ func _card(id: String, r: Rect2) -> void:
 		ResIcons.draw(self, res, Vector2(r.position.x + 34, y + 18), 30)
 		UiKit.text(self, Vector2(r.position.x + 56, y + 28), str(cost[res]), 24, Color(1, 0.95, 0.85) if have >= cost[res] else Color(1, 0.5, 0.4), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		y += 36
+	var n := 0
+	if brood != null:
+		for it in brood.items:
+			if it["caste"] == id and it["player"]:
+				n += 1
+	if n > 0:
+		UiKit.panel(self, Rect2(r.end.x - 52, r.position.y + 8, 44, 32), Color(acc, 0.9), 16)
+		UiKit.text(self, Vector2(r.end.x - 52, r.position.y + 32), "x%d" % n, 22, Color(0.12, 0.06, 0.02), HORIZONTAL_ALIGNMENT_CENTER, 44, true)
 	if not afford:
 		UiKit.text(self, Vector2(r.position.x, r.end.y - 12), "Need more", 22, Color(1, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)

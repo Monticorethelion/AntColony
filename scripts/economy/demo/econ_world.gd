@@ -47,8 +47,16 @@ static func build() -> WorldData:
 				continue
 			wd.tiles[wd.idx(c)] = t
 	# iron in the band, two in the chamber's columns so the first breakthrough also yields iron
-	for c in [Vector2i(29, 33), Vector2i(32, 34), Vector2i(14, 33), Vector2i(15, 33), Vector2i(46, 34), Vector2i(21, 34)]:
+	for c in [Vector2i(29, 33), Vector2i(32, 34), Vector2i(26, 33), Vector2i(34, 32), Vector2i(35, 33), Vector2i(14, 33), Vector2i(15, 33), Vector2i(46, 34), Vector2i(21, 34)]:
 		wd.tiles[wd.idx(c)] = Tiles.ORE_IRON
+	# clay lenses along the tunnelers' first galleries, so the steady income is dirt AND clay
+	# (small lenses every few tiles: a tunneler alternates between the two)
+	for row in [21.5, 25.5, 30.5]:
+		for k in range(0, 5):
+			_blob(wd, Vector2(26.5 - k * 6.0, row + (k % 2) * 0.5), 1.2, 1.0, Tiles.CLAY)
+	for row in [20.5, 24.5, 30.5]:
+		for k in range(0, 5):
+			_blob(wd, Vector2(35.5 + k * 6.0, row + (k % 2) * 0.5), 1.2, 1.0, Tiles.CLAY)
 	# a little sugar above the band
 	for c in [Vector2i(22, 22), Vector2i(23, 22), Vector2i(38, 25), Vector2i(39, 25), Vector2i(39, 26)]:
 		wd.tiles[wd.idx(c)] = Tiles.ORE_SUGAR

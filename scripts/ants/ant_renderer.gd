@@ -1,11 +1,11 @@
 class_name AntRenderer
 extends MultiMeshInstance2D
 ## Draws every ColonyAnt of a colony in ONE draw call: a MultiMesh of quads whose body, legs,
-## antennae and carried item are painted procedurally by ant_body.gdshader.
+## antennae and carried item are painted procedurally (side view) by ant_body.gdshader.
 ## The colony fills `buf` (STRIDE floats per ant) and calls commit(count) once per frame.
 
 const FLOATS := 16            ## per instance: 8 transform + 4 colour + 4 custom
-const QUAD := Rect2(-11.5, -8, 24, 16)  ## local box (top-down, x = forward) that fits every caste
+const QUAD := Rect2(-10.5, -7.5, 21.5, 11.5)  ## local box (side view: x = forward, y = toward the surface)
 
 var buf := PackedFloat32Array()
 var capacity := 0

@@ -10,6 +10,9 @@ var _queue: Array = []   ## [text, kind, color]
 var _cur: Array = []
 var _t := 0.0
 var _hold := HOLD
+## While this returns true (e.g. the NEW GROUND card is up in the same spot) queued toasts wait and
+## a visible one is cut short, so two cards never draw over each other.
+var hold_while := Callable()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -39,8 +42,11 @@ func dismiss_prefix(prefix: String) -> void:
 		_t = maxf(_t, _hold)
 
 func _process(delta: float) -> void:
+	var held := hold_while.is_valid() and bool(hold_while.call())
+	if held and not _cur.is_empty():
+		_t = maxf(_t, _hold)   # fade out now (0.3 s)
 	if _cur.is_empty():
-		if _queue.is_empty():
+		if _queue.is_empty() or held:
 			return
 		_cur = _queue.pop_front()
 		_hold = _cur[3]

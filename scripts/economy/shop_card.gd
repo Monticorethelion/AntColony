@@ -69,13 +69,15 @@ func _try_buy() -> void:
 		_deny_t0 = _time
 		var miss := EconUpgrades.missing(cost)
 		_deny_msg = deny_text(id, miss)
+		if EconDraw.text_width(_deny_msg, 21) > size.x - 76.0:
+			_deny_msg = deny_text(id, miss, true)
 		denied.emit(id, miss)
 
-## "Mandibles I needs 11 more dirt & 6 more clay"
-static func deny_text(uid: String, missing: Dictionary) -> String:
+## "Mandibles I needs 11 more dirt & 6 more clay" (compact: "... needs 11 dirt & 6 clay")
+static func deny_text(uid: String, missing: Dictionary, compact := false) -> String:
 	var parts: Array[String] = []
 	for k: String in missing:
-		parts.append("%d more %s" % [missing[k], str(EconIcons.LABEL.get(k, k)).to_lower()])
+		parts.append(("%d %s" if compact else "%d more %s") % [missing[k], str(EconIcons.LABEL.get(k, k)).to_lower()])
 	if parts.is_empty():
 		return ""
 	var txt := parts[0] if parts.size() == 1 else ", ".join(parts.slice(0, parts.size() - 1)) + " & " + parts[-1]
@@ -142,7 +144,7 @@ func _draw() -> void:
 		# denied: a red strip across the card's title row names the upgrade and what is missing
 		var da := clampf((DENY_T - ddt) / 0.3, 0.0, 1.0) * clampf(ddt / 0.08, 0.0, 1.0)
 		var fs := 24
-		while fs > 22 and EconDraw.text_width(_deny_msg, fs) > w - 56.0:
+		while fs > 17 and EconDraw.text_width(_deny_msg, fs) > w - 76.0:
 			fs -= 1
 		EconDraw.panel(self, Rect2(10, 8, w - 20, 50), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(1, 0.5, 0.4, da), 2)
 		EconDraw.lock(self, Vector2(34, 33), 22.0, Color(1, 0.75, 0.65, da))

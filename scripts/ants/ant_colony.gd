@@ -3,10 +3,14 @@ extends Node2D
 ## Holds, ticks and renders a colony of ColonyAnts. Drop it into any scene at the origin once
 ## Game.setup_world() has run; it finds the world through Game.world / Game.nav.
 ##  - spawn(caste, cell) -> ColonyAnt  (ants are children; the core Ant API drives them)
-##  - all ants render in one MultiMesh draw call (AntRenderer) and stamp pheromone trails (PheromoneField)
+##  - ants are drawn side-on in two MultiMesh draw calls (AntRenderer): ants further from the glass
+##    (passing behind another ant, the queen or the brood pile) go in `renderer_back`, BEHIND the nest
+##    props; everyone else in `renderer`, the queen first. They also stamp pheromone trails.
 ##  - ants whose job is "idle" get ambient life (AntLife) when `ambient` is true
-##  - a crowd pass keeps ants from stacking: queues, lanes, walk-over / far-side passing, surface
-##    stick (see _crowd / _project); meeting ants sometimes stop for an antenna greeting
+##  - a crowd pass keeps ants from stacking: queues with personal space, lanes, head-on meetings
+##    (stop, antennate, then the yielder sidesteps into depth and they pass), surface stick (see
+##    _crowd / _project). Nobody ever walks over anybody.
+##  - props.reserved rects (queen's body, brood pile) are obstacles: ants crossing them walk behind
 ##  - claim()/pick() reserve destination cells so resting ants spread out instead of heaping
 ##  - recruit_food(cell) sends the nearest idle foragers rushing to fresh food
 ##  - `-- --crowd-metric` prints overlap / float / climb / still stats (CrowdMetric)
@@ -24,6 +28,7 @@ var floor_sites := {}              ## name -> subset standing on a floor
 var midden_cell := Vector2i(-1, -1)
 
 var renderer: AntRenderer
+var renderer_back: AntRenderer
 var pheromones: PheromoneField
 var props: NestProps
 var life: AntLife
@@ -40,9 +45,17 @@ func _ready() -> void:
 	add_child(pheromones)
 	if Game.world != null:
 		pheromones.setup(Vector2(Game.world.width, Game.world.height) * Tiles.TILE_SIZE)
+	var glow := Node2D.new()
+	glow.name = "CourtGlow"
+	add_child(glow)
+	renderer_back = AntRenderer.new()
+	renderer_back.name = "AntRendererBack"
+	add_child(renderer_back)
 	props = NestProps.new()
 	props.name = "Props"
 	add_child(props)
+	glow.draw.connect(func(): props.draw_glow(glow))
+	props.glow_layer = glow
 	renderer = AntRenderer.new()
 	renderer.name = "AntRenderer"
 	add_child(renderer)
@@ -58,10 +71,14 @@ func spawn(caste: String, c: Vector2i, role := "") -> ColonyAnt:
 	a.set_process(false)   # after add_child: _ready would re-enable it
 	a.place(c)
 	a.role = role if role != "" else AntLife.default_role(caste)
+	if not is_claimed(c):
+		claim(a, c)
 	ants.append(a)
 	renderer.ensure_capacity(ants.size())
+	renderer_back.ensure_capacity(ants.size())
 	a.tree_exiting.connect(func():
 		ants.erase(a)
+		release_court_spot(a)
 		claim(a, Vector2i(-1, -1)))
 	ant_spawned.emit(a)
 	return a
@@ -158,6 +175,71 @@ func recruit_food(src: Vector2i, count := 8) -> int:
 			sent += 1
 	return sent
 
+## The queen's court: resting spots AROUND her (never on her). One attendant antennates her face, one
+## grooms her gaster tip, a few stand along her flank on the far side of her body (drawn behind
+## her). Each spot: {"pos": Vector2, "face": Vector2 (toward her), "ant": ColonyAnt or null}.
+var court_spots: Array[Dictionary] = []
+
+func setup_court(q: ColonyAnt) -> void:
+	court_spots.clear()
+	var fwd := Vector2.from_angle(q.body_rot)
+	fwd = Vector2(signf(fwd.x) if fwd.x != 0.0 else 1.0, 0.0)
+	var s := q.size
+	var at := func(off: float, back := false) -> void:
+		var p := q.line_pos + fwd * off
+		var face := Vector2(signf((q.line_pos - fwd * 1.5 * s - p).x), 0.0)
+		court_spots.append({"pos": p, "face": face if face.x != 0.0 else fwd, "ant": null, "back": back})
+	at.call(6.6 * s + 5.0)          # face to face at her head
+	at.call(-10.2 * s - 13.0)       # behind her gaster tip, tending the fresh eggs
+	# on her far side (back layer), under her head and thorax where her belly is high enough for them
+	# to show between her legs; never on top of her
+	at.call(5.0 * s, true)
+	at.call(0.4 * s, true)
+
+func take_court_spot(a: ColonyAnt) -> int:
+	release_court_spot(a)
+	var free: Array[int] = []
+	for i in court_spots.size():
+		var o = court_spots[i].ant
+		if o == null or not is_instance_valid(o) or o.court_spot != i:
+			free.append(i)
+	if free.is_empty():
+		return -1
+	# fill the spots touching her first
+	var i: int = free[0] if randf() < 0.7 else free[randi() % free.size()]
+	court_spots[i].ant = a
+	a.court_spot = i
+	return i
+
+func release_court_spot(a: ColonyAnt) -> void:
+	if a.court_spot >= 0 and a.court_spot < court_spots.size() and court_spots[a.court_spot].ant == a:
+		court_spots[a.court_spot].ant = null
+	a.court_spot = -1
+
+## Lay an established scent trail along the nav route between two cells (as if `passes` foragers had
+## already walked it), so a colony starts with its highways instead of a blank floor.
+func lay_route(from: Vector2i, to: Vector2i, food: bool, passes := 3.0) -> void:
+	if Game.nav == null or not pheromones.is_ready():
+		return
+	# walk a stand-in ant along the route so the scent follows the same lanes and surfaces real
+	# foragers take (it is never added to the tree)
+	var g := ColonyAnt.new()
+	g.caste = "worker"
+	g.place(from)
+	if g.go_to(to, Game.nav) and g._pts.size() > 1:
+		var prev := Vector2.INF
+		for i in g._pts.size() - 1:
+			for k in 4:
+				var t := k / 4.0
+				var gr: Vector2 = g._grips[i].slerp(g._grips[i + 1], t) if g._grips[i].dot(g._grips[i + 1]) > -0.9 else g._grips[i]
+				var p := g._spline(i, t) + gr * ColonyAnt.FOOT_DEPTH * g.size * 0.85
+				if prev != Vector2.INF:
+					var n := maxi(int(prev.distance_to(p) / 2.0), 1)
+					for m in n:
+						pheromones.queue_stamp(prev.lerp(p, float(m) / n), food, passes)
+				prev = p
+	g.free()
+
 func pick(site: String, floor_only := false) -> Vector2i:
 	var arr: Array = floor_sites.get(site, []) if floor_only else sites.get(site, [])
 	if arr.is_empty():
@@ -201,30 +283,53 @@ func _physics_process(dt: float) -> void:
 	_frame += 1
 	var n := ants.size()
 	renderer.ensure_capacity(n)
+	renderer_back.ensure_capacity(n)
 	if not pheromones.is_ready() and Game.world != null:
 		pheromones.setup(Vector2(Game.world.width, Game.world.height) * Tiles.TILE_SIZE)
 	var trail_on := trails and pheromones.is_ready()
 	if trail_on:
 		pheromones.begin(n)
 	_crowd()
+	var zones: Array[Rect2] = props.reserved.duplicate()
+	for q in ants:
+		if q.caste == "queen":
+			# the queen's body is an obstacle: anyone crossing her spot walks behind her
+			var c := q.line_pos - Vector2.from_angle(q.body_rot) * 1.6 * q.size
+			zones.append(Rect2(c - Vector2(8.0, 4.5) * q.size, Vector2(16.0, 9.0) * q.size))
 	for a in ants:
+		a.zone_back = false
+		if a.court_spot >= 0 and not a.moving and court_spots[a.court_spot].back:
+			a.zone_back = true
+		elif a.caste != "queen" and not zones.is_empty():
+			for r in zones:
+				if r.has_point(a.position):
+					a.zone_back = true
+					break
 		a.tick(dt, _t)
 		if ambient and a.job == "idle":
 			life.update(a, dt)
 	_project()
-	# ground ants first, then ants climbing over others (drawn on top of the ant beneath them)
-	var buf := renderer.buf
-	var k := 0
-	# far side of the open surface first, then ground ants, then ants climbing over others
-	for pass_i in 3:
+	# back layer (behind the props): ants deeper in the nest's thickness. Front layer: queen first,
+	# then everyone else, so a worker beside her is never hidden under her
+	var bb := renderer_back.buf
+	var fb := renderer.buf
+	var kb := 0
+	var kf := 0
+	for pass_i in 2:
 		for a in ants:
-			var layer := 2 if a.height > 0.02 else (0 if a.far > 0.02 else 1)
-			if layer != pass_i:
+			if a.far > 0.5:
+				if pass_i == 0:
+					_write(bb, kb * AntRenderer.FLOATS, a)
+					kb += 1
 				continue
-			_write(buf, k * AntRenderer.FLOATS, a)
-			k += 1
-	renderer.buf = buf
-	renderer.commit(n)
+			if (a.caste == "queen") != (pass_i == 0):
+				continue
+			_write(fb, kf * AntRenderer.FLOATS, a)
+			kf += 1
+	renderer_back.buf = bb
+	renderer_back.commit(kb)
+	renderer.buf = fb
+	renderer.commit(kf)
 	if trail_on:
 		for a in ants:
 			if a.cur_speed > 0.0:
@@ -233,28 +338,28 @@ func _physics_process(dt: float) -> void:
 	if _metric != null:
 		_metric.step()
 
+## Side-view instance: local +x = heading (foreshortened during a turn-round flip), local +y = toward
+## the surface the ant stands on. An ant further back sits a little higher (further away on the
+## floor), a touch smaller and hazier.
 func _write(buf: PackedFloat32Array, o: int, a: ColonyAnt) -> void:
 	var r := a.draw_rot()
-	var sc := a.size * (1.0 + 0.08 * a.height - 0.12 * a.far)
-	var cs := cos(r) * sc
-	var sn := sin(r) * sc
-	# a climber walks on the back of the ant beneath it: lifted off the surface by about one body
-	# height. An ant on the far side of the open ground sits a little higher up the screen (further
-	# away), a touch smaller and dimmer, and is drawn behind the near ones.
-	var p := a.position + a.up * (3.2 * a.size * a.height + 3.0 * a.far)
-	buf[o] = cs
-	buf[o + 1] = -sn
+	var sc := a.size * (1.0 - 0.1 * a.far)
+	var fx := Vector2.from_angle(r) * sc * a.flip_scale
+	var dy := a.down_axis(r) * sc
+	var p := a.position + a.up * (3.6 * a.far)
+	buf[o] = fx.x
+	buf[o + 1] = dy.x
 	buf[o + 2] = 0.0
 	buf[o + 3] = p.x
-	buf[o + 4] = sn
-	buf[o + 5] = cs
+	buf[o + 4] = fx.y
+	buf[o + 5] = dy.y
 	buf[o + 6] = 0.0
 	buf[o + 7] = p.y
-	var dim := 1.0 - 0.22 * a.far
+	var dim := 1.0 - 0.14 * a.far
 	buf[o + 8] = a.tint.r * dim
 	buf[o + 9] = a.tint.g * dim
 	buf[o + 10] = a.tint.b * dim
-	buf[o + 11] = a.height
+	buf[o + 11] = a.far
 	var cu := a.shader_custom()
 	buf[o + 12] = cu.r
 	buf[o + 13] = cu.g
@@ -266,16 +371,17 @@ func _write(buf: PackedFloat32Array, o: int, a: ColonyAnt) -> void:
 ## line), so the trail's density literally counts the traffic: busy routes become solid highways.
 func _lay_trail(a: ColonyAnt) -> void:
 	a.trail_acc += a.cur_speed / 60.0
-	if a.trail_acc < 2.0:
+	if a.trail_acc < 1.6:
 		return
 	a.trail_acc = 0.0
-	var laden := a.carrying != "" and a.carrying != "dirt" and a.carrying != "clay"
-	var p := a.position - Vector2.from_angle(a.body_rot) * 4.5 * a.size   # from the gaster tip
+	if a.role == "nurse" or a.caste == "queen":
+		return   # nest chores leave no recruitment trail
+	var laden := a.carrying != "" and a.carrying != "dirt" and a.carrying != "clay" and a.carrying != "egg"
+	# the scent is dragged from the gaster tip along the ground: a thin line right under the feet
+	var p := a.position - Vector2.from_angle(a.body_rot) * 3.0 * a.size - a.up * ColonyAnt.FOOT_DEPTH * a.size * 0.7
 	if laden:
-		pheromones.deposit(p, true, 1.0)
+		pheromones.deposit(p, true, 0.8)
 	elif a.role == "forager" or a.role == "scout":
-		pheromones.deposit(p, false, 0.8)
-	elif a.carrying == "dirt" or a.carrying == "clay" or a.role == "nurse":
 		pheromones.deposit(p, false, 0.4)
 
 const CROWD_CELL := 20.0
@@ -294,25 +400,30 @@ func _hash(use_line: bool) -> void:
 ## Encounter pass (before moving). Lanes (ColonyAnt._lane_shift) put opposing streams on opposite
 ## walls, so most ants never meet. When they do:
 ##  - same way, same surface: the follower keeps a body-length gap (a file, not a pile)
-##  - head-on on the same surface: brief stop + antenna drum, then the yielding ant walks over the top
+##  - head-on on the same surface: stop head to head + antenna drum, then the yielder sidesteps (depth)
 ##  - catching up with a parked ant: an ambient ant that is nearly there just stops short (queues);
-##    otherwise it climbs over the resting nestmate, as real ants do
+##    otherwise it waits a moment, then slips past the resting nestmate on its far side
 ## Parked ants spread out along their floor.
 func _crowd() -> void:
 	_hash(false)
 	for a in ants:
-		a.sep_target = Vector2.ZERO if a.moving else a.up.orthogonal() * a.home_slide()
+		if a.moving:
+			a.sep_target = Vector2.ZERO
+		elif a.rest_offset != Vector2.ZERO:
+			a.sep_target = a.rest_offset
+		else:
+			a.sep_target = a.up.orthogonal() * a.home_slide()
 		a.dodge = Vector2.ZERO
 		a.block = 1.0
 		a.crowded = false
 		a.wait_t = a.wait_t + 1.0 / 60.0 if a.waiting else 0.0
 		a.waiting = false
 		a.jam_t = a.jam_t + 1.0 / 60.0 if (a.moving and a.cur_speed < 3.0 and a.greet_t <= 0.0 and a.pause_t <= 0.0) else 0.0
-		# a climb ends as soon as the ant beneath is behind us: step straight back down onto the surface
-		var co := a.climb_over
-		if a.climb_t > 0.0 and co != null and is_instance_valid(co) and a.greet_t <= 0.0 \
-				and (co.position - a.position).dot(Vector2.from_angle(a.body_rot)) < -8.0 * a.size:
-			a.climb_t = minf(a.climb_t, 0.05)
+		# a sidestep into depth ends as soon as the ant passed is behind us
+		var mw := a.meet_with
+		if a.far_t > 0.0 and mw != null and is_instance_valid(mw) and a.greet_t <= 0.0 \
+				and (mw.position - a.position).dot(Vector2.from_angle(a.body_rot)) < -16.0 * a.size:
+			a.far_t = minf(a.far_t, 0.1)
 	var n := ants.size()
 	for i in n:
 		var a := ants[i]
@@ -326,6 +437,8 @@ func _crowd() -> void:
 					if j == i:
 						continue
 					var b := ants[j]
+					if a.zone_back and b.zone_back:
+						continue   # both behind the queen / brood: hidden, they simply slip past
 					if a.position.distance_squared_to(b.position) < 400.0:
 						a.crowded = true
 					if a.moving and b.moving:
@@ -334,7 +447,7 @@ func _crowd() -> void:
 					elif a.moving:
 						_meet_parked(a, b)
 	for a in ants:
-		a.sep_target = a.sep_target.limit_length(12.0)
+		a.sep_target = a.sep_target.limit_length(16.0)
 
 func _meet(a: ColonyAnt, b: ColonyAnt) -> void:
 	if (a.far > 0.05 or a.far_t > 0.0) != (b.far > 0.05 or b.far_t > 0.0):
@@ -363,9 +476,9 @@ func _meet(a: ColonyAnt, b: ColonyAnt) -> void:
 		if dist < 19.0 * s and lat < 6.0 * s:
 			_give_way(a, b)
 
+const FOLLOW_GAP := 21.0           ## centre-to-centre gap in a file (x size): ~ a body length of air
+
 func _follow(f: ColonyAnt, lead: ColonyAnt, d: Vector2, dist: float, s: float) -> void:
-	if f.climb_t > 0.0:
-		return
 	var tf := Vector2.from_angle(f.body_rot)
 	var dl := lead.line_pos - f.line_pos
 	var on_line := dl.dot(tf) > 0.0 and absf(dl.dot(tf.orthogonal())) < 6.0 * s
@@ -374,12 +487,11 @@ func _follow(f: ColonyAnt, lead: ColonyAnt, d: Vector2, dist: float, s: float) -
 		return
 	# whichever is closer: the contact lines (where they walk) or the drawn, crowd-pushed bodies
 	var gap := minf(dl.length() if on_line else INF, dist if on_body else INF)
-	var k := clampf((gap - 17.0 * s) / (5.0 * s), 0.0, 1.0)
+	var k := clampf((gap - FOLLOW_GAP * s) / (5.0 * s), 0.0, 1.0)
 	if k < 0.05 and f.jam_t > 1.4 and f.caste != "queen":
-		# held up for too long (a knot at a junction): walk over the one in front and move on
-		f.climb_over = lead
+		# held up for too long (a knot at a junction): step aside into depth and slip past
 		f.meet_with = lead
-		f.climb_t = 0.6
+		f.far_t = 1.2
 		f.jam_t = 0.0
 		return
 	f.block = minf(f.block, k)
@@ -388,30 +500,29 @@ func _follow(f: ColonyAnt, lead: ColonyAnt, d: Vector2, dist: float, s: float) -
 func _meet_parked(a: ColonyAnt, b: ColonyAnt) -> void:
 	if a.far_t > 0.0 or b.far > 0.05:
 		return
-	if a.climb_t > 0.0 or a.caste == "queen" or a.meet_with == b:
+	if a.caste == "queen" or a.meet_with == b:
 		return
 	var d := b.position - a.position
 	var ta := Vector2.from_angle(a.body_rot)
 	var ahead := d.dot(ta)
 	var s := (a.size + b.size) * 0.5
-	if ahead <= 0.0 or ahead > 19.0 * s or absf(d.dot(ta.orthogonal())) > 5.0 * s or a.up.dot(b.up) < 0.7:
+	if ahead <= 0.0 or ahead > FOLLOW_GAP * s or absf(d.dot(ta.orthogonal())) > 5.0 * s or a.up.dot(b.up) < 0.7:
 		return
 	if ambient and a.job == "idle" and a.path.size() <= 2 and a.errand in QUEUE_ERRANDS:
 		# nearly there and the spot is taken: queue up right here instead of piling onto it
 		a.stop()
 		return
-	# wait a moment for the resting ant to move on (most rest < 1 s); only then walk over it
+	# wait a moment for the resting ant to move on (most rest < 1 s); then antennate it and sidestep
+	# past it in depth (never over it)
 	if a.wait_t < 0.9:
-		a.block = minf(a.block, clampf((ahead - 16.0 * s) / (4.0 * s), 0.0, 1.0))
+		a.block = minf(a.block, clampf((ahead - (FOLLOW_GAP - 3.0) * s) / (4.0 * s), 0.0, 1.0))
 		a.waiting = true
 		return
-	if ahead < 16.0 * s:
-		a.meet_with = b
-		a.climb_over = b
-		a.climb_t = 0.75
+	a.meet_with = b
+	a.far_t = 1.3
 
-## Two ants about to collide head-on on the same surface: brief stop + antenna touch, then the
-## yielding one (unladen / smaller) walks over the other.
+## Two ants about to collide head-on on the same surface: they stop head to head and drum antennae,
+## then the yielding one (unladen / smaller) sidesteps into depth and they pass.
 func _give_way(a: ColonyAnt, b: ColonyAnt) -> void:
 	# each pair resolves one meeting at a time (in a knot of several ants partners change every frame)
 	var ia := a.get_instance_id()
@@ -424,9 +535,9 @@ func _give_way(a: ColonyAnt, b: ColonyAnt) -> void:
 		_met.clear()
 	a.meet_with = b
 	b.meet_with = a
-	var pause := 0.0
-	if a.greet_cd <= 0.0 and b.greet_cd <= 0.0 and randf() < greet_chance:
-		pause = randf_range(0.2, 0.35)
+	var pause := 0.08
+	if a.greet_cd <= 0.0 and b.greet_cd <= 0.0 and randf() < maxf(greet_chance, 0.35):
+		pause = randf_range(0.35, 0.6)
 		a.greet_t = pause
 		b.greet_t = pause
 		a.greet_cd = randf_range(2.5, 6.0)
@@ -440,16 +551,14 @@ func _give_way(a: ColonyAnt, b: ColonyAnt) -> void:
 		var t := y
 		y = o
 		o = t
-	if _open_ground(y) and _open_ground(o):
-		# out on the open surface there is room in depth: one of them passes on the far side
-		if o.far_t > 0.0 or o.far > 0.5:
-			if y.far_t > 0.0 or y.far > 0.5:
-				y.far_t = 0.0   # both out there: the yielding one comes back to the near side
-		else:
-			y.far_t = pause + 1.0
-		return
-	y.climb_t = pause + 0.8
-	y.climb_over = o
+	a.greet_t = maxf(a.greet_t, pause)
+	b.greet_t = maxf(b.greet_t, pause)
+	if o.far_t > 0.0 or o.far > 0.5:
+		# the other one is already back there: the yielder stays at the glass
+		y.far_t = 0.0
+		o.far_t = maxf(o.far_t, pause + 1.2)
+	else:
+		y.far_t = pause + 1.2
 
 ## Standing on the open surface (ground below, sky above): ants can pass side by side in depth.
 func _open_ground(a: ColonyAnt) -> bool:
@@ -490,7 +599,7 @@ func _project() -> void:
 							if j > i:
 								_separate(i, j, cen, rad)
 	for a in ants:
-		a.push = a.push.limit_length(9.0)
+		a.push = a.push.limit_length(14.0)
 		_keep_out(a)
 		_stick(a)
 
@@ -498,17 +607,18 @@ func _circles(a: ColonyAnt, cen: PackedVector2Array, rad: PackedFloat32Array, o:
 	var f := Vector2.from_angle(a.body_rot) * a.size
 	var sh: Vector4 = AntCastes.SHAPE[a.caste_index]
 	# radii include ~1 px of personal space so crowds stay readable as separate ants, not a pile
-	cen[o] = a.position - f * (2.1 + 2.3 * sh.z)
-	rad[o] = (1.75 * sh.z + 0.3) * a.size + 1.0
-	cen[o + 1] = a.position + f * 0.4
-	rad[o + 1] = 1.35 * a.size + 1.0
-	cen[o + 2] = a.position + f * (2.35 + 1.3 * sh.x)
-	rad[o + 2] = (1.3 * sh.x + 0.2) * a.size + 1.0
+	# side view: gaster behind, mesosoma over the legs, head in front (see ant_body.gdshader)
+	cen[o] = a.position - f * (1.7 + 2.6 * sh.z)
+	rad[o] = (2.1 * sh.z + 0.2) * a.size + 1.5
+	cen[o + 1] = a.position + f * 0.3
+	rad[o + 1] = 1.6 * a.size + 1.5
+	cen[o + 2] = a.position + f * (2.4 + 1.25 * sh.x)
+	rad[o + 2] = (1.2 * sh.x + 0.3) * a.size + 1.5
 
 func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array) -> void:
 	var a := ants[i]
 	var b := ants[j]
-	if (a.climb_over == b and a.climb_t > 0.0) or (b.climb_over == a and b.climb_t > 0.0):
+	if a.zone_back and b.zone_back:
 		return
 	if (a.far > 0.05) != (b.far > 0.05):
 		return   # one is on the far side of the open ground: they pass in depth
@@ -529,11 +639,16 @@ func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array)
 					nrm = d / l if l > 0.01 else a.up.orthogonal()
 	if best <= 0.0:
 		return
-	# walking head-on into each other: one walks over the other instead of shoving
+	# walking head-on into each other: stop, antennate, one sidesteps instead of shoving
 	if a.moving and b.moving and a.meet_with != b and b.meet_with != a and a.up.dot(b.up) > 0.7 \
 			and Vector2.from_angle(a.body_rot).dot(Vector2.from_angle(b.body_rot)) < -0.3:
 		_give_way(a, b)
-		return
+	# two resting nest workers ended up on one spot: the newcomer gets up and finds its own place
+	if best > 1.0 and ambient and not a.moving and not b.moving and a.job == "idle" and b.job == "idle" \
+			and a.caste != "queen" and b.caste != "queen":
+		var leave := a if (a.idle_t < b.idle_t and a.court_spot < 0) or b.court_spot >= 0 else b
+		if leave.court_spot < 0 and leave.work_t <= 0.0:
+			leave.dwell = minf(leave.dwell, 0.0)
 	var ma := _mobility(a)
 	var mb := _mobility(b)
 	if ma + mb <= 0.0:

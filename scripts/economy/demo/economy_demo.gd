@@ -10,7 +10,7 @@ extends Node2D
 ## (drag to pan, pinch to zoom, tap UPGRADES or tap the band).
 
 const FULL_ZOOM := 2.4
-const DIGGER_COLS := [26, 28, 29, 31, 33, 35]
+const DIGGER_COLS := [25, 27, 29, 31, 33, 35]   ## each digger owns this column and the next
 
 @onready var cam: CameraRig = $Camera
 
@@ -35,6 +35,9 @@ const FOLLOW_ZOOM := 2.6
 
 func _ready() -> void:
 	Game.reset()
+	# ore callouts at the dig face say what was FOUND ("Iron!"); the amount only counts once a hauler
+	# banks it at the heaps (the "+N" there), so the face never shows a number the HUD doesn't get
+	DigDeposits.rich_yield = false
 	var wd := EconDemoWorld.build()
 	Game.setup_world(wd)
 	Game.nest_cell = EconDemoWorld.NEST
@@ -61,6 +64,8 @@ func _ready() -> void:
 	_place_spoil()
 	_spawn_colony()
 	Game.event.connect(_on_event)
+	for arg in OS.get_cmdline_user_args():
+		_order_on = _order_on or arg.begins_with("--econ-order=")
 
 	var ts := float(Tiles.TILE_SIZE)
 	cam.bounds = Rect2(0, -300, wd.width * ts, wd.height * ts + 300)
@@ -95,9 +100,16 @@ func _place_spoil() -> void:
 func _spawn_colony() -> void:
 	for x in DIGGER_COLS:
 		colony.spawn(Vector2i(x, EconDemoWorld.BAND_TOP - 1), "dig", x)
-	for c in [Vector2i(29, 15), Vector2i(31, 15), Vector2i(27, 15), Vector2i(33, 15)]:
+	# the steady income: three tunnelers starting their side galleries off the shaft
+	colony.spawn(Vector2i(30, 22), "tunnel")
+	colony.spawn(Vector2i(31, 25), "tunnel")
+	colony.spawn(Vector2i(30, 26), "tunnel")
+	for c in [Vector2i(29, 15), Vector2i(31, 15), Vector2i(27, 15), Vector2i(33, 15), Vector2i(26, 16), Vector2i(35, 16), Vector2i(31, 18), Vector2i(28, 16), Vector2i(32, 16), Vector2i(31, 27)]:
 		colony.spawn(c, "haul")
-	colony.spawn(Vector2i(25, EconDemoWorld.BAND_TOP - 1), "low")
+	# and a gallery crew that keeps the tunnelers' spoil moving whatever the deep finds are
+	for c in [Vector2i(30, 20), Vector2i(30, 24), Vector2i(31, 21), Vector2i(30, 26)]:
+		colony.spawn(c, "haul_up")
+	colony.spawn(Vector2i(26, EconDemoWorld.BAND_TOP - 2), "low")
 	colony.spawn(Vector2i(36, EconDemoWorld.BAND_TOP - 1), "low")
 
 func _on_event(kind: String, data: Dictionary) -> void:
@@ -129,7 +141,56 @@ func _process(delta: float) -> void:
 	cam.position = cam.position.lerp(goal, k)
 	cam.set_zoom_level(lerpf(cam.zoom.x, FOLLOW_ZOOM, k))
 
+## Income probe (`-- --econ-order=loads,mandibles,jaws,...`, headless): buys upgrades in the given
+## (possibly silly) order as soon as each is affordable and prints the bank + loose pickups every 5 s,
+## to prove no purchase order strands the colony.
+var _order: PackedStringArray = []
+var _order_on := false
+
+func _order_step() -> void:
+	_frame += 1
+	if _frame == 1:
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--econ-order="):
+				_order = arg.substr(13).split(",")
+	if not _order.is_empty() and _frame % 30 == 0 and not Economy.is_staging():
+		var id := _order[0]
+		if EconUpgrades.is_maxed(id):
+			_order.remove_at(0)
+		elif EconUpgrades.buy(id):
+			econ._on_purchased(id)
+			print("ORDER f%d bought %s %d" % [_frame, id, Game.level(id)])
+			_order.remove_at(0)
+	if _frame % 300 == 0:
+		var r := []
+		for k in ["dirt", "clay", "sugar", "stone", "iron", "fiber", "amber"]:
+			r.append("%s=%d" % [k, Game.get_res(k)])
+		print("ORDER f%d %s loose=%d up=%s" % [_frame, " ".join(r), Game.pickups.items.size(), str(Game.upgrades)])
+		if "--econ-debug" in OS.get_cmdline_user_args():
+			var by := {}
+			for it in Game.pickups.items:
+				var k := "%s@%d%s" % [it.res, int(it.cell.y / 5) * 5, "c" if it.claimed else ""]
+				by[k] = int(by.get(k, 0)) + 1
+			print("   ", by)
+			var bad := []
+			for it in Game.pickups.items:
+				if it.claimed:
+					continue
+				var st := colony._walkable_near(it.cell)
+				var ok := st.x >= 0 and not Game.nav.find_path(st, Vector2i(30, 16)).is_empty()
+				if not ok:
+					bad.append("%s%s%s" % [it.res, it.cell, "H" if Economy.is_hidden(it.cell) else ""])
+			var states := {}
+			for a in colony._st:
+				var k: String = colony._st[a].role + ":" + colony._st[a].state + ("M" if a.moving else "")
+				states[k] = int(states.get(k, 0)) + 1
+			print("   states ", states)
+			print("   unreachable: ", bad.size(), " ", " ".join(bad.slice(0, 12)))
+
 func _physics_process(_d: float) -> void:
+	if _order_on:
+		_order_step()
+		return
 	if _hand_sim:
 		_hand_sim_step()
 		return

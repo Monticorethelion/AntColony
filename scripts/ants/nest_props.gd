@@ -10,7 +10,11 @@ var brood: Array[Dictionary] = []  ## {pos: Vector2, kind: 0 egg / 1 larva / 2 p
 var queen_pos := Vector2(-1000, -1000)   ## where the queen rests (glow + court centre)
 var queen_eggs: Array[Vector2] = []      ## freshly laid eggs piled behind her, fetched by nurses
 var court_glow := true
+## Obstacles ants walk BEHIND (drawn on the back layer while inside): e.g. the brood pile. The queen's
+## body is added by AntColony every frame.
+var reserved: Array[Rect2] = []
 var _glow_tex: GradientTexture2D
+var glow_layer: CanvasItem         ## where the court glow is drawn (set by AntColony)
 var _frame := 0
 var _t := 0.0
 
@@ -21,6 +25,12 @@ func add_food_source(c: Vector2i, kind: String, amount: int) -> void:
 	else:
 		food_sources[c] = {"kind": kind, "amount": amount, "max": amount}
 	queue_redraw()
+
+var feeds: Array[Dictionary] = []   ## trophallaxis droplets {pos, t, life}
+
+## A droplet passed mouth to mouth at `p` for `dur` seconds.
+func add_feed(p: Vector2, dur: float) -> void:
+	feeds.append({"pos": p, "t": 0.0, "life": dur})
 
 ## Take one item from a food source; returns its kind or "" if empty / gone.
 func take_food(c: Vector2i) -> String:
@@ -74,14 +84,23 @@ func take_queen_egg() -> bool:
 func _process(dt: float) -> void:
 	_t += dt
 	_frame += 1
-	if _frame % 4 == 0 and (not brood.is_empty() or queen_pos.x > -999.0):
+	for i in range(feeds.size() - 1, -1, -1):
+		feeds[i].t += dt
+		if feeds[i].t > feeds[i].life:
+			feeds.remove_at(i)
+	if not feeds.is_empty():
+		queue_redraw()
+	elif _frame % 4 == 0 and (not brood.is_empty() or queen_pos.x > -999.0):
 		queue_redraw()   # larvae squirm
+		if glow_layer != null:
+			glow_layer.queue_redraw()
 
 static func _h(c: Vector2i, i: int) -> float:
 	return fposmod(sin(float(c.x * 127 + c.y * 311 + i * 74)) * 43758.5453, 1.0)
 
-func _draw() -> void:
-	var ts := float(Tiles.TILE_SIZE)
+## The royal chamber's warm light, drawn on `ci` (AntColony's glow layer, which sits BEHIND every
+## ant, so ants further back are lit by it rather than washed out under it).
+func draw_glow(ci: CanvasItem) -> void:
 	if court_glow and queen_pos.x > -999.0:
 		# warm light in the royal chamber: the colony's heart reads at any zoom
 		if _glow_tex == null:
@@ -98,7 +117,10 @@ func _draw() -> void:
 			_glow_tex.height = 128
 		var pul := 1.0 + 0.04 * sin(_t * 1.3)
 		var sz := Vector2(150.0, 92.0) * pul
-		draw_texture_rect(_glow_tex, Rect2(queen_pos - sz * 0.5 + Vector2(0, -6), sz), false)
+		ci.draw_texture_rect(_glow_tex, Rect2(queen_pos - sz * 0.5 + Vector2(0, -6), sz), false)
+
+func _draw() -> void:
+	var ts := float(Tiles.TILE_SIZE)
 	for e in queen_eggs:
 		draw_set_transform(e, 0.3, Vector2(0.8, 1.15))
 		draw_circle(Vector2.ZERO, 2.0, Color("d9cfb4"))
@@ -108,11 +130,13 @@ func _draw() -> void:
 	for c: Vector2i in food_sources:
 		var f: Dictionary = food_sources[c]
 		var frac := clampf(f.amount / maxf(f.max, 1.0), 0.0, 1.0)
-		var n := clampi(int(ceil(30.0 * frac)), 1, 30)
+		# bigger sources make bigger mounds (a fresh drop reads as a real heap, not a few crumbs)
+		var cap := clampf(f.max * 0.45, 18.0, 48.0)
+		var n := clampi(int(ceil(cap * frac)), 1, 48)
 		var floor_y := (c.y + 1) * ts
 		var cx := (c.x + 0.5) * ts
 		var col := AntCastes.carry_color(f.kind)
-		var half := 6.0 + 9.0 * sqrt(frac)
+		var half := 3.0 + (3.0 + 0.3 * cap) * sqrt(frac)
 		# soft contact shadow so the pile sits on the ground
 		draw_set_transform(Vector2(cx, floor_y - 0.3), 0.0, Vector2(1.0, 0.22))
 		draw_circle(Vector2.ZERO, half + 2.0, Color(0, 0, 0, 0.28))
@@ -148,6 +172,14 @@ func _draw() -> void:
 			draw_circle(Vector2((c.x + 0.5) * ts + (_h(c, i) - 0.5) * w * 1.6, floor_y - _h(c, i + 3) * h), 0.8, Color("9a7048"))
 	for b in brood:
 		_brood(b)
+	for fd in feeds:
+		# a glistening amber droplet swelling and shrinking between the two mouths
+		var u: float = fd.t / fd.life
+		var r := 0.55 + 0.45 * sin(u * PI)
+		var p: Vector2 = fd.pos + Vector2(0, -0.6)
+		draw_circle(p, r + 0.35, Color(0.35, 0.18, 0.04, 0.8))
+		draw_circle(p, r, Color(1.0, 0.72, 0.22, 0.95))
+		draw_circle(p + Vector2(-0.25, -0.3) * r, r * 0.35, Color(1, 1, 0.9, 0.95))
 
 func _item(p: Vector2, kind: String, col: Color, r: float) -> void:
 	match kind:

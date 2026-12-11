@@ -19,6 +19,7 @@ var _t0 := -100.0
 var _time := 0.0
 var _down := false
 var hidden_at := -100.0 ## time the tip last closed (its tap must not fall through to the world)
+var _view := Transform2D() ## camera when it opened: panning / zooming away closes it
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -42,6 +43,7 @@ static func tile_name(t: int) -> String:
 
 ## Show for world position `at`. title "" = uncharted ground (veiled).
 func show_at(at: Vector2, title: String, tier: int) -> void:
+	_view = get_viewport().get_canvas_transform()
 	_world_pos = at
 	_title = title
 	_tier = tier
@@ -95,11 +97,24 @@ func _gui_input(e: InputEvent) -> void:
 				open_shop.emit()
 		accept_event()
 
+## A second finger (pinch) or a drag anywhere closes the tip at once and lets the gesture through to
+## the camera; it never sits over the world while the player looks around.
+func _input(e: InputEvent) -> void:
+	if not visible:
+		return
+	if (e is InputEventScreenTouch and e.pressed and e.index > 0) \
+			or (e is InputEventScreenDrag and (e.index > 0 or e.relative.length() > 6.0 or not _btn_global().has_point(e.position))):
+		hide_tip()
+
+func _btn_global() -> Rect2:
+	return Rect2(get_global_transform() * _btn_rect().position, _btn_rect().size)
+
 func _process(delta: float) -> void:
 	_time += delta
 	if not visible:
 		return
-	if _time - _t0 > LIFE:
+	var vt := get_viewport().get_canvas_transform()
+	if _time - _t0 > LIFE or vt.origin.distance_to(_view.origin) > 20.0 or absf(vt.get_scale().x / _view.get_scale().x - 1.0) > 0.04:
 		hide_tip()
 		return
 	_place()
@@ -140,7 +155,11 @@ func _draw() -> void:
 	var nl := _need_line()
 	var sub: String = nl[0]
 	if _title == "":
-		sub = "Sealed off - " + sub.substr(0, 1).to_lower() + sub.substr(1)
+		# "Sealed off - needs Mandibles II ..." (only lower-case a leading verb, never a name)
+		var lead := sub.get_slice(" ", 0)
+		if lead in ["Needs", "Opened"]:
+			sub = sub.substr(0, 1).to_lower() + sub.substr(1)
+		sub = "Sealed off - " + sub
 	EconDraw.text(self, Vector2(76, 64), sub, 21, Color(nl[1], a), 3, Color(0, 0, 0, 0.7), EconDraw.font())
 	var br := _btn_rect()
 	var off := Vector2(0, 3) if _down else Vector2.ZERO

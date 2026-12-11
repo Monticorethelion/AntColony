@@ -76,6 +76,14 @@ func _icon(c: Vector2, s: float) -> void:
 			var pts2 := AntArt.ellipse_pts(c + Vector2(s * 0.24, s * 0.16), s * 0.18, s * 0.24, 0.3, 16)
 			draw_colored_polygon(pts2, col.darkened(0.12))
 			draw_circle(c + Vector2(-s * 0.2, -s * 0.1), s * 0.07, Color(1, 1, 1))
+		"crew":
+			# an ore nugget with a haul arrow: send workers to bring a biome's riches home
+			var n := c + Vector2(-s * 0.12, s * 0.14)
+			draw_colored_polygon(PackedVector2Array([n + Vector2(-s * 0.3, s * 0.05), n + Vector2(-s * 0.12, -s * 0.24), n + Vector2(s * 0.22, -s * 0.2), n + Vector2(s * 0.32, s * 0.1), n + Vector2(s * 0.06, s * 0.3)]), accent)
+			draw_circle(n + Vector2(-s * 0.06, -s * 0.06), s * 0.08, col)
+			var a0 := c + Vector2(s * 0.3, s * 0.05)
+			draw_line(a0, a0 + Vector2(0, -s * 0.42), col, 5, true)
+			draw_colored_polygon(PackedVector2Array([a0 + Vector2(-s * 0.14, -s * 0.32), a0 + Vector2(s * 0.14, -s * 0.32), a0 + Vector2(0, -s * 0.5)]), col)
 		"close":
 			draw_line(c - Vector2(s, s) * 0.28, c + Vector2(s, s) * 0.28, col, 6, true)
 			draw_line(c + Vector2(-s, s) * 0.28, c + Vector2(s, -s) * 0.28, col, 6, true)

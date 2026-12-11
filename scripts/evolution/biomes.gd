@@ -89,6 +89,7 @@ static func generate(seed_val := 1337, w := 60, h := 220, surface := 12) -> Worl
 	for y in range(surface, surface + 3):
 		for x in range(cx - 3, cx + 4):
 			wd.tiles[wd.idx(Vector2i(x, y))] = Tiles.AIR
+	BiomeYield.install(wd)   # deep biomes pay double for their own specialty ore
 	return wd
 
 ## Each border is a wavy line (two noise octaves per column) plus a per-cell jitter, which makes

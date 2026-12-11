@@ -46,9 +46,9 @@ const SHAPE2 := [
 const SPECIES := Color(0.70, 0.29, 0.13)
 const COLOR := [
 	Color(1.0, 1.0, 1.0, 0.55),      # worker
-	Color(0.86, 0.84, 0.84, 0.65),   # soldier: a shade darker, heavier armour
-	Color(0.94, 0.94, 0.92, 0.45),   # digger: dusty, less glossy
-	Color(1.08, 1.06, 1.04, 0.55),   # nurse: young callow, a touch paler
+	Color(0.74, 0.68, 0.68, 0.7),    # soldier: darker, heavier armour (and a huge head)
+	Color(0.9, 0.86, 0.8, 0.35),     # digger: dusty, matt
+	Color(1.2, 1.16, 1.02, 0.5),     # nurse: young callow, paler amber
 	Color(1.02, 1.0, 0.98, 0.55),    # carrier
 	Color(0.96, 0.96, 0.98, 0.85),   # diver: same ant, waxier sheen
 	Color(0.92, 0.9, 0.9, 0.8),      # queen

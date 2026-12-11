@@ -63,6 +63,12 @@ func setup(wd: WorldData) -> void:
 	wd.tile_damaged.connect(_on_damaged)
 	wd.tile_dug.connect(_on_dug)
 	Game.event.connect(_on_event)
+	# a purchase lifts the padlocks off everything it opened at once (no stale red lock under the cheer)
+	Game.upgrade_bought.connect(func(_id: String) -> void:
+		for i in range(_locks.size() - 1, -1, -1):
+			if int(_locks[i].tier) <= Game.dig_tier:
+				_locks.remove_at(i)
+		queue_redraw())
 	DigDeposits.install(wd)   # deeper strata pay more per ore tile
 
 func _exit_tree() -> void:
@@ -389,7 +395,11 @@ func _text(pos: Vector2, text: String, size: float, col: Color) -> void:
 	# draw at 4x font size and scale down so small world-space text stays crisp when zoomed in
 	var fs := int(size * 4.0)
 	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	draw_set_transform(pos, 0.0, Vector2.ONE * 0.25)
+	# keep the whole label on screen (a callout at the world's edge must not lose its first letters)
+	var vis := get_canvas_transform().affine_inverse() * get_viewport_rect()
+	var hw := w * 0.125 + 4.0
+	if vis.size.x > hw * 2.0:
+		pos.x = clampf(pos.x, vis.position.x + hw, vis.end.x - hw - 40.0 / maxf(get_canvas_transform().get_scale().x, 0.01))
 	var o := Vector2(-w * 0.5, 0)
 	draw_string_outline(_font, o, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 10, Color(0.08, 0.04, 0.02, col.a))
 	draw_string(_font, o, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)

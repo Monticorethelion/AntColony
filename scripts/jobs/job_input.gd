@@ -58,6 +58,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.pressed:
 			if _touches.is_empty() and _over_ui(e.position):
 				return
+			if _touches.is_empty() and hud != null and hud.ff_hit(e.position):
+				hud.toggle_ff()
+				return
 			_touches[e.index] = e.position
 			if _touches.size() == 1:
 				_start = e.position
@@ -170,7 +173,13 @@ func _tap(p: Vector2) -> void:
 			js.toast.emit("Tap closer to an ant.", 0)
 		return
 	if bar.tool == JobsDef.TOOL_FLAG:
-		js.set_guard_flag(WorldData.pos_to_cell(_world(p)))
+		# the flag goes on a floor the guards can reach: snap to the nearest one, never the sky
+		var fc := WorldData.pos_to_cell(_world(p))
+		var spot := js.nearest_walkable(fc, 3) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
+		if spot == JobsSystem.NO_CELL:
+			js.toast.emit("Rally flags go in a tunnel.", 0)
+		else:
+			js.set_guard_flag(spot)
 	elif bar.tool == JobsDef.TOOL_LOOK:
 		# inspect: the raider wins if it's under the finger, else the nearest ant, else deselect
 		var wp := _world(p)

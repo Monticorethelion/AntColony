@@ -36,6 +36,10 @@ var _peak_rows := 0            ## deepest the hall flooded, in tile rows from th
 var _sugar_start := 0
 var _storm_end_t := -1.0
 var _sealed_before_storm := false
+var peak_crew := 0            ## most ants on jobs at once during the night (the "par" measure)
+var _wet_alarm_t := -99.0
+var _was_wet := false
+const PAR_CREW := 4           ## the lean plan's crew: beat the night with this many ants on jobs or fewer
 const GIVE_UP_AFTER := 25.0   ## hard stop: seconds after the storm ends, whatever the raider does
 
 func setup(sys: JobsSystem, s: FluidSim, wx: FluidWeather, r: JobsRaider) -> void:
@@ -48,7 +52,7 @@ func setup(sys: JobsSystem, s: FluidSim, wx: FluidWeather, r: JobsRaider) -> voi
 	rng.seed = 8
 	for c in JobsStormLevel.BROOD_CELLS:
 		for k in 2:
-			var p := WorldData.cell_to_pos(c) + Vector2(-2.5 + k * 5.0 + rng.randf_range(-0.8, 0.8), Tiles.TILE_SIZE * 0.5 - 2.4)
+			var p := WorldData.cell_to_pos(c) + Vector2(-3.0 + k * 6.0 + rng.randf_range(-0.6, 0.6), Tiles.TILE_SIZE * 0.5 - 3.6)
 			brood.append({"pos": p, "cell": c, "kind": (k + c.x) % 3, "health": 1.0, "lost": false, "ph": rng.randf() * TAU,
 				"carrier": null, "claim": null, "moved": false})
 	js.brood = brood
@@ -90,7 +94,7 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 				cut = false
 		if cut:
 			moat = true
-			js.toast.emit("Sill cut! The hall now runs off into the beetle's hollow.", 2)
+			js.toast.emit("Sill cut! Hall water will spill into the beetle's hollow.", 2)
 			Game.emit_event("drain_open", {"cell": c})
 	if drained:
 		return
@@ -154,6 +158,19 @@ func brood_alive() -> int:
 			n += 1
 	return n
 
+## Rain is running down the old root crack into the hall (it is open all the way and wet).
+func crack_flowing() -> bool:
+	var m := 0.0
+	for c in JobsStormLevel.crack_cells():
+		if js.world.is_solid(c):
+			return false
+		m = maxf(m, js.water_at(c))
+	return m > 0.02
+
+## Ants the player has put on jobs right now (idle ants don't count).
+func crew() -> int:
+	return js.ants.size() - js.count(JobsDef.IDLE)
+
 func brood_wet() -> int:
 	var n := 0
 	for b in brood:
@@ -178,11 +195,17 @@ func _physics_process(dt: float) -> void:
 	if _storm_started and not _storm_over and weather.state == FluidWeather.State.EASING and weather.intensity < 0.08:
 		_storm_over = true
 		_storm_end_t = t
+	peak_crew = maxi(peak_crew, crew())
+	var wet_now := brood_wet() > 0
+	if wet_now and not _was_wet and t - _wet_alarm_t > 6.0:
+		_wet_alarm_t = t
+		js.toast.emit("Brood in the water!", 1)
+	_was_wet = wet_now
 	_peak_water = maxf(_peak_water, nest_water())
 	_peak_rows = maxi(_peak_rows, flood_rows())
 	for b in brood:
-		if b.lost:
-			continue
+		if b.lost or not result.is_empty():
+			continue    # once the card is up the night is scored: nothing changes behind it
 		var w := js.water_at(b.cell)
 		if w > 0.45:
 			b.health -= dt / 6.0
@@ -217,7 +240,7 @@ static func flood_words(rows: int) -> String:
 	match rows:
 		0: return "stayed dry"
 		1: return "ankle-deep"
-		2, 3: return "half the hall"
+		2, 3: return "knee-deep"
 		4: return "chest-deep"
 	return "to the roof"
 
@@ -229,14 +252,22 @@ func _finish() -> void:
 	var brood_now := brood_alive()
 	var sugar_now := Game.get_res("sugar")
 	var sugar_kept := mini(sugar_now, _sugar_start)
+	# Stars: 1) every brood alive; 2) no ant and no sugar lost; 3) both of those as a master plan:
+	# a lean crew (PAR_CREW or fewer ants on jobs at once) and not one bite traded with the raider.
+	# Brute force (walls + guards) can save the colony; only a plan that turns the night's own
+	# threats on each other saves it with half the colony resting.
+	var brood_ok := brood_now == brood.size()
+	var rest_ok := ants_now == _ants_total and sugar_kept >= _sugar_start
+	var lean := peak_crew <= PAR_CREW
+	var fought := _raider_outcome == "routed" or raider.hp < JobsRaider.MAX_HP
 	var stars := 0
-	if ants_now == _ants_total:
+	if brood_ok:
 		stars += 1
-	if brood_now == brood.size():
+	if rest_ok:
 		stars += 1
-	if sugar_kept >= _sugar_start:
+	if brood_ok and rest_ok and lean and not fought:
 		stars += 1
-	var title := "COLONY SAFE" if stars == 3 else "COLONY HURT"
+	var title := "PERFECT NIGHT" if stars == 3 else ("COLONY SAFE" if brood_ok and rest_ok else "COLONY HURT")
 	if brood_now == 0 or ants_now * 2 < _ants_total:
 		title = "COLONY LOST"   # no brood, no future: whatever else was kept, the night is lost
 		stars = 0
@@ -256,6 +287,8 @@ func _finish() -> void:
 			story.append("Rain got in, but ran off down the sinkhole.")
 		else:
 			story.append("The hall stayed dry.")
+	elif (drained or moat) and brood_now < brood.size():
+		story.append("The %s filled up, and the hall flooded %s." % ["beetle's hollow" if moat else "sinkhole", flood_words(_peak_rows)])
 	elif drained or moat:
 		story.append("Water rose %s before it ran off." % flood_words(_peak_rows))
 	elif sealed_inlets.has("shaft") and not sealed_inlets.has("crack"):
@@ -272,13 +305,24 @@ func _finish() -> void:
 		"driven off":
 			story.append("Guards drove the raider back down its hole.")
 		"flooded out":
-			story.append("Its own tunnel flooded: the raider turned back.")
-			if js.count(JobsDef.GUARD) == 0:
-				story.append("Not one ant had to fight it.")
+			if brood_now < brood.size() and not moat and not drained:
+				story.append("The flood that drowned the brood also sent the raider home.")
+			else:
+				story.append("Its own tunnel flooded: the raider turned back.")
 		"escaped":
 			story.append("The raider got away with %d sugar." % maxi(0, _sugar_start - sugar_now))
 		_:
 			story.append("The raider is still out there.")
+	if brood_ok and rest_ok:
+		if lean and not fought:
+			story.append("Only %d ant%s worked, and nobody fought: a master plan." % [peak_crew, "" if peak_crew == 1 else "s"])
+		else:
+			var why: Array[String] = []
+			if not lean:
+				why.append("%d ants were on jobs (par %d)" % [peak_crew, PAR_CREW])
+			if fought:
+				why.append("guards had to fight")
+			story.append("Safe, but %s. Is there a cleverer plan?" % " and ".join(why))
 	result = {
 		"title": title,
 		"good": stars == 3,
@@ -287,9 +331,13 @@ func _finish() -> void:
 			["Ants", "%d / %d" % [ants_now, _ants_total], ants_now == _ants_total],
 			["Brood", "%d / %d" % [brood_now, brood.size()], brood_now == brood.size()],
 			["Sugar", "%d / %d" % [sugar_kept, _sugar_start], sugar_kept >= _sugar_start],
-			["Flood", flood_words(_peak_rows), _peak_rows <= 1],
+			["Crew", "%d ants (par %d)" % [peak_crew, PAR_CREW], lean],
+			["Fights", "guards fought" if fought else "none", not fought],
 		],
 		"story": story,
 		"raider": raider_how,
+		"lean": lean and not fought,
+		"crew": peak_crew,
+		"par": PAR_CREW,
 	}
 	finished.emit(result)

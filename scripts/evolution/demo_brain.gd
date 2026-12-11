@@ -59,8 +59,8 @@ func _process(dt: float) -> void:
 			if s["work"] <= 0.0:
 				s["wait"] = 0.1
 			continue
-		if s["role"] == "idle":
-			continue
+		if s["role"] == "idle" or s["role"] == "crew":
+			continue   # "crew": on an expedition, driven by BiomeCrews
 		if s["role"] == "post" and ant.cell == post_cell:
 			# hold the line: face out of the nest, jaws working
 			ant.heading = post_facing.rotated(sin(Time.get_ticks_msec() * 0.003) * 0.05)

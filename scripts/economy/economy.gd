@@ -126,6 +126,7 @@ func setup() -> void:
 	ui.add_child(toast)
 	reveal_card = EconRevealCard.new()
 	ui.add_child(reveal_card)
+	toast.hold_while = reveal_card.showing
 	lock_tip = EconLockTip.new()
 	ui.add_child(lock_tip)
 	lock_tip.open_shop.connect(func() -> void:

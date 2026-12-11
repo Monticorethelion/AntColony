@@ -1,45 +1,61 @@
 shader_type canvas_item;
 render_mode blend_mix;
-// Procedural TOP-DOWN ant, one quad per ant (MultiMesh). One drawing for every heading: the colony
-// rotates the instance continuously, so the ant never swaps between pre-drawn poses.
-// Local units = world px at size 1; x = forward (head), y = the ant's right side.
+// Procedural SIDE-VIEW (profile) ant, one quad per ant (MultiMesh). The world is a cross-section, so
+// ants are drawn the way you see them through an ant-farm glass: body above, six legs below with
+// their feet planted on the surface the ant clings to.
+// Local units = world px at size 1; +x = forward (head), +y = DOWN toward the surface it walks on
+// (the colony builds the instance basis so +y always points into the floor / wall / ceiling).
+// The ground line is local y = G.
 //   INSTANCE_CUSTOM.x = gait phase (radians)
 //   INSTANCE_CUSTOM.y = caste index + stride amount (fract, 0..0.98)
-//   INSTANCE_CUSTOM.z = carry slot + left antenna sweep (fract, encoded)
-//   INSTANCE_CUSTOM.w = groom level (int 0..15) + right antenna sweep (fract, encoded)
-//   COLOR.rgb         = per-ant tint (multiplies the species colour)
-//   COLOR.a           = climb height 0..1 (ant walking over another: bigger shadow, offset)
-// Gait = alternating tripod: L1 R2 L3 swing while R1 L2 R3 push, then swap. Joints are solved per
-// vertex and passed to the fragment as flat varyings.
+//   INSTANCE_CUSTOM.z = carry slot + near antenna sweep (fract, encoded)
+//   INSTANCE_CUSTOM.w = groom level (int 0..15) + far antenna sweep (fract, encoded)
+//   COLOR.rgb         = per-ant tint (multiplies the species colour; dimmed for ants further back)
+//   COLOR.a           = depth 0..1 (0 = against the glass, 1 = passing behind): hazes the colour
+// Gait = alternating tripod: near-front, far-mid, near-rear swing while the other three push.
+// Legs are two-bone IK with fixed segment lengths (no stretchy legs), solved per vertex.
 
 uniform vec4 c_shape[8];   // head, mandible, gaster, leg length
 uniform vec4 c_shape2[8];  // thorax, antenna length, leg thickness, gaster banding
 uniform vec4 c_col[8];     // rgb = subtle per-caste brightness on the ONE species colour, a = sheen
-uniform vec3 species = vec3(0.70, 0.29, 0.13);  // rust-red wood ant (head + thorax)
+uniform vec3 species = vec3(0.70, 0.29, 0.13);
 uniform vec4 carry_pal[13];
 
 varying vec2 lp;
 varying flat vec4 v_a;     // caste, groom, carry slot, stride
 varying flat vec4 v_tint;
-varying flat vec4 v_anl;   // left antenna elbow.xy, tip.xy
-varying flat vec4 v_anr;
-varying flat vec4 v_l0;    // left legs (front, mid, rear): knee.xy, foot.xy
-varying flat vec4 v_l1;
-varying flat vec4 v_l2;
-varying flat vec4 v_r0;    // right legs
-varying flat vec4 v_r1;
-varying flat vec4 v_r2;
+varying flat vec4 v_ann;   // near antenna elbow.xy, tip.xy
+varying flat vec4 v_anf;   // far antenna
+varying flat vec4 v_n0;    // near legs (front, mid, rear): knee.xy, foot.xy
+varying flat vec4 v_n1;
+varying flat vec4 v_n2;
+varying flat vec4 v_f0;    // far legs
+varying flat vec4 v_f1;
+varying flat vec4 v_f2;
 
-const float A = 2.1;       // foot reach fore/aft of its rest spot (stride = 4A per gait cycle)
+const float G = 2.9;       // ground line (feet), local y
+const float A = 1.8;       // foot reach fore/aft of its rest spot (stride = 4A per gait cycle)
 
-const vec2 KF = vec2(-0.6, -0.8);
-const vec2 KM = vec2(0.8, -0.35);
-const vec2 KR = vec2(0.75, -0.8);
+// hips (near side); far hips sit a touch further forward + higher (seen through the body)
+const vec2 HF = vec2(1.05, -0.35);
+const vec2 HM = vec2(0.15, -0.3);
+const vec2 HR = vec2(-0.65, -0.35);
+const vec2 FAR_OFF = vec2(0.3, -0.25);
 
-float head_x(vec4 s) { return 2.35 + 1.3 * s.x; }
+float head_x(vec4 s) { return 2.0 + 1.25 * s.x; }
 
-// side = -1 left, +1 right. rest = foot rest spot for the LEFT side (y negative).
-vec4 solve_leg(float phase, float off, vec2 hip, vec2 rest, vec2 kn, float side, float stride, float ll) {
+// two-bone leg: hip -> knee -> foot with femur l1, tibia l2; bend = +1 knee forward-up, -1 back-up
+vec2 knee_of(vec2 hip, vec2 foot, float l1, float l2, float bend) {
+	vec2 d = foot - hip;
+	float D = clamp(length(d), 0.3, (l1 + l2) * 0.985);
+	vec2 u = normalize(d);
+	float a = (l1 * l1 - l2 * l2 + D * D) / (2.0 * D);
+	float h = sqrt(max(l1 * l1 - a * a, 0.0));
+	vec2 perp = vec2(u.y, -u.x) * bend;   // for a leg pointing down: (+) = forward-up
+	return hip + u * a + perp * h;
+}
+
+vec4 solve_leg(float phase, float off, vec2 hip, float rest_x, float l1, float l2, float bend, float stride, float ll, float g) {
 	float u = fract(phase / 6.2831853 + off);
 	float x;
 	float lift;
@@ -51,20 +67,17 @@ vec4 solve_leg(float phase, float off, vec2 hip, vec2 rest, vec2 kn, float side,
 		x = -A + smoothstep(0.0, 1.0, v) * 2.0 * A;
 		lift = sin(v * 3.14159);
 	}
-	vec2 h = vec2(hip.x, hip.y * side);
-	// a lifted foot is drawn tucked a little toward the body (seen from above)
-	vec2 foot = vec2(rest.x * ll + x * stride * ll, side * (abs(rest.y) * ll - lift * 0.7 * stride));
-	// knee: off the hip-foot midpoint (kn is given for the left side; mirrored for the right)
-	vec2 knee = (h + foot) * 0.5 + vec2(kn.x, -kn.y * side) * ll;
-	return vec4(knee, foot);
+	vec2 foot = vec2(rest_x * ll + x * stride * ll, g - lift * 1.1 * stride);
+	return vec4(knee_of(hip, foot, l1 * ll, l2 * ll, bend), foot);
 }
 
-vec4 solve_antenna(vec2 base, float sweep, float side, float len) {
-	// scape: out to the side and forward; funiculus: elbowed forward, sweeping
-	float th = side * (1.05 - sweep * 0.35);
-	vec2 e = base + 1.65 * len * vec2(cos(th), sin(th));
-	float th2 = side * (0.15 + sweep * 0.55);
-	vec2 t = e + 2.35 * len * vec2(cos(th2), sin(th2));
+// elbowed antenna: scape up from the head, funiculus forward; sweep 0 = raised, ~1.2 = tapping the ground
+vec4 solve_antenna(vec2 base, float sweep, float len) {
+	float th1 = -1.2 + 0.22 * sweep;
+	vec2 e = base + 1.6 * len * vec2(cos(th1), sin(th1));
+	float th2 = -0.55 + 0.8 * sweep;
+	vec2 t = e + 2.5 * len * vec2(cos(th2), sin(th2));
+	t.y = min(t.y, G - 0.2);
 	return vec4(e, t);
 }
 
@@ -75,35 +88,35 @@ void vertex() {
 	int ci = clamp(int(floor(cu.y)), 0, 7);
 	float stride = fract(cu.y) / 0.98;
 	float slot = floor(cu.z);
-	float an_l = fract(cu.z) * 3.2 - 1.2;
+	float an_n = fract(cu.z) * 3.2 - 1.2;
 	float groom = floor(cu.w) / 15.0;
-	float an_r = fract(cu.w) * 3.2 - 1.2;
+	float an_f = fract(cu.w) * 3.2 - 1.2;
 	v_a = vec4(float(ci), groom, slot, stride);
 	v_tint = COLOR;
 	vec4 s = c_shape[ci];
 	vec4 s2 = c_shape2[ci];
 	float ll = s.w;
 	float tx = s2.x;
-	vec2 hf = vec2(1.25 * tx, 0.55 * tx);
-	vec2 hm = vec2(0.45 * tx, 0.7 * tx);
-	vec2 hr = vec2(-0.35 * tx, 0.6 * tx);
-	// tripod A = L-front, R-mid, L-rear (offset 0); tripod B = the other three (offset 0.5)
-	v_l0 = solve_leg(phase, 0.0, hf, vec2(3.7, -3.0), KF, -1.0, stride, ll);
-	v_l1 = solve_leg(phase, 0.5, hm, vec2(0.5, -3.9), KM, -1.0, stride, ll);
-	v_l2 = solve_leg(phase, 0.0, hr, vec2(-3.5, -3.5), KR, -1.0, stride, ll);
-	v_r0 = solve_leg(phase, 0.5, hf, vec2(3.7, -3.0), KF, 1.0, stride, ll);
-	v_r1 = solve_leg(phase, 0.0, hm, vec2(0.5, -3.9), KM, 1.0, stride, ll);
-	v_r2 = solve_leg(phase, 0.5, hr, vec2(-3.5, -3.5), KR, 1.0, stride, ll);
+	vec2 hf = HF * vec2(tx, 1.0);
+	vec2 hm = HM * vec2(tx, 1.0);
+	vec2 hr = HR * vec2(tx, 1.0);
+	float gf = G - 0.35;   // far feet stand a little "higher" (further back on the floor)
+	// tripod A = near-front, far-mid, near-rear (offset 0); tripod B = the other three (offset 0.5)
+	v_n0 = solve_leg(phase, 0.0, hf, 3.0, 1.8, 3.25, 1.0, stride, ll, G);
+	v_n1 = solve_leg(phase, 0.5, hm, 0.35, 1.6, 2.6, 1.0, stride, ll, G);
+	v_n2 = solve_leg(phase, 0.0, hr, -3.1, 2.0, 3.6, -1.0, stride, ll, G);
+	v_f0 = solve_leg(phase, 0.5, hf + FAR_OFF, 3.3, 1.8, 3.25, 1.0, stride, ll, gf);
+	v_f1 = solve_leg(phase, 0.0, hm + FAR_OFF, 0.6, 1.6, 2.6, 1.0, stride, ll, gf);
+	v_f2 = solve_leg(phase, 0.5, hr + FAR_OFF, -2.8, 2.0, 3.6, -1.0, stride, ll, gf);
 	float hx = head_x(s);
-	// grooming: both forelegs reach up to the head and stroke the antennae
-	float gw = sin(TIME * 11.0 + cu.x) * 0.5 * groom;
-	vec4 gl = vec4(hx - 0.6, -2.0, hx + 0.5 + gw, -0.9);
-	vec4 gr = vec4(hx - 0.6, 2.0, hx + 0.5 - gw, 0.9);
-	v_l0 = mix(v_l0, gl, groom);
-	v_r0 = mix(v_r0, gr, groom);
-	vec2 ab = vec2(hx + 0.85 * s.x, 0.0);
-	v_anl = solve_antenna(ab + vec2(0.0, -0.55 * s.x), an_l - groom * 0.9, -1.0, s2.y);
-	v_anr = solve_antenna(ab + vec2(0.0, 0.55 * s.x), an_r - groom * 0.9, 1.0, s2.y);
+	// grooming: the near foreleg comes up under the head and draws the lowered antenna through the
+	// mouthparts (the strigil), stroke after stroke
+	float gw = sin(TIME * 9.0 + cu.x) * 0.5 * groom;
+	vec4 gl = vec4(hx - 0.5, 0.5, hx + 0.9 * s.x + gw, -0.7 * s.x);
+	v_n0 = mix(v_n0, gl, groom);
+	vec2 ab = vec2(hx + 0.55 * s.x, -1.75 * s.x);
+	v_ann = solve_antenna(ab, an_n + groom * 0.9, s2.y);
+	v_anf = solve_antenna(ab + vec2(-0.3, -0.15), an_f + groom * 0.4, s2.y);
 }
 
 float sd_cap(vec2 p, vec2 a, vec2 b, float r) {
@@ -113,51 +126,114 @@ float sd_cap(vec2 p, vec2 a, vec2 b, float r) {
 	return length(pa - ba * h) - r;
 }
 
+// tapered capsule: radius ra at a, rb at b
+float sd_tcap(vec2 p, vec2 a, vec2 b, float ra, float rb) {
+	vec2 pa = p - a;
+	vec2 ba = b - a;
+	float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+	return length(pa - ba * h) - mix(ra, rb, h);
+}
+
 float sd_ell(vec2 p, vec2 c, vec2 r) {
 	vec2 q = (p - c) / r;
 	return (length(q) - 1.0) * min(r.x, r.y);
 }
 
-// ellipsoid seen from above: lit from the screen (z), with a glossy ridge highlight along the spine
+// rounded segment seen side-on, lit from above-front: a bright dorsal highlight, darker belly
 vec3 shade(vec2 p, vec2 c, vec2 r, vec3 base, float sheen) {
 	vec2 q = (p - c) / r;
 	float z = sqrt(max(0.0, 1.0 - dot(q, q)));
 	vec3 n = normalize(vec3(q * 0.95, z));
-	vec3 L = normalize(vec3(-0.25, -0.35, 0.9));
+	vec3 L = normalize(vec3(-0.3, -0.75, 0.6));
 	float d = max(dot(n, L), 0.0);
-	float sp = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 18.0);
-	return base * (0.35 + 0.85 * d) + vec3(sp * sheen);
+	float sp = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 16.0);
+	return base * (0.5 + 0.75 * d) + vec3(sp * sheen);
 }
 
 float cov(float sd, float aa) { return clamp(0.5 - sd / aa, 0.0, 1.0); }
 
 void paint(inout vec4 acc, vec3 c, float a) {
-	acc.rgb = acc.rgb * (1.0 - a) + c * a;   // premultiplied "over"
+	acc.rgb = acc.rgb * (1.0 - a) + c * a;
 	acc.a = acc.a + a * (1.0 - acc.a);
 }
 
-// thick dark outline band so the silhouette reads at small zoom on any background
+// dark outline band so the silhouette reads at small zoom on any background
 vec3 edge(vec3 c, float sd, float aa) {
-	return c * mix(0.45, 1.0, smoothstep(-0.45 - 0.9 * aa, -0.1, sd));
+	return c * mix(0.35, 1.0, smoothstep(-0.35 - 1.1 * aa, -0.05, sd));
 }
 
+// leg: thick femur (body colour) -> slimmer, darker tibia -> fine dark tarsus lying on the ground
 void leg(inout vec4 acc, vec2 p, vec2 hip, vec4 l, float th, vec3 col, float aa) {
-	// femur thicker than tibia; tarsus a short fine hook
-	float r1 = max(0.42 * th, 0.5 * aa);
-	float r2 = max(0.28 * th, 0.42 * aa);
-	float d = min(sd_cap(p, hip, l.xy, r1), sd_cap(p, l.xy, l.zw, r2));
-	vec2 tdir = normalize(l.zw - l.xy);
-	d = min(d, sd_cap(p, l.zw, l.zw + tdir * 0.8, max(0.18 * th, 0.35 * aa)));
-	// knee joint dot
-	d = min(d, length(p - l.xy) - max(0.45 * th, 0.5 * aa));
-	paint(acc, col, cov(d, aa));
+	vec2 knee = l.xy;
+	vec2 foot = l.zw;
+	vec2 tdir = normalize(foot - knee);
+	vec2 ank = foot - tdir * 0.75;
+	float df = sd_tcap(p, hip, knee, max(0.42 * th, 0.42 * aa), max(0.27 * th, 0.36 * aa));
+	float dtb = sd_tcap(p, knee, ank, max(0.24 * th, 0.34 * aa), max(0.13 * th, 0.28 * aa));
+	// tarsus: bends to run along the floor, ending in a claw
+	vec2 toe = foot + vec2(sign(foot.x - hip.x + 0.001) * 0.7, 0.0);
+	float dts = min(sd_cap(p, ank, foot, max(0.11 * th, 0.25 * aa)), sd_cap(p, foot, toe, max(0.08 * th, 0.22 * aa)));
+	paint(acc, col, cov(df, aa));
+	paint(acc, col * 0.62, cov(dtb, aa));
+	paint(acc, col * 0.4, cov(dts, aa));
+	// knee joint
+	paint(acc, col * 0.8, cov(length(p - knee) - max(0.3 * th, 0.36 * aa), aa));
 }
 
 void antenna(inout vec4 acc, vec2 p, vec2 base, vec4 an, float len, vec3 col, float aa) {
-	float r = max(0.22, 0.38 * aa);
-	float d = min(sd_cap(p, base, an.xy, r), sd_cap(p, an.xy, an.zw, r * 0.9));
-	d = min(d, length(p - an.zw) - max(0.38 * len, 0.45 * aa));  // clubbed tip
-	paint(acc, col, cov(d, aa));
+	float r = max(0.2, 0.36 * aa);
+	float d1 = sd_tcap(p, base, an.xy, r * 1.15, r);
+	float d2 = sd_tcap(p, an.xy, an.zw, r * 0.85, r * 0.75);
+	paint(acc, col, cov(d1, aa));
+	paint(acc, col * 0.72, cov(d2, aa));
+	// clubbed tip
+	paint(acc, col * 0.6, cov(length(p - an.zw) - max(0.33 * len, 0.4 * aa), aa));
+}
+
+void carried(inout vec4 acc, vec2 p, vec2 c, float slot, vec3 ic, float aa) {
+	int k = int(slot + 0.5);
+	if (k == 1) {
+		// sugar: a faceted crystal gripped by a corner
+		vec2 q = p - c - vec2(0.25, -0.55);
+		vec2 qr = mat2(vec2(0.9, 0.44), vec2(-0.44, 0.9)) * q;
+		// a cube seen corner-on: three faces (bright top, mid left, shadowed right) + dark rim
+		float d = max(abs(qr.x) * 0.866 + abs(qr.y) * 0.5, abs(qr.y)) - 1.35;
+		float top = step(qr.y, -abs(qr.x) * 0.577);
+		float face = mix(qr.x < 0.0 ? 1.0 : 0.8, 1.15, top);
+		vec3 col = min(ic * face * 1.08, vec3(1.0));
+		col *= mix(0.55, 1.0, smoothstep(-0.3, -0.08, d));
+		paint(acc, col, cov(d, aa));
+		paint(acc, vec3(1.0), cov(length(qr - vec2(-0.35, -0.75)) - 0.25, aa) * 0.95);
+	} else if (k == 10 || k == 5) {
+		// leaf / fibre: held up over the head like a sail
+		vec2 lc = c + vec2(-0.6, -2.9);
+		vec2 q = p - lc;
+		vec2 qr = mat2(vec2(0.94, -0.34), vec2(0.34, 0.94)) * q;
+		float d = sd_ell(qr, vec2(0.0), vec2(1.5, 3.0));
+		vec3 col = shade(qr, vec2(0.0), vec2(1.5, 3.0), ic, 0.15);
+		col *= 1.0 - 0.35 * (1.0 - smoothstep(0.08, 0.2, abs(qr.x)));   // midrib
+		paint(acc, edge(col, d, aa), cov(d, aa));
+		paint(acc, ic * 0.5, cov(sd_cap(p, c, lc + vec2(0.4, 2.4), 0.18), aa));
+	} else if (k == 12) {
+		// egg: smooth, pearly, carried lengthways
+		vec2 r = vec2(1.6, 1.05);
+		float d = sd_ell(p, c, r);
+		paint(acc, edge(shade(p, c, r, ic, 0.5), d, aa), cov(d, aa));
+	} else if (k == 9) {
+		vec2 r = vec2(1.7, 1.1);
+		float d = sd_ell(p, c, r);
+		vec3 col = shade(p, c, r, ic, 0.3) * (1.0 - 0.3 * smoothstep(0.1, 0.0, abs(p.y - c.y + 0.1)));
+		paint(acc, edge(col, d, aa), cov(d, aa));
+	} else {
+		// crumb / clod: lumpy, rough-edged
+		vec2 q = p - c;
+		float ang = atan(q.y, q.x);
+		float rr = 1.35 + 0.22 * sin(ang * 3.0 + slot) + 0.14 * sin(ang * 5.0 + slot * 2.3);
+		float d = length(q) - rr;
+		vec3 col = shade(p, c, vec2(rr), ic, 0.12);
+		col *= 0.85 + 0.25 * fract(sin(dot(floor(q * 2.5), vec2(12.9, 78.2))) * 43758.5);
+		paint(acc, edge(col, d, aa), cov(d, aa));
+	}
 }
 
 void fragment() {
@@ -167,115 +243,99 @@ void fragment() {
 	vec4 s = c_shape[ci];
 	vec4 s2 = c_shape2[ci];
 	vec4 cc = c_col[ci];
-	float aa0 = max(length(fwidth(lp)), 0.02) * 0.9;
-	// darker, richer body when seen small (overview), full rust-red detail up close
-	vec3 base = species * cc.rgb * v_tint.rgb * mix(1.0, 0.72, smoothstep(0.16, 0.42, aa0));
-	vec3 gbase = base * vec3(0.58, 0.47, 0.45);   // same species: darker glossy chestnut gaster
-	float hgt = v_tint.a;
+	float depth = v_tint.a;
+	vec3 base = species * cc.rgb * v_tint.rgb;
+	vec3 gbase = base * vec3(0.5, 0.4, 0.37);   // same species: dark glossy chestnut gaster
 	float sheen = cc.a;
 	float tx = s2.x;
 	float gs = s.z;
 	float hs = s.x;
 	float th = s2.z;
 	vec4 acc = vec4(0.0);
-
-	// soft drop shadow under the body (offset down-right, as if lit from the viewer's upper left)
-	vec2 sp = p - vec2(0.5, 0.7) - vec2(1.6, 2.2) * hgt;   // climbing ants cast a longer, offset shadow
-	float shd = min(sd_ell(sp, vec2(-1.6 - 1.6 * gs, 0.0), vec2(3.0 * gs, 2.4 * gs)), sd_ell(sp, vec2(1.6, 0.0), vec2(4.0 * hs, 1.9 * hs)));
-	acc.a = clamp(0.5 - shd / (1.6 + hgt), 0.0, 1.0) * (0.4 + 0.15 * hgt);
-
-	vec3 leg_c = base * 0.62;
 	float hx = head_x(s);
 
-	// --- legs (under the body)
-	leg(acc, p, vec2(1.25 * tx, -0.55 * tx), v_l0, th, leg_c, aa);
-	leg(acc, p, vec2(0.45 * tx, -0.7 * tx), v_l1, th, leg_c, aa);
-	leg(acc, p, vec2(-0.35 * tx, -0.6 * tx), v_l2, th, leg_c, aa);
-	leg(acc, p, vec2(1.25 * tx, 0.55 * tx), v_r0, th, leg_c, aa);
-	leg(acc, p, vec2(0.45 * tx, 0.7 * tx), v_r1, th, leg_c, aa);
-	leg(acc, p, vec2(-0.35 * tx, 0.6 * tx), v_r2, th, leg_c, aa);
+	// contact shadow on the surface under the body
+	float shd = sd_ell(p, vec2(-1.0 - 0.8 * gs, G + 0.15), vec2(4.6 + 1.6 * gs, 0.75));
+	acc.a = clamp(0.5 - shd / 1.4, 0.0, 1.0) * 0.38 * (1.0 - depth * 0.6);
 
-	// --- gaster (abdomen) with tergite bands
-	vec2 gr = vec2(2.55, 2.0) * gs;
-	vec2 gc = vec2(-1.75 * tx - gr.x + 0.2, 0.0);
-	float dg = sd_ell(p, gc, gr);
+	vec3 leg_c = base * 0.78;
+	vec3 far_c = base * 0.42;
 
-	// pale rim light around the body silhouette, faded in as the camera zooms out: at overview zoom
-	// the dark ant then pops off the reddish earth instead of melting into it (aa ~ world px/pixel)
-	float rim_k = smoothstep(0.16, 0.42, aa);
-	if (rim_k > 0.0) {
-		vec2 hc0 = vec2(hx, 0.0);
-		float db = min(dg, sd_ell(p, vec2(0.35 * tx, 0.0), vec2(1.55, 0.78) * tx));
-		db = min(db, sd_ell(p, hc0, vec2(1.45, 1.3) * hs));
-		db = min(db, sd_ell(p, vec2(-1.3 * tx, 0.0), vec2(0.6, 0.55) * tx));
-		float rw = clamp(aa * 0.8, 0.2, 0.55);
-		paint(acc, vec3(0.95, 0.78, 0.55), cov(db - rw, aa * 0.7) * rim_k * 0.42);
-	}
-	vec3 gcol = shade(p, gc, gr, gbase, sheen + 0.25);
-	vec2 gq = (p - gc) / gr;
-	gcol *= 1.0 - s2.w * 0.45 * smoothstep(0.6, 0.95, sin(gq.x * 7.0 + 1.0) * 0.5 + 0.5);
+	// --- far side: antenna + legs, behind the body
+	vec2 ab = vec2(hx + 0.55 * hs, -1.75 * hs);
+	antenna(acc, p, ab + vec2(-0.3, -0.15), v_anf, s2.y, far_c, aa);
+	leg(acc, p, HF * vec2(tx, 1.0) + FAR_OFF, v_f0, th * 0.9, far_c, aa);
+	leg(acc, p, HM * vec2(tx, 1.0) + FAR_OFF, v_f1, th * 0.9, far_c, aa);
+	leg(acc, p, HR * vec2(tx, 1.0) + FAR_OFF, v_f2, th * 0.9, far_c, aa);
+
+	// --- gaster (abdomen): big glossy teardrop, tilted tail-down, with tergite bands
+	vec2 gr = vec2(2.45, 1.6) * gs;
+	vec2 gc = vec2(-1.5 * tx - gr.x + 0.25, -0.5 - 0.3 * gs);
+	vec2 gq0 = p - gc;
+	vec2 gp = mat2(vec2(0.97, 0.24), vec2(-0.24, 0.97)) * gq0;   // ~14 deg nose-up tilt of the abdomen
+	float dg = sd_ell(gp, vec2(0.0), gr);
+	vec3 gcol = shade(gp, vec2(0.0), gr, gbase, sheen + 0.3);
+	float band = smoothstep(0.55, 0.95, sin((gp.x / gr.x) * 7.5 + 1.2) * 0.5 + 0.5);
+	gcol *= 1.0 - s2.w * 0.5 * band;
+
+	// --- petiole: the narrow waist with its upright scale
+	vec2 pc = vec2(-1.35 * tx, -0.7);
+	float dp = min(sd_ell(p, pc, vec2(0.45, 0.7) * tx), sd_cap(p, pc + vec2(0.0, 0.2), vec2(-0.6 * tx, -0.5), 0.32));
+
+	// --- mesosoma: pronotum hump in front, saddle, propodeum sloping to the waist
+	vec2 tc = vec2(0.15 * tx, -0.8);
+	vec2 tr = vec2(1.45, 0.78) * tx;
+	float dt = min(sd_ell(p, tc, tr), sd_ell(p, vec2(0.95 * tx, -1.0), vec2(0.95, 0.8) * tx));
+	dt = min(dt, sd_ell(p, vec2(-0.85 * tx, -0.9), vec2(0.65, 0.55) * tx));
+
+	// --- head: oval, jaw forward; neck joins the pronotum
+	vec2 hc = vec2(hx, -1.25 * hs);
+	vec2 hr = vec2(1.35, 1.05) * hs;
+	float dh = min(sd_ell(p, hc, hr), sd_cap(p, vec2(1.6 * tx, -1.0), hc, 0.45));
+
+	// whole-body silhouette: a soft dark keyline (+ faint warm rim when tiny) so ants read on dark earth
+	float body = min(min(dg, dp), min(dt, dh));
+	float small = smoothstep(0.14, 0.4, aa);
+	paint(acc, vec3(0.05, 0.03, 0.02), cov(body - 0.08 - aa * 0.45, aa) * 0.45);
+	paint(acc, vec3(1.0, 0.82, 0.55), cov(body - 0.15 - aa * 0.4, aa) * small * 0.22);
+
 	paint(acc, edge(gcol, dg, aa), cov(dg, aa));
+	paint(acc, edge(shade(p, pc, vec2(0.6, 0.8) * tx, base * 0.75, sheen), dp, aa), cov(dp, aa));
+	paint(acc, edge(shade(p, tc + vec2(0.3, -0.2), tr + vec2(0.5, 0.3), base, sheen), dt, aa), cov(dt, aa));
 
-	// --- petiole node (the "waist")
-	vec2 pc = vec2(-1.3 * tx, 0.0);
-	float dp = min(sd_ell(p, pc, vec2(0.6, 0.55) * tx), sd_cap(p, pc, vec2(-0.4 * tx, 0.0), 0.3));
-	paint(acc, edge(shade(p, pc, vec2(0.6) * tx, base * 0.8, sheen), dp, aa), cov(dp, aa));
-
-	// --- mesosoma (thorax): pronotum bulge + narrower rear
-	vec2 tc = vec2(0.35 * tx, 0.0);
-	vec2 tr = vec2(1.55, 0.78) * tx;
-	float dt = min(sd_ell(p, tc, tr), sd_ell(p, vec2(1.2 * tx, 0.0), vec2(0.85, 0.95) * tx));
-	paint(acc, edge(shade(p, tc + vec2(0.4, 0.0), tr + vec2(0.4, 0.2), base, sheen), dt, aa), cov(dt, aa));
-
-	// --- mandibles (curved, closing toward the midline)
+	// --- mandibles: curved hooks forward-down from the front of the head
 	float ms = s.y;
-	vec2 mb = vec2(hx + 1.0 * hs, 0.0);
-	float dm = 1e5;
-	for (int k = 0; k < 2; k++) {
-		float sd = k == 0 ? -1.0 : 1.0;
-		vec2 a0 = mb + vec2(0.0, sd * 0.75 * hs);
-		vec2 a1 = mb + vec2(0.9 * ms, sd * 0.85 * hs);
-		vec2 a2 = mb + vec2(1.55 * ms, sd * 0.25 * ms);
-		dm = min(dm, min(sd_cap(p, a0, a1, 0.36 * sqrt(ms)), sd_cap(p, a1, a2, 0.22 * sqrt(ms))));
-	}
-	paint(acc, edge(base * 0.55, dm, aa), cov(dm, aa));
+	vec2 mb = hc + vec2(0.95 * hs, 0.45 * hs);
+	vec2 m1 = mb + vec2(0.85 * ms, 0.25 * ms);
+	vec2 m2 = mb + vec2(1.35 * ms, -0.05 * ms);
+	float dm = min(sd_tcap(p, mb, m1, 0.42 * sqrt(ms), 0.3 * sqrt(ms)), sd_tcap(p, m1, m2, 0.3 * sqrt(ms), 0.12));
+	paint(acc, edge(base * 0.45, dm, aa), cov(dm, aa));
 
-	// --- carried item gripped in the jaws
+	// --- carried item in the jaws
 	float slot = v_a.z;
 	if (slot > 0.5) {
 		vec4 ic = carry_pal[int(slot + 0.5)];
-		vec2 cpos = mb + vec2(1.3 * ms + 1.0, 0.0);
-		// big and bright, with a dark rim, so "laden in / empty out" reads at overview zoom
-		float cr = 2.05;
-		vec2 cpos2 = cpos + vec2(0.35, 0.0);
-		float dc = sd_ell(p, cpos2, vec2(cr, cr * 0.88));
-		vec3 icol = mix(ic.rgb, shade(p, cpos2, vec2(cr), ic.rgb, 0.6), 0.45);
-		paint(acc, icol * mix(0.4, 1.05, smoothstep(-0.5, -0.2, dc)), cov(dc, aa));
+		carried(acc, p, m2 + vec2(1.05, 0.15), slot, ic.rgb, aa);
 	}
 
-	// --- head: slightly heart-shaped (wider at the back), eyes on the sides
-	vec2 hc = vec2(hx, 0.0);
-	vec2 hr = vec2(1.45, 1.3) * hs;
-	float dh = min(sd_ell(p, hc, hr), sd_ell(p, hc - vec2(0.45 * hs, 0.0), vec2(0.95, 1.38) * hs));
-	vec3 hcol = shade(p, hc, hr, base * (ci == 1 || ci == 2 ? 0.86 : 0.95), sheen);
+	// --- head over the jaw roots, compound eye, mouthparts
+	vec3 hcol = shade(p, hc, hr, base * (ci == 1 || ci == 2 ? 0.85 : 0.97), sheen);
 	paint(acc, edge(hcol, dh, aa), cov(dh, aa));
-	for (int k = 0; k < 2; k++) {
-		float sd = k == 0 ? -1.0 : 1.0;
-		vec2 ec = hc + vec2(0.15, sd * 0.95) * hs;
-		float de = sd_ell(p, ec, vec2(0.42, 0.32) * hs);
-		paint(acc, vec3(0.03, 0.03, 0.035), cov(de, aa) * 0.95);
-		float dgl = length(p - ec - vec2(-0.1, -0.08) * hs) - max(0.12 * hs, 0.18 * aa);
-		paint(acc, vec3(0.9), cov(dgl, aa) * 0.6);
-	}
+	vec2 ec = hc + vec2(0.25, -0.2) * hs;
+	paint(acc, vec3(0.03, 0.025, 0.03), cov(sd_ell(p, ec, vec2(0.5, 0.4) * hs), aa) * 0.95);
+	paint(acc, vec3(0.92), cov(length(p - ec - vec2(-0.12, -0.14) * hs) - max(0.13 * hs, 0.16 * aa), aa) * 0.7);
 
-	// --- antennae over everything
-	vec2 ab = vec2(hx + 0.85 * hs, 0.0);
-	vec3 an_c = base * 0.62;
-	antenna(acc, p, ab + vec2(0.0, -0.55 * hs), v_anl, s2.y, an_c, aa);
-	antenna(acc, p, ab + vec2(0.0, 0.55 * hs), v_anr, s2.y, an_c, aa);
+	// --- near side: legs over the body, antenna on top
+	leg(acc, p, HR * vec2(tx, 1.0), v_n2, th, leg_c, aa);
+	leg(acc, p, HM * vec2(tx, 1.0), v_n1, th, leg_c, aa);
+	leg(acc, p, HF * vec2(tx, 1.0), v_n0, th, leg_c, aa);
+	antenna(acc, p, ab, v_ann, s2.y, base * 0.7, aa);
 
 	if (acc.a < 0.003) {
 		discard;
 	}
-	COLOR = vec4(acc.rgb / acc.a, acc.a);
+	vec3 rgb = acc.rgb / acc.a;
+	// ants further back (passing behind the queen, the brood or another ant) sit in the nest's haze
+	rgb = mix(rgb, vec3(0.16, 0.1, 0.07), depth * 0.12);
+	COLOR = vec4(rgb, acc.a);
 }

@@ -106,3 +106,11 @@ Gauntlet log: every builder pass, with the critic's verdict, biggest flaw, and w
 | economy | NOT YET | 4/10 | No steady income: buying Bigger Loads first soft-locks the demo; dirt/clay income stops after Mandibles I. |
 | fluids | NOT YET | 6/10 | The slope never visibly diverts water, and confirming its placement is confusing; two water looks in the main game. |
 | evolution | NOT YET | 6/10 | Biomes are painted backdrops: their resources are never mined or hauled, so biome → resource → caste is only text. |
+
+## Pass 5 — builders (extra round 2)
+- **dig:** demo is a real descent (29 m world; loam → slate shelf → crystal cave → 9 m of Ochre Clayrun → amber crust → Slatebone Deeps → gneiss); soft earth slumps in cascades so the front plunges; gauge rolls "+9.0 m OPEN" on each upgrade; gold sweep no longer washes out the breakthrough; stale padlocks and clipped callouts fixed.
+- **ants:** ants redrawn side-on (ant-farm glass view) with feet on surfaces and tapered legs; back/front draw layers so ants pass behind the queen and brood; queen's court attendants; trophallaxis; no more climbing over; trail bug fixed (stamps were dropped on unrendered ticks), so trails are continuous lines.
+- **jobs:** Storm Night's trap is visible before the storm (glistening crack, damp stain, drips); "BROOD DROWNING" alarm; third star needs a lean crew (≤4) and no fighting, so the clever moat plan is the only perfect night; job-coloured abdomens; fast-forward button; result card wraps.
+- **economy:** always-on income in the demo (tunnelers, smarter haulers using carry capacity); no purchase order can strand you; band smashed in one go; crisp veil burn and tile-shaped seam highlights; income check script for the main game.
+- **fluids:** slope works live during the storm and visibly turns the waterfall into a side tunnel; same-spot second tap confirms; bigger plank and clearer preview; steady single-sheet waterfalls; dam-break surge foam; more even water colour in the main game.
+- **evolution:** biomes pay out (`BiomeYield`: specialty ore ×2 inside its biome, also in the main game); demo dig sites with crews that chip, haul and fly resources to the HUD; "saving for" goal pill; Soldier reachable early (sugar + fungus); brood taps queue with feedback.

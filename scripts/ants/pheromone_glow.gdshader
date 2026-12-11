@@ -25,10 +25,13 @@ void fragment() {
 	float f = 1.0 - exp(-c.g * 6.0);
 	float h = 1.0 - exp(-c.r * 4.0);
 	// soft halo + brighter core where the trail is strongest
-	float halo = smoothstep(0.02, 0.25, f);
-	float core = smoothstep(0.2, 0.7, f);
+	float halo = smoothstep(0.06, 0.45, f);
+	float core = smoothstep(0.35, 0.85, f);
 	vec2 wp = UV / px;
 	float shimmer = 0.85 + 0.15 * sin(TIME * 2.2 - (wp.x + wp.y) * 0.35);
-	vec3 col = food_col * (halo * 0.3 + core * 0.75) * shimmer + home_col * smoothstep(0.04, 0.6, h) * 0.18;
+	vec3 col = food_col * (halo * 0.16 + core * 0.6) * shimmer + home_col * smoothstep(0.05, 0.6, h) * 0.16;
+	// up close (many screen px per map texel) the scent is a faint film on the ground, not a neon band
+	float tpp = length(fwidth(wp));
+	col *= mix(0.4, 1.0, smoothstep(0.08, 0.35, tpp));
 	COLOR = vec4(col * gain, 1.0);
 }

@@ -34,7 +34,7 @@ static func slope_edges(s: FluidSim, c: Vector2i) -> Vector2:
 		b += 1
 	var n := float(b - a + 1)
 	var ts := float(Tiles.TILE_SIZE)
-	var hi := c.y * ts + ts * 0.2
+	var hi := c.y * ts + ts * 0.1
 	var lo := c.y * ts + ts * 0.85
 	if dir > 0:
 		return Vector2(lerpf(hi, lo, (c.x - a) / n), lerpf(hi, lo, (c.x - a + 1) / n))
@@ -65,20 +65,27 @@ func _draw_slope(a: Vector2i, b: Vector2i, dir: int) -> void:
 	var xr := (b.x + 1) * ts + 1.5
 	var yl := ea.x
 	var yr := eb.y
-	var th := 5.5
-	# support brackets pinned into the walls at both ends
-	var wood := Color("9b7445")
-	var dark := Color("5a3f22")
-	draw_rect(Rect2(xl - 2.5, yl - 2, 5, th + 8), dark)
-	draw_rect(Rect2(xr - 2.5, yr - 2, 5, th + 8), dark)
-	# the trough: plank, dark underside, raised side lip, bright top edge
+	var th := 8.0
+	# support brackets pinned into the walls at both ends, and a shadow under the plank
+	var wood := Color("a97c46")
+	var dark := Color("4d3419")
+	draw_colored_polygon(PackedVector2Array([Vector2(xl, yl + th), Vector2(xr, yr + th), Vector2(xr, yr + th + 4), Vector2(xl, yl + th + 4)]), Color(0, 0, 0, 0.3))
+	draw_rect(Rect2(xl - 3.5, yl - 3, 7, th + 10), dark)
+	draw_rect(Rect2(xr - 3.5, yr - 3, 7, th + 10), dark)
+	# the trough: plank with a darker grain band, dark outline, bright top edge
 	draw_colored_polygon(PackedVector2Array([Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, yr + th), Vector2(xl, yl + th)]), wood)
-	draw_line(Vector2(xl, yl + th), Vector2(xr, yr + th), dark, 1.5)
-	draw_line(Vector2(xl, yl), Vector2(xr, yr), Color("e6c48a"), 1.3)
+	draw_colored_polygon(PackedVector2Array([Vector2(xl, yl + th * 0.55), Vector2(xr, yr + th * 0.55), Vector2(xr, yr + th), Vector2(xl, yl + th)]), wood.darkened(0.25))
+	draw_polyline(PackedVector2Array([Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, yr + th), Vector2(xl, yl + th), Vector2(xl, yl)]), dark, 1.5)
+	draw_line(Vector2(xl, yl + 0.8), Vector2(xr, yr + 0.8), Color("f2d49a"), 1.6)
+	# nail heads along the plank
+	for k in range(1, int((xr - xl) / 9.0)):
+		var nx := xl + k * 9.0
+		draw_circle(Vector2(nx, lerpf(yl, yr, (nx - xl) / (xr - xl)) + th * 0.3), 0.9, dark)
 	# back lip at the high end so water cannot run off that way
 	var hx := xl if dir > 0 else xr
 	var hy := yl if dir > 0 else yr
-	draw_rect(Rect2(hx - 1.5, hy - 6, 3, 7), wood.darkened(0.15))
+	draw_rect(Rect2(hx - 2.0, hy - 8, 4, 9), wood.darkened(0.15))
+	draw_rect(Rect2(hx - 2.0, hy - 8, 4, 9), dark, false, 1.0)
 	# chevrons sliding downhill along the trough
 	var len := xr - xl
 	var n := maxi(2, int(len / 8.0))

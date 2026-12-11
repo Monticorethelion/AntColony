@@ -71,7 +71,7 @@ func apply(wd: WorldData) -> void:
 			var cn := maxf(cav.get_noise_2d(wx * 0.8, wy * 1.3), rifts.get_noise_2d(wx * 1.6, wy * 0.45) - 0.12)
 			if cn > 0.2 + 0.35 * (1.0 - clampf(edge, 0.0, 1.0)) and x > 1 and x < wd.width - 2:
 				t = Tiles.AIR
-			elif absf(vein.get_noise_2d(x + y * 0.6, y)) < 0.05 or absf(vein2.get_noise_2d(x, y * 1.6 - x * 0.4)) < 0.03:
+			elif absf(vein.get_noise_2d(x + y * 0.6, y)) < 0.028 or absf(vein2.get_noise_2d(x, y * 1.6 - x * 0.4)) < 0.016:
 				t = Tiles.ORE_IRON
 			put(wd, c, t)
 	for s in showcase:
@@ -95,7 +95,7 @@ func apply(wd: WorldData) -> void:
 				if wd.is_open(c + d) and (c + d).y >= top - 2:
 					open_n += 1
 			# continuous seams, not salt-and-pepper: noise picks whole stretches of wall
-			if open_n > 0 and vein.get_noise_2d(x * 2.2, y * 2.2) > 0.12:
+			if open_n > 0 and vein.get_noise_2d(x * 2.2, y * 2.2) > 0.3:
 				crust.append(c)
 	for c in crust:
 		put(wd, c, Tiles.ORE_IRON)

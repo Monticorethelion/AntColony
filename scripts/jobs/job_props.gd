@@ -86,6 +86,8 @@ func _draw_ant(a: Ant) -> void:
 	var head := head_of(a)
 	# anything held is drawn out in front of the jaws, lifted a little off the surface
 	var hold := head + fwd * 2.6 * s + up * 1.4 * s
+	if a.job != JobsDef.IDLE:
+		_draw_vest(a, fwd, up, rot, s)
 	if b.brood_held != null:
 		_draw_brood_held(hold, rot)
 		return
@@ -104,6 +106,21 @@ func _draw_ant(a: Ant) -> void:
 			if a.carrying != "":
 				_draw_clod(hold, a.carrying, s, a.carry_amount)
 			# idle ants carry no marker at all: a plain, unlit ant IS the idle look (less clutter)
+
+## Lemmings-style job colours ON the ant: its gaster is painted in the job colour (with a dark rim and
+## a glint), so a crew reads by body colour at one-screen zoom: orange diggers, cyan haulers, green
+## builders, red guards; idle ants stay plain brown.
+func _draw_vest(a: Ant, fwd: Vector2, up: Vector2, rot: float, s: float) -> void:
+	var col: Color = JobsDef.COLOR[a.job]
+	var g := a.position - fwd * GASTER_BACK * s + up * GASTER_UP * s
+	draw_set_transform(g, rot, Vector2(1.0, 0.72))
+	draw_circle(Vector2.ZERO, 2.9 * s, Color(0.06, 0.04, 0.03, 0.9))
+	draw_circle(Vector2.ZERO, 2.35 * s, col)
+	draw_circle(Vector2(0.4 * s, -0.9 * s), 0.9 * s, col.lightened(0.45))
+	draw_set_transform(Vector2.ZERO)
+
+const GASTER_BACK := 4.3
+const GASTER_UP := 2.1
 
 func _draw_lamp(a: Ant, b: JobsBrain, head: Vector2, fwd: Vector2, up: Vector2, s: float) -> void:
 	var lamp := head - fwd * 1.2 * s + up * 1.6 * s

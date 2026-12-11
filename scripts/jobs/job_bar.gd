@@ -168,7 +168,10 @@ func _draw_tool(r: Rect2, id: String) -> void:
 	fill = fill.lerp(Color(1, 1, 1, 0.35), fl)
 	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.25), 3 if on else 2)
 	var icon_col := col if on else Color(col, 0.75)
-	JobsDef.draw_icon(self, id, r.position + Vector2(r.size.x * 0.5, 30), 32, icon_col)
+	# the paint tools draw what they leave on the map (a hatched / dashed tile), not the job's icon,
+	# so "Mark" and the Dig card never read as the same thing twice
+	var icon: String = {JobsDef.TOOL_DIG: "mark", JobsDef.TOOL_BUILD: "wall_mark"}.get(id, id)
+	JobsDef.draw_icon(self, icon, r.position + Vector2(r.size.x * 0.5, 30), 32, icon_col)
 	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95 if on else 0.7))
 
 func _draw_extra(r: Rect2, e: Dictionary) -> void:
@@ -276,6 +279,12 @@ func _card_info(job: String, cnt: int) -> Array:
 				return ["face full", false, warn]
 			return ["%d to dig" % (s.live - s.stranded) if s.live > 0 else "no marks", false, warn]
 		JobsDef.HAUL:
+			var soaked := 0
+			for b in js.brood:
+				if not b.lost and b.carrier == null and js.water_at(b.cell) > 0.25:
+					soaked += 1
+			if soaked > 0:
+				return ["brood wet!", true, Color("ff6b6b")]
 			var p := js.unclaimed_pickups()
 			if p > 0 and (cnt == 0 or p > cnt * 3):
 				return ["%d loose" % p, true, warn]

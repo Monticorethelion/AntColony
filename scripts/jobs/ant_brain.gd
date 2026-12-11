@@ -32,6 +32,9 @@ var _base_speed := 1.0              ## the ant's own speed stat (reflexes scale 
 var brood_held = null              ## brood dict this ant is carrying to dry ground (haulers)
 var brood_goal = null              ## brood dict this ant is on its way to pick up
 var _post := JobsSystem.NO_CELL    ## where this ant parks while it waits
+var _last_fail := ""
+var _last_fail_t := -99.0
+var _fail_streak := 0
 
 func _init(a: Ant, sys: JobsSystem) -> void:
 	ant = a
@@ -324,13 +327,21 @@ func _arrive() -> void:
 			state = S.THINK
 
 func _fail(why: String) -> void:
+	# A single failed path is usually a moment's thing (mid-climb in a shaft, a tile just changing):
+	# only a failure that keeps repeating earns a warning bubble over the ant.
+	if why == _last_fail and js.time - _last_fail_t < 6.0:
+		_fail_streak += 1
+	else:
+		_fail_streak = 1
+	_last_fail = why
+	_last_fail_t = js.time
 	if target != JobsSystem.NO_CELL:
 		skip[target] = js.time + 3.0
 	if not item.is_empty():
 		skip[item.cell] = js.time + 3.0
 	_release()
 	ant.stop()
-	_set_status(why, true)
+	_set_status(why, _fail_streak >= 3)
 	state = S.WAIT
 	timer = 0.8
 

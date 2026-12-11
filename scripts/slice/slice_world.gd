@@ -258,5 +258,7 @@ func _deep_band(wd: WorldData) -> void:
 			var d := Vector2((x - 31.0) / 10.0, (y - (DEEP_BAND + 6.0)) / 3.0).length()
 			if d + n.get_noise_2d(x, y) * 0.2 < 1.0:
 				_put(wd, Vector2i(x, y), Tiles.AIR)
-			elif d < 1.35 and wd.get_tile(Vector2i(x, y)) != Tiles.AIR and (x + y) % 3 == 0:
-				_put(wd, Vector2i(x, y), Tiles.ORE_IRON)
+			elif d < 1.45 and wd.get_tile(Vector2i(x, y)) != Tiles.AIR:
+				# Rustvein's riches crust the hall: iron seams with pale clay lenses between them
+				# (both pay double in Rustvein: BiomeYield)
+				_put(wd, Vector2i(x, y), Tiles.CLAY if (x * 3 + y) % 5 == 0 else Tiles.ORE_IRON)

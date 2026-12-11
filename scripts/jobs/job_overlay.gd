@@ -220,9 +220,11 @@ func _draw_ants(vis: Rect2) -> void:
 		var s := ca.size if ca != null else 1.2
 		var rot := ca.draw_rot() if ca != null else a.heading.angle()
 		var rim := col if a.job != JobsDef.IDLE else Color("d8d0c4")
+		# a crisp rim, not a glow: the body stays solid (no "ghost" bubble), the outline lifts it off
+		# the dark soil. Workers get the job colour; idle ants a thin pale line.
 		draw_set_transform(a.position, rot, Vector2(1.0, 0.5))
-		draw_circle(Vector2(-0.6 * s, 0), 8.0 * s, Color(rim, 0.18))
-		draw_circle(Vector2(-0.6 * s, 0), 6.0 * s, Color(rim.lightened(0.15), 0.85 if a.job != JobsDef.IDLE else 0.45))
+		var working := a.job != JobsDef.IDLE
+		draw_arc(Vector2(-0.6 * s, 0), 6.2 * s, 0, TAU, 28, Color(rim, 0.8 if working else 0.4), 2.2 if working else 1.4)
 		draw_set_transform(Vector2.ZERO)
 		if b.target != JobsSystem.NO_CELL:
 			tethers.append(a.position)
@@ -248,39 +250,54 @@ func _draw_burrow() -> void:
 	for i in 5:
 		draw_circle(p + Vector2(-TS * 0.6 - i * 1.6, TS * 0.42 - absf(i - 2.0) * 0.6), 1.3, Color("6b4a2b"))
 
+const BROOD_S := 1.75   ## brood are drawn big: they are what the night is about
+
 func _draw_brood() -> void:
+	# a pale nursery bed under the brood pile, so the brood corner reads at a glance
+	var cells: Array[Vector2i] = JobsStormLevel.BROOD_CELLS
+	var bed0 := WorldData.cell_to_pos(cells[0]) + Vector2(-TS * 0.6, TS * 0.5)
+	var bed1 := WorldData.cell_to_pos(cells[cells.size() - 1]) + Vector2(TS * 0.6, TS * 0.5)
+	draw_set_transform((bed0 + bed1) * 0.5, 0.0, Vector2(1.0, 0.22))
+	draw_circle(Vector2.ZERO, (bed1.x - bed0.x) * 0.55, Color(1.0, 0.92, 0.7, 0.16))
+	draw_set_transform(Vector2.ZERO)
+	draw_line(bed0 + Vector2(2, -0.5), bed1 + Vector2(-2, -0.5), Color("c9a86a"), 1.4)
 	for b in scen.brood:
 		if b.carrier != null:
 			continue    # drawn in the hauler's jaws by JobsProps
 		var p: Vector2 = b.pos
 		var wet := clampf(js.water_at(b.cell) * 2.0, 0.0, 1.0)
+		var S := BROOD_S
 		if b.lost:
-			draw_set_transform(p + Vector2(0, 1.2), 0.0, Vector2(1.6, 0.5))
-			draw_circle(Vector2.ZERO, 1.8, Color("6d6a5e"))
+			draw_set_transform(p + Vector2(0, 1.2), 0.0, Vector2(1.6, 0.5) * S)
+			draw_circle(Vector2.ZERO, 1.8, Color("4d4a44"))
 			draw_set_transform(Vector2.ZERO)
 			continue
 		var tint := Color(1, 1, 1).lerp(Color(0.55, 0.65, 0.8), wet)
+		var outline := Color(0.12, 0.08, 0.05, 0.95)
 		match int(b.kind):
-			0:
-				draw_set_transform(p, 0.3, Vector2(0.8, 1.15))
+			0:   # egg
+				draw_set_transform(p, 0.3, Vector2(0.8, 1.15) * S)
+				draw_circle(Vector2.ZERO, 2.5, outline)
 				draw_circle(Vector2.ZERO, 1.9, Color("e9e0c8") * tint)
 				draw_circle(Vector2(-0.2, -0.2), 1.5, Color("f8f4ea") * tint)
 				draw_circle(Vector2(-0.6, -0.7), 0.5, Color(1, 1, 1))
 				draw_set_transform(Vector2.ZERO)
-			1:
+			1:   # larva, curling
 				var wv := sin(_t * 2.3 + b.ph) * 0.35
 				var pts := PackedVector2Array()
 				for k in 7:
 					var a := -0.4 + k * 0.62 + wv
-					pts.append(p + Vector2(cos(a), sin(a) * 0.9) * 2.4)
-				draw_polyline(pts, Color("d8c79c") * tint, 3.0, true)
-				draw_polyline(pts, Color("f3e9cc") * tint, 1.9, true)
-			_:
-				draw_set_transform(p, b.ph * 0.2, Vector2(1.5, 0.85))
+					pts.append(p + Vector2(cos(a), sin(a) * 0.9) * 2.4 * S)
+				draw_polyline(pts, outline, 3.0 * S + 1.4, true)
+				draw_polyline(pts, Color("d8c79c") * tint, 3.0 * S, true)
+				draw_polyline(pts, Color("f3e9cc") * tint, 1.9 * S, true)
+			_:   # pupa
+				draw_set_transform(p, b.ph * 0.2, Vector2(1.5, 0.85) * S)
+				draw_circle(Vector2.ZERO, 2.7, outline)
 				draw_circle(Vector2.ZERO, 2.2, Color("c9a574") * tint)
 				draw_circle(Vector2(-0.3, -0.4), 1.6, Color("e2c79a") * tint)
 				draw_set_transform(Vector2.ZERO)
 		if wet > 0.3:
 			# air bubbles rising off drowning brood
 			var k2 := fmod(_t * 1.5 + b.ph, 1.0)
-			draw_arc(p + Vector2(sin(b.ph * 3.0) * 1.5, -2.0 - k2 * 7.0), 0.9, 0, TAU, 8, Color(0.85, 0.95, 1.0, 0.8 * (1.0 - k2)), 0.6)
+			draw_arc(p + Vector2(sin(b.ph * 3.0) * 2.5, -4.0 - k2 * 9.0), 1.3, 0, TAU, 8, Color(0.85, 0.95, 1.0, 0.9 * (1.0 - k2)), 0.8)

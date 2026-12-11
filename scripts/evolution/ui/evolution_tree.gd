@@ -86,6 +86,13 @@ func close() -> void:
 	evolve_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	closed.emit()
 
+## Close with no fade (another full sheet is about to cover the screen).
+func hide_now() -> void:
+	if _opening:
+		close()
+	_open = 0.0
+	visible = false
+
 ## True while the tree is open or opening (false as soon as it starts closing).
 func is_shown() -> bool:
 	return _opening
@@ -184,7 +191,8 @@ func _process(dt: float) -> void:
 	if _open <= 0.0 and not _opening:
 		visible = false
 	# reach full opacity fast so the world/HUD never ghosts through the tree as a double image
-	modulate.a = clampf(_open * 3.0, 0.0, 1.0)
+	# ...and vanish just as fast on close, so a sheet opened right after never shows the tree under it
+	modulate.a = clampf(_open * 3.0, 0.0, 1.0) if _opening else clampf(_open * 4.0 - 3.0, 0.0, 1.0)
 	var prev := _unlock_t
 	_unlock_t += dt
 	if prev < 0.45 and _unlock_t >= 0.45:

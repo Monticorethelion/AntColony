@@ -135,7 +135,7 @@ static func stage_name(it: Dictionary) -> String:
 	if it["lay"] < 1.0:
 		return "Egg being laid"
 	if it["t"] >= HATCH_AT:
-		return "Hatching!"
+		return "Hatching!" if float(it.get("h", 0.0)) >= H_TREMBLE * 0.85 else "Stirring..."
 	var st := stage_of(it["t"])
 	if st == 2 and stage_u(it["t"]) < SPIN:
 		return "Spinning cocoon"
@@ -645,7 +645,8 @@ func _draw_label(it: Dictionary) -> void:
 	var name: String = Castes.display_name(it["caste"])
 	var label := "%s %s" % [name, BroodChamber.stage_name(it).to_lower()]
 	if it["t"] >= HATCH_AT:
-		label = "%s hatching!" % name
+		# the cocoon first stirs; "hatching!" only once the shell actually starts to split
+		label = "%s hatching!" % name if float(it["h"]) >= H_TREMBLE * 0.85 else "%s stirring..." % name
 	var w := UiKit.text_width(label, 22, true) + 64.0
 	UiKit.panel(self, Rect2(-w * 0.5, -26, w, 46), Color(0.1, 0.07, 0.05, 0.88), 23, Castes.info(it["caste"])["accent"], 2)
 	AntArt.draw_badge(self, Vector2(-w * 0.5 + 24, -3), it["caste"], 14)

@@ -190,17 +190,43 @@ void fragment() {
 				col = mix(palc(1, w) * 0.75, vec3(0.8, 0.52, 0.16), 0.5);
 			}
 		} else if (pt == 7) {
-			// banded iron ore: wavy stripes of silver hematite and red jasper with dark seams and
-			// metallic glints - an ore vein at a glance
-			float wv = nz(px * 0.5 + vec2(70.0, 3.0));
-			float bnd = sin(px.y * 0.95 + px.x * 0.25 + wv * 14.0);
-			float k = smoothstep(-0.2, 0.2, bnd);
-			vec3 jasper = mix(vec3(0.5, 0.11, 0.06), vec3(0.8, 0.27, 0.12), b);
-			vec3 hem = mix(vec3(0.3, 0.32, 0.4), vec3(0.78, 0.82, 0.92), clamp(0.35 + (bnd - 0.5) * 1.6, 0.0, 1.0));
-			col = mix(jasper, hem, k);
-			col *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.22, abs(bnd)));
-			if (g > 0.95 && k > 0.6) col = vec3(0.96, 0.98, 1.0);
-			emissive = 0.06;
+			// iron ore: near-black rust-stained host rock studded with fat gunmetal nuggets. Each nugget
+			// is shaded as a little dome lit from the top-left with a hard white specular dot, and a few
+			// of them twinkle - it reads as "metal to dig out", nothing like the earth around it
+			vec3 host = mix(vec3(0.17, 0.09, 0.07), vec3(0.3, 0.14, 0.09), b);
+			col = host * (0.85 + 0.3 * g);
+			vec2 q = px / 6.0;
+			vec2 qi = floor(q);
+			float best = 9.0;
+			vec2 bo = vec2(0.0);
+			float bh = 0.0;
+			for (int j = -1; j <= 1; j++) {
+				for (int i = -1; i <= 1; i++) {
+					vec2 cid = qi + vec2(float(i), float(j));
+					float r1 = texture(noise, (cid * 3.0 + 0.5) / 256.0).g;
+					float r2 = texture(noise, (cid * 3.0 + vec2(1.0, 0.0) + 0.5) / 256.0).g;
+					vec2 o = cid + 0.22 + 0.56 * vec2(r1, r2);
+					float d = length(q - o);
+					if (d < best) { best = d; bo = q - o; bh = r1 * 0.6 + r2 * 0.4; }
+				}
+			}
+			float rad = 0.34 + 0.2 * bh;
+			if (bh > 0.18 && best < rad) {
+				float e = best / rad;
+				vec3 n = normalize(vec3(bo / rad, sqrt(max(0.0, 1.0 - e * e)) + 0.2));
+				vec3 L = normalize(vec3(-0.55, -0.7, 0.6));
+				float dif = max(dot(n, L), 0.0);
+				float spec = pow(max(dot(reflect(-L, n), vec3(0.0, 0.0, 1.0)), 0.0), 18.0);
+				vec3 metal = mix(vec3(0.42, 0.45, 0.52), vec3(0.7, 0.74, 0.82), bh);
+				col = metal * (0.28 + 0.85 * dif) + vec3(1.0) * spec * 0.9;
+				col *= mix(1.0, 0.45, smoothstep(0.78, 1.0, e));   // inked rim
+				float tw = 0.5 + 0.5 * sin(TIME * 2.6 + bh * 37.0);
+				if (bh > 0.82) col += vec3(0.9, 0.95, 1.0) * spec * tw * 1.4;
+			} else {
+				// rust bleed around each nugget
+				col = mix(col, vec3(0.55, 0.22, 0.08), 0.35 * (1.0 - smoothstep(rad, rad + 0.25, best)) * step(0.18, bh));
+			}
+			emissive = 0.08;
 				} else if (pt == 8) {
 			// amber: translucent resin, glowing from within, with dark inclusions
 			float k = nz(px * 1.1 + vec2(33.0, 8.0));

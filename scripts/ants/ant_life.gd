@@ -22,7 +22,7 @@ static func default_role(caste: String) -> String:
 		"queen":
 			return "queen"
 		"worker":
-			return "forager" if randf() < 0.55 else "commuter"
+			return "forager" if randf() < 0.4 else "commuter"
 	return "commuter"
 
 func update(a: ColonyAnt, dt: float) -> void:
@@ -84,10 +84,19 @@ func _arrive(a: ColonyAnt) -> void:
 				a.work_t = 0.4
 				a.dwell = 0.45
 		"attend":
-			# court attendant: faces the queen, drums and grooms her for a while
-			a.look = props.queen_pos - a.line_pos
-			a.work_t = randf_range(1.2, 2.4)
-			a.dwell = a.work_t + randf_range(0.2, 0.8)
+			# court attendant: steps onto its spot beside her, faces her, drums and grooms a while
+			if a.court_spot >= 0:
+				var sp: Dictionary = colony.court_spots[a.court_spot]
+				var tg := a.up.orthogonal()
+				a.rest_offset = tg * (sp.pos - a.line_pos).dot(tg)
+				a.look = sp.face
+			else:
+				a.look = props.queen_pos - a.line_pos
+			a.work_t = randf_range(1.5, 3.0)
+			a.dwell = a.work_t + randf_range(3.0, 6.0)   # a court shift is a long one
+			if a.has_meta("first_shift"):
+				a.remove_meta("first_shift")
+				a.dwell += randf_range(6.0, 10.0)
 		"pick_store":
 			a.carrying = "food"
 			a.work_t = 0.4
@@ -95,10 +104,16 @@ func _arrive(a: ColonyAnt) -> void:
 		_:
 			# commuters linger where they arrive (rest, groom, chat) instead of streaming non-stop
 			# commuters pause briefly where they arrive (groom, look about), then carry on
-			a.dwell = randf_range(0.1, 0.5) if a.role == "forager" else randf_range(0.4, 1.4)
+			# nest workers settle in a chamber a while (groom, antennate a neighbour) so chambers stay
+			# lived-in and the shafts carry only real traffic
+			a.dwell = randf_range(0.1, 0.5) if a.role == "forager" else randf_range(1.2, 4.0)
+			if a.role != "forager":
+				_share_food(a)
 	a.errand = ""
 
 func _next(a: ColonyAnt) -> void:
+	a.rest_offset = Vector2.ZERO
+	colony.release_court_spot(a)
 	match a.role:
 		"forager":
 			if a.carrying != "":
@@ -127,10 +142,15 @@ func _next(a: ColonyAnt) -> void:
 				_send(a, "feed", colony.pick("brood", true))
 			else:
 				var r := randf()
-				if colony.props.queen_eggs.size() > 0 and r < 0.5:
-					_send(a, "fetch_egg", colony.pick("court", true))
-				elif r < 0.72:
-					_send(a, "attend", colony.pick("court", true))
+				if colony.props.queen_eggs.size() > 0 and r < 0.4:
+					var e: Vector2 = colony.props.queen_eggs[colony.props.queen_eggs.size() - 1]
+					var back := signf(e.x - colony.props.queen_pos.x)
+					_send(a, "fetch_egg", WorldData.pos_to_cell(e + Vector2(back * 14.0, -3.0)))
+				elif r < 0.8 and colony.take_court_spot(a) >= 0:
+					var sp: Dictionary = colony.court_spots[a.court_spot]
+					_send(a, "attend", WorldData.pos_to_cell(sp.pos))
+					if a.errand == "":
+						colony.release_court_spot(a)
 				elif r < 0.82:
 					_send(a, "pick_store", colony.pick("food_store", true))
 				else:
@@ -149,7 +169,7 @@ func _next(a: ColonyAnt) -> void:
 			a.dwell = randf_range(3.0, 5.0)
 			var back := -Vector2.from_angle(a.body_rot)
 			colony.props.queen_pos = a.line_pos
-			colony.props.lay_egg(a.line_pos + back * 12.0 * a.size + Vector2(randf_range(-3, 3), 3.5), a.line_pos)
+			colony.props.lay_egg(a.line_pos + back * (10.4 * a.size + 1.0) + Vector2(0, ColonyAnt.FOOT_DEPTH * a.size - 2.0), a.line_pos)
 		_:
 			# real workers keep to a zone: of a few candidate spots, go to the nearest (short local
 			# errands keep the chambers busy without flooding the main shaft with two-way traffic)
@@ -160,6 +180,34 @@ func _next(a: ColonyAnt) -> void:
 				if c.x >= 0 and (best.x < 0 or Vector2(c - a.cell).length() < Vector2(best - a.cell).length()):
 					best = c
 			_send(a, "walk", best)
+
+## Trophallaxis: a worker settling in a chamber turns to a resting nestmate beside it on the same
+## floor; they face each other head to head, drum antennae and pass a droplet mouth to mouth.
+func _share_food(a: ColonyAnt) -> void:
+	for b in colony.ants:
+		if b == a or b.moving or b.job != "idle" or b.caste == "queen" or b.court_spot >= 0 or b.work_t > 0.0:
+			continue
+		var d := b.line_pos - a.line_pos
+		if d.length() > 22.0 or d.length() < 11.0 or a.up.dot(b.up) < 0.9 or absf(d.dot(a.up)) > 3.0:
+			continue
+		var t := 1.4 + randf() * 0.8
+		a.look = d
+		b.look = -d
+		a.greet_t = t
+		b.greet_t = t
+		a.work_t = t
+		b.work_t = t
+		a.dwell = maxf(a.dwell, t + 0.3)
+		b.dwell = maxf(b.dwell, t + 0.3)
+		# step in until mouths touch (~15 px apart), each meeting the other halfway
+		var tg := a.up.orthogonal()
+		var gap := d.dot(tg)
+		var close := (absf(gap) - 15.0) * 0.5 * signf(gap)
+		a.rest_offset = tg * close
+		b.rest_offset = b.up.orthogonal() * (-close * signf(b.up.orthogonal().dot(tg)))
+		var mid := (a.line_pos + b.line_pos) * 0.5
+		colony.props.add_feed(mid + a.up * 0.9 * a.size, t)
+		return
 
 func _send(a: ColonyAnt, errand: String, c: Vector2i, key := Vector2i(-1, -1)) -> void:
 	a.errand = errand

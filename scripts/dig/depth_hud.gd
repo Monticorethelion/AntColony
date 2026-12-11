@@ -38,6 +38,10 @@ var _reject_t := -100.0
 var _reject_tier := 0
 var _pop_t := -10.0                   ## when the dig depth last grew (number pops)
 var _gain := 0.0                      ## how much it grew by (shown as "+0.8 m")
+var _open_row := -1                   ## top of the first wall below the dig: everything above is open ground
+var _open_shown := -1.0               ## animated gauge position of _open_row
+var _open_pop_t := -10.0              ## when an upgrade last pushed the open ground deeper
+var _open_gain := 0.0                 ## ...and by how many metres
 
 func setup(wd: WorldData, cam: Camera2D) -> void:
 	world = wd
@@ -90,6 +94,8 @@ func _process(delta: float) -> void:
 		_scan()
 	# the headline rolls up toward the real dig depth
 	_shown_depth = move_toward(_shown_depth, dig_depth(), delta * maxf(8.0, (dig_depth() - _shown_depth) * 5.0))
+	if _open_row >= 0:
+		_open_shown = move_toward(_open_shown, float(_open_row), delta * maxf(6.0, absf(_open_row - _open_shown) * 1.6))
 	_ctl.queue_redraw()
 
 ## Depth (tiles below the surface) at the centre of the camera.
@@ -137,6 +143,27 @@ func _scan() -> void:
 			if not dup:
 				_locks.append([y, dom, Tiles.tier(dom)])
 	_locks.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	_update_open()
+
+## Open ground = from the surface down to the top of the first full wall the mandibles can't bite.
+## An upgrade that breaks a wall pushes this down by a whole stratum: say so on the gauge.
+func _update_open() -> void:
+	var g := next_gate(_deepest - 2)
+	var row: int = world.height - 1 if g.is_empty() else int(g[0])
+	if _open_row >= 0 and row > _open_row + 4:
+		_open_pop_t = _t
+		_open_gain = Strata.meters(row - _open_row)
+	if _open_shown < 0.0:
+		_open_shown = float(row)
+	_open_row = row
+
+## Next full wall (hard layer top edge) at/below a row: [row, tile, tier] or [] if none.
+func next_gate(from_row: int) -> Array:
+	for y in range(maxi(from_row, world.surface_y + 1), world.height - 1):
+		if _hard_rows[y] == 1 and (_hard_rows[y - 1] == 0 or y == from_row):
+			var t := _dominant_hard(y)
+			return [_layer_top(y), t, Tiles.tier(t)]
+	return []
 
 ## Next locked material at/below a row: [row, tile, tier] or [] if none.
 func next_lock(from_row: int) -> Array:
@@ -205,6 +232,13 @@ func _draw_hud() -> void:
 		if _hard_rows.size() > r and _hard_rows[r] == 1:
 			var y := _row_to_gauge(r)
 			c.draw_line(Vector2(gx + GAUGE_W - 8, y), Vector2(gx + GAUGE_W, y), Color(0.95, 0.2, 0.12, 0.8), 3.0)
+	# ground out of reach (below the first wall) is dimmed; an upgrade visibly rolls the open stretch down
+	if _open_row >= 0:
+		var yo := _row_to_gauge(_open_shown)
+		c.draw_rect(Rect2(gx, yo, GAUGE_W, gauge_bottom - yo), Color(0.02, 0.01, 0.01, 0.62))
+		var ok := _t - _open_pop_t < 3.2
+		var glow := 0.55 + 0.45 * sin(_t * 8.0) if ok else 0.0
+		c.draw_rect(Rect2(gx - 1, gauge_top, GAUGE_W + 2, yo - gauge_top), Color(1, 0.9, 0.5, 0.18 + 0.3 * glow), false, 2.0)
 	# dug portion (surface -> deepest) as a bright inner track
 	var yd := _row_to_gauge(_deepest + 1)
 	c.draw_rect(Rect2(gx + GAUGE_W * 0.5 - 3, gauge_top, 6, yd - gauge_top), Color(0.08, 0.05, 0.03, 0.95))
@@ -222,8 +256,18 @@ func _draw_hud() -> void:
 	var yv0 := _row_to_gauge(cam_row - half_rows)
 	var yv1 := _row_to_gauge(cam_row + half_rows)
 	c.draw_rect(Rect2(gx - 6, yv0, GAUGE_W + 12, maxf(yv1 - yv0, 4)), Color(1, 1, 1, 0.9), false, 2.0)
-	# ---- next lock below the dig front
-	var nl := next_lock(_deepest - 4)
+	if _t - _open_pop_t < 3.2 and _open_gain > 0.0:
+		var oa := clampf((3.2 - (_t - _open_pop_t)) / 0.5, 0.0, 1.0) * minf((_t - _open_pop_t) * 5.0, 1.0)
+		var oy := clampf(_row_to_gauge(_open_shown), gauge_top + 40.0, gauge_bottom - 10.0)
+		var tag := "+%.1f m OPEN" % _open_gain
+		var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+		var r := Rect2(gx - 30 - tw - 24, oy - 22, tw + 24, 40)
+		EconDraw.panel(c, r, Color(0.1, 0.07, 0.02, 0.9 * oa), 12, Color(1, 0.85, 0.4, oa), 2)
+		_txt(c, Vector2(r.position.x + 12, r.position.y + 29), tag, 26, Color(1, 0.9, 0.5, oa))
+	# ---- next wall below the dig front (a full layer; lone nodules don't stop a plunge)
+	var nl := next_gate(_deepest - 1)
+	if nl.is_empty():
+		nl = next_lock(_deepest - 4)
 	var ly := panel.position.y + (120 if compact else 142)
 	if nl.is_empty():
 		_txt(c, Vector2(px, ly), "Nothing can stop you", 22, Color(0.6, 0.9, 0.6))

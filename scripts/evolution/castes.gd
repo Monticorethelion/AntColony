@@ -27,10 +27,10 @@ const DATA := {
 		"art": {"head": 0.30, "jaw": 0.18, "jaw_curve": 0.5, "thorax": 0.62, "gaster": 0.42, "legs": 0.62, "bulk": 1.0, "stance": 0.55},
 	},
 	"soldier": {
-		"name": "Soldier", "role": "Huge armoured head and shear jaws. Guards tunnels and wins fights.",
+		"name": "Soldier", "role": "Huge armoured head and crushing jaws. Guards tunnels and wins fights.",
 		"parent": "worker", "color": Color("b8241a"), "accent": Color("ff6248"), "size": 1.4,
 		"stats": {"dig": 0.6, "speed": 1.05, "carry": 1, "swim": 0.0, "fight": 3.0},
-		"cost": {"amber": 3, "sugar": 20, "fungus": 6}, "brood_cost": {"sugar": 6, "fungus": 2}, "brood_time": 14.0,
+		"cost": {"sugar": 18, "fungus": 3}, "brood_cost": {"sugar": 6, "fungus": 1}, "brood_time": 14.0,
 		"art": {"head": 0.58, "jaw": 0.62, "jaw_curve": 0.7, "thorax": 0.66, "gaster": 0.40, "legs": 0.72, "bulk": 1.15, "stance": 0.62},
 	},
 	"digger": {
@@ -62,7 +62,7 @@ const DATA := {
 const TRAITS := {
 	"shield_head": {"name": "Shield Head", "caste": "soldier", "parent": "soldier", "tier": 2, "glyph": "shield",
 		"role": "A flat armoured face plugs a tunnel like a door. Raiders bounce off.",
-		"add": {"fight": 0.6}, "cost": {"amber": 2, "iron": 6}},
+		"add": {"fight": 0.6}, "cost": {"iron": 8, "clay": 4}},
 	"shear_jaws": {"name": "Shear Jaws", "caste": "soldier", "parent": "shield_head", "tier": 3, "glyph": "jaws", "side": -1,
 		"role": "Serrated jaws shear through root and rival alike. Soldiers also cut tunnels.",
 		"add": {"fight": 0.4, "dig": 0.5}, "cost": {"amber": 6, "iron": 10}},
