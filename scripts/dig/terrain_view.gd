@@ -39,6 +39,7 @@ const SHADER := """
 shader_type canvas_item;
 uniform sampler2D strata : filter_linear, repeat_disable;
 uniform float world_h = 2640.0;
+uniform float calm = 0.0; // 0..1: caps bright flecks (pebbles, shards) so busy deep rock reads quieter
 varying vec2 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -68,6 +69,8 @@ void fragment() {
 	float halo = smoothstep(0.16, 0.0, v) * 0.35;
 	float pulse = 0.6 + 0.4 * sin(TIME * 1.6 + wp.x * 0.03 + wp.y * 0.02);
 	col += w3 * (vein * 1.5 + halo) * pulse * vec3(1.0, 0.4, 0.1) * c.a;
+	float l2 = dot(col, vec3(0.299, 0.587, 0.114));
+	col *= mix(1.0, min(1.0, 0.36 / max(l2, 0.001)), calm * smoothstep(0.3, 0.6, l2));
 	COLOR = vec4(col, c.a) * COLOR;
 }
 """

@@ -1,10 +1,10 @@
 class_name EconUpgrades
 ## Upgrade catalogue: costs, effects, texts. Stateless; levels live in Game.upgrades.
 ##
-## Cost tuning (see report): Mandibles I needs only topsoil spoil (dirt + clay) so a starting colony
-## affords it in ~1.5 minutes of hauling; Bigger Loads I is a little cheaper and Strong Jaws I a little
-## dearer, so the first purchase is a real choice (faster hauling now vs. the rock band sooner). Later tiers need materials that only the previous tier can dig
-## (stone/iron/fiber need tier 1, amber needs tier 2), which is what makes each upgrade "open" the next.
+## Cost tuning: Mandibles I needs only topsoil spoil (dirt + clay) so a starting colony affords it in
+## ~1 minute; Bigger Loads I is a little cheaper and Strong Jaws I a little dearer, so the first purchase
+## is a real choice. Every later price is paid mostly in what the layer just above its gate yields (see
+## the Mandibles table), so biting downward never stalls on a resource only found far up the shaft.
 
 const IDS: Array[String] = ["mandibles", "jaws", "loads", "brood"]
 
@@ -13,21 +13,27 @@ const DEFS := {
 		"name": "Mandibles", "max": 5,
 		"desc": ["Bite through roots, rock & iron", "Smash amber seams & nodules", "Grind through the gneiss wall",
 			"Crack the basalt sill", "Shatter the obsidian crust"],
-		# IV and V are paid in what the band above their gate is rich in (Amberdeep amber; grotto
-		# fungus & fiber), so each new biome is mined for the key to the next
-		# I: 10 dirt + 4 clay - about 40 s of hand drilling with the haulers bringing the spoil in
-		"cost": [{"dirt": 10, "clay": 4}, {"iron": 14, "stone": 30, "fiber": 6}, {"amber": 10, "iron": 24, "stone": 40},
-			{"amber": 45, "iron": 30, "stone": 20}, {"fungus": 36, "fiber": 20, "amber": 24}],
+		# Every tier is paid MOSTLY in what the layer right above its gate yields, so a player biting
+		# straight down always sees the goal chips climb (SliceWorld shaft corridor, per band):
+		#   I   topsoil loam: dirt + clay (about 40 s of hand drilling)
+		#   II  Rootweave Deeps: iron seams, pebble beds (stone), roots (fiber)
+		#   III Rustvein Caverns: iron and clay (both pay double there), a few amber nodules
+		#   IV  Amberdeep Hollows: amber (double) in pale slate (stone), a little iron
+		#   V   Sporelight Grottoes: fungus and root fiber (both double), amber carried down from above
+		"cost": [{"dirt": 10, "clay": 4}, {"iron": 14, "stone": 22, "fiber": 6}, {"iron": 30, "clay": 24, "amber": 4},
+			{"amber": 40, "stone": 40, "iron": 12}, {"fungus": 24, "fiber": 12, "amber": 24}],
 	},
 	"jaws": {
 		"name": "Strong Jaws", "max": 4,
 		"desc": ["Dig 50% faster", "Dig twice as fast", "Dig 2.5x as fast", "Dig 3x as fast"],
-		"cost": [{"dirt": 20, "clay": 8}, {"stone": 25, "iron": 8}, {"iron": 20, "amber": 6}, {"amber": 20, "stone": 40}],
+		# II is Rustvein's (iron + clay), III Rustvein/Amberdeep's, IV Amberdeep's: never the same
+		# scarce resource the next Mandibles waits on
+		"cost": [{"dirt": 20, "clay": 8}, {"iron": 12, "clay": 12}, {"iron": 20, "amber": 6}, {"amber": 20, "stone": 40}],
 	},
 	"loads": {
 		"name": "Bigger Loads", "max": 4,
 		"desc": ["Haulers carry 2 loads", "Haulers carry 3 loads", "Haulers carry 4 loads", "Haulers carry 5 loads"],
-		"cost": [{"dirt": 10, "clay": 3}, {"dirt": 26, "clay": 9}, {"fiber": 12, "iron": 10}, {"fungus": 14, "fiber": 16}],
+		"cost": [{"dirt": 10, "clay": 3}, {"dirt": 26, "clay": 9}, {"iron": 12, "clay": 16}, {"amber": 12, "stone": 30}],
 	},
 	"brood": {
 		"name": "Brood Chamber", "max": 8,

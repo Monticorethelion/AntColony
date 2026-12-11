@@ -22,6 +22,10 @@ uniform vec4 c_gas[8];     // rgb = per-caste gaster colour (x species), a = rim
 uniform vec3 species = vec3(1.0);
 uniform vec3 rim_col = vec3(0.98, 0.8, 0.52);
 uniform vec4 carry_pal[13];
+// busy deep terrain: a soft dark pool behind each ant (0 = off) and a stronger light rim, so the
+// colony reads against bright ore speckle (the main game raises these with depth)
+uniform float halo = 0.0;
+uniform float rim_boost = 0.0;
 
 varying vec2 lp;
 varying flat vec4 v_a;     // caste, groom, carry slot, stride
@@ -283,6 +287,10 @@ void fragment() {
 	// contact shadow on the surface under the body
 	float shd = sd_ell(p, vec2(-1.0 - 0.8 * gs, G + 0.15), vec2(4.6 + 1.6 * gs, 0.75));
 	acc.a = clamp(0.5 - shd / 1.4, 0.0, 1.0) * 0.38 * (1.0 - depth * 0.6);
+	if (halo > 0.001) {
+		float hq = length((p - vec2(0.5, -1.3)) / vec2(11.0, 6.1));
+		acc.a = max(acc.a, halo * 0.6 * (1.0 - smoothstep(0.3, 1.0, hq)) * (1.0 - depth * 0.5));
+	}
 
 	vec3 leg_c = base * 0.78;
 	vec3 far_c = base * 0.42;
@@ -340,12 +348,12 @@ void fragment() {
 	lim = min(lim, ant_sd(p, ab, v_ann, aa));
 	lim = min(lim, ant_sd(p, ab + vec2(-0.3, -0.15), v_anf, aa));
 	float zoomed_out = smoothstep(0.06, 0.3, aa);
-	float rim_w = 0.1 + 0.95 * aa;
+	float rim_w = 0.1 + (0.95 + 0.6 * rim_boost) * aa;
 	float out_sd = min(sil - rim_w, lim - 0.04 - 0.5 * aa);
 	float rim_a = cg.a * mix(0.4, 0.9, zoomed_out) * (1.0 - 0.45 * depth);
 	paint(acc, vec3(0.03, 0.02, 0.015), cov(out_sd - 1.1 * aa, aa) * 0.5 * zoomed_out * (1.0 - 0.5 * depth));
 	vec3 rim_c = mix(rim_col, mix(jobc, vec3(1.0), 0.2), jsat);
-	rim_a = min(1.0, rim_a * (1.0 + 0.6 * jsat));
+	rim_a = min(1.0, rim_a * (1.0 + 0.6 * jsat) * (1.0 + rim_boost));
 	paint(acc, rim_c, cov(out_sd, aa) * rim_a);
 
 	// --- far side: antenna + legs, behind the body (inside the rim)

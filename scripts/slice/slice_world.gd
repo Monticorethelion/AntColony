@@ -108,6 +108,7 @@ func build(seed_val := 1337) -> WorldData:
 	_deep_band(wd)
 	_lower_bands(wd)
 	_side_caves(wd)
+	_grotto_beds(wd)
 	_pockets(wd)
 	_heart(wd)
 	DigDeposits.enrich(wd, CAVE_FLOOR + 4, wd.height - 2, 2, W - 3, 4713, _keep_out, BANDS)
@@ -277,7 +278,8 @@ func _deep(wd: WorldData) -> void:
 			p += Vector2i(1, rng.randi_range(-1, 1))
 	# pebble beds (stone) along the way down
 	# (dense enough that Mandibles II's 30 stone is a few minutes of digging, not a hunt)
-	for s: Vector2i in [Vector2i(28, 49), Vector2i(31, 58), Vector2i(26, 64), Vector2i(37, 53)]:
+	# (+ two beds low by the shaft, so a player held up at the amber seam bites stone right there)
+	for s: Vector2i in [Vector2i(28, 49), Vector2i(31, 58), Vector2i(26, 64), Vector2i(37, 53), Vector2i(23, 68), Vector2i(38, 66)]:
 		for dy in range(-1, 2):
 			for dx in range(-4, 5):
 				if absi(dx) == 4 and dy != 0 or rng.randf() < 0.25:
@@ -339,6 +341,20 @@ func _lower_bands(wd: WorldData) -> void:
 			var c := Vector2i(x, y)
 			if wd.get_tile(c) == Tiles.GRANITE and knots.get_noise_2d(x, y) < 0.35:
 				_put(wd, c, Tiles.ROCK)
+
+## Fungus beds across the shaft line in the Sporelight Grottoes (Mandibles V is paid in fungus), so a
+## player biting straight down meets them on the way to the obsidian crust; a few root knots too.
+func _grotto_beds(wd: WorldData) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2601
+	for s: Vector2i in [Vector2i(SHAFT_X - 1, 290), Vector2i(SHAFT_X + 2, 308), Vector2i(SHAFT_X, 326), Vector2i(SHAFT_X + 1, 338)]:
+		for dy in range(-1, 2):
+			for dx in range(-3, 4):
+				if absi(dx) == 3 and dy != 0 or rng.randf() < 0.2:
+					continue
+				var c := s + Vector2i(dx, dy)
+				if wd.get_tile(c) in [Tiles.SOIL, Tiles.CLAY]:
+					_put(wd, c, Tiles.FUNGUS if (dx + dy) % 4 != 0 else Tiles.ROOT)
 
 ## The two rows of every gate (full width), with the rows touching it closed so nothing opens past it.
 func _gates(wd: WorldData) -> void:

@@ -45,6 +45,12 @@ var _new_front := 0
 var _root_depth := {}       ## root order cell -> how many root tiles in from a tunnel it is
 var _root_chain := {}       ## dug root cell -> its depth (so the next tile along knows its own)
 var weather: Node = null    ## optional FluidWeather (duck-typed .state: 0 = clear)
+## Plain materials the next goal still needs (JobsSystem.goal_needs): stone or clay walls touching a
+## tunnel are mined like ore while the goal wants them (at most WANT_CAP tiles per plan).
+const WANT_TILES := {Tiles.ROCK: "stone", Tiles.GRANITE: "stone", Tiles.BASALT: "stone", Tiles.CLAY: "clay"}
+const WANT_CAP := 10
+var _want := {}
+var _want_n := 0
 
 func _init(sys: JobsSystem) -> void:
 	js = sys
@@ -86,6 +92,12 @@ func _start_scan() -> void:
 	_fresh = {}
 	_new_keys = []
 	_new_front = world.surface_y
+	_want = {}
+	_want_n = 0
+	var need := js.goal_needs()
+	for t in WANT_TILES:
+		if need.has(WANT_TILES[t]):
+			_want[t] = true
 	if _scan.is_empty():
 		_finish_scan()
 
@@ -108,7 +120,12 @@ func _scan_step(n: int) -> void:
 			if _fresh.has(m):
 				continue
 			var t := world.get_tile(m)
-			if ORE.has(t) and m.y >= top and world.can_dig(m, Game.dig_tier) and _safe(m, reach):
+			var wanted: bool = _want.has(t) and _want_n < WANT_CAP and m.y > nest_y
+			if (ORE.has(t) or wanted) and m.y >= top and world.can_dig(m, Game.dig_tier) and _safe(m, reach):
+				if wanted and not ORE.has(t):
+					_want_n += 1
+					_fresh[m] = "ore"
+					continue
 				if t == Tiles.ROOT:
 					var depth := 99
 					for e in N8:

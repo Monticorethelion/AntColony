@@ -75,6 +75,14 @@ var _chip_t := 0.0
 var _under_prev := -1.0
 var _net := 0.0                      ## smoothed net loss of tunnel water (mass / real second)
 var _drain_tags: Array[Label] = []   ## per-drain "3.2/s · tank 40%" tags, screen space
+## Quiet floods (the main game): when set, the big chip is replaced by a small round flood icon that
+## shows ONLY while the water is hurting something. harm() -> {} (harmless) or
+## {"tag": "Brood wet", "cell": Vector2i}; tapping the icon emits flood_focus(cell).
+var harm := Callable()
+signal flood_focus(cell: Vector2i)
+var _harm := {}
+var _icon: Control
+var _icon_t := 0.0
 
 func setup(wd: WorldData, s: FluidSim, wx: FluidWeather) -> void:
 	world = wd
@@ -600,48 +608,106 @@ func _update_status(delta: float) -> void:
 		_chip = _bubble(Color(0.05, 0.14, 0.22, 0.9), Color(0.45, 0.75, 1.0))
 		_chip_label = _chip.get_child(0)
 		_chip_label.add_theme_font_size_override("font_size", 22)
+	if harm.is_valid():
+		_update_icon(delta)
+	elif _chip_t - delta <= 0.0:
+		_chip_t = 0.5
+		_update_chip()
+	else:
+		_chip_t -= delta
+	_update_drain_tags()
+
+## The flood icon (quiet mode): visible only while harm() reports damage; pulses; tap = focus.
+func _update_icon(delta: float) -> void:
+	if _icon == null:
+		_icon = Control.new()
+		_icon.mouse_filter = Control.MOUSE_FILTER_STOP
+		_icon.draw.connect(_draw_icon)
+		_icon.gui_input.connect(func(e: InputEvent) -> void:
+			if ((e is InputEventScreenTouch and e.pressed) or (e is InputEventMouseButton and e.pressed)) and not _harm.is_empty():
+				flood_focus.emit(_harm.get("cell", Vector2i(-1, -1)))
+				_icon.accept_event())
+		_layer.add_child(_icon)
+	_chip.visible = false
 	_chip_t -= delta
 	if _chip_t <= 0.0:
 		_chip_t = 0.5
-		var under := sim.mass_underground()
-		if _under_prev >= 0.0:
-			_net = lerpf(_net, (_under_prev - under) / 0.5, 0.35)
-		_under_prev = under
-		var drains := sim.drain_flow_total() * sim.time_scale
-		var seep := sim.sump_flow() * sim.time_scale
-		if under < 3.0:
-			_chip.visible = false
+		_harm = harm.call() if sim.mass_underground() >= 3.0 else {}
+	_icon_t += delta
+	_icon.visible = not _harm.is_empty()
+	if _icon.visible:
+		var tag: String = _harm.get("tag", "")
+		_icon.position = status_rect.position
+		_icon.size = Vector2(72.0 + (EconDraw.text_width(tag, 22) + 16.0 if tag != "" else 0.0), 64.0)
+		_icon.queue_redraw()
+
+## Screen rect of the flood icon while it shows (callers keep their own taps off it).
+func icon_rect() -> Rect2:
+	return _icon.get_rect() if _icon != null and _icon.visible else Rect2()
+
+func _draw_icon() -> void:
+	var c := Vector2(32, 32)
+	var pulse := 0.5 + 0.5 * sin(_icon_t * 5.0)
+	var tag: String = _harm.get("tag", "")
+	if tag != "":
+		EconDraw.panel(_icon, Rect2(24, 12, _icon.size.x - 24, 40), Color(0.05, 0.12, 0.2, 0.88), 20, Color(0.45, 0.75, 1.0, 0.7), 2)
+		EconDraw.text(_icon, Vector2(66, 32), tag, 22, Color(0.82, 0.93, 1.0), 4)
+	_icon.draw_circle(c, 29, Color(0.04, 0.12, 0.2, 0.95))
+	_icon.draw_arc(c, 29, 0, TAU, 32, Color(0.45, 0.78, 1.0).lerp(Color(1, 0.6, 0.4), pulse * 0.6), 3.0)
+	# a water drop
+	var pts := PackedVector2Array()
+	for k in 17:
+		var a := PI * k / 16.0
+		pts.append(c + Vector2(0, 5) + Vector2(cos(a), sin(a)) * 11.0)
+	pts.append(c + Vector2(0, -17))
+	_icon.draw_colored_polygon(pts, Color(0.5, 0.8, 1.0))
+	_icon.draw_circle(c + Vector2(-4, 6), 3.0, Color(0.9, 0.97, 1.0, 0.9))
+	# alarm badge
+	_icon.draw_circle(c + Vector2(19, -19), 10, Color(1.0, 0.45, 0.3, 0.75 + 0.25 * pulse))
+	EconDraw.text_c(_icon, c + Vector2(19, -19), "!", 18, Color(0.15, 0.05, 0.02))
+
+func _update_chip() -> void:
+	var under := sim.mass_underground()
+	if _under_prev >= 0.0:
+		_net = lerpf(_net, (_under_prev - under) / 0.5, 0.35)
+	_under_prev = under
+	var drains := sim.drain_flow_total() * sim.time_scale
+	var seep := sim.sump_flow() * sim.time_scale
+	if under < 3.0:
+		_chip.visible = false
+	else:
+		var l1 := "Flooded nest: %d water" % roundi(under)
+		var l2 := ""
+		if weather != null and weather.is_raining() and _net < 0.05:
+			l2 = "Rising: rain is getting in"
+		elif drains > 0.2 and sim.drain_room() > 1.0:
+			# honest estimate: fast until the soak tanks are full, then only their seep
+			var room := sim.drain_room(true)
+			var fast := drains + seep
+			var slow := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
+			var eta := under / fast if under <= room else room / fast + (under - room) / maxf(slow, 0.05)
+			l2 = "Drains %.1f/s · dry in ~%d:%02d" % [drains, int(eta) / 60, int(eta) % 60]
+			if under > room + 5.0:
+				l2 += "\nTanks will fill: more drains = faster"
+		elif not sim.drains.is_empty() and sim.drain_room() < 1.0:
+			var slow2 := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
+			var eta3 := int(under / maxf(slow2, 0.05))
+			l2 = "Drain tanks full: ~%d:%02d\nBuild another Drain" % [eta3 / 60, eta3 % 60]
+		elif not sim.drains.is_empty() and seep > 0.01:
+			var eta4 := int(under / seep)
+			l2 = "Pools no drain reaches: ~%d:%02d\nPut a Drain in each pool" % [eta4 / 60, eta4 % 60]
+		elif seep > 0.01:
+			var eta2 := int(under / seep)
+			l2 = "Soaking away slowly: ~%d:%02d\nFaster: Menu > Water > Drain" % [eta2 / 60, eta2 % 60]
 		else:
-			var l1 := "Flooded nest: %d water" % roundi(under)
-			var l2 := ""
-			if weather != null and weather.is_raining() and _net < 0.05:
-				l2 = "Rising: rain is getting in"
-			elif drains > 0.2 and sim.drain_room() > 1.0:
-				# honest estimate: fast until the soak tanks are full, then only their seep
-				var room := sim.drain_room(true)
-				var fast := drains + seep
-				var slow := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
-				var eta := under / fast if under <= room else room / fast + (under - room) / maxf(slow, 0.05)
-				l2 = "Drains %.1f/s · dry in ~%d:%02d" % [drains, int(eta) / 60, int(eta) % 60]
-				if under > room + 5.0:
-					l2 += "\nTanks will fill: more drains = faster"
-			elif not sim.drains.is_empty() and sim.drain_room() < 1.0:
-				var slow2 := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
-				var eta3 := int(under / maxf(slow2, 0.05))
-				l2 = "Drain tanks full: ~%d:%02d\nBuild another Drain" % [eta3 / 60, eta3 % 60]
-			elif not sim.drains.is_empty() and seep > 0.01:
-				var eta4 := int(under / seep)
-				l2 = "Pools no drain reaches: ~%d:%02d\nPut a Drain in each pool" % [eta4 / 60, eta4 % 60]
-			elif seep > 0.01:
-				var eta2 := int(under / seep)
-				l2 = "Soaking away slowly: ~%d:%02d\nFaster: Menu > Water > Drain" % [eta2 / 60, eta2 % 60]
-			else:
-				l2 = "Not draining!\nMenu > Water > Drain, at the lowest floor"
-			_chip_label.text = l1 + "\n" + l2
-			_chip.visible = true
-			_chip.reset_size()
-			_chip.position = status_rect.position
-	# drain tags over each visible working drain
+			l2 = "Not draining!\nMenu > Water > Drain, at the lowest floor"
+		_chip_label.text = l1 + "\n" + l2
+		_chip.visible = true
+		_chip.reset_size()
+		_chip.position = status_rect.position
+
+## Per-drain tags over each visible working drain.
+func _update_drain_tags() -> void:
 	var xf := get_viewport().get_canvas_transform()
 	var vp := get_viewport_rect().size
 	var n := 0

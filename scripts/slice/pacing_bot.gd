@@ -259,6 +259,8 @@ func _goal_marks() -> bool:
 		want.append(Tiles.ORE_AMBER)
 	if need.has("fungus"):
 		want.append(Tiles.FUNGUS)
+	if need.has("clay"):
+		want.append(Tiles.CLAY)
 	if want.is_empty():
 		return false
 	return _tunnel_to(want, 1 if lazy else 24)

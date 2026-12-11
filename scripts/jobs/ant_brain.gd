@@ -37,6 +37,7 @@ var _last_fail_t := -99.0
 var _fail_streak := 0
 var _auto_dig := false             ## the tile being dug is a self-running order (the digger carries its own spoil)
 var _rested := false               ## self-running idle ants: just had a breather (next think = an errand)
+var _cut_t := 0.0                  ## seconds spent standing somewhere no tunnel connects to the store
 
 func _init(a: Ant, sys: JobsSystem) -> void:
 	ant = a
@@ -113,6 +114,8 @@ func tick(dt: float) -> void:
 		_hazard = 0.2
 		if _check_hazards():
 			return
+		if js.self_running and _check_cut_off():
+			return
 		_check_new_orders()
 	_track_drowning(dt)
 	if brood_held != null:
@@ -168,6 +171,44 @@ func _settle() -> void:
 	if w != JobsSystem.NO_CELL:
 		ant.place(w)
 
+## Digging round an ant can leave it on a chunk floating in a big hollow (walkable, but no path back to
+## the store: "no path home"). After a moment it lets go and drops to the nearest connected footing.
+func _check_cut_off() -> bool:
+	if ant.moving or not (state == S.THINK or state == S.WAIT) or js.reach().has(ant.cell):
+		_cut_t = 0.0
+		return false
+	_cut_t += 0.2
+	if _cut_t < 1.6:
+		return false
+	_cut_t = 0.0
+	var r := js.reach()
+	var to := JobsSystem.NO_CELL
+	for dy in range(1, 14):   # straight down first: it falls
+		var c := ant.cell + Vector2i(0, dy)
+		if r.has(c):
+			to = c
+			break
+		if js.world.is_solid(c) and not r.has(c + Vector2i.UP):
+			break
+	if to == JobsSystem.NO_CELL:
+		var bd := INF
+		for dy in range(-6, 9):
+			for dx in range(-8, 9):
+				var c := ant.cell + Vector2i(dx, dy)
+				if r.has(c):
+					var d := Vector2(dx, dy * 0.7).length()
+					if d < bd:
+						bd = d
+						to = c
+	if to == JobsSystem.NO_CELL:
+		return false
+	ant.place(to)
+	_set_status("")
+	skip.clear()
+	state = S.THINK
+	timer = 0.1
+	return true
+
 func _prune_skip() -> void:
 	for c in skip.keys():
 		if skip[c] < js.time:
@@ -184,6 +225,12 @@ func _think() -> void:
 	js.clear_post(ant)
 	if ant.job != JobsDef.GUARD:
 		_look(Vector2.ZERO)
+	# still holding a load (e.g. after dropping off a cut-off ledge): take it home before anything else
+	if ant.carrying != "" and (ant.job == JobsDef.DIG or ant.job == JobsDef.IDLE):
+		helping = JobsDef.HAUL
+		if _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
+			return
+		helping = ""
 	match ant.job:
 		JobsDef.DIG:
 			_think_dig()
@@ -514,7 +561,7 @@ func _carry_own_spoil(c: Vector2i) -> void:
 			ant.carry_amount = it.amount
 			ant.queue_redraw()
 			_scoop_more(it)
-			if not _walk(js.drop_cell(ant.carrying), S.DELIVER):
+			if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
 				_fail("no path home")
 			return
 
@@ -545,7 +592,9 @@ func _take_auto_dig(helper: bool) -> bool:
 ## surface, lend a hand at an ore pocket / side tunnel, or go and have a look round the nest, with a
 ## short breather on its own spot now and then (never a crowd of sleepers).
 func _think_idle_auto() -> void:
-	if js.unclaimed_pickups() > 0 and _think_haul(true, 40.0):
+	# a real backlog (or a deep stash to feed) is worth the walk; otherwise only spoil close by
+	var loose := js.unclaimed_pickups()
+	if loose > 0 and _think_haul(true, INF if loose > 12 or js.stash != JobsSystem.NO_CELL else 40.0):
 		helping = "forage" if not item.is_empty() and item.get("forage", false) else JobsDef.HAUL
 		if helping == "forage":
 			_set_role("forager")
@@ -595,7 +644,7 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 		_carry_brood_to_shelter()
 		return true
 	if ant.carrying != "":
-		if not _walk(js.drop_cell(ant.carrying), S.DELIVER):
+		if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
 			_fail("no path home")
 		return true
 	# brood comes before any spoil: wet brood to the highest dry spot in reach, and (with a haul
@@ -615,8 +664,8 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 	if it.is_empty():
 		if not is_helping:
 			_set_status("")
-			# nothing to carry: wait by the store (not on top of the brood they just laid down)
-			_park(js.depot, 3, true, 0.6, 1.5)
+			# nothing to carry: wait by the store, or by the stash near a deep dig front
+			_park(js.haul_post(), 3, true, 0.6, 1.5)
 		return false
 	it.claimed = true
 	item = it
@@ -691,7 +740,7 @@ func _do_pickup() -> void:
 		timer = 0.0
 		return
 	_scoop_more(it)
-	if not _walk(js.drop_cell(ant.carrying), S.DELIVER):
+	if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
 		_fail("no path home")
 
 ## Bigger Loads (Game.carry_capacity) and big-crop castes (stats.carry) scoop up extra loose loads of

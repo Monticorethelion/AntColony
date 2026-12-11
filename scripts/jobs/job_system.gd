@@ -66,10 +66,23 @@ var _next_name := 0
 var use_economy := true       ## deliver through Economy (heaps, HUD juice) when an Economy is in the scene
 ## Game-tuned hauling (the vertical slice turns these on; demos keep the plain behaviour):
 var goal_haul := false        ## haulers fetch what the next Mandibles tier still needs first
-var compact_spoil := false    ## surplus dirt/clay left lying long enough is trodden into the floor
-const COMPACT_AGE := 40.0     ## seconds a surplus spoil piece lies before it is packed down
-const COMPACT_KEEP := {"dirt": 20, "clay": 8}   ## only packed while the store holds at least this
+var compact_spoil := false    ## surplus plain spoil (dirt/clay/stone) is packed into the floor, not hauled
+const COMPACT_AGE := 6.0      ## seconds a surplus spoil piece lies before it is packed down
+const SPOIL: Array[String] = ["dirt", "clay", "stone"]   ## common spoil that may be packed in place
+const KEEP_MARGIN := 8        ## spoil is surplus once the store holds this much over any next price
 var _compact_t := 0.0
+var packed_total := 0         ## surplus spoil pieces packed into the floor so far
+## Deep depot: once the dig front is far below the nest, haulers drop loads at a stash by the front
+## (credited the moment they land, as if sent up a lift), so deep play is not throttled by the walk home.
+var deep_depot := false
+const STASH_MIN := 34         ## rows the front must be below the store before a stash is set up
+const STASH_BACK := 6         ## the stash sits this many rows above the deepest tunnel cell...
+const STASH_MOVE := 26        ## ...and moves down once the front is this far below it
+var stash := NO_CELL
+var _stash_t := 0.0
+## Marks nobody can get at (no tunnel leads there) clear themselves after this long (self-running game).
+const STRANDED_TTL := 12.0
+var _stranded_since := {}
 var _reach := {}              ## walkable cells connected to the store (recomputed about once a second)
 var _stranded := {}           ## live dig marks no tunnel leads to (directly or through other marks)
 var _reach_t := -10.0
@@ -181,6 +194,13 @@ func _physics_process(delta: float) -> void:
 		if _compact_t <= 0.0:
 			_compact_t = 1.0
 			_compact()
+	if deep_depot:
+		_stash_t -= delta
+		if _stash_t <= 0.0:
+			_stash_t = 2.0
+			_place_stash()
+	if self_running:
+		_expire_stranded()
 
 ## Resources the next Mandibles tier still lacks (what haulers should fetch first), {} when off.
 func goal_needs() -> Dictionary:
@@ -188,29 +208,57 @@ func goal_needs() -> Dictionary:
 		return {}
 	return EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
 
-## Plain spoil the colony has plenty of and the next goal does not need.
-func is_surplus(res: String) -> bool:
-	return compact_spoil and COMPACT_KEEP.has(res) and Game.get_res(res) >= int(COMPACT_KEEP[res]) \
-		and not goal_needs().has(res)
+## How much of a spoil resource the store should hold: the most any next upgrade asks for, plus a margin.
+func spoil_keep(res: String) -> int:
+	var k := 0
+	for id in EconUpgrades.IDS:
+		if not EconUpgrades.is_maxed(id):
+			k = maxi(k, int(EconUpgrades.next_cost(id).get(res, 0)))
+	return k + KEEP_MARGIN
 
-## Surplus dirt/clay that has lain unclaimed for a while is packed into the tunnel floor, so plain
-## spoil never buries the ore the colony actually needs under a hauling backlog.
+## Plain spoil the colony has plenty of: the store (plus what is in jaws) already covers every next price.
+func is_surplus(res: String) -> bool:
+	return compact_spoil and SPOIL.has(res) and Game.get_res(res) >= spoil_keep(res)
+
+## Loose plain spoil beyond what the store still wants is SURPLUS (flag on the pickup): haulers leave
+## it, it does not count as a backlog, and after COMPACT_AGE it is packed into the tunnel floor where it
+## lies. Per resource, the pieces nearest to where haulers drop (nest or stash) fill the store's want
+## first; only the rest is surplus. So a player biting a shaft through loam never buries the ore the
+## colony needs under a mountain of dirt, yet every dirt the next upgrade needs still comes home.
 func _compact() -> void:
-	var packed := 0
-	var at := Vector2.ZERO
-	for it in Game.pickups.items.duplicate():
-		if it.claimed:
-			continue
+	var post := haul_post()
+	var held := {}
+	for a in ants:
+		if a.carrying != "":
+			held[a.carrying] = int(held.get(a.carrying, 0)) + a.carry_amount
+	var by_res := {}
+	for it in Game.pickups.items:
 		if not it.has("born"):
 			it["born"] = time
-			continue
-		if time - float(it.born) < COMPACT_AGE or not is_surplus(it.res):
-			continue
-		Game.pickups.take(it)
-		packed += 1
-		at = WorldData.cell_to_pos(it.cell)
-		if packed >= 6:
-			break
+		if SPOIL.has(it.res) and not it.claimed:
+			if not by_res.has(it.res):
+				by_res[it.res] = []
+			by_res[it.res].append(it)
+	var packed := 0
+	var at := Vector2.ZERO
+	for res: String in by_res:
+		var want := spoil_keep(res) - Game.get_res(res) - int(held.get(res, 0))
+		for it in Game.pickups.items:
+			if it.claimed and it.res == res:
+				want -= int(it.amount)   # already on its way
+		var list: Array = by_res[res]
+		list.sort_custom(func(x, y): return Vector2(x.cell - post).length_squared() < Vector2(y.cell - post).length_squared())
+		for it in list:
+			if want > 0:
+				want -= int(it.amount)
+				it["surplus"] = false
+				continue
+			it["surplus"] = true
+			if time - float(it.born) >= COMPACT_AGE and packed < 40:
+				Game.pickups.take(it)
+				packed += 1
+				at = WorldData.cell_to_pos(it.cell)
+	packed_total += packed
 	if packed > 0 and not self_running:
 		floater.emit("packed down", at + Vector2(0, -6), Color(0.85, 0.75, 0.6), null)
 
@@ -834,6 +882,8 @@ func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -
 			continue
 		if save_for_walls and JobsDef.BUILD_MATERIALS.has(it.res):
 			continue
+		if only_res.is_empty() and it.get("surplus", false):
+			continue   # packed into the floor where it lies (_compact): not worth a trip
 		if is_dangerous(it.cell):
 			continue
 		var d2 := Vector2(it.cell - a.cell).length_squared()
@@ -842,11 +892,9 @@ func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -
 		# spoil by the haul flag is what the player asked for: it goes first
 		if haul_flag != NO_CELL and a.job == JobsDef.HAUL and Vector2(it.cell - haul_flag).length() <= HAUL_FLAG_R:
 			d2 /= 25.0
-		# what the next goal needs is worth a walk three times as long; surplus spoil waits its turn
+		# what the next goal needs is worth a walk four times as long
 		if need.has(it.res):
-			d2 /= 9.0
-		elif is_surplus(it.res):
-			d2 = d2 * 4.0 + 400.0
+			d2 /= 16.0
 		cands.append([d2, it])
 	cands.sort_custom(func(x, y): return x[0] < y[0])
 	for i in mini(4, cands.size()):
@@ -885,10 +933,12 @@ func loose_material() -> int:
 			n += 1
 	return n
 
-func unclaimed_pickups() -> int:
+## Loose loads waiting for a hauler. Surplus spoil (packed into the floor instead) is not counted
+## unless `all`: it is nobody's job to carry it.
+func unclaimed_pickups(all := false) -> int:
 	var n := 0
 	for it in Game.pickups.items:
-		if not it.claimed:
+		if not it.claimed and (all or not it.get("surplus", false)):
 			n += 1
 	return n
 
@@ -1081,7 +1131,9 @@ func random_walkable_near(c: Vector2i, r: int, from: Vector2i) -> Vector2i:
 
 ## Where a hauler drops a load of `res`: the resource's own heap when the Economy piece is in the
 ## scene, else the depot.
-func drop_cell(res: String) -> Vector2i:
+func drop_cell(res: String, from := NO_CELL) -> Vector2i:
+	if from != NO_CELL and _use_stash(from):
+		return stash
 	if use_economy and Economy.instance != null and Economy.instance.storage != null:
 		var c := nearest_walkable(Economy.drop_cell_for(res), 2)
 		if c != NO_CELL:
@@ -1090,6 +1142,9 @@ func drop_cell(res: String) -> Vector2i:
 
 ## Economy hook: every delivery goes through here.
 func deposit(a: Ant, res: String, amount: int) -> void:
+	if stash != NO_CELL and Vector2(a.cell - stash).length() <= 2.5:
+		Economy.deposit_stash(a, res, amount, stash)   # credited at once: the stash lifts it home
+		return
 	if use_economy and Economy.instance != null and Economy.instance.fx != null:
 		Economy.deposit(a, res, amount)   # heap + HUD juice; credited when the load lands
 		return
@@ -1109,3 +1164,64 @@ func _find_depot(nest: Vector2i) -> Vector2i:
 					bd = d
 					best = p
 	return best
+
+# ---------------------------------------------------------------- deep depot (stash) + stale marks
+
+## A hauler at `from` drops at the stash rather than the nest when the stash is the nearer of the two
+## (the stash lifts everything home, so the nearer drop is always the better one).
+func _use_stash(from: Vector2i) -> bool:
+	return stash != NO_CELL and _reach.has(stash) and absi(from.y - stash.y) < absi(from.y - depot.y)
+
+## Where haulers with nothing to carry wait: by the stash near the dig front once there is one.
+func haul_post() -> Vector2i:
+	return stash if stash != NO_CELL and _reach.has(stash) else depot
+
+## Keep the stash a few rows above the deepest tunnel once the front is deep; move it down as the
+## front goes on. EconStash draws it (and Economy credits what lands on it).
+func _place_stash() -> void:
+	var r := reach()
+	var deep := depot
+	for c: Vector2i in r:
+		if c.y > deep.y:
+			deep = c
+	var old := stash
+	if deep.y - depot.y < STASH_MIN:
+		stash = NO_CELL
+	elif stash == NO_CELL or not r.has(stash) or deep.y - stash.y > STASH_MOVE or is_dangerous(stash):
+		var want := Vector2(deep.x, deep.y - STASH_BACK)
+		var best := NO_CELL
+		var bd := INF
+		for c: Vector2i in r:
+			if not world.is_solid(c + Vector2i.DOWN) or is_dangerous(c):
+				continue
+			# nearest dry floor to the spot (water pooling at the front pushes it up a little)
+			var d := Vector2(c).distance_squared_to(want) + (0.0 if c.y <= want.y else 40.0)
+			if d < bd:
+				bd = d
+				best = c
+		if best != NO_CELL and (stash == NO_CELL or best.y > stash.y or not r.has(stash) or is_dangerous(stash)):
+			stash = best
+	if stash != old:
+		EconStash.cell = stash
+		if stash != NO_CELL:
+			Game.emit_event("stash_moved", {"cell": stash, "first": old == NO_CELL})
+
+## Marks no tunnel leads to (or that no path reaches) for STRANDED_TTL seconds clear themselves, so the
+## Dig card never sits on a red "n unreachable" the player cannot do anything about.
+func _expire_stranded() -> void:
+	if int(time * 2.0) == int((time - get_physics_process_delta_time()) * 2.0):
+		return   # twice a second is plenty
+	var cut := stranded()
+	var gone: Array[Vector2i] = []
+	for c in dig_marks:
+		var bad := cut.has(c) or float(unreachable.get(c, -1.0)) > time - 4.0   # (a failed path counts a while)
+		if not bad or rejected.has(c):
+			_stranded_since.erase(c)
+			continue
+		var t0: float = _stranded_since.get(c, time)
+		_stranded_since[c] = t0
+		if time - t0 > STRANDED_TTL:
+			gone.append(c)
+	for c in gone:
+		_stranded_since.erase(c)
+		clear_marks(c)
