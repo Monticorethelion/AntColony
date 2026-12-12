@@ -15,6 +15,7 @@ var state := State.CLEAR
 var intensity := 0.0          ## rain strength 0..1 (smoothed)
 var cloud := 0.0              ## cloud cover 0..1 (smoothed)
 var wind := 0.25              ## horizontal drift of rain, -1..1
+var wind_base := 0.25         ## mean wind (FluidStorms raises it for the later, rougher storms)
 var flash := 0.0              ## lightning brightness 0..1, decays fast
 var max_rain_rate := 0.75     ## mass per column per sim-second at full intensity
 var auto_cycle := false       ## start storms on its own every so often
@@ -99,7 +100,7 @@ func _process(delta: float) -> void:
 					_timer = _rng.randf_range(clear_time.x, clear_time.y)
 	intensity = move_toward(intensity, target_rain, delta * (0.5 if target_rain > intensity else 0.35))
 	cloud = move_toward(cloud, target_cloud, delta * 0.45)
-	wind = 0.25 + 0.2 * _noise.get_noise_1d(_t * 2.0 + 100.0)
+	wind = wind_base + 0.2 * _noise.get_noise_1d(_t * 2.0 + 100.0) * (1.0 + wind_base)
 	# lightning only in the thick of it
 	flash = maxf(0.0, flash - delta * 4.0)
 	if intensity > 0.7 and _rng.randf() < delta * 0.25:

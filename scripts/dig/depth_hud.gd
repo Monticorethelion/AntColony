@@ -475,6 +475,9 @@ func _draw_chip(c: Control, r: Rect2, pk: float) -> void:
 		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)
 		_txt(c, Vector2(r.position.x + 36 + _font.get_string_size(big, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, cy + 8 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 22, Color(0.6, 1, 0.5, ga))
 
+## Optional (Rect2 screen) -> bool: true where a band tag must not be drawn (buttons over the world).
+var tag_avoid := Callable()
+
 ## Where a stratum boundary is on screen: a faint rule with the new layer's name and depth.
 func _strata_marks(c: Control) -> void:
 	if camera == null:
@@ -491,7 +494,18 @@ func _strata_marks(c: Control) -> void:
 			c.draw_line(Vector2(x, y), Vector2(x + 10, y), Color(col, 0.35), 2.0)
 			x += 20
 		var tag := "%s  %.1f m" % [String(Strata.BANDS[i][1]).to_upper(), Strata.meters(Strata.BANDS[i][0])]
-		_txt(c, Vector2(16, y + 26), tag, 22, Color(col, 0.85))
+		var ty := y + 26.0
+		if tag_avoid.is_valid():
+			# (fixes) never under a screen button (NEST / DIG FRONT): try just above the rule, else skip it
+			var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+			if tag_avoid.call(Rect2(12, ty - 24, tw + 8, 30)):
+				ty = y - 10.0
+				if tag_avoid.call(Rect2(12, ty - 24, tw + 8, 30)):
+					continue
+		var tw0 := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		if not WorldLabels.ask("strata:%d" % i, WorldLabels.LOW, Rect2(12, ty - 24, tw0 + 8, 30)):
+			continue   # (the one alert lane: band names give way to threats and prompts)
+		_txt(c, Vector2(16, ty), tag, 22, Color(col, 0.85))
 	# every gate (a full hard layer your mandibles can't bite yet) is labelled where it lies, so the
 	# next wall - and which upgrade opens it - can be read from above
 	if not gate_tags:
@@ -516,6 +530,8 @@ func _strata_marks(c: Control) -> void:
 		# hugs the left edge, just above the layer: clear of the central shaft where the digging happens
 		var tw := _font.get_string_size(gtag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
 		var r := Rect2(8, y2 - 38, tw + 44, 34)
+		if not WorldLabels.ask("gate:%d" % row, WorldLabels.HINT, r):
+			continue
 		c.draw_rect(r, Color(0.06, 0.04, 0.03, 0.78))
 		c.draw_rect(r, Color(tc, 0.9), false, 2.0)
 		_lock(c, Vector2(r.position.x + 18, r.position.y + 15), tc)
@@ -541,6 +557,8 @@ func _world_line(c: Control, row: int, need: int, a: float) -> void:
 	# tag hugs the gauge on the right, under the line: clear of the nest heaps and their "+N" pops
 	var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 60
 	var r := Rect2(gauge_x - 30 - tw, y + 8, tw, 36)
+	if not WorldLabels.ask("bounce", WorldLabels.TUTOR, r):
+		return
 	c.draw_rect(r, Color(0.2, 0.06, 0.02, 0.85 * a))
 	c.draw_rect(r, Color(col, a), false, 2.0)
 	_lock(c, Vector2(r.position.x + 22, r.position.y + 18), Color(col, a))

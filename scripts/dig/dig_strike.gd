@@ -54,6 +54,10 @@ var strikes := 0               ## strikes landed so far (the "TAP!" hint retires
 var hint_enabled := true
 var hint_top := 200.0          ## the hint only points at faces between these screen rows
 var hint_bottom := 980.0
+## Screen rect a held drill keeps biting inside (empty: anywhere). The view does not move under a held
+## finger, so a bore that runs out of view pauses there: lift, the camera follows, hold again.
+var hold_rect := Rect2()
+var _hold_edge := false        ## the held drill reached the edge of the view this hold (told once)
 
 var _ui: CanvasLayer
 var _ctl: Control
@@ -123,6 +127,7 @@ func _input(e: InputEvent) -> void:
 			_own_start = e.position
 			_own_pos = e.position
 			_hold_dead = false
+			_hold_edge = false
 			_hold_cell = c
 			_hold_dir = Vector2i.ZERO
 			get_viewport().set_input_as_handled()
@@ -373,6 +378,11 @@ func _tick_hold() -> void:
 		c = pick(_own_pos)
 	if c.x < 0:
 		return
+	if hold_rect.size.x > 0.0 and not hold_rect.has_point(get_viewport().get_canvas_transform() * WorldData.cell_to_pos(c)):
+		if not _hold_edge:
+			_hold_edge = true
+			_pop_text(get_viewport().get_canvas_transform().affine_inverse() * (_own_pos + Vector2(0, -40)), "LIFT TO FOLLOW", Color(1, 0.9, 0.6))
+		return
 	strike(c)
 
 ## The sideways drill is at (or past) the finger and the floor under the opened tile can be bitten.
@@ -600,6 +610,9 @@ func _draw_ui() -> void:
 		var fs2 := 26
 		var tw2 := _font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
 		var lp := Vector2(clampf(hp2.x - tw2 * 0.5, 12.0, 640.0 - tw2), hp2.y - 44.0 + sin(_time * 6.0) * 4.0)
-		c.draw_rect(Rect2(lp.x - 12, lp.y - 28, tw2 + 24, 38), Color(0.08, 0.05, 0.03, 0.85))
-		c.draw_rect(Rect2(lp.x - 12, lp.y - 28, tw2 + 24, 38), Color(1, 0.85, 0.4, 0.9), false, 2.0)
-		c.draw_string(_font, lp, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.95, 0.8))
+		var box := WorldLabels.fit(Rect2(lp.x - 12, lp.y - 28, tw2 + 24, 38))   # (the one alert lane)
+		if WorldLabels.ask("bite", WorldLabels.TUTOR, box):
+			lp = box.position + Vector2(12, 28)
+			c.draw_rect(box, Color(0.08, 0.05, 0.03, 0.85))
+			c.draw_rect(box, Color(1, 0.85, 0.4, 0.9), false, 2.0)
+			c.draw_string(_font, lp, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.95, 0.8))

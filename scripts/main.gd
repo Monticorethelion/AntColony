@@ -105,6 +105,13 @@ var _harm_say_t := 0.0
 var _seal_back := Vector2(-1, -1)    ## where the seal glide came from (glides back once sealed)
 var deep_flood: FluidDeepFlood       ## the colony's sump response to a flooded dig front (deep water fixer)
 var seal_status: FluidSealStatus     ## SEALED / OPEN tag on the nest mouth + the storm strip in the top bar
+var _msg_line: MsgLine
+var storms: FluidStorms              ## how hard each storm hits: roof seep, ants caught outside, the report (fixes)
+var storm_prompt: SliceStormPrompt   ## first storm: the big one-tap "seal the nest mouth" card
+var _prompt_hold := 0.0              ## s the first storm's clock has waited for the player at that card
+var _bore_pits: Array[int] = []      ## sim pits the bore's bottom gets during the early storms (a sump)
+var _sump_t := 0.0
+var water: FluidWaterView            ## the water drawing (deep bands lift its palette: _tick_presence)
 var water_play: FluidWaterPlay       ## cisterns + gardens (rain is food), lakes you choose to break into
 var _rain_sugg := false              ## the rain-cistern ghost was offered for this pick of the Drain tool
 const DRIFT_AFTER := 7.0             ## hands-off seconds before the camera drifts to working ants
@@ -113,6 +120,7 @@ const CREW_SIZE := 5
 func _ready() -> void:
 	Game.reset()
 	seed(4242)
+	WorldLabels.setup(self)   # the one alert lane: every world text label asks it before drawing
 	JobsBar.use_compact()   # clean screen: slim bottom panel (sizes below read JobsBar.PANEL_H)
 	Strata.BANDS = SliceWorld.BANDS.duplicate(true)
 	EconGoal.shop_hint = "open Menu > Shop"
@@ -195,6 +203,7 @@ func _ready() -> void:
 	econ.reveal_at_reject = true
 	econ.reveal_fallback = WorldData.cell_to_pos(Vector2i(SliceWorld.SHAFT_X, SliceWorld.BAND))
 	econ.stage.end_on_new_ground = true
+	econ.stage.home_at = _stage_home   # (fixes) the tour hands control back at the dig front, not on far new ground
 	econ.shop_button.visible = false       # the Menu button opens the shop
 	econ.shop_button.process_mode = Node.PROCESS_MODE_DISABLED
 	var jover := JobsOverlay.new()
@@ -233,9 +242,20 @@ func _ready() -> void:
 	var props := JobsProps.new()
 	add_child(props)
 	props.setup(js)
+	storms = FluidStorms.new()   # storms with teeth: escalation, roof seep, ants caught outside, the report
+	storms.name = "Storms"
+	add_child(storms)
+	storms.setup(world, sim, weather, js)
+	storms.floater = func(t: String, p: Vector2, col: Color) -> void: js.floater.emit(t, p, col, null)
+	storms.heaps = func() -> Dictionary:
+		var h := {}
+		for r: String in ["sugar", "fungus"]:
+			if Game.get_res(r) > 0:
+				h[r] = econ.storage.drop_cell(r)
+		return h
 	add_child(cave.light)
 	add_child(pockets.lights)
-	var water := FluidWaterView.new()
+	water = FluidWaterView.new()
 	add_child(water)
 	water.setup(world, sim)
 	water.use_deep_palette()   # ground water: see-through skin, darkening fast with depth
@@ -286,7 +306,7 @@ func _ready() -> void:
 	add_child(strike)
 	strike.setup(world, fx)
 	strike.allow = func() -> bool:
-		return not input.blocked and bar.armed_job == "" and (bar.tool == JobsDef.TOOL_DIG or bar.tool == JobsDef.TOOL_LOOK)
+		return not input.blocked and _tap_quiet <= 0.0 and bar.armed_job == "" and (bar.tool == JobsDef.TOOL_DIG or bar.tool == JobsDef.TOOL_LOOK)
 	strike.screen_ok = func(p: Vector2) -> bool:
 		return p.y > TOP_H and p.y < 1280.0 - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not hud.jump_hit(p) and not hud.panel_rect.has_point(p) and not nest_btn.hit(p) and not (minimap != null and minimap.get_global_rect().grow(6).has_point(p)) and not water_tools.icon_rect().grow(6).has_point(p)
 	strike.sealed = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or (water_play != null and water_play.lake_wall(c))
@@ -295,10 +315,21 @@ func _ready() -> void:
 			js.designate_dig(c)   # the diggers follow up where you bit
 	strike.on_break = _widen          # the ants widen the bore behind your jaws (and haul its spoil)
 	strike.suggest = _shaft_face      # the first "TAP TO BITE" ring sits on the starter shaft's floor
+	strike.hold_rect = Rect2(24, TOP_H + 40.0, 650, 1280.0 - JobsBar.PANEL_H - TOP_H - 100.0)   # the held view never moves (_tick_pin)
 	strike.struck.connect(_follow_strike)
 	strike.struck.connect(func(c: Vector2i, _b: bool, _p: bool) -> void:
 		_set_front(c, true))
-	strike.bounced.connect(func(_c: Vector2i) -> void: _bounced = true)
+	strike.bounced.connect(func(_c: Vector2i) -> void:
+		_bounced = true
+		# the jaws rang off a gate: say what the next Mandibles lacks and where to get it
+		if time - _bounce_said > 9.0 and not EconUpgrades.is_maxed("mandibles"):
+			var miss := EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
+			if not miss.is_empty():
+				_bounce_said = time
+				_tick_need_spot()
+				var r: String = _need_res if _need_res != "" else str(miss.keys()[0])
+				MsgLine.say("Too hard! Mandibles %s needs %d more %s: %s" % [EconDraw.roman(Game.level("mandibles") + 1), int(miss.get(r, 0)), r,
+					"bite the ringed vein" if _need_spot.x >= 0 else ("follow the green arrow" if _need_far.x >= 0 else "dig the side walls")], MsgLine.HIGH, 3.5, Color(0.75, 1, 0.6), "info"))
 	strike.struck.connect(_on_ghost_bite)
 	# water to play with: cisterns + gardens, and lakes the player chooses to break into. Added after the
 	# strike so its _input sees a touch first (it holds the first bite into a lake for a confirming tap)
@@ -332,6 +363,8 @@ func _ready() -> void:
 			cam.position = (Vector2(float(xy[0]), float(xy[1])) + Vector2(0.5, 0.5)) * ts
 		elif arg.begins_with("--cam-zoom="):
 			cam.set_zoom_level(float(arg.trim_prefix("--cam-zoom=")))
+		elif arg.begins_with("--first-storm="):   # dev aid: the FIRST (teaching) storm after N seconds
+			storm_clock = float(arg.trim_prefix("--first-storm="))
 		elif arg.begins_with("--storm-at="):   # a full-strength storm after N seconds (look at the water)
 			storm_clock = float(arg.trim_prefix("--storm-at="))
 			_storms = 1
@@ -364,6 +397,8 @@ func _ready() -> void:
 	nest_btn.rect = Rect2(hud.jump_rect.position - Vector2(hud.jump_rect.size.x + 12, 0), hud.jump_rect.size)
 	nest_layer.add_child(nest_btn)
 	nest_btn.setup(cam, SliceWorld.NEST)
+	hud.tag_avoid = func(r: Rect2) -> bool:   # band names stay out from under the NEST / DIG FRONT buttons
+		return (nest_btn.visible and nest_btn.rect.grow(4).intersects(r)) or (hud._jump_shown and hud.jump_rect.grow(4).intersects(r))
 	econ.hud.bar_h = RES_H   # one top bar: resources, then the goal line + depth readout inside it
 	econ.hud.under_h = TOP_H - RES_H
 	econ.goal.compact = true
@@ -374,6 +409,7 @@ func _ready() -> void:
 	add_child(msg_layer)
 	var msg_line := MsgLine.new()
 	msg_line.y = TOP_H + 34.0
+	_msg_line = msg_line
 	msg_layer.add_child(msg_line)
 	var ui := CanvasLayer.new()
 	ui.layer = 9
@@ -420,8 +456,9 @@ func _ready() -> void:
 	top_ui.add_child(overlay)
 	seal_status = FluidSealStatus.new()   # is the nest mouth sealed? on the mouth, and in the top bar in storms
 	seal_status.mouth = Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE - 1)
-	seal_status.strip_rect = Rect2(0, RES_H, 540, TOP_H - RES_H)
-	seal_status.view_top = TOP_H
+	seal_status.strip_rect = Rect2(0, TOP_H, 720.0 - SliceMinimap.SIZE.x - 22.0, 34)   # a slim line under the top bar: the goal row stays readable
+	seal_status.slim = true
+	seal_status.view_top = TOP_H + 110.0   # the mouth tag never sits on the storm strip / message line
 	seal_status.view_bottom = 1280.0 - JobsBar.PANEL_H
 	seal_status.sealed = _neck_sealed
 	seal_status.storm_in = func() -> float:
@@ -436,9 +473,29 @@ func _ready() -> void:
 			var lk := _sky_leak()
 			if _neck_sealed() and lk.x >= 0:
 				_glide_to(WorldData.cell_to_pos(lk + Vector2i(0, 1)), PLAY_ZOOM, 1.2)
-	seal_status.suppress = func() -> bool: return Economy.is_staging() or _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0)
-	seal_status.badge_off = func() -> bool: return bar.is_water_tool()
+	seal_status.suppress = func() -> bool: return Economy.is_staging() or _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0) or econ.shop.is_open() or tree.is_shown() or sheet.visible
+	seal_status.badge_off = func() -> bool:   # the mouth's OPEN / SEALED tag is a world label too
+		if bar.is_water_tool():
+			return true
+		var mp := get_viewport().get_canvas_transform() * (WorldData.cell_to_pos(seal_status.mouth) + Vector2(0, -Tiles.TILE_SIZE * 0.6))
+		if mp.y < -60.0 or mp.y > 1340.0:
+			return true
+		return not WorldLabels.ask("mouth", WorldLabels.HINT, WorldLabels.fit(Rect2(mp.x - 90.0, mp.y - 44.0, 180.0, 40.0)))
 	top_ui.add_child(seal_status)
+	storm_prompt = SliceStormPrompt.new()   # the teaching storm: one big "seal the nest mouth" button
+	storm_prompt.bottom = JobsBar.PANEL_H + 90.0
+	storm_prompt.storm_in = seal_status.storm_in
+	storm_prompt.wanted = func() -> bool:
+		if Game.autoplay or _neck_sealed() or menu.is_open() or Economy.is_staging() or econ.shop.is_open():
+			return false
+		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
+			return false
+		if _storm_far():   # deep down the surface storm is a slim strip in the top bar, not a card
+			return false
+		var si: float = seal_status.storm_in.call()
+		return (_storms == 0 and si > 0.0) or (_storms == 1 and weather.state != FluidWeather.State.CLEAR)
+	storm_prompt.on_seal = _one_tap_seal
+	top_ui.add_child(storm_prompt)
 	banner = BiomeBanner.new()
 	banner.banner_rect = Rect2(16, TOP_H + 8.0, 688, 128)   # under the top bar; the message line waits
 	banner.legend_rect = banner.banner_rect
@@ -482,11 +539,15 @@ func _ready() -> void:
 	late.setup(self)
 	deep = SliceDeep.attach(self)   # the deep world below the Cinder Mantle: streamed bands down to the core
 	MsgLine.add_hold(late.card_showing)   # one thing at a time: the line waits while a layer card is up
+	ThreatDirector.attach(self)   # every band's own threat, its card, the threat chip and Menu > Build (scripts/threats)
 	MsgLine.say("Rootweave Loam: sugar, fungus and root fiber", MsgLine.LOW, 2.6, Biomes.all()[0].accent, "fungus")
 	# any finger on the screen counts as the player at the controls (the idle camera drift waits)
 	get_window().window_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventScreenTouch or e is InputEventScreenDrag or e is InputEventMouseButton:
 			_hands_off = 0.0)
+	var guard := TapGuard.new()   # last child: its _unhandled_input runs before JobsInput / FluidTools see a touch
+	guard.m = self
+	add_child(guard)
 	if Game.autoplay:
 		var ap := SliceAutoplay.new()
 		ap.name = "Autoplay"
@@ -543,6 +604,8 @@ func _on_event(kind: String, data: Dictionary) -> void:
 				if _pending_workers == 1:
 					econ.toast.show_toast("The queen lays eggs to replace lost workers", "info", Color("ffd27a"), 2.6)
 		"storm_start":
+			storms.begin(maxi(_storms, 1))
+			claim_major(float(data.get("duration", 20.0)) + 6.0)
 			water_play.storm_started()
 			if water_play.catching() and not _neck_sealed():
 				MsgLine.say("Storm! Rain runs down into your cistern: food for the garden", MsgLine.HIGH, 2.8, Color("8fd0ff"), "storm")
@@ -552,9 +615,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 			var caught := water_play.storm_caught()
 			if caught >= 2.0:   # rain is income: say what this storm brought in
 				MsgLine.say("The storm filled your cisterns: +%d water (about %d sugar)" % [roundi(caught), roundi(caught / FluidWaterPlay.PER_SUGAR)], MsgLine.HIGH, 3.5, Color("b8f07a"), "sugar")
-			# the water left behind only gets a word if it is hurting something (_tick_harm says what)
-			if _harm.is_empty():
-				econ.toast.show_toast("The storm has passed", "check", Color("9be07e"), 2.0)
+			_storm_report(caught)
 		"fluid_build":
 			fx.sfx.play("clink", 1.2, -6.0)
 			if str(data.get("tool", "")) == "seal" and _neck_sealed():
@@ -566,6 +627,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 						if _cam_goal.x < 0.0 and input._touches.is_empty():
 							bar.set_water_mode(false)
 							bar.set_tool(JobsDef.TOOL_DIG)
+							quiet_taps(0.6)   # a second tap on the seal / cistern must not become a bite
 							_glide_to(back, cam.zoom.x, 1.6))
 			elif str(data.get("tool", "")) == "drain":
 				econ.toast.show_toast("Cistern built: water it catches feeds a garden (sugar)", "check", Color("8fd0ff"), 2.4)
@@ -576,10 +638,31 @@ func _on_event(kind: String, data: Dictionary) -> void:
 						if _cam_goal.x < 0.0 and input._touches.is_empty():
 							bar.set_water_mode(false)
 							bar.set_tool(JobsDef.TOOL_DIG)
+							quiet_taps(0.6)   # a second tap on the seal / cistern must not become a bite
 							_glide_to(back2, cam.zoom.x, 1.6))
 		"fluid_removed":
 			fx.sfx.play("crunch", 1.3, -8.0)
 			econ.toast.show_toast("%s removed" % str(data.get("tool", "")).capitalize(), "info", Color("e8e2c8"), 1.6)
+
+## The storm is over: what it cost, or (a prepared colony) the dry-colony moment with what it earned.
+func _storm_report(caught: float) -> void:
+	var r := storms.report()
+	if r.dry and int(r.n) >= 2 and not Game.autoplay:
+		_caption = ["STAYED DRY!", "Nothing spoiled" + ("  -  cisterns +%d water" % roundi(caught) if caught >= 2.0 else "")]
+		_caption_t = 0.0
+		fx.sfx.play("fanfare", 1.15, -4.0)
+		var bonus := 2 + int(r.n)   # a dry store draws foragers' finds in: a small reward for being ready
+		Game.add_res("sugar", bonus)
+		js.floater.emit("+%d sugar: dry stores" % bonus, WorldData.cell_to_pos(econ.storage.drop_cell("sugar")) + Vector2(0, -14), Color("b8f07a"), null)
+	elif int(r.food) > 0 or int(r.ants) > 0:
+		var parts: Array[String] = []
+		if int(r.food) > 0:
+			parts.append("%d food spoiled" % int(r.food))
+		if int(r.ants) > 0:
+			parts.append("%d ant%s swept away" % [int(r.ants), "" if int(r.ants) == 1 else "s"])
+		MsgLine.say("Storm %d cost: %s. Cisterns and slopes in the galleries keep it out" % [int(r.n), ", ".join(parts)], MsgLine.HIGH, 4.5, Color("ffb08a"), "storm")
+	elif _harm.is_empty() and caught < 2.0:
+		econ.toast.show_toast("The storm has passed", "check", Color("9be07e"), 2.0)
 
 ## Eggs and pupae already in the brood chamber (they will join the roster).
 func brood_pending() -> int:
@@ -633,6 +716,44 @@ func _say_tally(t: Dictionary) -> void:
 
 func _cell_screen(c: Vector2i) -> Vector2:
 	return get_viewport().get_canvas_transform() * WorldData.cell_to_pos(c)
+
+## Spoil left behind: once the dig-front stash moves down, loose loads lying far up the old route are
+## never the nearest job for a hauler again, so they pile up (the pacing bot saw 80-120 loose, most of
+## them > 30 rows from the stash and over a minute old). The nest's own carriers bring those home,
+## slowly (one load every BACKHAUL_EVERY s, only while the backlog is real), credited like a delivery.
+const BACKHAUL_EVERY := 1.2
+const BACKHAUL_AGE := 50.0
+const BACKHAUL_FAR := 30.0
+var _backhaul_t := 0.0
+
+func _tick_backhaul(delta: float) -> void:
+	_backhaul_t -= delta
+	if _backhaul_t > 0.0 or js.stash == JobsSystem.NO_CELL:
+		return
+	_backhaul_t = BACKHAUL_EVERY
+	if js.unclaimed_pickups() < 24:
+		return
+	var best: Dictionary = {}
+	var bt := INF
+	for it in Game.pickups.items:
+		if it.claimed or it.get("surplus", false):
+			continue
+		var born := float(it.get("born", js.time))
+		if js.time - born < BACKHAUL_AGE or Vector2(it.cell - js.stash).length() < BACKHAUL_FAR:
+			continue
+		if born < bt:
+			bt = born
+			best = it
+	if best.is_empty():
+		return
+	Game.pickups.take(best)
+	Game.add_res(str(best.res), int(best.amount))
+
+## The player works far below the surface (the storm's card would only interrupt; the strip says it).
+func _storm_far() -> bool:
+	var f := _flow_front()
+	var cy := WorldData.pos_to_cell(cam.position).y
+	return (f.x >= 0 and f.y > SliceWorld.SURFACE + 40) or cy > SliceWorld.SURFACE + 40
 
 func _neck_sealed() -> bool:
 	for x in range(SliceWorld.NECK_X.x, SliceWorld.NECK_X.y + 1):
@@ -776,14 +897,25 @@ func _physics_process(_dt: float) -> void:
 
 func _process(delta: float) -> void:
 	time += delta
+	_tap_quiet = maxf(_tap_quiet - delta, 0.0)
+	# world labels keep off the buttons and the minimap over the view
+	if nest_btn.visible:
+		WorldLabels.reserve(nest_btn.rect.grow(6))
+	if hud._jump_shown:
+		WorldLabels.reserve(hud.jump_rect.grow(6))
+	if minimap != null and minimap.visible:
+		WorldLabels.reserve(Rect2(minimap.position, minimap.size).grow(6))
 	cam.drag_enabled = false   # JobsInput owns one-finger panning (the economy/shop may re-enable it)
+	_tick_pin()
 	input.blocked = menu.is_open() or tree.is_shown() or sheet.visible or econ.shop.is_open()
 	_badge_t -= delta
 	if _badge_t <= 0.0:
 		_badge_t = 0.4
 		_refresh_menu_info()
 	_tick_brood_queue()
+	_tick_backhaul(delta)
 	_tick_weather(delta)
+	_tick_bore_sump(delta)
 	_tick_flood_costs(delta)
 	_tick_raids(delta)
 	_tick_camera(delta)
@@ -791,6 +923,8 @@ func _process(delta: float) -> void:
 	_tick_presence(delta)
 	_tick_deep(delta)
 	_tick_coach(delta)
+	if _msg_line != null:   # the message line steps down under the slim storm strip while it shows
+		_msg_line.y = move_toward(_msg_line.y, TOP_H + 34.0 + (36.0 if seal_status.strip_on() else 0.0), delta * 240.0)
 	if _caption_t >= 0.0:
 		_caption_t += delta
 		if _caption_t > 2.6:
@@ -815,24 +949,89 @@ func _tick_weather(delta: float) -> void:
 		return   # the scenario starts its own storm
 	if weather.state != FluidWeather.State.CLEAR:
 		return
-	storm_clock -= delta
+	# the teaching storm waits (up to 15 s) while its big "seal the nest mouth" card is up
+	var hold := storm_prompt != null and storm_prompt.showing() and storm_clock < 12.0 and _prompt_hold < 15.0
+	if hold:
+		_prompt_hold += delta
+	else:
+		storm_clock -= delta
 	if storm_clock <= _warn_time() and not _storm_warned:
+		# one big event at a time: a storm waits (unannounced) while a raider or another threat has the screen
+		var plan := FluidStorms.plan(_storms + 1)
+		if not major_free() or (raider != null and is_instance_valid(raider)):
+			storm_clock = _warn_time() + 15.0
+			return
+		claim_major(_warn_time() + 6.0 + float(plan.dur))
 		_storm_warned = true
-		if not _neck_sealed():
+		var n := _storms + 1
+		var thin := storms.exposed_heaps().size()   # food stores under a thin roof with no cistern
+		if n >= 2 and thin > 0:
+			# the seal alone no longer does it: rain soaks through the thin roofs of the shallow galleries
+			MsgLine.say("Storm %d is heavier: rain seeps through thin roofs. Cisterns in the store galleries catch it" % n, MsgLine.ALARM, 5.0, Color("8fd0ff"), "storm")
+		elif not _neck_sealed():
 			if water_play.catching():
 				MsgLine.say("Storm coming! Your cistern will catch the rain (%s)" % water_play.fill_text(), MsgLine.HIGH, 4.0, Color("8fd0ff"), "storm")
+			elif n == 1 and not Game.autoplay:   # the teaching storm: its big card below does the talking
+				MsgLine.say("Storm coming! Seal the nest mouth: one tap below", MsgLine.ALARM, 4.0, Color("8fd0ff"), "storm")
 			else:
 				MsgLine.say("Storm coming! Menu > Water: a Drain cistern turns rain into sugar, Seal keeps it out", MsgLine.ALARM, 4.5, Color("8fd0ff"), "storm")
 	if storm_clock <= 0.0:
-		# The first storm is a short shower to teach sealing; later ones grow heavier.
+		# The first storm is a short shower to teach sealing; each later one is longer, heavier and windier,
+		# and soaks through thin roofs (FluidStorms.plan)
 		_storms += 1
-		weather.max_rain_rate = 0.28 if _storms == 1 else 0.36
-		var dur := 14.0 if _storms == 1 else Game.rng.randf_range(18.0, 26.0)
-		weather.start_storm(dur, 6.0)
+		var p := FluidStorms.plan(_storms)
+		weather.max_rain_rate = p.rate
+		weather.start_storm(float(p.dur) * Game.rng.randf_range(0.9, 1.1), 6.0)
 		storm_clock = Game.rng.randf_range(STORM_GAP.x, STORM_GAP.y)
 		_storm_warned = false
 
 ## Seconds before a storm that it is announced (the first one early, so there is time to seal).
+## One tap from the storm card: the Water tools' Seal across the nest mouth, done for the player, and
+## the camera shows it (then glides back to the dig). Falls back to the manual seal flow if it can't.
+func _one_tap_seal() -> void:
+	var neck := Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE)
+	water_tools.set_tool("seal")
+	water_tools.apply_tool(neck)
+	water_tools.apply_tool(neck)
+	water_tools.set_tool("")
+	if _neck_sealed():
+		MsgLine.say("Nest mouth sealed: the rain stays outside", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+		fx.sfx.play("clink", 1.0, -2.0)
+		_glide_to(WorldData.cell_to_pos(neck) + Vector2(0, 40), PLAY_ZOOM, 1.2)
+		_return_t = 3.2
+	elif seal_status.on_seal.is_valid():
+		seal_status.on_seal.call()
+
+## Early storms (the first two): the bottom of the colony's bore acts as a sump, so rain that gets in
+## through an open mouth drains away down there instead of drowning the dig crew in a 1-wide shaft.
+## The pits are taken away once the storm is over and the water gone.
+func _tick_bore_sump(delta: float) -> void:
+	_sump_t -= delta
+	if _sump_t > 0.0:
+		return
+	_sump_t = 0.5
+	var wet := weather.state != FluidWeather.State.CLEAR
+	if wet and _storms <= 2:
+		var cells: Array[Vector2i] = []
+		var b: Vector2i = js.planner.bottom_cell if js.planner != null else Vector2i(-1, -1)
+		if b.x >= 0:
+			cells.append(b)
+		var y := SliceWorld.SHAFT_END
+		while y < world.height - 2 and world.is_open(Vector2i(SliceWorld.SHAFT_X, y + 1)):
+			y += 1
+		if world.is_open(Vector2i(SliceWorld.SHAFT_X, y)):
+			cells.append(Vector2i(SliceWorld.SHAFT_X, y))
+		for c in cells:
+			var i := world.idx(c)
+			if not sim.pits.has(i):
+				sim.add_pit(c, 1.4)
+				_bore_pits.append(i)
+	elif not wet and not _bore_pits.is_empty() and sim.mass_underground() < 1.5:
+		for i in _bore_pits:
+			sim.pits.erase(i)
+			sim.pit_flow.erase(i)
+		_bore_pits.clear()
+
 func _warn_time() -> float:
 	return FIRST_WARN if _storms == 0 else STORM_WARN
 
@@ -847,11 +1046,35 @@ func _tick_flood_costs(delta: float) -> void:
 		if Game.get_res(res) <= 0:
 			continue
 		var c := econ.storage.drop_cell(res)
-		if sim.water_at(c) < 0.4:
+		var drips: int = storms.drip_on.get(res, 0)
+		if _store_wet(c) < 0.3 and drips == 0:
 			continue
-		Game.add_res(res, -1)
-		js.floater.emit("-1 %s (%s)" % [res, "dissolving" if res == "sugar" else "rotting"], WorldData.cell_to_pos(c) + Vector2(0, -10), Color("9fd4ff"), null)
+		# a soaked store (standing water, or rain dripping through its thin roof onto the heap) spoils a
+		# share of what it holds (a big stock loses more), not a token unit
+		var n := mini(Game.get_res(res), maxi(1, ceili(Game.get_res(res) * (0.04 if drips == 0 else 0.025 + 0.004 * mini(drips, 8)))))
+		Game.add_res(res, -n)
+		storms.lost_food(n)
+		js.floater.emit("-%d %s (%s)" % [n, res, "dissolving" if res == "sugar" else "rotting"], WorldData.cell_to_pos(c) + Vector2(0, -10), Color("9fd4ff"), null)
 		_soak_told = true   # the flood icon + message line say it (_tick_harm)
+
+## The deepest water on the floor around a food heap (a store gallery's puddle runs to its low end).
+func _store_wet(c: Vector2i) -> float:
+	var w := 0.0
+	for dx in range(-3, 4):
+		for dy in range(0, 2):
+			w = maxf(w, sim.water_at(c + Vector2i(dx, dy)))
+	return w
+
+## One big event at a time (storm, raider, a band's threat): true when nothing major is running or
+## has just ended. claim_major(secs) books the screen for that long plus MAJOR_GAP.
+const MAJOR_GAP := 30.0
+var _major_until := -100.0
+
+func major_free() -> bool:
+	return time >= _major_until
+
+func claim_major(secs: float) -> void:
+	_major_until = maxf(_major_until, time + secs + MAJOR_GAP)
 
 func _tick_raids(delta: float) -> void:
 	if raider != null and is_instance_valid(raider) and raider.state == JobsRaider.S.GONE:
@@ -861,7 +1084,11 @@ func _tick_raids(delta: float) -> void:
 		return
 	raid_clock -= delta
 	if raid_clock <= 0.0:
+		if not major_free() or _storm_warned or weather.state != FluidWeather.State.CLEAR:
+			raid_clock = 12.0   # a storm (or another big event) has the screen: the beetle comes later
+			return
 		spawn_raider()
+		claim_major(25.0)
 		raid_clock = Game.rng.randf_range(RAID_GAP.x, RAID_GAP.y)
 
 func spawn_raider(burrow := SliceWorld.BURROW) -> void:
@@ -879,7 +1106,7 @@ func spawn_raider(burrow := SliceWorld.BURROW) -> void:
 func _tick_camera(delta: float) -> void:
 	if _cam_goal.x < 0.0 or Economy.is_staging():
 		return
-	if input._touches.size() > 0:
+	if input._touches.size() > 0 or cam.pinned:
 		_cam_goal = Vector2(-1, -1)
 		return
 	_cam_goal_t -= delta
@@ -956,6 +1183,14 @@ func _coach_text() -> Array:   ## [text, target screen point or Vector2(-1,-1)]
 		if water_play.count() > 0:
 			return ["%s Cisterns full: Menu > Water > Seal" % head, bar.button_center("extra", "menu")]
 		return ["%s Menu > Water: catch it (Drain) or Seal" % head, bar.button_center("extra", "menu")]
+	# storm 2+: the seal is not enough while a food store sits under a thin roof with no cistern
+	if (coming or weather.state != FluidWeather.State.CLEAR) and _storms + (1 if coming else 0) >= 2 and not Economy.is_staging():
+		var ex := storms.exposed_heaps()
+		if not ex.is_empty():
+			var head2 := "Storm in %ds!" % ceili(storm_clock) if coming else "Rain!"
+			if bar.water_mode and bar.tool == "w_drain":
+				return ["%s Tap the %s store's floor twice: a cistern catches the drip" % [head2, ex[0]], _cell_screen(econ.storage.drop_cell(ex[0]))]
+			return ["%s Thin roof over the %s: Menu > Water > Drain in that gallery" % [head2, ex[0]], bar.button_center("extra", "menu")]
 	var ct := _coach_step()
 	if ct[0] == "" and not Economy.is_staging():
 		return [_bottleneck_hint(), Vector2(-1, -1)]
@@ -1037,6 +1272,9 @@ func _shaft_face() -> Vector2i:
 func _follow_strike(c: Vector2i, _broke: bool, _perfect: bool) -> void:
 	if Economy.is_staging() or _cam_goal.x >= 0.0:
 		return
+	if strike._own >= 0:
+		_follow_cell = c   # a finger is still down: the view holds still; follow once it lifts (_tick_pin)
+		return
 	var wp := WorldData.cell_to_pos(c)
 	var sp := get_viewport().get_canvas_transform() * wp
 	var z := cam.zoom.x
@@ -1050,6 +1288,104 @@ func _follow_strike(c: Vector2i, _broke: bool, _perfect: bool) -> void:
 		moved = true
 	if moved:
 		cam.follow_to(goal, 3.5)
+
+var _tap_quiet := 0.0   ## seconds new world touches are swallowed (after the game switched tools / moved the view itself)
+
+## The game switched the tool or flew the camera on its own: the next touch was aimed at what was
+## there a moment ago (the cistern ghost, the seal), so swallow world touches briefly (TapGuard, strike).
+func quiet_taps(secs := 0.5) -> void:
+	_tap_quiet = maxf(_tap_quiet, secs)
+
+## A Mark-tool touch on rock no tunnel reaches would only make an "unreachable" mark: the bite is the
+## verb, so a plain tap there does nothing (a short "out of reach" pop says why). A drag from there
+## still paints / pans as before (the touch is handed back to the tools).
+func tap_would_strand(p: Vector2) -> bool:
+	if bar.tool != JobsDef.TOOL_DIG or bar.armed_job != "" or p.y < TOP_H or p.y > 1280.0 - JobsBar.PANEL_H:
+		return false
+	var c := WorldData.pos_to_cell(get_viewport().get_canvas_transform().affine_inverse() * p)
+	if not world.in_bounds(c) or not world.is_solid(c) or c.y < world.surface_y:
+		return false
+	if JobsInput.VEIN_TILES.has(world.get_tile(c)):
+		return false   # a tap on ore / roots marks the whole clump (it may touch a tunnel elsewhere)
+	var r := js.reach()
+	for dy in range(-2, 3):
+		for dx in range(-2, 3):
+			var q := c + Vector2i(dx, dy)
+			if r.has(q) or (absi(dx) + absi(dy) == 1 and js.dig_marks.has(q)):
+				return false
+	return true
+
+## Sees world touches before the jobs / water tools (it is main's last child, and _unhandled_input runs
+## in reverse tree order). Swallows touches in a quiet window, and plain Mark taps that would strand.
+class TapGuard extends Node:
+	var m: Node
+	var _eat := {}          ## touch index -> true: swallowed until it lifts
+	var _held := -1         ## a Mark touch held back (it would strand); handed back if it drags
+	var _held_at := Vector2.ZERO
+	var _skip := 0          ## re-injected presses to let through
+
+	func _unhandled_input(e: InputEvent) -> void:
+		if e is InputEventScreenTouch:
+			if e.pressed:
+				if _skip > 0:
+					_skip -= 1
+					return
+				if m.input.blocked or Economy.is_staging() or m.bar.is_water_tool():
+					return
+				if e.position.y < m.TOP_H or e.position.y > 1280.0 - JobsBar.PANEL_H or not m.input._touches.is_empty():
+					return
+				if m._tap_quiet > 0.0:
+					_eat[e.index] = true
+					get_viewport().set_input_as_handled()
+				elif _held < 0 and m.tap_would_strand(e.position):
+					_held = e.index
+					_held_at = e.position
+					get_viewport().set_input_as_handled()
+			elif _eat.has(e.index):
+				_eat.erase(e.index)
+				get_viewport().set_input_as_handled()
+			elif e.index == _held:
+				_held = -1
+				get_viewport().set_input_as_handled()
+				var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
+				m.strike._pop_text(wp, "NO TUNNEL HERE", Color(0.85, 0.82, 0.75))
+		elif e is InputEventScreenDrag:
+			if _eat.has(e.index):
+				get_viewport().set_input_as_handled()
+			elif e.index == _held:
+				get_viewport().set_input_as_handled()
+				if e.position.distance_to(_held_at) > JobsInput.TAP_SLOP:
+					# a real stroke / pan: give the whole gesture back to the tools
+					_held = -1
+					var p := InputEventScreenTouch.new()
+					p.index = e.index
+					p.position = _held_at
+					p.pressed = true
+					_skip += 1
+					Input.parse_input_event(p)
+					var d := InputEventScreenDrag.new()
+					d.index = e.index
+					d.position = e.position
+					d.relative = e.position - _held_at
+					Input.parse_input_event(d)
+
+var _follow_cell := Vector2i(-1, -1)  ## the last bite made under a held finger (followed on release)
+var _was_held := false
+
+## A finger held on the world (a held bite) pins the camera: no follow, drift, return or scripted glide
+## moves the view under it (CameraRig.pinned), so every bite lands where the finger is. Only a drag
+## (the strike hands the finger to the pan/mark tools) frees it. When the finger lifts, the view eases
+## after the bore it dug.
+func _tick_pin() -> void:
+	var held := strike._own >= 0
+	cam.pinned = held
+	if held:
+		_cam_goal = Vector2(-1, -1)
+	elif _was_held and _follow_cell.x >= 0:
+		var c := _follow_cell
+		_follow_cell = Vector2i(-1, -1)
+		_follow_strike(c, false, false)
+	_was_held = held
 
 # ------------------------------------------------------------------ overlay
 
@@ -1254,6 +1590,8 @@ func _tick_presence(delta: float) -> void:
 		calm.strength = _depth_k
 		econ.treasure.modulate.a = lerpf(1.0, 0.22, _depth_k)   # its iron flecks are the white speckle
 		terrain.material_terrain.set_shader_parameter("calm", _depth_k)
+	# the deep world's dark bands: water turns a bright opaque blue so it never reads as rock or tunnel
+	water.lift(clampf((row - 440.0) / 60.0, 0.0, 1.0))
 	# deeper still (Amberdeep and below, near-black rock): the ants carry a faint lantern glow and draw larger
 	var lw := clampf((row - 100.0) / 60.0, 0.0, 1.0)
 	if absf(lw - _lantern_k) > 0.002:
@@ -1271,6 +1609,10 @@ func _tick_presence(delta: float) -> void:
 ## What standing water is hurting right now: the brood, the food stores, ants, the dig front.
 func _flood_harm() -> Dictionary:
 	brood.speed = 1.0
+	for res: String in ["sugar", "fungus"]:
+		if storms.drip_on.has(res):
+			return {"tag": "Rain on the %s" % res, "cell": econ.storage.drop_cell(res),
+				"text": "Rain drips through the thin roof onto the %s! A cistern in that gallery catches it (Menu > Water > Drain)" % res}
 	if sim.mass_underground() < 3.0:
 		return {}
 	# a flooded brood chamber stalls the brood (eggs and pupae stop growing until it is drained)
@@ -1424,7 +1766,10 @@ func _tick_return(delta: float) -> void:
 	if (_ui_prev and not ui) or (_wm_prev and not wm):
 		_return_t = maxf(_return_t, 0.45)
 	if _stg_prev and not stg:
-		_return_t = maxf(_return_t, 1.4)   # the reveal framed the new ground: a beat to look at it
+		_return_t = maxf(_return_t, 0.3)   # (the tour itself ends at the dig front: _stage_home)
+		# the bite is the verb: whatever tool was up before the purchase, the jaws are ready again
+		if bar.armed_job == "" and not bar.is_water_tool() and bar.tool != JobsDef.TOOL_DIG:
+			bar.set_tool(JobsDef.TOOL_DIG)
 	_ui_prev = ui
 	_stg_prev = stg
 	_wm_prev = wm
@@ -1447,12 +1792,22 @@ func _tick_return(delta: float) -> void:
 	var z := clampf(cam.zoom.x, PLAY_ZOOM, 3.2)
 	_glide_to(wp + Vector2(0, 110.0 / z), z, 1.7)
 
+## Where the upgrade tour hands the camera back: over the live dig front, a little above centre.
+func _stage_home() -> Vector2:
+	var f := _flow_front()
+	if f.x < 0:
+		return Vector2(-1, -1)
+	return WorldData.cell_to_pos(f) + Vector2(0, 110.0 / clampf(cam.zoom.x, PLAY_ZOOM, 3.2))
+
 var _need_spot := Vector2i(-1, -1)   ## a face in view that yields what the next Mandibles lacks (gate waits)
 var _need_res := ""
+var _need_far := Vector2i(-1, -1)   ## no face in view yields it: the nearest vein of it (an arrow points there)
+var _bounce_said := -100.0
 
 ## Twice a second: the dig clock (when did the depth last grow?) and the EXTEND SHAFT offer.
 func _tick_flow_depth() -> void:
 	_tick_need_spot()
+	strike.hint_enabled = _ghost.is_empty() and not ThreatDirector.drill_unsafe()   # one "tap here" at a time: EXTEND SHAFT wins over TAP TO BITE (and no bite prompt into thick gas)
 	var d: float = hud.dig_depth()
 	if d > _depth_best + 0.01:
 		_depth_best = d
@@ -1522,7 +1877,7 @@ func _on_ghost_bite(c: Vector2i, _broke: bool, _perfect: bool) -> void:
 
 ## EXTEND SHAFT: a pulsing ghost of the next stretch of shaft under the stalled bore, with a tag.
 func _draw_ghost(c: Control) -> void:
-	if _ghost.is_empty() or menu.is_open() or econ.shop.is_open() or sheet.visible or tree.is_shown() or bar.is_water_tool():
+	if _ghost.is_empty() or WorldLabels.modal() or bar.is_water_tool():
 		return
 	var xf := get_viewport().get_canvas_transform()
 	var z := xf.get_scale().x
@@ -1530,17 +1885,32 @@ func _draw_ghost(c: Control) -> void:
 	var pulse := 0.5 + 0.5 * sin(time * 5.0)
 	var top := Vector2(INF, INF)
 	var low := -INF
+	# clipped to the world view: never over the top bar, the bottom panel or the NEST / DIG FRONT buttons
+	var va := WorldLabels.view_area()
+	var btns: Array[Rect2] = []
+	if nest_btn.visible:
+		btns.append(nest_btn.rect.grow(4))
+	if hud._jump_shown:
+		btns.append(hud.jump_rect.grow(4))
 	for g in _ghost:
 		var sp := xf * (Vector2(g) * Tiles.TILE_SIZE)
-		var r := Rect2(sp, Vector2(ts, ts)).grow(-1.0)
+		var r := Rect2(sp, Vector2(ts, ts)).grow(-1.0).intersection(va)
+		if r.size.x < 2.0 or r.size.y < 2.0:
+			continue
+		var hidden := false
+		for b in btns:
+			if b.intersects(r):
+				hidden = true
+		if hidden:
+			continue
 		c.draw_rect(r, Color(1, 0.85, 0.4, 0.10 + 0.14 * pulse))
 		c.draw_rect(r, Color(1, 0.88, 0.45, 0.55 + 0.4 * pulse), false, 2.0)
 		if sp.y < top.y or (sp.y == top.y and sp.x < top.x):
 			top = sp
 		low = maxf(low, sp.y + ts)
-	if top.y < TOP_H + 40.0 or top.y > 1280.0 - JobsBar.PANEL_H - 40.0 or top.x < -ts or top.x > 700.0 - ts:
-		return   # the tag only over a ghost the player can see (the camera return brings it into view)
-	# the arrow and tag sit just above the first ghost row (the bore's floor)
+	if top.y == INF:
+		return
+	# the tag sits just under the ghost (or above the bore's floor when there is no room below)
 	var cx := top.x + ts
 	var bob := sin(time * 6.0) * 4.0
 	var lbl := "TAP: EXTEND SHAFT"
@@ -1549,8 +1919,12 @@ func _draw_ghost(c: Control) -> void:
 	var lp := Vector2(clampf(cx - tw * 0.5, 14.0, 640.0 - tw), low + 40.0 + bob)
 	if lp.y > 1280.0 - JobsBar.PANEL_H - 100.0:
 		lp.y = top.y - 70.0 + bob
-	c.draw_rect(Rect2(lp.x - 12, lp.y - 28, tw + 24, 40), Color(0.08, 0.05, 0.03, 0.85))
-	c.draw_rect(Rect2(lp.x - 12, lp.y - 28, tw + 24, 40), Color(1, 0.85, 0.4, 0.6 + 0.4 * pulse), false, 2.0)
+	var box := WorldLabels.fit(Rect2(lp.x - 12, lp.y - 28, tw + 24, 40))
+	if not WorldLabels.ask("ghost", WorldLabels.TUTOR, box):
+		return
+	lp = box.position + Vector2(12, 28)
+	c.draw_rect(box, Color(0.08, 0.05, 0.03, 0.85))
+	c.draw_rect(box, Color(1, 0.85, 0.4, 0.6 + 0.4 * pulse), false, 2.0)
 	EconDraw.text(c, lp, lbl, fs, Color(1, 0.95, 0.8), 3)
 
 ## Seal taps snap to a real tunnel mouth: a tap on open ground (the sky over the nest mouth, a wide hall)
@@ -1579,6 +1953,70 @@ func _seal_snap(c: Vector2i) -> Vector2i:
 ## Waiting at a gate for the next Mandibles: the depth can't move, but the player's own jaws can fetch
 ## what the goal lacks. The face in view nearest the middle that yields it gets a ring and "+stone"
 ## (only while the bore's floor is a gate the jaws can't cut yet, so it never competes with digging down).
+## The nearest vein of what the next Mandibles lacks, out of view or not yet reachable: a ring on it
+## when it is on screen ("dig to it"), else an arrow on the edge of the view pointing at it.
+func _draw_need_far(c: Control) -> void:
+	if WorldLabels.modal() or bar.is_water_tool() or strike._own >= 0 or not _need_hint_live():
+		return
+	if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
+		return
+	var col := Color(0.75, 1, 0.6)
+	var sp := get_viewport().get_canvas_transform() * WorldData.cell_to_pos(_need_far)
+	var la := WorldLabels.area()
+	var vr := Rect2(40, la.position.y + 60.0, 580, la.end.y - la.position.y - 230.0)
+	var k := fmod(time * 1.3, 1.0)
+	var lbl := "%s HERE: dig to it" % _need_res.to_upper()
+	if vr.has_point(sp):
+		c.draw_arc(sp, 22.0 + 26.0 * k, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), 4.0)
+		c.draw_arc(sp, 22.0, 0, TAU, 32, Color(col, 0.95), 4.0)
+	else:
+		var mid := vr.get_center()
+		var dn := (sp - mid).normalized()
+		var sx: float = (vr.size.x * 0.5) / maxf(absf(dn.x), 0.001)
+		var sy: float = (vr.size.y * 0.5) / maxf(absf(dn.y), 0.001)
+		var at := mid + dn * minf(sx, sy)
+		var side := Vector2(-dn.y, dn.x)
+		var bob := sin(time * 6.0) * 6.0
+		var tip := at + dn * (30.0 + bob)
+		c.draw_colored_polygon(PackedVector2Array([tip + dn * 6.0, at - side * 28.0 + dn * bob, at + side * 28.0 + dn * bob]), Color(0, 0, 0, 0.6))
+		c.draw_colored_polygon(PackedVector2Array([tip, at - side * 22.0 + dn * bob, at + side * 22.0 + dn * bob]), col)
+		sp = at - dn * 40.0
+		lbl = "+%s this way" % _need_res
+	var fs := 24
+	var tw := EconDraw.text_width(lbl, fs)
+	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, 640.0 - tw), sp.y - 40.0)
+	var box := WorldLabels.fit(Rect2(lp.x - 12, lp.y - 27, tw + 24, 40))
+	if not WorldLabels.ask("need", WorldLabels.HINT, box):
+		return
+	_need_seen_t += get_process_delta_time()
+	EconDraw.panel(c, box, Color(0.06, 0.08, 0.04, 0.88), 12, Color(col, 0.8), 2)
+	EconDraw.text(c, box.position + Vector2(12, 27), lbl, fs, col.lightened(0.3), 3)
+
+## The "+stone this way" / "BITE: +stone" hint is help, not a fixture: it goes once the player has
+## followed it (got some of what it points at) or after NEED_SHOW s on screen, then rests NEED_REST s.
+const NEED_SHOW := 12.0
+const NEED_REST := 50.0
+var _need_seen_t := 0.0
+var _need_for := ""
+var _need_have := 0
+var _need_rest_until := -1.0
+
+func _need_hint_live() -> bool:
+	if _need_res == "":
+		return false
+	if _need_res != _need_for:
+		_need_for = _need_res
+		_need_have = Game.get_res(_need_res)
+		_need_seen_t = 0.0
+	if time < _need_rest_until:
+		_need_have = Game.get_res(_need_res)
+		return false
+	if _need_seen_t > NEED_SHOW or Game.get_res(_need_res) > _need_have + 1:
+		_need_rest_until = time + NEED_REST
+		_need_seen_t = 0.0
+		return false
+	return true
+
 func _tick_need_spot() -> void:
 	_need_spot = Vector2i(-1, -1)
 	_need_res = ""
@@ -1591,6 +2029,8 @@ func _tick_need_spot() -> void:
 	if need.is_empty():
 		return
 	var vr := _view_rect().grow(-Tiles.TILE_SIZE * 1.5)
+	var top_cut := 110.0 / cam.zoom.y   # (not under the message line)
+	vr = Rect2(vr.position.x, vr.position.y + top_cut, vr.size.x, maxf(vr.size.y - top_cut, 0.0))
 	var c0 := WorldData.pos_to_cell(vr.position)
 	var c1 := WorldData.pos_to_cell(vr.end)
 	var mid := vr.get_center()
@@ -1606,11 +2046,34 @@ func _tick_need_spot() -> void:
 				bd = dd
 				_need_spot = c
 				_need_res = str(drop[0])
+	if _need_spot.x >= 0:
+		_need_far = Vector2i(-1, -1)
+		return
+	# nothing in view yields it: the nearest vein of what the jaws lack, beside or above the bore's floor
+	# (searched wide: up to 40 rows up, 32 columns either side). An arrow points the player sideways to it.
+	var fbd := INF
+	_need_far = Vector2i(-1, -1)
+	for y in range(maxi(b.y - 40, world.surface_y + 3), mini(b.y + 1, world.height - 1)):
+		for x in range(maxi(b.x - 32, 1), mini(b.x + 32, world.width - 2) + 1):
+			var c := Vector2i(x, y)
+			var drop: Array = Tiles.DROP.get(world.get_tile(c), [])
+			if drop.is_empty() or not need.has(str(drop[0])) or Tiles.tier(world.get_tile(c)) > Game.dig_tier:
+				continue
+			var dd := Vector2(c - b).length_squared()
+			if dd < fbd:
+				fbd = dd
+				_need_far = c
+				_need_res = str(drop[0])
 
 func _draw_need_spot(c: Control) -> void:
-	if _need_spot.x < 0 or menu.is_open() or econ.shop.is_open() or sheet.visible or tree.is_shown() or bar.is_water_tool() or strike._own >= 0:
+	if _need_spot.x < 0 and _need_far.x >= 0:
+		_draw_need_far(c)
+		return
+	if _need_spot.x < 0 or WorldLabels.modal() or bar.is_water_tool() or strike._own >= 0 or not _need_hint_live():
 		return
 	var sp := get_viewport().get_canvas_transform() * WorldData.cell_to_pos(_need_spot)
+	if not WorldLabels.view_area().has_point(sp):
+		return
 	var k := fmod(time * 1.3, 1.0)
 	var col := Color(0.75, 1, 0.6)
 	c.draw_arc(sp, 18.0 + 22.0 * k, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), 3.0)
@@ -1619,5 +2082,9 @@ func _draw_need_spot(c: Control) -> void:
 	var fs := 22
 	var tw := EconDraw.text_width(lbl, fs)
 	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, 640.0 - tw), sp.y - 34.0 + sin(time * 6.0) * 3.0)
-	c.draw_rect(Rect2(lp.x - 10, lp.y - 25, tw + 20, 34), Color(0.06, 0.08, 0.04, 0.82))
-	EconDraw.text(c, lp, lbl, fs, col.lightened(0.3), 3)
+	var box := WorldLabels.fit(Rect2(lp.x - 10, lp.y - 25, tw + 20, 34))
+	if not WorldLabels.ask("need", WorldLabels.TUTOR, box):
+		return
+	_need_seen_t += get_process_delta_time() * 0.5   # (a bite prompt in reach stays up longer)
+	c.draw_rect(box, Color(0.06, 0.08, 0.04, 0.82))
+	EconDraw.text(c, box.position + Vector2(10, 25), lbl, fs, col.lightened(0.3), 3)

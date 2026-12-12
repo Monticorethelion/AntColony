@@ -185,3 +185,43 @@ Biggest flaw: mid-game depth can stall with nothing on screen to restart it (6.0
 
 ### Deep world round — critic: NOT YET, 6/10
 Biggest flaw: going deeper gets less interesting. Past Rustvein every band plays the same: a 1–2-wide shaft through a dark field with 3–4 ants in view and the same "Smash the X: 0/12" goal; no new hazard, creature, fluid or job. Great = each band brings one new rule or threat answered with jobs, water tools or castes (lava/gas pockets to wall off, a flooded band needing Divers, cavern set-pieces), and 10+ ants visibly working the face. Also: mid-game clay stall hands-off (storm strip hides the goal row); camera moves under a held finger and the reveal tour eats taps; storms have no teeth and the cistern confirm tap became a dig mark; label overlaps (EXTEND SHAFT on TAP TO BITE, NEST over the band label, cramped resource bar). Strong: first ~6 minutes, early surface/nest art, Rustvein glow, Heart look, Evolve/Brood sheets.
+
+## Threats round (Monti: "make each threat unique and have a few ways to solve it")
+Every band below the surface now has its own threat (telegraph → event → 3+ answers → resolved), with a first-encounter threat card, a threat chip, and a new Menu > Build sheet (preview, then confirm).
+| band | threat | answers |
+|---|---|---|
+| 2 Rustvein | beetle nests raid the stash | beetle gate (build), guards + rally (job), bite the hive core (tactic), armour (shop) |
+| 3 Amberdeep | resin seeps slow ants and set into plugs | drip tray pays amber (build), dig the plug (job), Glow Lanterns II keep it runny (shop) |
+| 4 Sporelight | spore blooms sicken ants | pop the puffball (tactic), vent shaft / spore curtain (build), Spore Filters (shop), Nurse/Diver |
+| 5 Cinder Mantle | lava breaches | ember door / quench tank (build), water quenches to obsidian (tactic), Ember Carapace (shop) |
+| 6 Glasswing | cave-ins in wide halls | prop (build), Shoring (shop), Digger braces (caste), keep spans narrow (tactic) |
+| 7 Bonebed | bone mites steal food | sealed larder / pit trap (build), guards (job), Repellent (shop), crack the vault early (tactic) |
+| 8 Aquifer | pressure breaches flood the front | bulkhead (build), Bore Pumps (shop), Diver plugs springs (caste), cisterns |
+| 9 Halite | brine thirst slows crews and jaws | humidifier (build), Carrier water (caste), Cuticle (shop), drink at pools (tactic) |
+| 10 Olivine | gas pockets choke and explode | gas vent (build), Gas Pump (shop), Divers ferry gas (caste), skirt the pocket (tactic) |
+| 11 Furnace | heat faints ants; magma tides | cooling vent (build), Heat Shield (shop), Divers resist (caste), avoid wide halls (tactic) |
+| 12 Starstone | rock bursts from fast digging | perfect-beat taps (tactic), rock brace (build), Relief Bores (shop), Digger bleeds pressure |
+| 13 Ironfall | molten iron rain | iron awning / ingot mold pays iron (build), Ironhide (shop), low ceilings (tactic) |
+| 14 Lodestone | magnetic storms scramble paths | pheromone beacon (build), Compass (shop), Carrier/Digger immune (caste) |
+| 15 Heart | quakes that echo every earlier threat | quake prop (build), Quake Sense (shop), dig between pulses, all earlier answers |
+- **fixes:** camera is pinned while a finger holds the bite (follows after lift); upgrade reveal is ~3 s, any tap skips it and nothing leaks into dig marks; storms escalate (longer, heavier, roof seep spoils food from storm 2, ants caught outside), with a "STAYED DRY!" payoff for prepared colonies; major events are spaced 30 s apart; slim storm strip keeps the goal row visible; label overlaps fixed and compact resource numbers (1.2k).
+
+### Threats round — critic: NOT YET, 6/10
+Biggest flaw: a deep threat's telegraph and its answer don't stay in step, and the camera doesn't take you there (Aquifer: chip tap didn't fly to the weeping wall, spring marker tiny in a near-black band, Bulkhead had no valid target once the spring dried, 24 s of nothing to tap). Also: the first storm floods a 1-wide bore and drowns 6 ants before the warning teaches; the Rustvein gate gives "TOO HARD" with no pointer sideways to iron; deep bands too dark on a phone. Strong: early Motherload loop, crisp shop cards, seal flow, beetle nests (best threat).
+
+## Threats round — readability fix pass
+- Tapping the threat chip (anywhere on it) or the card's new SHOW ME flies the camera to the live threat; a fixed-size pulsing marker with a countdown (and an edge arrow when off screen) marks the most urgent threat; threat clocks pause while the card or Build sheet is open.
+- Placing a build lights every valid spot green, glides to the nearest one if none is in view, and snaps near-miss taps; Bulkheads can be pre-placed on any Aquifer bore wall and brace nearby walls; the Aquifer gush is 6 water/s and visibly fills the bore; longer warnings for cave-ins, tides, magnetic storms and quakes.
+- First storm teaches: a big "SEAL THE NEST MOUTH" card with one-tap seal, gentler rain, and the bore bottom acts as a sump during the first two storms.
+- When the jaws bounce off a gate, the game rings the nearest vein of the missing resource or points an arrow to it.
+- Deep bands brighter (a double texture multiply was crushing dark rock), tunnels stay hollow, water bright blue in dark bands; --dev-bore starts at the bore.
+
+### Threats round — critic after the readability pass: NOT YET, 5/10
+Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labels in Rustvein/Amberdeep; "+ this way" hint stuck over toasts; chip and world label repeat the same text; RAIDER tags stack; threat labels and chips draw over the Shop panel; the EXTEND SHAFT ghost draws over NEST and the job cards). Also: deep telegraphs mostly text (gas a faint tint; no card seen); beetle-gate highlights light every tunnel; the surface storm card pops up at 270–457 m; iron piles up unspent (700+) while stone/clay gate buys; 100+ loose pickups in the bot run. Good: beetles (card, SHOW ME, guards charge), early loop, shop cards, strong band art, iron-rain telegraph.
+
+## Threats round — declutter pass
+- One alert lane: a WorldLabels arbiter caps world text at 3 labels (threat callout > bite prompt > hints), clamps them between the top bar and the bottom panel, keeps them off the chip, buttons and minimap, and shows one callout per threat (short, not repeating the chip). Raider tags merge ("RAIDER ×N"). Any open sheet or card hides all world labels, chips and markers.
+- Hints expire once followed or after 12 s; the EXTEND SHAFT ghost is clipped to the world and skips the buttons; the surface storm card no longer appears when you're deep (the slim strip carries it).
+- Build highlights focus on the threat: beetle gates only on the beetles' route; other builds within 12 tiles of the threat or dig front; the camera really glides to found spots.
+- Gas clouds are thick and animated with coughing ants; resin telegraphs 2–3× bigger; threat cards can't be wiped by a finger already drilling.
+- Iron Smelter build turns spare iron into the stone/clay the next gate needs; left-behind loads far up the old route are credited so the backlog stays at 24–53 (was 50–92).

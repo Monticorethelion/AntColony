@@ -104,8 +104,16 @@ func is_walkable(c: Vector2i) -> bool:
 		return not win.is_point_solid(c)
 	return world.is_walkable(c)
 
+## Optional detour hook (threats: Lodestone magnetic drift): (a, b) -> Array[Vector2i]. A non-empty
+## result replaces the path (it must run from a to b); empty = the normal path.
+var path_hook: Callable
+
 ## Path of cells from a to b (inclusive). Empty if unreachable.
 func find_path(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	if path_hook.is_valid():
+		var hooked: Array[Vector2i] = path_hook.call(a, b)
+		if not hooked.is_empty():
+			return hooked
 	var out: Array[Vector2i] = []
 	if not is_walkable(a) or not is_walkable(b):
 		return out

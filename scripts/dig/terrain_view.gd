@@ -178,12 +178,16 @@ void fragment() {
 	float deep = clamp((row - 30.0) / 50.0, 0.0, 1.0);
 	// dark rock (basalt, obsidian, the deep bands) is lifted to a floor so it never sinks to tunnel black
 	float lr = dot(col, vec3(0.299, 0.587, 0.114));
-	col *= mix(1.0, clamp(0.15 * deep / max(lr, 0.01), 1.0, 2.2), rock * 0.85);
+	// (raised for phones: deep bands sank to navy-on-black; the floor now holds rock at a readable mid-dark)
+	col *= mix(1.0, clamp((0.12 + 0.6 * lr) * deep / max(lr, 0.01), 1.0, 3.0), rock * 0.9);
 	vec3 bc = col * mix(0.85, 0.45, deep);
 	float lb = dot(bc, vec3(0.299, 0.587, 0.114));
-	bc *= mix(1.0, min(1.0, 0.07 / max(lb, 0.001)), deep);
+	bc *= mix(1.0, min(1.0, 0.05 / max(lb, 0.001)), deep);
 	col = mix(col, bc, back);
-	COLOR = vec4(col, max(c.a, back)) * COLOR;
+	// (COLOR already holds the texel times the modulate: multiplying by it squares the texel, which sank
+	// the dark deep rocks to near-black on a phone. Below the main world the texel is divided back out.)
+	vec3 vm = mix(COLOR.rgb, COLOR.rgb / pow(max(c.rgb, vec3(0.04)), vec3(0.8)), clamp((row - 470.0) / 40.0, 0.0, 1.0));
+	COLOR = vec4(col * min(vm, vec3(1.0)), max(c.a, back) * COLOR.a);
 }
 """
 
