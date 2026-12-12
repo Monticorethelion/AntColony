@@ -3,7 +3,8 @@ class_name SliceDeepTiles
 ## TerrainTex the moment a band is first generated (so start-up pays nothing for bands far below).
 ## Each starts from TerrainTex's faceted rock in the band's colours, then gets its own detail: crystal
 ## shards, fossil shells, sea-mud layers, salt cubes, mineral grains, magma cracks, star specks, metal
-## cross-hatching, gold veins. Atlases tile seamlessly (all detail wraps at the atlas edge).
+## cross-hatching, gold veins. Atlases tile seamlessly (all detail wraps at the atlas edge). Detail is
+## kept sparse on purpose: at play zoom fine speckle turns into noise that hides tunnels and ants.
 
 const LOOK := {
 	Tiles.GEODE_ROCK: [Color("4a4266"), Color("7a6ea8"), 0.3, "shards"],
@@ -47,7 +48,7 @@ static func _detail(img: Image, kind: String, dark: Color, light: Color, seed_va
 	var n := img.get_width()
 	match kind:
 		"shards":   # bright crystal blades
-			for i in 26:
+			for i in 14:
 				var p := Vector2(rng.randf() * n, rng.randf() * n)
 				var dir := Vector2.from_angle(rng.randf_range(-1.9, -1.2))
 				var ln := rng.randf_range(4.0, 9.0)
@@ -57,7 +58,7 @@ static func _detail(img: Image, kind: String, dark: Color, light: Color, seed_va
 					_px(img, q.x + 1, q.y, light.lightened(0.2), 0.6)
 				_px(img, p.x + dir.x * ln, p.y + dir.y * ln, Color(1, 1, 1), 1.0)
 		"pores":
-			for i in 160:
+			for i in 80:
 				var p := Vector2(rng.randf() * n, rng.randf() * n)
 				_px(img, p.x, p.y, dark.darkened(0.6), 0.9)
 				if rng.randf() < 0.5:
@@ -100,8 +101,8 @@ static func _detail(img: Image, kind: String, dark: Color, light: Color, seed_va
 				for s in 7:
 					_px(img, p.x + d.x * s, p.y + d.y * s, Color("fffaf0"), 0.7)
 		"grains":
-			for i in 420:
-				_px(img, rng.randf() * n, rng.randf() * n, Color("a8c048") if rng.randf() < 0.6 else Color("2a3010"), 0.8)
+			for i in 160:
+				_px(img, rng.randf() * n, rng.randf() * n, Color("a8c048") if rng.randf() < 0.6 else Color("2a3010"), 0.5)
 		"veins":
 			for i in 5:
 				var p := Vector2(rng.randf() * n, rng.randf() * n)
@@ -111,14 +112,14 @@ static func _detail(img: Image, kind: String, dark: Color, light: Color, seed_va
 					a += rng.randf_range(-0.4, 0.4)
 					_px(img, p.x, p.y, Color("a8d0a0"), 0.6)
 		"magma":
-			for i in 6:
+			for i in 2:
 				var p := Vector2(rng.randf() * n, rng.randf() * n)
 				var a := rng.randf() * TAU
 				for s in 50:
 					p += Vector2.from_angle(a)
 					a += rng.randf_range(-0.6, 0.6)
-					_px(img, p.x, p.y, Color("ff7a20"), 0.85)
-					_px(img, p.x, p.y + 1, Color("a02a08"), 0.5)
+					_px(img, p.x, p.y, Color("ff7a20"), 0.6)
+					_px(img, p.x, p.y + 1, Color("a02a08"), 0.35)
 		"stars":
 			for i in 70:
 				var p := Vector2(rng.randf() * n, rng.randf() * n)
@@ -128,7 +129,7 @@ static func _detail(img: Image, kind: String, dark: Color, light: Color, seed_va
 					for d: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
 						_px(img, p.x + d.x, p.y + d.y, Color(0.7, 0.8, 1.0), 0.6)
 		"garnets":
-			for i in 90:
+			for i in 40:
 				var p := Vector2(rng.randf() * n, rng.randf() * n)
 				_px(img, p.x, p.y, Color("b02a3a"), 0.9)
 				_px(img, p.x + 1, p.y, Color("e05060"), 0.7)
@@ -139,7 +140,7 @@ static func _detail(img: Image, kind: String, dark: Color, light: Color, seed_va
 					_px(img, p.x, p.y + s, Color("2a1a14"), 0.8)
 				_px(img, p.x, p.y, Color("e8a060"), 0.7)
 		"metal":
-			for i in 120:
+			for i in 50:
 				var p := Vector2(rng.randf() * n, rng.randf() * n)
 				_px(img, p.x, p.y, Color("b0a0a8"), 0.5)
 		"hatch":    # crossing lamellae of meteoric iron

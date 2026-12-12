@@ -16,6 +16,7 @@ var sealed := Callable()          ## () -> bool
 var leak := Callable()            ## () -> Vector2i: another hole open to the sky ((-1,-1) none)
 var storm_in := Callable()        ## () -> float: seconds to the announced storm, 0 while raining, < 0 none
 var on_seal := Callable()         ## () -> void
+var catching := Callable()        ## () -> String: "34/80" while an open mouth's rain runs into a cistern with room, else ""
 var suppress := Callable()
 var badge_off := Callable()       ## () -> bool: e.g. a water tool is in use (its own bubbles speak there)          ## () -> bool: big moments own the screen
 
@@ -39,6 +40,9 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if not (_is_sealed() and not _leaking()) and on_seal.is_valid():
 			on_seal.call()
+
+func _catch() -> String:
+	return str(catching.call()) if catching.is_valid() else ""
 
 func _is_sealed() -> bool:
 	return sealed.is_valid() and sealed.call()
@@ -68,13 +72,17 @@ func _draw_badge(s: bool, threat: bool, pulse: float) -> void:
 	var p: Vector2 = get_viewport().get_canvas_transform() * (WorldData.cell_to_pos(mouth) + Vector2(0, -Tiles.TILE_SIZE * 0.6))
 	if p.y < view_top + 30.0 or p.y > view_bottom or p.x < -60.0 or p.x > size.x + 60.0:
 		return
-	var text := "SEALED" if s else "OPEN!"
+	var ct := "" if s else _catch()
+	var text := "SEALED" if s else ("CATCHING RAIN" if ct != "" else "OPEN!")
 	var fs := 22
 	var tw := EconDraw.text_width(text, fs)
 	var r := Rect2(p.x - (tw + 44.0) * 0.5, p.y - 46.0, tw + 44.0, 36.0)
 	r.position.x = clampf(r.position.x, 6.0, size.x - r.size.x - 24.0)
 	var bg := Color(0.08, 0.2, 0.1, 0.9) if s else (Color(0.45, 0.08, 0.06, 0.82 + 0.15 * pulse) if threat else Color(0.12, 0.1, 0.07, 0.72))
 	var edge := Color(0.55, 0.95, 0.5) if s else (Color(1.0, 0.55, 0.45) if threat else Color(0.8, 0.7, 0.5, 0.6))
+	if ct != "":   # the open mouth is feeding a cistern: blue, not an alarm
+		bg = Color(0.05, 0.16, 0.28, 0.9)
+		edge = Color(0.55, 0.85, 1.0)
 	EconDraw.panel(self, r, bg, 18, edge, 2, 4)
 	EconDraw.lock(self, Vector2(r.position.x + 20.0, r.get_center().y), 20.0, edge, 0.0 if s else 1.0)
 	EconDraw.text(self, Vector2(r.position.x + 34.0, r.get_center().y), text, fs, Color(1, 1, 1, 0.95) if (s or threat) else Color(1, 0.95, 0.85, 0.8), 3)
@@ -85,6 +93,13 @@ func _draw_badge(s: bool, threat: bool, pulse: float) -> void:
 ## The storm strip over the goal row.
 func _draw_strip(s: bool, eta: float, pulse: float) -> void:
 	var r := strip_rect.grow_individual(-6, -4, -6, -4)
+	var ct := "" if s else _catch()
+	if ct != "":   # rain into a cistern with room: good news, in blue
+		EconDraw.panel(self, r, Color(0.05, 0.16, 0.28, 0.97), 14, Color(0.55, 0.85, 1.0), 2)
+		var head2 := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
+		EconDraw.text(self, Vector2(r.position.x + 16.0, r.get_center().y), head2, 22, Color(0.75, 0.9, 1.0), 3)
+		EconDraw.text(self, Vector2(r.position.x + 28.0 + EconDraw.text_width(head2, 22), r.get_center().y), "cistern catching %s" % ct, 22, Color(0.85, 0.97, 1.0), 3)
+		return
 	var ok := s and not _leaking()
 	var bg := Color(0.07, 0.2, 0.1, 0.97) if ok else Color(0.36 + 0.12 * pulse, 0.07, 0.05, 0.97)
 	var edge := Color(0.55, 0.95, 0.5) if ok else Color(1.0, 0.6, 0.5)

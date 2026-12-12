@@ -20,6 +20,8 @@ var _time := 0.0
 ## Below this row only iron with an open face gets flecks: deep layers are laced with iron and flecking
 ## every buried tile turns the rock into pale speckle (a game sets it; default: everywhere).
 var deep_row := 1 << 20
+## Off: TerrainView draws iron as outlined steel veins itself; square flecks on top read as grey noise.
+const IRON_FLECKS := false
 
 func _exposed(c: Vector2i) -> bool:
 	for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
@@ -114,6 +116,8 @@ func _draw() -> void:
 			var k := sin(ph / 0.18 * PI)
 			_star(p + Vector2(float(h % 7) - 3.0, float((h >> 3) % 7) - 3.0), 2.0 + 4.0 * k, Color(col.lightened(0.4), 0.55 * k))
 	for c in _iron:
+		if not IRON_FLECKS:
+			break
 		if frontier.is_hidden(c):
 			continue
 		var h := TerrainTex._hash(c)

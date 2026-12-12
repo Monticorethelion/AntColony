@@ -22,6 +22,7 @@ const STORM_GAP := Vector2(150, 230)
 const STORM_WARN := 20.0
 const FIRST_WARN := 45.0            ## the first storm is announced early, with a nudge to seal the nest mouth
 const SOAK_EVERY := 8.0             ## seconds between losses from a food heap standing in water
+const CISTERN_CAP := 80.0           ## water one cistern (the Drain tool's tank) holds for its garden
 const RAID_DELAY := 75.0            ## first raider this long after the first upgrade
 const RAID_GAP := Vector2(140, 200)
 const START_ANTS := 12
@@ -104,6 +105,8 @@ var _harm_say_t := 0.0
 var _seal_back := Vector2(-1, -1)    ## where the seal glide came from (glides back once sealed)
 var deep_flood: FluidDeepFlood       ## the colony's sump response to a flooded dig front (deep water fixer)
 var seal_status: FluidSealStatus     ## SEALED / OPEN tag on the nest mouth + the storm strip in the top bar
+var water_play: FluidWaterPlay       ## cisterns + gardens (rain is food), lakes you choose to break into
+var _rain_sugg := false              ## the rain-cistern ghost was offered for this pick of the Drain tool
 const DRIFT_AFTER := 7.0             ## hands-off seconds before the camera drifts to working ants
 const CREW_SIZE := 5
 
@@ -139,6 +142,8 @@ func _ready() -> void:
 	sim.deep_seep_row = SliceWorld.CAVE_FLOOR
 	sim.deep_seep_span = 30.0
 	sim.wall_seep = 0.012
+	sim.keep_tanks = true            # drains are cisterns: what they catch feeds the fungus gardens (FluidWaterPlay)
+	sim.tank_cap = CISTERN_CAP
 	weather = FluidWeather.new()
 	weather.name = "Weather"
 	weather.max_rain_rate = 0.45
@@ -245,6 +250,8 @@ func _ready() -> void:
 	add_child(water_tools)
 	water_tools.setup(world, sim, weather)
 	water_tools.set_screen_margins(TOP_H, JobsBar.PANEL_H)
+	water_tools.cistern_mode = true          # Drain builds a cistern: it keeps the water (a shaft one catches rain)
+	water_tools.build_cost = {"dirt": 6}
 	# quiet floods: a small flood icon (under the message line) only while water hurts something
 	# bottom-left, above the panel: out of the top stack (message line, arrival card) and off the surface
 	# where raiders come in
@@ -259,7 +266,7 @@ func _ready() -> void:
 	deep_flood = FluidDeepFlood.new()
 	add_child(deep_flood)
 	deep_flood.setup(world, sim)
-	deep_flood.blocked = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c)
+	deep_flood.blocked = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or (water_play != null and water_play.lake_wall(c))
 	if js.planner != null:   # the colony's own sinking bore may break into plain dry caves, never sealed ones (flow)
 		js.planner.blocked = deep_flood.blocked
 	deep_flood.say = func(t: String) -> void: MsgLine.say(t, MsgLine.NORMAL, 3.0, Color("8fd0ff"), "storm")
@@ -282,7 +289,7 @@ func _ready() -> void:
 		return not input.blocked and bar.armed_job == "" and (bar.tool == JobsDef.TOOL_DIG or bar.tool == JobsDef.TOOL_LOOK)
 	strike.screen_ok = func(p: Vector2) -> bool:
 		return p.y > TOP_H and p.y < 1280.0 - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not hud.jump_hit(p) and not hud.panel_rect.has_point(p) and not nest_btn.hit(p) and not (minimap != null and minimap.get_global_rect().grow(6).has_point(p)) and not water_tools.icon_rect().grow(6).has_point(p)
-	strike.sealed = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c)
+	strike.sealed = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or (water_play != null and water_play.lake_wall(c))
 	strike.on_strike = func(c: Vector2i) -> void:
 		if not world.has_flag(c, WorldData.FLAG_DESIGNATED):
 			js.designate_dig(c)   # the diggers follow up where you bit
@@ -293,6 +300,21 @@ func _ready() -> void:
 		_set_front(c, true))
 	strike.bounced.connect(func(_c: Vector2i) -> void: _bounced = true)
 	strike.struck.connect(_on_ghost_bite)
+	# water to play with: cisterns + gardens, and lakes the player chooses to break into. Added after the
+	# strike so its _input sees a touch first (it holds the first bite into a lake for a confirming tap)
+	water_play = FluidWaterPlay.new()
+	add_child(water_play)
+	water_play.setup(world, sim, water_tools, sw.lakes)
+	water_play.strike = strike
+	water_play.weather = weather
+	water_play.mouth_sealed = _neck_sealed
+	water_play.top_y = TOP_H
+	water_play.bottom_y = 1280.0 - JobsBar.PANEL_H
+	water_play.front = func() -> Vector2i: return _front
+	water_play.floater = func(t: String, p: Vector2, col: Color) -> void: js.floater.emit(t, p, col, null)
+	water_play.on_breach = func(_c: Vector2i) -> void:
+		fx.punch(0.7, Vector2(0, 5))
+		fx.sfx.play("boom", 0.6, 0.0)
 	_mod = CanvasModulate.new()
 	add_child(_mod)
 
@@ -407,6 +429,7 @@ func _ready() -> void:
 			return 0.0
 		return storm_clock if storm_clock > 0.0 and storm_clock < _warn_time() and not Game.autoplay else -1.0
 	seal_status.leak = _sky_leak
+	seal_status.catching = func() -> String: return water_play.fill_text() if water_play.catching() else ""
 	seal_status.on_seal = func() -> void:
 		if not menu.is_open() and not Economy.is_staging():
 			bar.set_water_mode(true)   # Seal is picked: the seal glide takes the player to the mouth
@@ -520,8 +543,15 @@ func _on_event(kind: String, data: Dictionary) -> void:
 				if _pending_workers == 1:
 					econ.toast.show_toast("The queen lays eggs to replace lost workers", "info", Color("ffd27a"), 2.6)
 		"storm_start":
-			MsgLine.say("Storm! Rain pours into the nest", MsgLine.ALARM, 2.6, Color("8fd0ff"), "storm")
+			water_play.storm_started()
+			if water_play.catching() and not _neck_sealed():
+				MsgLine.say("Storm! Rain runs down into your cistern: food for the garden", MsgLine.HIGH, 2.8, Color("8fd0ff"), "storm")
+			else:
+				MsgLine.say("Storm! Rain pours into the nest", MsgLine.ALARM, 2.6, Color("8fd0ff"), "storm")
 		"storm_end":
+			var caught := water_play.storm_caught()
+			if caught >= 2.0:   # rain is income: say what this storm brought in
+				MsgLine.say("The storm filled your cisterns: +%d water (about %d sugar)" % [roundi(caught), roundi(caught / FluidWaterPlay.PER_SUGAR)], MsgLine.HIGH, 3.5, Color("b8f07a"), "sugar")
 			# the water left behind only gets a word if it is hurting something (_tick_harm says what)
 			if _harm.is_empty():
 				econ.toast.show_toast("The storm has passed", "check", Color("9be07e"), 2.0)
@@ -538,7 +568,15 @@ func _on_event(kind: String, data: Dictionary) -> void:
 							bar.set_tool(JobsDef.TOOL_DIG)
 							_glide_to(back, cam.zoom.x, 1.6))
 			elif str(data.get("tool", "")) == "drain":
-				econ.toast.show_toast("Drain built: it swallows water into its soak tank", "check", Color("8fd0ff"), 2.2)
+				econ.toast.show_toast("Cistern built: water it catches feeds a garden (sugar)", "check", Color("8fd0ff"), 2.4)
+				if _seal_back.x >= 0.0:   # the cistern glide took the player up here: take them back down
+					var back2 := _seal_back
+					_seal_back = Vector2(-1, -1)
+					get_tree().create_timer(1.2).timeout.connect(func() -> void:
+						if _cam_goal.x < 0.0 and input._touches.is_empty():
+							bar.set_water_mode(false)
+							bar.set_tool(JobsDef.TOOL_DIG)
+							_glide_to(back2, cam.zoom.x, 1.6))
 		"fluid_removed":
 			fx.sfx.play("crunch", 1.3, -8.0)
 			econ.toast.show_toast("%s removed" % str(data.get("tool", "")).capitalize(), "info", Color("e8e2c8"), 1.6)
@@ -571,9 +609,10 @@ func _on_breakthrough(at: Vector2) -> void:
 	_caption = ["BREAKTHROUGH!", "A sealed crystal cave lies open"]
 	_caption_t = 0.0
 	MsgLine.clear()   # the breakthrough owns the screen (the line holds while the caption is up)
-	_cam_goal = cave.center() + Vector2(0, -8)
-	_cam_goal_zoom = PLAY_ZOOM
-	_cam_goal_t = 1.4
+	if absf(cave.center().y - cam.position.y) < 60.0 * Tiles.TILE_SIZE:   # (deep pacing) a far-off breach (dev bore) never yanks the camera up
+		_cam_goal = cave.center() + Vector2(0, -8)
+		_cam_goal_zoom = PLAY_ZOOM
+		_cam_goal_t = 1.4
 	hud.reach(cave.floor_row())
 	js.unreachable.clear()
 	econ.goal.finish_break(1)   # the shelf is broken open: the goal moves on to Mandibles II
@@ -654,10 +693,30 @@ func _on_tool_changed() -> void:
 					_glide_to(mouth + Vector2(0, 40), maxf(cam.zoom.x, PLAY_ZOOM), 1.6)
 		"w_drain":
 			water_tools.set_tool("drain")
+			_rain_sugg = _storm_threat()
+			_suggest_rain_cistern()
 		"w_slope":
 			water_tools.set_tool("slope", bar.slope_dir)
 		_:
 			water_tools.set_tool("")
+
+## The Drain (cistern) tool picked with no cistern yet: a ghost appears in the nest shaft under the mouth,
+## where it catches the rain, so one tap on it builds; with a storm on the way the camera goes there.
+func _suggest_rain_cistern() -> void:
+	if water_play.count() > 0 or Economy.is_staging():
+		return
+	var spot := water_play.rain_spot(SliceWorld.SHAFT_X, SliceWorld.NEST.y + 3, SliceWorld.SHAFT_END + 8)
+	if spot.x < 0:
+		return
+	var at := WorldData.cell_to_pos(spot)
+	var sp: Vector2 = get_viewport().get_canvas_transform() * at
+	var seen := Rect2(40, TOP_H + 120.0, 620, 1280.0 - JobsBar.PANEL_H - TOP_H - 260.0).has_point(sp)
+	if not seen and _storm_threat() and not _neck_sealed():
+		_seal_back = cam.position
+		_glide_to(at, maxf(cam.zoom.x, PLAY_ZOOM), 1.6)
+		seen = true
+	if seen:
+		water_tools.apply_tool(spot)
 
 func _refresh_menu_info() -> void:
 	var info := {}
@@ -693,10 +752,15 @@ func _refresh_menu_info() -> void:
 		if c != "worker" and Castes.is_unlocked(c) and Game.can_afford(Castes.brood_cost(c)) and brood.free_slot() >= 0 and it.is_empty():
 			raisable = true
 	info["brood"] = {"sub": bsub, "badge": raisable}
-	var wsub := "Seal, Drain, Slope"
+	var wsub := "Seal; Drain = cistern (sugar)" if water_play.count() == 0 else "Cisterns %s water" % water_play.fill_text()
 	if weather.state != FluidWeather.State.CLEAR or (storm_clock > 0 and storm_clock < _warn_time()):
-		wsub = "Storm! Seal the nest mouth" if not _neck_sealed() else "Nest mouth sealed"
-	info["water"] = {"sub": wsub, "badge": weather.state != FluidWeather.State.CLEAR and not _neck_sealed()}
+		if _neck_sealed():
+			wsub = "Nest mouth sealed"
+		elif water_play.catching():
+			wsub = "Catching rain: %s" % water_play.fill_text()
+		else:
+			wsub = "Storm! Drain catches it, or Seal" if water_play.count() == 0 else "Cisterns full: Seal the mouth"
+	info["water"] = {"sub": wsub, "badge": weather.state != FluidWeather.State.CLEAR and not _neck_sealed() and not water_play.catching()}
 	menu.info = info
 	var any := false
 	for k in info:
@@ -755,7 +819,10 @@ func _tick_weather(delta: float) -> void:
 	if storm_clock <= _warn_time() and not _storm_warned:
 		_storm_warned = true
 		if not _neck_sealed():
-			MsgLine.say("Storm coming! Menu > Water: Seal takes you to the nest mouth", MsgLine.ALARM, 4.0, Color("8fd0ff"), "storm")
+			if water_play.catching():
+				MsgLine.say("Storm coming! Your cistern will catch the rain (%s)" % water_play.fill_text(), MsgLine.HIGH, 4.0, Color("8fd0ff"), "storm")
+			else:
+				MsgLine.say("Storm coming! Menu > Water: a Drain cistern turns rain into sugar, Seal keeps it out", MsgLine.ALARM, 4.5, Color("8fd0ff"), "storm")
 	if storm_clock <= 0.0:
 		# The first storm is a short shower to teach sealing; later ones grow heavier.
 		_storms += 1
@@ -869,11 +936,26 @@ func _coach_text() -> Array:   ## [text, target screen point or Vector2(-1,-1)]
 	var coming := weather.state == FluidWeather.State.CLEAR and storm_clock > 0.0 and storm_clock < _warn_time() and not Game.autoplay
 	if (coming or weather.state != FluidWeather.State.CLEAR) and not _neck_sealed() and not Economy.is_staging():
 		var head := "Storm in %ds!" % ceili(storm_clock) if coming else "Rain!"
+		if water_play.catching() and not (bar.water_mode and bar.tool == "w_seal"):
+			return ["%s Your cistern catches it: %s" % [head, water_play.fill_text()], Vector2(-1, -1)]
 		if bar.water_mode:
 			if bar.tool == "w_seal":
 				return ["%s Tap the nest mouth twice to seal it" % head, _cell_screen(Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE))]
-			return ["%s Pick Seal" % head, bar.button_center("tool", "w_seal")]
-		return ["%s Menu > Water > Seal the nest mouth" % head, bar.button_center("extra", "menu")]
+			if bar.tool == "w_drain" and water_play.count() == 0:
+				var g := water_tools.ghost_cell()
+				if g.x < 0 and not _rain_sugg:   # the tool was picked before the storm was near: show the spot now
+					_rain_sugg = true
+					_suggest_rain_cistern()
+					g = water_tools.ghost_cell()
+				if g.x >= 0:
+					return ["%s Tap the ghost to build a rain cistern" % head, _cell_screen(g)]
+				return ["%s Tap the shaft under the nest mouth" % head, Vector2(-1, -1)]
+			if water_play.count() > 0:   # every cistern is full: now it is time to seal
+				return ["%s Cisterns full: pick Seal" % head, bar.button_center("tool", "w_seal")]
+			return ["%s Drain = catch rain, Seal = keep out" % head, bar.button_center("tool", "w_drain")]
+		if water_play.count() > 0:
+			return ["%s Cisterns full: Menu > Water > Seal" % head, bar.button_center("extra", "menu")]
+		return ["%s Menu > Water: catch it (Drain) or Seal" % head, bar.button_center("extra", "menu")]
 	var ct := _coach_step()
 	if ct[0] == "" and not Economy.is_staging():
 		return [_bottleneck_hint(), Vector2(-1, -1)]

@@ -126,10 +126,13 @@ func _cell(x: int, y: int, bi: int) -> int:
 		if cv > float(b["caves"]) - 0.25:
 			return Tiles.AIR
 	var tile := int(b["body"])
-	if _knot.get_noise_2d(x, y) > 0.42:
+	var inner := x >= CORRIDOR.x + 2 and x <= CORRIDOR.y - 2
+	# knots of the band's harder stone (old upper-world rock, several times the body's hp): lumps to bore
+	# round, but never on the shaft line itself, where they turned the drill's descent into a crawl
+	if _knot.get_noise_2d(x, y) > 0.42 and not inner:
 		tile = int(b["knot"])
 	var ov := _ore.get_noise_2d(x, y)
-	if ov > 0.48 and not (x >= CORRIDOR.x + 2 and x <= CORRIDOR.y - 2):
+	if ov > 0.48 and not inner:
 		tile = _pick_ore(b["ores"], x, y)
 	return tile
 

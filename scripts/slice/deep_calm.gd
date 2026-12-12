@@ -25,7 +25,7 @@ func setup(wd: WorldData) -> void:
 	world.tile_changed.connect(func(_c: Vector2i) -> void: _dirty = true)
 
 func _process(_dt: float) -> void:
-	if strength <= 0.0:
+	if not ENABLED or strength <= 0.0:
 		return
 	var r := _view_cells()
 	if r != _key or _dirty:
@@ -43,8 +43,12 @@ func _view_cells() -> Rect2i:
 	var c1 := Vector2i(ceili(b.x / ts) + 1, ceili(b.y / ts) + 1)
 	return Rect2i(c0, c1 - c0)
 
+## Retired: TerrainView now draws ore as outlined veins and shades buried ore itself (at compose time),
+## so this per-tile wash only stamped grey squares over the veins. Kept as a no-op for main's wiring.
+const ENABLED := false
+
 func _draw() -> void:
-	if strength <= 0.0 or world == null:
+	if not ENABLED or strength <= 0.0 or world == null:
 		return
 	var ts := float(Tiles.TILE_SIZE)
 	var col := Color(WASH, 0.62 * strength)

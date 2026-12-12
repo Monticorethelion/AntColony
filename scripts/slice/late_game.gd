@@ -12,7 +12,7 @@ extends Node2D
 ## of the Earth (metres to go, pointer), then open every hidden vault.
 ## Also owns the slim layer-arrival card (top of the screen, never over the dig face) and the ending.
 
-const LAMP_GRID := 6          ## at most one lamp per 6x6 cells of tunnel
+const LAMP_GRID := 10         ## at most one lamp per 10x10 cells of tunnel (sparse: a few warm pools, not a fence)
 const MAX_LAMPS := 420
 const CARD_T := 4.2           ## seconds an arrival card stays up
 const LIGHT_BONUS := 1.25     ## dig speed at a lit dig front
@@ -525,9 +525,18 @@ func _draw() -> void:
 			draw_circle(p, 2.1 * s, col.lightened(0.45))
 			continue
 		var foot := p + Vector2(0, 7)
-		draw_line(foot, foot + Vector2(0, -6.0 * s), Color(0.16, 0.11, 0.08), 1.6)
+		var hv := TerrainTex._hash(l.cell)
+		if hv % 3 == 0:
+			# a squat lantern set straight on the floor
+			var lb := foot + Vector2(0, -3.0 * s)
+			draw_rect(Rect2(lb - Vector2(2.6, 2.8) * s, Vector2(5.2, 5.6) * s), Color(0.12, 0.08, 0.05))
+			draw_rect(Rect2(lb - Vector2(1.6, 1.8) * s, Vector2(3.2, 3.6) * s), col.lightened(0.45))
+			draw_line(lb + Vector2(-1.4, -3.4) * s, lb + Vector2(1.4, -3.4) * s, Color(0.16, 0.11, 0.08), 1.2)
+			continue
+		var tall := 5.0 + float(hv % 5)   # posts of different heights
+		draw_line(foot, foot + Vector2(0, -(tall - 2.0) * s), Color(0.16, 0.11, 0.08), 1.6)
 		draw_line(foot + Vector2(-2.2, 0), foot + Vector2(2.2, 0), Color(0.16, 0.11, 0.08), 1.4)
-		var b := foot + Vector2(0, -8.0 * s)
+		var b := foot + Vector2(0, -tall * s)
 		draw_circle(b, 2.9 * s, Color(0.12, 0.08, 0.05))
 		draw_circle(b, 2.1 * s, col.lightened(0.45))
 		draw_line(b + Vector2(0, -2.9 * s), b + Vector2(0, -4.0 * s), Color(0.16, 0.11, 0.08), 1.2)

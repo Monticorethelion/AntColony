@@ -23,6 +23,21 @@ var _guarding := 0
 ## `--pacing-lazy`: a casual player like the hand critic - keeps the opening job split, only buys
 ## Mandibles, only taps veins already beside a tunnel (never digs over to one).
 var lazy := OS.get_cmdline_user_args().has("--pacing-lazy")
+## The player's own drill (DigStrike): a held finger on the bore's floor, the main verb of the game.
+## `--pacing-nostrike` turns it off (the ants-only pacing of earlier rounds).
+var drill := not OS.get_cmdline_user_args().has("--pacing-nostrike")
+const DRILL_ON := 30.0    ## a player holds the drill this long...
+const DRILL_OFF := 8.0    ## ...then looks around / shops / reads for this long
+const DRILL_EVERY := 0.7  ## a held finger bites this often (DigStrike.HOLD_EVERY): no PERFECT taps
+var _drill_t := 0.0
+var _drill_next := 0.0
+var _strikes := 0
+var _band_t := 0.0        ## when the colony entered the band it is in now
+var _band_row := 0
+var _best_row := 0        ## deepest dug row so far, and when it last moved (stall watch)
+var _best_t := 0.0
+var _stall_max := 0.0
+var _stall_at := ""
 
 func start(main: Node) -> void:
 	m = main
@@ -31,6 +46,8 @@ func start(main: Node) -> void:
 		if arg.begins_with("--dev-bore="):
 			_shaft_y = int(arg.trim_prefix("--dev-bore=")) + 1
 			_phase = 4
+		elif arg.begins_with("--dev-tier="):
+			_deep_start(int(arg.trim_prefix("--dev-tier=")))
 	Game.event.connect(func(kind: String, data: Dictionary) -> void:
 		if kind in ["ant_lost", "storm_start", "storm_end", "breakthrough"]:
 			print("PACING event %s %s ants=%d" % [kind, _fmt(m.time), m.js.ants.size()]))
@@ -65,16 +82,67 @@ func _perf_report() -> void:
 	_perf_slow = 0
 
 ## Deepest cell the colony's tunnels reach (how far down it has dug).
+## (Cached for a second: walking the whole reach every frame was the bot's own frame-time spike.)
 func _deepest() -> int:
+	if _t - _deep_t < 1.0 and _deep_t >= 0.0:
+		return _deep_row
+	_deep_t = _t
 	var best := 0
 	for c: Vector2i in m.js.reach():
 		best = maxi(best, c.y)
+	_deep_row = best
 	return best
+
+var _deep_t := -1.0
+var _deep_row := 0
+
+## A deep start (`--dev-tier=T --dev-bore=N`): the colony a player would have on just breaking gate T -
+## the band's Mandibles, Jaws / Loads one tier behind it, a full roster - and nothing in the store.
+func _deep_start(tier: int) -> void:
+	var j := tier if tier >= 6 else tier + 1
+	for arg in OS.get_cmdline_user_args():   # --pacing-jaws=N: a colony whose Jaws lag behind
+		if arg.begins_with("--pacing-jaws="):
+			j = int(arg.trim_prefix("--pacing-jaws="))
+	Game.upgrades["jaws"] = j
+	Game.upgrades["loads"] = j
+	Game.upgrades["brood"] = 4
+	Game.dig_power = EconUpgrades.dig_power_for(j, tier) * EconUpgrades.dig_bonus
+	Game.carry_capacity = 1 + j
+	Game.emit_event.call_deferred("spawn_ants", {"count": 12})
+	print("PACING deep start: Mandibles %d, Jaws %d, dig power %.1f" % [tier, j, Game.dig_power])
+	for t in range(6, 16):
+		print("PACING cost %d mand %s jaws %s lantern %s power %.1f -> %.1f" % [t, SliceDeepBands.mandibles_cost(t),
+			SliceDeepBands.jaws_cost(t), SliceDeepBands.lantern_cost(t), EconUpgrades.dig_power_for(t, t), EconUpgrades.dig_power_for(t + 1, t)])
+	_deep = true
+
+var _deep := false
+var _lift_t := 3.0
+## Deep start only: a colony that has dug this far lives at its front, not 2000 rows up at the nest;
+## walk-in time from the nest would swamp the band's pacing. Ants (and fresh hatchlings) far above the
+## bore's floor are moved down to it during the first minutes.
+func _lift_ants() -> void:
+	if not _deep or _t < _lift_t or _t > 240.0:
+		return
+	_lift_t = _t + 15.0
+	var f := _bore_face()
+	if f.x < 0:
+		return
+	var spot := f + Vector2i.UP
+	var n := 0
+	for a: Ant in m.js.ants:
+		if a.cell.y < f.y - 200:
+			a.stop()
+			a.place(spot)
+			n += 1
+	if n > 0:
+		print("PACING lifted %d ants to row %d" % [n, spot.y])
 
 func _process(delta: float) -> void:
 	_perf_tick()
 	_t = m.time
 	_milestones()
+	_drill_tick()
+	_lift_ants()
 	if _t >= _status_t:
 		_status_t += 30.0
 		_status()
@@ -91,6 +159,14 @@ func _hit(id: String, ok: bool) -> void:
 	if ok and not _marks.has(id):
 		_marks[id] = _t
 		print("PACING %s %s" % [id, _fmt(_t)])
+		if id.begins_with("layer_"):   # a new band: how long the one above took (time, rows)
+			var row := _deepest()
+			print("PACING band-time %s %s took %s for %d rows (strikes %d, stall max %.0f s %s)" % [
+				id, _fmt(_t), _fmt(_t - _band_t), row - _band_row, _strikes, _stall_max, _stall_at])
+			_band_t = _t
+			_band_row = row
+			_stall_max = 0.0
+			_stall_at = ""
 
 func _milestones() -> void:
 	_hit("mandibles1", Game.level("mandibles") >= 1)
@@ -117,6 +193,15 @@ func _milestones() -> void:
 
 func _status() -> void:
 	var js: JobsSystem = m.js
+	var deep := _deepest()
+	if deep > _best_row:
+		_best_row = deep
+		_best_t = _t
+	elif _t - _best_t > _stall_max:
+		_stall_max = _t - _best_t
+		_stall_at = "row %d need %s" % [deep, EconUpgrades.missing(EconUpgrades.next_cost("mandibles")) if not EconUpgrades.is_maxed("mandibles") else {}]
+	print("PACING depth %s row %d (%.0f m) dig power %.1f tier %d strikes %d" % [_fmt(_t), deep,
+		Strata.meters(float(deep - m.world.surface_y)), Game.dig_power, Game.dig_tier, _strikes])
 	var r := []
 	for k in ["dirt", "clay", "sugar", "stone", "iron", "fiber", "amber", "fungus"]:
 		r.append("%s=%d" % [k, Game.get_res(k)])
@@ -134,6 +219,42 @@ func _status() -> void:
 		for y in range(SliceWorld.CAVE_FLOOR - 2, SliceWorld.GOAL_ROW + 1):
 			col += "%d:%s%s " % [y, "o" if m.world.is_open(Vector2i(30, y)) else "#", "o" if m.world.is_open(Vector2i(31, y)) else "#"]
 		print("   shaft: ", col)
+
+# ------------------------------------------------------------------ the player's drill
+
+## Hold a finger on the bore's floor (the starter shaft's column) for DRILL_ON seconds, rest DRILL_OFF.
+## Strikes go through DigStrike.strike, the same call a held finger makes (energy, tiers, carry).
+func _drill_tick() -> void:
+	if not drill or m.strike == null or Economy.is_staging() or m.menu.is_open():
+		return
+	_drill_t += get_process_delta_time()
+	if fmod(_drill_t, DRILL_ON + DRILL_OFF) > DRILL_ON or _t < _drill_next:
+		return
+	var c := _bore_face()
+	if c.x < 0 or not m.strike.can_strike(c):
+		return
+	_drill_next = _t + DRILL_EVERY
+	m.strike.strike(c)
+	_strikes += 1
+
+## The bore's floor: the first solid tile under the open run of the shaft column (or of the column
+## beside it, wherever the floor is deeper), or (-1, -1) past a gate the jaws cannot bite yet.
+func _bore_face() -> Vector2i:
+	var best := Vector2i(-1, -1)
+	for x in [SliceWorld.SHAFT_X, SliceWorld.SHAFT_X + 1]:
+		var y := maxi(SliceWorld.SHAFT_END, _face_hint - 2)
+		if m.world.is_solid(Vector2i(x, y)):
+			y = SliceWorld.SHAFT_END
+		while y < m.world.height - 2 and m.world.is_open(Vector2i(x, y + 1)):
+			y += 1
+		var c := Vector2i(x, y + 1)
+		if Tiles.tier(m.world.get_tile(c)) <= Game.dig_tier and m.world.get_tile(c) != Tiles.BEDROCK and c.y > best.y:
+			best = c
+	if best.x >= 0:
+		_face_hint = best.y
+	return best
+
+var _face_hint := 0
 
 # ------------------------------------------------------------------ one "player" action per think
 
@@ -259,7 +380,14 @@ func _cave_deposits() -> Array[Vector2i]:
 ## toward the nearest one (a human sees the glints and digs over to them).
 func _goal_marks() -> bool:
 	var js: JobsSystem = m.js
-	var live := js.dig_marks.size() - js.rejected.size() - js.stranded().size()
+	# only the bot's OWN vein tunnels count (the drill's widening marks keep ~40 marks up all the time,
+	# which used to stop the bot ever going for a vein below the main world)
+	var live := 0
+	for c: Vector2i in _vein_marks.keys():
+		if js.dig_marks.has(c) and not js.rejected.has(c) and not js.is_stranded(c):
+			live += 1
+		else:
+			_vein_marks.erase(c)
 	if live > 8:
 		return false
 	var need := EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
@@ -277,7 +405,7 @@ func _goal_marks() -> bool:
 	if need.has("clay"):
 		want.append(Tiles.CLAY)
 	for t: int in Tiles.DROP:   # the deep world's rocks pay too (stone, clay, iron, amber)
-		if t >= Tiles.GEODE_ROCK and need.has(str(Tiles.DROP[t][0])) and not want.has(t):
+		if (t >= Tiles.GEODE_ROCK or t == Tiles.OBSIDIAN) and need.has(str(Tiles.DROP[t][0])) and not want.has(t):
 			want.append(t)
 	if want.is_empty():
 		return false
@@ -292,8 +420,9 @@ func _tunnel_to(want: Array, max_len: int) -> bool:
 	var par := {}
 	var dist := {}
 	var q: Array[Vector2i] = []
+	var near := _deepest() - 200   # a player looks around the dig front, not 500 m back up the shaft
 	for c: Vector2i in reach:
-		if c.y <= SliceWorld.BAND + 1:
+		if c.y <= SliceWorld.BAND + 1 or c.y < near:
 			continue
 		for d in JobsSystem.N4:
 			var n: Vector2i = c + d
@@ -317,6 +446,7 @@ func _tunnel_to(want: Array, max_len: int) -> bool:
 			for pc in path:
 				if js.designate_dig(pc) != "":
 					k += 1
+				_vein_marks[pc] = true
 			k += _tap_vein(c)
 			print("PACING tunnel %d tiles to %s at %s (+%d marks) %s" % [path.size(), c, Tiles.DROP.get(w.get_tile(c), ["?"])[0], k, _fmt(_t)])
 			return k > 0
@@ -329,6 +459,8 @@ func _tunnel_to(want: Array, max_len: int) -> bool:
 				dist[n] = int(dist[c]) + 1
 				q.append(n)
 	return false
+
+var _vein_marks := {}   ## cells the bot marked to reach a vein
 
 func _diggable(c: Vector2i) -> bool:
 	var w: WorldData = m.world
@@ -365,9 +497,17 @@ func _shop() -> bool:
 		return true
 	if lazy:
 		return false
-	var need := EconUpgrades.next_cost("mandibles") if not EconUpgrades.is_maxed("mandibles") else {}
+	# (the next Mandibles only counts while it is on sale: a deep one held until its band is reached
+	# leaves the store free for Jaws / Loads / Lanterns, as a player would spend it)
+	var need := EconUpgrades.next_cost("mandibles") if not EconUpgrades.is_maxed("mandibles") and EconUpgrades.is_open("mandibles") else {}
 	# the deep-game works (lanterns, pumps, nursery, armour) too, once on sale: a player buys what the
 	# goal row / Menu badge says is ready, as long as it does not eat the next Mandibles
+	# Strong Jaws first while they lag the Mandibles: a player who digs by hand wants a faster drill
+	var jl := Game.level("jaws")
+	var ml := Game.level("mandibles")
+	if (jl < ml or (ml >= 6 and jl <= ml)) and EconUpgrades.can_buy("jaws") and _noticed("jaws") and _leaves_half("jaws"):
+		_buy("jaws")
+		return true
 	for id in ["loads", "jaws", "lanterns", "pumps", "nursery", "armour"]:
 		if EconUpgrades.can_buy(id) and not _competes(EconUpgrades.next_cost(id), need) and _noticed(id):
 			_buy(id)
@@ -377,6 +517,18 @@ func _shop() -> bool:
 		_buy("brood")
 		return true
 	return false
+
+## Paying for `id` now still leaves at least half of what the next Mandibles needs of each resource
+## (a player watching the goal chips does not blow the gate's price on a side upgrade).
+func _leaves_half(id: String) -> bool:
+	if EconUpgrades.is_maxed("mandibles") or not EconUpgrades.is_open("mandibles"):
+		return true
+	var need := EconUpgrades.next_cost("mandibles")
+	var c := EconUpgrades.next_cost(id)
+	for k in c:
+		if need.has(k) and Game.get_res(k) - int(c[k]) < int(need[k]) / 2:
+			return false
+	return true
 
 var _seen := {}
 ## True once `id` has been affordable for NOTICE seconds (a player doesn't buy the same frame).

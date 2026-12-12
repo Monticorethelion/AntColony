@@ -46,10 +46,13 @@ const HP := {
 	AIR: 0.0, SOIL: 1.0, CLAY: 2.5, ROCK: 6.0, BEDROCK: INF, ROOT: 4.0,
 	ORE_SUGAR: 2.0, ORE_IRON: 4.0, ORE_AMBER: 5.0, GRANITE: 12.0, BUILT_WALL: 3.0, FUNGUS: 1.5,
 	BASALT: 14.0, OBSIDIAN: 16.0,
-	GEODE_ROCK: 8.0, PUMICE: 18.0, BONESTONE: 9.0, QUARTZ: 20.0, SEABED: 7.0, SHALE: 22.0, HALITE: 10.0,
-	GYPSUM: 24.0, OLIVINE: 12.0, SERPENTINE: 26.0, FURNACE: 13.0, PERIDOT: 28.0, STARSTONE: 15.0,
-	ECLOGITE: 30.0, IRONFALL: 16.0, HEMATITE: 32.0, LODESTONE: 18.0, KAMACITE: 34.0, CORESTONE: 20.0,
-	CORE_SHELL: 36.0,
+	# deep bands (deep pacing): the player's drill (DigStrike) breaks ~2 body tiles a strike in band VI
+	# rising to ~3 in band XV with each band's Jaws (EconUpgrades.dig_power_for: ~1.2x per band), and
+	# a gate tile takes ~3.5 strikes on the day its Mandibles are bought
+	GEODE_ROCK: 1.6, PUMICE: 10.5, BONESTONE: 1.75, QUARTZ: 12.0, SEABED: 1.7, SHALE: 13.5, HALITE: 2.1,
+	GYPSUM: 15.5, OLIVINE: 2.25, SERPENTINE: 18.0, FURNACE: 2.5, PERIDOT: 21.0, STARSTONE: 2.8,
+	ECLOGITE: 24.0, IRONFALL: 3.2, HEMATITE: 28.0, LODESTONE: 3.6, KAMACITE: 33.0, CORESTONE: 4.0,
+	CORE_SHELL: 39.0,
 }
 
 ## Minimum dig tier (Game.dig_tier) required.

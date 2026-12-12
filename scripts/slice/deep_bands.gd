@@ -103,38 +103,84 @@ static func spec_of_row(row: int) -> Array:
 	var i := index_at(row)
 	return [] if i < 0 else BANDS[i]["spec"]
 
-## Mandibles `tier` (6..15): paid mostly in what the band right above its gate yields.
+## Mandibles `tier` (6..15): paid ENTIRELY in what the band right above its gate yields, so a player
+## biting straight down never has to climb back for a resource (an earlier table carried one band's
+## riches two bands down, and a colony that had spent them stalled at the gate):
 ##   VI    the Cinder Mantle (iron, stone double) + amber carried down
-##   VII+  the band above's two specialties + the band above that's first specialty
+##   VII+  the band above's two specialties + one more thing it yields (yield_extra)
 static func mandibles_cost(tier: int) -> Dictionary:
 	var j := tier - 6
 	if tier == 6:
 		return {"iron": 40, "stone": 50, "amber": 16}
-	var above: Dictionary = by_tier(tier - 1)
-	var s: Array = above["spec"]
+	var r := pay_res(by_tier(tier - 1))
 	var c := {}
-	c[s[0]] = 36 + 6 * j
-	c[s[1]] = int(c.get(s[1], 0)) + 30 + 6 * j
-	var two: Array = by_tier(tier - 2)["spec"] if tier >= 8 else ["iron"]
-	var carry: String = two[0] if not c.has(two[0]) else ("amber" if not c.has("amber") else "iron")
-	c[carry] = int(c.get(carry, 0)) + 12 + 3 * j
+	c[r[0]] = 36 + 6 * j
+	c[r[1]] = int(c.get(r[1], 0)) + 30 + 4 * j
+	c[r[2]] = int(c.get(r[2], 0)) + 12 + 3 * j
 	return c
+
+## The three resources a band's prices are paid in: its specialties that it yields along the shaft
+## line first, then the other things it yields there, then (only if the band yields too few) a
+## specialty found off the line; a band yielding just two things pays its first one twice over.
+static func pay_res(b: Dictionary) -> Array:
+	var y := yields(b)
+	var out := []
+	for r: String in b["spec"]:
+		if y.has(r) and not out.has(r):
+			out.append(r)
+	for r: String in y:
+		if out.size() < 3 and not out.has(r):
+			out.append(r)
+	for r: String in b["spec"]:
+		if out.size() < 2 and not out.has(r):
+			out.append(r)
+	while out.size() < 3:
+		out.append(out[0])
+	return out
+
+## Resources a band yields ALONG THE SHAFT LINE (SliceDeepGen keeps knots and stray ores off it): its
+## body rock's drop, then the two ores of its specialty beds that cross the shaft every ~70 rows.
+static func yields(b: Dictionary) -> Array:
+	var out := []
+	var tiles := [int(b["body"])]
+	var ores: Array = b["ores"]
+	for k in mini(2, ores.size()):
+		tiles.append(int(ores[k][0]))
+	for t: int in tiles:
+		if Tiles.DROP.has(t) and not out.has(str(Tiles.DROP[t][0])):
+			out.append(str(Tiles.DROP[t][0]))
+	return out
+
+## A third thing band b yields on the shaft line that is not one of its specialties, or (nothing else
+## there) its first specialty again: a player biting straight down can always pay.
+static func yield_extra(b: Dictionary) -> String:
+	for r: String in yields(b):
+		if not (b["spec"] as Array).has(r):
+			return r
+	return str(b["spec"][0])
 
 ## Lanterns tier for a deep band (lights it): paid in that band's own specialties.
 static func lantern_cost(tier: int) -> Dictionary:
-	var s: Array = by_tier(tier)["spec"]
+	var s := pay_res(by_tier(tier))   # (what the band yields on the shaft line)
 	var j := tier - 6
 	var c := {}
 	c[s[0]] = 30 + 5 * j
 	c[s[1]] = int(c.get(s[1], 0)) + 24 + 4 * j
 	return c
 
-## Strong Jaws / Bigger Loads tier sold once Mandibles `tier` is owned: paid in that band's specialties.
-static func jaws_cost(tier: int, loads := false) -> Dictionary:
-	var s: Array = by_tier(tier)["spec"]
+## Strong Jaws / Bigger Loads tier sold once Mandibles `tier` is owned: paid in that band's specialties
+## (or, pay_tier, a deeper band's: see catch_up_cost).
+static func jaws_cost(tier: int, loads := false, pay_tier := -1) -> Dictionary:
+	# ~60% of the next Mandibles' price: bought early in a band, they must not starve the gate
+	var r := pay_res(by_tier(pay_tier if pay_tier >= tier else tier))
 	var j := tier - 6
 	var c := {}
-	c[s[0]] = (28 if loads else 34) + 6 * j
-	c[s[1]] = int(c.get(s[1], 0)) + (22 if loads else 26) + 5 * j
-	c["iron" if s[0] != "iron" and s[1] != "iron" else "stone"] = 10 + 3 * j
+	c[r[0]] = (18 if loads else 20) + 4 * j
+	c[r[1]] = int(c.get(r[1], 0)) + (14 if loads else 16) + 3 * j
+	c[r[2]] = int(c.get(r[2], 0)) + 8 + 2 * j
 	return c
+
+## Deep Jaws / Loads tier for band `tier`, priced for a colony now in band `now_tier`: a tier left
+## unbought in its own band is paid in the riches of the band the colony is in (no climbing back).
+static func catch_up_cost(tier: int, loads: bool, now_tier: int) -> Dictionary:
+	return jaws_cost(tier, loads, now_tier)

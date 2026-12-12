@@ -3,6 +3,7 @@ extends Node2D
 ## The deep biomes' own light, drawn additively over the terrain (and its fog) and under the ants, so the
 ## screen at depth glows instead of sinking into darkness, while dark ant bodies stay readable as
 ## silhouettes against it:
+##   Rustvein Caverns    a dim orange warmth off exposed iron, rust dust sifting down
 ##   Amberdeep Hollows   exposed amber faces glow warm honey, resin crystals sparkle on cave walls
 ##   Sporelight Grottoes bioluminescent fungus caps (teal, mint, violet) on walls and fungus beds
 ##   Cinder Mantle       lava light: magma cracks in the cave walls and glowing lava pools
@@ -29,7 +30,8 @@ var lit_boost := {}   ## look -> extra glow (lanterns lit there): 0..1
 func setup(wd: WorldData, late_game: SliceLateGame) -> void:
 	world = wd
 	late = late_game
-	ZONES = [[SliceWorld.GATES[2][0] + 2, SliceWorld.GATES[3][0] - 1, "amber"],
+	ZONES = [[SliceWorld.GATES[1][0] + 2, SliceWorld.GATES[2][0] - 1, "rust"],
+		[SliceWorld.GATES[2][0] + 2, SliceWorld.GATES[3][0] - 1, "amber"],
 		[SliceWorld.GATES[3][0] + 2, SliceWorld.GATES[4][0] - 1, "spore"],
 		[SliceWorld.GATES[4][0] + 2, wd.height - 1, "lava"]]
 	var m := CanvasItemMaterial.new()
@@ -148,9 +150,10 @@ func _draw_lamps() -> void:
 		var flash := exp(-age * 3.0) * 1.2
 		var fl := 0.9 + 0.1 * sin(_t * 7.0 + p.x * 0.7) * sin(_t * 3.1 + p.y)
 		var col: Color = l.col
-		var r := 58.0 * fl * (1.0 + flash * 0.6)
-		_lamps.draw_texture_rect(_soft, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false, Color(col, 0.55 * on + 0.4 * flash))
-		_lamps.draw_texture_rect(_soft, Rect2(p - Vector2(22, 22), Vector2(44, 44)), false, Color(col, 0.35 * on))
+		# a warm pool round the lamp that leaves the tunnel darker than the rock beyond a few tiles
+		var r := 46.0 * fl * (1.0 + flash * 0.6)
+		_lamps.draw_texture_rect(_soft, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false, Color(col, 0.34 * on + 0.4 * flash))
+		_lamps.draw_texture_rect(_soft, Rect2(p - Vector2(18, 18), Vector2(36, 36)), false, Color(col, 0.3 * on))
 		_lamps.draw_texture_rect(_soft, Rect2(p - Vector2(9, 9), Vector2(18, 18)), false, Color(1, 1, 0.9, 0.7 * on))
 
 func _draw_motes() -> void:
@@ -197,6 +200,11 @@ func _draw_motes() -> void:
 				x += sin(_t * 2.4 + i) * 5.0
 				col = (Color(1.0, 0.55, 0.2) if lk == "iron" else Color(1.0, 0.85, 0.4)) * Color(1, 1, 1, 0.75 * (1.0 - ks))
 				r = 1.1 + h3 * 1.4
+			"rust":    # flakes of rust sifting down, dim orange
+				y = v.position.y + fposmod(h2 * v.size.y + _t * (3.0 + 5.0 * h3), v.size.y)
+				x += sin(_t * 0.5 + i) * 5.0
+				col = Color(1.0, 0.5, 0.22, 0.3 + 0.2 * h3)
+				r = 0.8 + h3 * 0.8
 			"olivine", "lode", "fossil":   # fine dust, faintly lit
 				y = v.position.y + fposmod(h2 * v.size.y + _t * 4.0 * (h3 - 0.3), v.size.y)
 				x += sin(_t * 0.5 + i) * 7.0
@@ -254,6 +262,11 @@ class GlowChunk extends Node2D:
 				var face := WorldData.cell_to_pos(c) + Vector2(d) * ts * 0.5   # the wall surface facing the air
 				var h := _h(x, y, 3)
 				match lk:
+					"rust":      # exposed iron breathes a dim orange; now and then a warm patch on the rock
+						if t == Tiles.ORE_IRON:
+							_spot(tex, face, 20.0, Color(1.0, 0.45, 0.15, 0.2 * seen * boost))
+						elif h < 0.05:
+							_spot(tex, face, 26.0 + h * 200.0, Color(1.0, 0.4, 0.1, 0.1 * seen * boost))
 					"amber":
 						if t == Tiles.ORE_AMBER:
 							_spot(tex, face, 30.0, Color(1.0, 0.58, 0.14, 0.42 * seen * boost))
@@ -315,8 +328,8 @@ class GlowChunk extends Node2D:
 						elif t == Tiles.ORE_AMBER:
 							_spot(tex, face, 20.0, Color(1.0, 0.65, 0.3, 0.3 * seen))
 					"core":      # the Heart's gold light everywhere
-						if h < 0.35 or t == Tiles.ORE_AMBER:
-							_spot(tex, face, 20.0 + h * 70.0, Color(1.0, 0.7, 0.25, 0.3 * seen * boost))
+						if h < 0.14 or t == Tiles.ORE_AMBER:   # sparse: the tunnels must stay darker than the rock
+							_spot(tex, face, 20.0 + h * 100.0, Color(1.0, 0.7, 0.25, 0.26 * seen * boost))
 					"lava":
 						if h < 0.12 or t == Tiles.ORE_AMBER:
 							_spot(tex, face, 26.0 + h * 90.0, Color(1.0, 0.32, 0.06, 0.4 * seen * boost))

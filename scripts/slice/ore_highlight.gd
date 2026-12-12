@@ -76,26 +76,32 @@ func _draw() -> void:
 		var is_root: bool = e[4] == Tiles.ROOT
 		var k := 0.5 + 0.5 * sin(_t * 2.6 + ph)
 		var r := Rect2(Vector2(c) * TS, Vector2(TS, TS))
-		var strength := 0.55 if is_root else 1.0
-		# soft glow over the tile
-		draw_rect(r.grow(-1.0), Color(col, (0.16 + 0.12 * k) * strength))
-		# bright rim on every face that opens onto the tunnel / cave
-		var rim := Color(col.lightened(0.25), (0.75 + 0.25 * k) * strength)
-		if mask & 1:
-			draw_line(r.position, Vector2(r.end.x, r.position.y), rim, 2.0)
-		if mask & 2:
-			draw_line(Vector2(r.end.x, r.position.y), r.end, rim, 2.0)
-		if mask & 4:
-			draw_line(Vector2(r.position.x, r.end.y), r.end, rim, 2.0)
-		if mask & 8:
-			draw_line(r.position, Vector2(r.position.x, r.end.y), rim, 2.0)
 		if is_root:
+			draw_rect(r.grow(-1.0), Color(col, (0.16 + 0.12 * k) * 0.55))
+			var rr := Color(col.lightened(0.25), (0.75 + 0.25 * k) * 0.55)
+			if mask & 1:
+				draw_line(r.position, Vector2(r.end.x, r.position.y), rr, 2.0)
+			if mask & 2:
+				draw_line(Vector2(r.end.x, r.position.y), r.end, rr, 2.0)
+			if mask & 4:
+				draw_line(Vector2(r.position.x, r.end.y), r.end, rr, 2.0)
+			if mask & 8:
+				draw_line(r.position, Vector2(r.position.x, r.end.y), rr, 2.0)
 			continue
-		# three nuggets that twinkle out of step
-		for i in 3:
-			var h := (c.x * 31 + c.y * 17 + i * 11) % 9
-			var p := r.position + Vector2(2.5 + (h % 3) * 3.5, 2.5 + (h / 3) * 3.5)
-			var kk := 0.5 + 0.5 * sin(_t * 4.0 + ph + i * 2.1)
-			var s := 1.3 + 0.9 * kk
-			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, 0), p + Vector2(0, s), p + Vector2(-s, 0)]),
-				Color(col.lightened(0.45), 0.65 + 0.35 * kk))
+		# ore: TerrainView already draws it as an outlined vein; add only a soft round glow on the open
+		# side and one twinkle, so exposed ore pops without stamping squares over the vein
+		var ctr := r.get_center()
+		var face := Vector2.ZERO
+		for i in 4:
+			if mask & (1 << i):
+				face += Vector2(N4[i])
+		ctr += face.limit_length(1.0) * 2.0
+		draw_circle(ctr, 7.5, Color(col, 0.1 + 0.08 * k))
+		draw_circle(ctr, 4.5, Color(col, 0.1 + 0.08 * k))
+		var h := (c.x * 31 + c.y * 17) % 9
+		var p := r.position + Vector2(3.5 + (h % 3) * 2.5, 3.5 + (h / 3) * 2.5)
+		var kk := 0.5 + 0.5 * sin(_t * 3.0 + ph)
+		var s := 0.8 + 1.6 * kk * kk
+		var sc := Color(col.lightened(0.6), 0.35 + 0.6 * kk)
+		draw_line(p - Vector2(s, 0), p + Vector2(s, 0), sc, 1.0)
+		draw_line(p - Vector2(0, s), p + Vector2(0, s), sc, 1.0)

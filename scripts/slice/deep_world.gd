@@ -13,6 +13,7 @@ extends Node
 const LOOKAHEAD := 240            ## rows kept generated below the deepest tunnel
 const MILESTONE_M := 50.0         ## a callout every this many metres
 const RECORD_PATH := "user://deep_record.cfg"
+const NAV_WINDOW := 1280          ## rows of AStar grid kept round the dig front (ColonyNav windowed mode)
 
 var m: Node                       ## main.gd
 var world: WorldData
@@ -58,12 +59,14 @@ func _setup(main: Node) -> void:
 		EconRevealCard.layer_names[int(b["tier"])] = str(b["name"])   # shop "Opens ..." line: the band may not be generated yet
 	_restrata()
 	_extend_upgrades()
+	m.terrain.build_ms = 6.0   # a camera jump builds its chunks over a few frames, not ~20 in one
 	# --- the depth gauge spans the whole way down to the core (sqrt: the near layers stay readable)
 	m.hud.gauge_rows = SliceDeepBands.CORE_BOTTOM - 2 - surf
 	m.hud.gauge_pow = 0.5
 	m.hud.scan_back = 160
 	m.econ.frontier.flood_top = _flood_top
 	EconUpgrades.gate_why = _held_why
+	EconUpgrades.price_hook = _price
 	# --- deep glow zones (the mantle's lava light stops at gate VI)
 	var zones: Array = SliceDeepGlow.ZONES
 	if not zones.is_empty():
@@ -73,6 +76,9 @@ func _setup(main: Node) -> void:
 		zones.append([int(b["gate"]) + 2, SliceDeepBands.last_row(i), str(b["glow"])])
 	# --- the stream
 	gen.setup(m.sw, world)
+	# nav: the AStar grids cover the main world + a window round the dig front (ColonyNav windowed mode)
+	if Game.nav != null and Game.nav.world == world:
+		Game.nav.enable_window(SliceDeepBands.FIRST_ROW + SliceDeepGen.CHUNK, NAV_WINDOW)
 	world.grown.connect(_on_grown)
 	var want := SliceDeepBands.FIRST_ROW + SliceDeepGen.CHUNK
 	for arg in OS.get_cmdline_user_args():
@@ -81,6 +87,8 @@ func _setup(main: Node) -> void:
 	_grow_to(want)
 	if want > SliceDeepBands.FIRST_ROW + SliceDeepGen.CHUNK:
 		(func() -> void: m.hud.reach(want - LOOKAHEAD)).call_deferred()   # the dev bore counts as dug
+		if Game.nav != null and Game.nav.split > 0:
+			Game.nav.track(want - LOOKAHEAD, true)
 		while _layer_k < SliceDeepBands.BANDS.size() and want - LOOKAHEAD >= int(SliceDeepBands.BANDS[_layer_k]["gate"]) + 3:
 			_layer_k += 1   # bands the dev bore passed count as entered (no arrival cards)
 	world.tile_dug.connect(_on_dug)
@@ -133,9 +141,15 @@ func _fix_seal(b: DigCaveBreach) -> void:
 	b._seal_mat.set_shader_parameter("strata", m.terrain.material_terrain.get_shader_parameter("strata"))
 	b._seal_mat.set_shader_parameter("world_h", float(SliceDeepBands.CORE_BOTTOM * Tiles.TILE_SIZE))
 
-## Frontier flood window: at tier >= 6 everything above that tier's gate is open or diggable.
+## Frontier flood window: at tier >= 5 everything above the NEXT (still locked) gate is open or
+## diggable, so the sealed flood only walks from there down (it used to start at the tier's own gate and
+## walk the whole band: 75-120 ms on every chunk the world grew, deep down).
 func _flood_top(tier: int) -> int:
-	var b := SliceDeepBands.by_tier(tier)
+	if tier < 5:
+		return 0
+	var b := SliceDeepBands.by_tier(tier + 1)
+	if b.is_empty():
+		b = SliceDeepBands.by_tier(tier)
 	return 0 if b.is_empty() else maxi(int(b["gate"]) - 2, 0)
 
 # ------------------------------------------------------------------ upgrades
@@ -161,7 +175,7 @@ func _extend_upgrades() -> void:
 		md.append("Break the %s" % str(b["gate_name"]))
 		# Strong Jaws VII.. / Bigger Loads VII..: one more tier sold with each deep Mandibles
 		jc.append(SliceDeepBands.jaws_cost(k))
-		jd.append("Dig %sx as fast" % _num(1.0 + 0.5 * (k + 1)))
+		jd.append("Dig %sx as fast" % _num(snappedf(EconUpgrades.dig_power_for(k + 1, k), 0.1)))
 		jn.append(k)
 		lc.append(SliceDeepBands.jaws_cost(k, true))
 		ld.append("Haulers carry %d loads" % (k + 2))
@@ -186,6 +200,8 @@ static func _num(v: float) -> String:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	if Game.nav != null and Game.nav.split > 0:
+		Game.nav.step()   # the next nav window / gap tree, a slice per frame
 	# stage the next chunk's rows a few per frame, well before the dig needs them
 	if world.height < SliceDeepBands.CORE_BOTTOM:
 		var y0 := _next_chunk_y0()
@@ -201,6 +217,8 @@ func _process(delta: float) -> void:
 		if deepest + LOOKAHEAD > world.height and world.height < SliceDeepBands.CORE_BOTTOM and gen.staged():
 			_grow_chunk()   # one chunk per tick at most, from rows staged over earlier frames
 		_tick_record(deepest)
+		if Game.nav != null and Game.nav.split > 0:
+			Game.nav.track(deepest)
 		# water only moves near the dig front (and in the main world's top bands, as before): the
 		# aquifers far above / below freeze where they stand until the colony comes back near them
 		if deepest > int(SliceDeepBands.BANDS[0]["gate"]):
@@ -338,6 +356,17 @@ func _held_why(id: String) -> String:
 	if t < 7 or t > SliceDeepBands.max_tier() or _layer_k >= t - 6:
 		return ""
 	return "Reach the %s first" % str(SliceDeepBands.by_tier(t - 1)["name"])
+
+## Deep Jaws / Loads tiers (level 7+, tier T = level - 1) the colony has passed by: priced in the band
+## it is in now, so a colony that skipped one can still catch up (EconUpgrades.price_hook).
+func _price(id: String, lvl: int) -> Dictionary:
+	if (id != "jaws" and id != "loads") or lvl <= 6:
+		return {}
+	var tier := lvl - 1
+	var now := 5 + _layer_k   # the deepest band entered (VI = 1 band entered)
+	if now <= tier or SliceDeepBands.by_tier(now).is_empty():
+		return {}
+	return SliceDeepBands.catch_up_cost(tier, id == "loads", now)
 
 func reached() -> int:
 	return _layer_k

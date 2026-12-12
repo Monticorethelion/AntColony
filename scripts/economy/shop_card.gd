@@ -277,7 +277,7 @@ func _draw_preview(at: Vector2, max_x: float) -> void:
 				x += 26
 		"jaws":
 			# relative to the colony's own base speed (a game may start Game.dig_power elsewhere)
-			EconDraw.text(self, at, "Dig speed x%s -> x%s" % [_num(1.0 + 0.5 * (lvl - 1)), _num(1.0 + 0.5 * lvl)], 21, gold, 3)
+			EconDraw.text(self, at, "Dig speed x%s -> x%s" % [_num(EconUpgrades.jaws_power(lvl - 1)), _num(EconUpgrades.jaws_power(lvl))], 21, gold, 3)
 		"loads":
 			EconDraw.text(self, at, "Carry %d -> %d per trip" % [Game.carry_capacity, 1 + lvl], 21, gold, 3)
 		"brood":

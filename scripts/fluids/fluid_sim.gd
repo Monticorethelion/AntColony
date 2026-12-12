@@ -71,6 +71,11 @@ var drains := {}                  ## idx -> rate (mass / sim-second)
 var drain_flow := {}              ## idx -> smoothed recent removal (mass / sim-second), for visuals
 var drain_store := {}             ## idx -> mass in that drain's soak tank (0..DRAIN_CAP)
 var gutters := {}                 ## idx -> dir (-1 / +1)
+## Cisterns (the main game): drain tanks keep what they catch (no seep into the rock); the colony's
+## gardens drink it (take_from_tank) and pay food for it. tank_cap is each tank's size.
+var keep_tanks := false
+var tank_dir := {}                ## idx -> Vector2i: where a drain's tank lies (down; or a side wall for a shaft cistern)
+var tank_cap := DRAIN_CAP
 var vflow := PackedFloat32Array()   ## mass each cell dropped into the cell below last step (renderers: falling vs resting)
 var total_drained := 0.0
 var total_absorbed := 0.0
@@ -269,7 +274,7 @@ func _open_seep() -> float:
 func drain_fill(c: Vector2i) -> float:
 	if not world.in_bounds(c):
 		return 0.0
-	return drain_store.get(world.idx(c), 0.0) / DRAIN_CAP
+	return drain_store.get(world.idx(c), 0.0) / tank_cap
 
 ## A cell inside the ground (a tunnel), as opposed to open sky over the surface.
 ## A column is underground below its own roof, and a narrow shaft is underground once
@@ -356,6 +361,7 @@ func remove_structure(c: Vector2i) -> bool:
 	drains.erase(i)
 	drain_flow.erase(i)
 	drain_store.erase(i)
+	tank_dir.erase(i)
 	gutters.erase(i)
 	world.set_flag(c, WorldData.FLAG_STRUCTURE, false)
 	_wake_around(i)
@@ -556,8 +562,8 @@ func step(dt: float) -> void:
 	# pool funnels down smoothly instead of a hole being punched under the water
 	for i in drains:
 		# the tank seeps away; the grate takes no more than the tank can hold
-		var store: float = maxf(drain_store[i] - DRAIN_SOAK * dt, 0.0)
-		var cap: float = minf(drains[i] * dt, DRAIN_CAP - store)
+		var store: float = drain_store[i] if keep_tanks else maxf(drain_store[i] - DRAIN_SOAK * dt, 0.0)
+		var cap: float = maxf(minf(drains[i] * dt, tank_cap - store), 0.0)
 		var total := 0.0
 		for j in [i, i - 1, i + 1]:
 			if t[j] != air or nw[j] <= 0.0:
@@ -757,8 +763,24 @@ func drain_room(working_only := false) -> float:
 	for i in drain_store:
 		if working_only and drain_flow.get(i, 0.0) < 0.1:
 			continue
-		s += DRAIN_CAP - drain_store[i]
+		s += maxf(tank_cap - drain_store[i], 0.0)
 	return s
+
+## Water held in all tanks (cisterns).
+func tank_total() -> float:
+	var s := 0.0
+	for i in drain_store:
+		s += drain_store[i]
+	return s
+
+## Take up to `amount` out of the tank of drain idx `i` (a garden drinking a cistern); returns what it got.
+func take_from_tank(i: int, amount: float) -> float:
+	var have: float = drain_store.get(i, 0.0)
+	var got := minf(have, maxf(amount, 0.0))
+	if got > 0.0:
+		drain_store[i] = have - got
+		_wake_around(i)   # a full tank that backed water up can swallow again
+	return got
 
 ## Total drain intake right now (smoothed, mass / sim-second), for HUDs.
 func drain_flow_total() -> float:

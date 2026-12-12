@@ -32,10 +32,10 @@ const DEFS := {
 	"jaws": {
 		"name": "Strong Jaws", "max": 6,
 		"desc": ["Dig 50% faster", "Dig twice as fast", "Dig 2.5x as fast", "Dig 3x as fast", "Dig 3.5x as fast", "Dig 4x as fast"],
-		# II is Rustvein's (iron + clay), III Rustvein/Amberdeep's, IV Amberdeep's: never the same
+		# II is Rustvein's (iron + stone: a drill boring straight down meets little clay past the loam), III Rustvein/Amberdeep's, IV Amberdeep's: never the same
 		# scarce resource the next Mandibles waits on
 		# V, VI: the deep gates are basalt and obsidian (14 / 16 hp): paid in Sporelight / Mantle yields
-		"cost": [{"dirt": 20, "clay": 8}, {"iron": 12, "clay": 12}, {"iron": 20, "amber": 6}, {"amber": 20, "stone": 40},
+		"cost": [{"dirt": 20, "clay": 8}, {"iron": 14, "stone": 12}, {"iron": 20, "amber": 6}, {"amber": 20, "stone": 40},
 			{"fungus": 20, "iron": 36, "amber": 16}, {"iron": 70, "stone": 70, "amber": 30}],
 	},
 	"loads": {
@@ -86,6 +86,10 @@ static var EXTRA := {}
 ## yet ("" = no objection). The deep world sets it so deep Mandibles wait until the band above is reached.
 static var gate_why: Callable
 
+## Optional price override: (id: String, lvl: int) -> Dictionary ({} = the table's price). The deep world
+## sets it so a deep Jaws / Loads tier left unbought is priced in the band the colony has reached.
+static var price_hook: Callable
+
 ## The extra gate's reason the next tier of `id` is held back ("" when nothing holds it).
 static func held_why(id: String) -> String:
 	return str(gate_why.call(id)) if gate_why.is_valid() else ""
@@ -99,6 +103,28 @@ static func pump_rate(lvl: int) -> float:
 ## Brood growth multiplier of Royal Nursery tier `lvl`.
 static func nursery_boost(lvl: int) -> float:
 	return [1.0, 1.5, 2.0, 3.0][clampi(lvl, 0, 3)]
+
+## Dig power of Strong Jaws level `jaws` with Mandibles level `mand` (before lantern light):
+##   Jaws I..VI      +0.5 each (x1.5 .. x4), as before
+##   Jaws VII..XVI   x1.1 each on top (the deep tiers, one sold with each deep Mandibles)
+##   Mandibles VI+   x1.09 each: harder jaws bite harder too, and never less than 60% of the planned
+##                   power for that depth (2.9 x 1.2 per tier past VI)
+## so with each deep band's Jaws bought the colony digs ~1.2x harder per band (x4 at the Mantle, ~x25 at
+## the Heart) while the deep rock only gets ~1.1x harder: every band digs a little faster than the last.
+static func dig_power_for(jaws: int, mand: int) -> float:
+	var p := 1.0 + 0.5 * mini(jaws, 6)
+	if jaws > 6:
+		p *= pow(1.1, jaws - 6)
+	if mand > 5:
+		p *= pow(1.09, mand - 5)
+		# a colony that skipped Strong Jaws still bites deep rock at 60% of the planned pace, so the deep
+		# never becomes a wall (the Jaws are a speed-up, not a key)
+		p = maxf(p, 2.9 * pow(1.2, mand - 6))
+	return p
+
+## Dig speed multiplier the jaws card shows for Strong Jaws level `lvl` (at the current Mandibles).
+static func jaws_power(lvl: int) -> float:
+	return dig_power_for(lvl, Game.level("mandibles"))
 
 static func set_dig_bonus(k: float) -> void:
 	if is_equal_approx(k, dig_bonus):
@@ -127,6 +153,10 @@ static func cost(id: String, lvl: int) -> Dictionary:
 		if n >= 2:
 			c["fungus"] = 3 * n
 		return c
+	if price_hook.is_valid():
+		var p: Dictionary = price_hook.call(id, lvl)
+		if not p.is_empty():
+			return p
 	var arr: Array = DEFS[id].cost
 	if lvl > int(DEFS[id].max) and EXTRA.has(id):
 		var ex: Array = EXTRA[id]["cost"]
@@ -184,8 +214,10 @@ static func buy(id: String) -> bool:
 	match id:
 		"mandibles":
 			Game.dig_tier = maxi(Game.dig_tier, lvl)
+			if lvl > 5:   # deep Mandibles bite harder too (a demo's own dig power is left alone above)
+				Game.dig_power = dig_power_for(Game.level("jaws"), lvl) * dig_bonus
 		"jaws":
-			Game.dig_power = (1.0 + 0.5 * lvl) * dig_bonus
+			Game.dig_power = dig_power_for(lvl, Game.level("mandibles")) * dig_bonus
 		"loads":
 			Game.carry_capacity = 1 + lvl
 	Game.set_upgrade(id, lvl)
