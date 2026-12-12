@@ -36,6 +36,8 @@ func _init() -> void:
 	atlas[Tiles.BEDROCK] = _gen_rock(Color("1f1c21"), Color("38333b"), 0.4)
 	atlas[Tiles.BUILT_WALL] = _gen_wall()
 	atlas[Tiles.FUNGUS] = _gen_fungus()
+	atlas[Tiles.BASALT] = _gen_rock(Color("2c2726"), Color("4c4441"), 0.55)      # main world's deep gates
+	atlas[Tiles.OBSIDIAN] = _gen_rock(Color("130e19"), Color("40305a"), 0.12)
 	atlas[Tiles.ROOT] = _gen_per_tile(Tiles.ROOT)
 	atlas[Tiles.ORE_SUGAR] = _gen_per_tile(Tiles.ORE_SUGAR)
 	atlas[Tiles.ORE_IRON] = _gen_per_tile(Tiles.ORE_IRON)

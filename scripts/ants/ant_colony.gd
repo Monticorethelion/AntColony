@@ -30,6 +30,7 @@ var midden_cell := Vector2i(-1, -1)
 ## inside the real game (the project's main scene), none in demos. Set >= 0 before _ready to force.
 var nest_life_count := -1
 var nest_life: NestLife
+var crew: FrontCrew                ## dig-front crew (start_crew): ants that follow the player's bore
 
 var renderer: AntRenderer
 var renderer_back: AntRenderer
@@ -85,6 +86,37 @@ func _start_nest_life() -> void:
 			m += 1
 	nest_life = NestLife.new(self)
 	nest_life.populate(n, k / m if m > 0 else 1.0)
+
+## Readability against busy terrain, 0..1: a soft dark pool behind every ant and a stronger rim.
+func set_contrast(k: float) -> void:
+	for r: AntRenderer in [renderer, renderer_back]:
+		var m := r.material as ShaderMaterial
+		m.set_shader_parameter("halo", k)
+		m.set_shader_parameter("rim_boost", k * 0.8)
+
+var draw_scale := 1.0              ## drawn size multiplier for every ant (deep down: bigger, see set_lantern)
+
+## Deep, dark rock 0..1: ants carry a faint bioluminescent lantern (a cool light pool and rim) and
+## are drawn up to 25% larger, so a busy dig front reads at phone size in near-black rock.
+func set_lantern(k: float) -> void:
+	draw_scale = 1.0 + 0.25 * k
+	for r: AntRenderer in [renderer, renderer_back]:
+		(r.material as ShaderMaterial).set_shader_parameter("lantern", k)
+
+## Start the dig-front crew (FrontCrew): `count` ants that follow `front` (set crew.front as it moves).
+func start_crew(count: int, front: Vector2i, fallback: Vector2i) -> FrontCrew:
+	if crew != null:
+		return crew
+	var k := 0.0
+	var m := 0
+	for a in ants:
+		if not a.background and a.caste != "queen":
+			k += a.size / AntCastes.SIZE[a.caste_index]
+			m += 1
+	crew = FrontCrew.new(self)
+	crew.front = front
+	crew.populate(count, k / m if m > 0 else 1.0, fallback)
+	return crew
 
 func spawn(caste: String, c: Vector2i, role := "") -> ColonyAnt:
 	var a := ColonyAnt.new()
@@ -337,8 +369,12 @@ func _physics_process(dt: float) -> void:
 			life.update(a, dt)
 		elif a.background and nest_life != null:
 			nest_life.update(a, dt)
+		elif crew != null and a.job == FrontCrew.JOB:
+			crew.update(a, dt)
 	if nest_life != null:
 		nest_life.step(dt)
+	if crew != null:
+		crew.step(dt)
 	_project()
 	# back layer (behind the props): ants deeper in the nest's thickness. Front layer: queen first,
 	# then everyone else, so a worker beside her is never hidden under her
@@ -374,7 +410,7 @@ func _physics_process(dt: float) -> void:
 ## floor), a touch smaller and hazier.
 func _write(buf: PackedFloat32Array, o: int, a: ColonyAnt) -> void:
 	var r := a.draw_rot()
-	var sc := a.size * (1.0 - 0.12 * a.far)
+	var sc := a.size * (1.0 - 0.12 * a.far) * draw_scale
 	var fx := Vector2.from_angle(r) * sc * a.flip_scale
 	var dy := a.down_axis(r) * sc
 	var p := a.position + a.up * (4.5 * a.far)

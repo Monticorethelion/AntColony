@@ -66,14 +66,59 @@ var _next_name := 0
 var use_economy := true       ## deliver through Economy (heaps, HUD juice) when an Economy is in the scene
 ## Game-tuned hauling (the vertical slice turns these on; demos keep the plain behaviour):
 var goal_haul := false        ## haulers fetch what the next Mandibles tier still needs first
-var compact_spoil := false    ## surplus dirt/clay left lying long enough is trodden into the floor
-const COMPACT_AGE := 40.0     ## seconds a surplus spoil piece lies before it is packed down
-const COMPACT_KEEP := {"dirt": 20, "clay": 8}   ## only packed while the store holds at least this
+var compact_spoil := false    ## surplus plain spoil (dirt/clay/stone) is packed into the floor, not hauled
+const COMPACT_AGE := 6.0      ## seconds a surplus spoil piece lies before it is packed down
+const SPOIL: Array[String] = ["dirt", "clay", "stone"]   ## common spoil that may be packed in place
+const KEEP_MARGIN := 8        ## spoil is surplus once the store holds this much over any next price
 var _compact_t := 0.0
+var packed_total := 0         ## surplus spoil pieces packed into the floor so far
+## Deep depot: once the dig front is far below the nest, haulers drop loads at a stash by the front
+## (credited the moment they land, as if sent up a lift), so deep play is not throttled by the walk home.
+var deep_depot := false
+const STASH_MIN := 34         ## rows the front must be below the store before a stash is set up
+const STASH_BACK := 6         ## the stash sits this many rows above the deepest tunnel cell...
+const STASH_MOVE := 26        ## ...and moves down once the front is this far below it
+var stash := NO_CELL
+var _stash_t := 0.0
+## Marks nobody can get at (no tunnel leads there) clear themselves after this long (self-running game).
+const STRANDED_TTL := 12.0
+var _stranded_since := {}
 var _reach := {}              ## walkable cells connected to the store (recomputed about once a second)
 var _stranded := {}           ## live dig marks no tunnel leads to (directly or through other marks)
 var _reach_t := -10.0
 var _reach_dirty := true
+## The main game's self-running colony (JobsPlanner): ants find work on their own between the player's
+## orders (ore by tunnels, widening struck shafts, side tunnels, surface forage), wear their work as a
+## body tint instead of badges/tags, and hatched specialists take their own job. Demos leave it off.
+var self_running := false:
+	set(v):
+		self_running = v
+		if v and OS.get_cmdline_user_args().has("--no-self-run"):
+			return   # dev A/B switch for the pacing bot: the colony waits for orders, as before
+		if v:
+			dig_nudge = false   # nobody needs to be told to mark earth: the colony finds its own work
+			if planner == null and world != null:
+				planner = JobsPlanner.new(self)
+var planner: JobsPlanner = null
+## Caste -> the job it was bred for: "+" on that job picks it first, "−" frees it last, and a hatched
+## specialist takes it at once (self-running colony).
+const CASTE_JOB := {"digger": JobsDef.DIG, "diver": JobsDef.DIG, "soldier": JobsDef.GUARD, "carrier": JobsDef.HAUL}
+var _tint_t := 0.0
+## Self-running colony staffing: spare idle ants (beyond IDLE_KEEP) are put to work on their own, one
+## every STAFF_EVERY seconds, where the work is (Dig for the front, Haul for a backlog). An ant the
+## player freed with "−" is left idle for REST_HOLD seconds. An ant lost on a job is replaced from the
+## idle ants at once, and the card says so for a while (job counts never drop silently).
+const IDLE_KEEP := 2
+const STAFF_EVERY := 4.0
+const REST_HOLD := 60.0
+const LOSS_SHOW := 30.0
+const WORKER := {JobsDef.DIG: "digger", JobsDef.HAUL: "hauler", JobsDef.BUILD: "builder", JobsDef.GUARD: "guard"}
+var auto_staff := true
+var rest_until := {}          ## Ant -> time it stays idle (freed by the player)
+var losses := {}              ## job -> {"n": lost on that job, "t": last loss, "refilled": n refilled}
+var staffed := 0              ## ants the colony put to work by itself
+var _staff_t := 8.0
+var _staff_told := false
 
 func setup(wd: WorldData, layer: Node2D) -> void:
 	world = wd
@@ -83,6 +128,8 @@ func setup(wd: WorldData, layer: Node2D) -> void:
 	depot = _find_depot(Game.nest_cell)
 	world.tile_changed.connect(_on_tile_changed)
 	Game.upgrade_bought.connect(func(_id: String): recheck_rejected())
+	if self_running and planner == null:
+		planner = JobsPlanner.new(self)
 
 func spawn_ants(n: int) -> void:
 	var spots: Array[Vector2i] = []
@@ -137,6 +184,9 @@ func adopt(a: Ant, notify := true) -> void:
 	_tint(a)
 	if notify:
 		jobs_changed.emit()
+		# a hatched specialist goes straight to the work it was bred for
+		if self_running and CASTE_JOB.has(a.caste):
+			assign(a, CASTE_JOB[a.caste])
 
 func ant_number(a: Ant) -> int:
 	return _names.get(a, 0)
@@ -145,11 +195,32 @@ func _physics_process(delta: float) -> void:
 	time += delta
 	for a in ants.duplicate():
 		brains[a].tick(delta)
+	if planner != null:
+		if planner.weather == null:
+			planner.weather = get_node_or_null("../Weather")
+		planner.tick(delta)
+		_tint_t -= delta
+		if _tint_t <= 0.0:
+			_tint_t = 0.2
+			for a in ants:
+				_tint(a)
 	if compact_spoil:
 		_compact_t -= delta
 		if _compact_t <= 0.0:
 			_compact_t = 1.0
 			_compact()
+	if deep_depot:
+		_stash_t -= delta
+		if _stash_t <= 0.0:
+			_stash_t = 2.0
+			_place_stash()
+	if self_running:
+		_expire_stranded()
+		if planner != null and auto_staff:
+			_staff_t -= delta
+			if _staff_t <= 0.0:
+				_staff_t = STAFF_EVERY
+				_auto_staff()
 
 ## Resources the next Mandibles tier still lacks (what haulers should fetch first), {} when off.
 func goal_needs() -> Dictionary:
@@ -157,40 +228,79 @@ func goal_needs() -> Dictionary:
 		return {}
 	return EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
 
-## Plain spoil the colony has plenty of and the next goal does not need.
-func is_surplus(res: String) -> bool:
-	return compact_spoil and COMPACT_KEEP.has(res) and Game.get_res(res) >= int(COMPACT_KEEP[res]) \
-		and not goal_needs().has(res)
+## How much of a spoil resource the store should hold: the most any next upgrade asks for, plus a margin.
+func spoil_keep(res: String) -> int:
+	var k := 0
+	for id in EconUpgrades.IDS:
+		if not EconUpgrades.is_maxed(id):
+			k = maxi(k, int(EconUpgrades.next_cost(id).get(res, 0)))
+	return k + KEEP_MARGIN
 
-## Surplus dirt/clay that has lain unclaimed for a while is packed into the tunnel floor, so plain
-## spoil never buries the ore the colony actually needs under a hauling backlog.
+## Plain spoil the colony has plenty of: the store (plus what is in jaws) already covers every next price.
+func is_surplus(res: String) -> bool:
+	return compact_spoil and SPOIL.has(res) and Game.get_res(res) >= spoil_keep(res)
+
+## Loose plain spoil beyond what the store still wants is SURPLUS (flag on the pickup): haulers leave
+## it, it does not count as a backlog, and after COMPACT_AGE it is packed into the tunnel floor where it
+## lies. Per resource, the pieces nearest to where haulers drop (nest or stash) fill the store's want
+## first; only the rest is surplus. So a player biting a shaft through loam never buries the ore the
+## colony needs under a mountain of dirt, yet every dirt the next upgrade needs still comes home.
 func _compact() -> void:
-	var packed := 0
-	var at := Vector2.ZERO
-	for it in Game.pickups.items.duplicate():
-		if it.claimed:
-			continue
+	var post := haul_post()
+	var held := {}
+	for a in ants:
+		if a.carrying != "":
+			held[a.carrying] = int(held.get(a.carrying, 0)) + a.carry_amount
+	var by_res := {}
+	for it in Game.pickups.items:
 		if not it.has("born"):
 			it["born"] = time
-			continue
-		if time - float(it.born) < COMPACT_AGE or not is_surplus(it.res):
-			continue
-		Game.pickups.take(it)
-		packed += 1
-		at = WorldData.cell_to_pos(it.cell)
-		if packed >= 6:
-			break
-	if packed > 0:
+		if SPOIL.has(it.res) and not it.claimed:
+			if not by_res.has(it.res):
+				by_res[it.res] = []
+			by_res[it.res].append(it)
+	var packed := 0
+	var at := Vector2.ZERO
+	for res: String in by_res:
+		var want := spoil_keep(res) - Game.get_res(res) - int(held.get(res, 0))
+		for it in Game.pickups.items:
+			if it.claimed and it.res == res:
+				want -= int(it.amount)   # already on its way
+		var list: Array = by_res[res]
+		list.sort_custom(func(x, y): return Vector2(x.cell - post).length_squared() < Vector2(y.cell - post).length_squared())
+		for it in list:
+			if want > 0:
+				want -= int(it.amount)
+				it["surplus"] = false
+				continue
+			it["surplus"] = true
+			if time - float(it.born) >= COMPACT_AGE and packed < 40:
+				Game.pickups.take(it)
+				packed += 1
+				at = WorldData.cell_to_pos(it.cell)
+	packed_total += packed
+	if packed > 0 and not self_running:
 		floater.emit("packed down", at + Vector2(0, -6), Color(0.85, 0.75, 0.6), null)
 
-## Real ants wear their job: the body takes a light wash of the job colour.
+## Real ants wear their job: the body takes a light wash of the job colour (the ant shader also paints
+## the abdomen and the rim in it, so a digger reads orange, a hauler blue... with no badge). In the
+## self-running colony the tint follows what the ant is DOING: an idle ant digging or carrying wears a
+## weaker wash of that work's colour; an ant stuck on a problem slowly pulses pale red.
 func _tint(a: Ant) -> void:
 	var ca := a as ColonyAnt
 	if ca == null:
 		return
-	var col: Color = JobsDef.COLOR[a.job]
-	var k := 0.0 if a.job == JobsDef.IDLE else 0.55
-	ca.tint = Color(1, 1, 1).lerp(Color(col.r * 1.5, col.g * 1.5, col.b * 1.5), k)
+	var job: String = a.job
+	var k := 0.0 if job == JobsDef.IDLE else 0.55
+	var b: JobsBrain = brains.get(a)
+	if self_running and b != null and job == JobsDef.IDLE and b.helping != "":
+		job = JobsDef.HAUL if b.helping == "forage" else b.helping
+		k = 0.38
+	var col: Color = JobsDef.COLOR.get(job, JobsDef.COLOR[JobsDef.IDLE])
+	var t := Color(1, 1, 1).lerp(Color(col.r * 1.5, col.g * 1.5, col.b * 1.5), k)
+	if self_running and b != null and b.warn and b.status != "":
+		t = t.lerp(Color(1.35, 0.75, 0.7), 0.35 + 0.25 * sin(time * 4.0))
+	ca.tint = t
 
 # ---------------------------------------------------------------- roster
 
@@ -212,7 +322,8 @@ func assign(a: Ant, job: String) -> void:
 	Game.emit_event("job_assigned", {"ant": a, "job": job})
 	jobs_changed.emit()
 
-## "+": the idle ant closest to where the job's work is. Returns null if nobody is idle.
+## "+": the idle ant closest to where the job's work is; an idle ant of the caste bred for the job
+## (digger for Dig, soldier for Guard, carrier for Haul) always wins. Returns null if nobody is idle.
 func assign_nearest(job: String) -> Ant:
 	var focus := job_focus(job)
 	var best: Ant = null
@@ -221,6 +332,8 @@ func assign_nearest(job: String) -> Ant:
 		if a.job != JobsDef.IDLE:
 			continue
 		var d := Vector2(a.cell - focus).length()
+		if CASTE_JOB.get(a.caste, "") == job:
+			d -= 10000.0
 		if d < bd:
 			bd = d
 			best = a
@@ -238,17 +351,22 @@ func unassign_one(job: String) -> Ant:
 		if a.job != job:
 			continue
 		var s: float = brains[a].busy_score()
+		if CASTE_JOB.get(a.caste, "") == job:
+			s += 100.0   # the specialist bred for this job is the last to be taken off it
 		if s < bs:
 			bs = s
 			best = a
 	if best != null:
 		assign(best, JobsDef.IDLE)
+		rest_until[best] = time + REST_HOLD   # the player freed it: the colony leaves it be for a while
 	return best
 
 ## An ant drowned or was otherwise lost: drop its claims and take it off the roster.
 func lose_ant(a: Ant, cause: String) -> void:
 	if not ants.has(a):
 		return
+	var job: String = a.job
+	rest_until.erase(a)
 	brains[a].drop_everything()
 	brains[a].reset()
 	ants.erase(a)
@@ -260,8 +378,83 @@ func lose_ant(a: Ant, cause: String) -> void:
 	floater.emit("swept away!" if cause == "water" else "lost!", a.position, Color("9fd4ff"), null)
 	ant_lost.emit(a, cause)
 	Game.emit_event("ant_lost", {"ant": a, "cause": cause})
+	if self_running and job != JobsDef.IDLE:
+		_note_loss(job, cause)
 	jobs_changed.emit()
 	a.queue_free()
+
+## A job lost an ant: remember it for the card, and move an idle ant into the gap (self-running game).
+func _note_loss(job: String, cause: String) -> void:
+	var l: Dictionary = losses.get(job, {"n": 0, "t": 0.0, "refilled": 0, "cause": cause})
+	if time - float(l.t) > LOSS_SHOW:
+		l = {"n": 0, "t": 0.0, "refilled": 0, "cause": cause}
+	l.n += 1
+	l.t = time
+	l.cause = cause
+	var sub := _spare_idle(job_focus(job), job, true)
+	if sub != null:
+		assign(sub, job)
+		l.refilled += 1
+		toast.emit("A %s was %s: an idle ant took its place" % [WORKER.get(job, "worker"), "swept away" if cause == "water" else "lost"], 1)
+	else:
+		toast.emit("A %s was %s: %s %d now" % [WORKER.get(job, "worker"), "swept away" if cause == "water" else "lost", JobsDef.NAME[job], count(job)], 1)
+	losses[job] = l
+
+## Recent losses on a job for its card: "2 drowned" (empty when none lately).
+func loss_note(job: String) -> String:
+	var l: Dictionary = losses.get(job, {})
+	if l.is_empty() or time - float(l.t) > LOSS_SHOW:
+		return ""
+	var what := "drowned" if l.cause == "water" else "lost"
+	return "%d %s" % [l.n, what]   # (the message line says an idle ant took the place; the count shows it)
+
+## An idle ant free to be put to work (not freed by the player lately, not fleeing or carrying brood),
+## the one nearest `focus`, bred-for-the-job castes first. `any` ignores the player's rest hold.
+func _spare_idle(focus: Vector2i, job: String, any := false) -> Ant:
+	var best: Ant = null
+	var bd := INF
+	for a in ants:
+		if a.job != JobsDef.IDLE or (not any and time < float(rest_until.get(a, 0.0))):
+			continue
+		var b: JobsBrain = brains[a]
+		if b.fear != "" or b.brood_held != null:
+			continue
+		var d := Vector2(a.cell - focus).length()
+		if CASTE_JOB.get(a.caste, "") == job:
+			d -= 10000.0
+		if d < bd:
+			bd = d
+			best = a
+	return best
+
+## Spare idle ants go to work on their own: Haul when loose spoil is piling up, else Dig while the
+## colony has work it found for itself (the front, ore, galleries). Keeps IDLE_KEEP ants free.
+func _auto_staff() -> void:
+	if count(JobsDef.IDLE) <= IDLE_KEEP:
+		return
+	var job := ""
+	var loose := unclaimed_pickups()
+	var dig := count(JobsDef.DIG)
+	var haul := count(JobsDef.HAUL)
+	var dig_work := planner.open_work() > 0 or dig_marks.size() > rejected.size() + dig_claims.size()
+	# idle ants were mostly carrying spoil anyway: spoil lying about (the goal's materials) comes first,
+	# so the shop keeps its pace; only a colony with nothing to carry sends its spares to the front
+	if loose > 6 and haul < dig * 2 + 3:
+		job = JobsDef.HAUL
+	elif dig_work:
+		job = JobsDef.DIG    # the front, ore, galleries: diggers carry their own spoil from it
+	elif loose > 0 and haul < dig:
+		job = JobsDef.HAUL
+	if job == "":
+		return
+	var a := _spare_idle(job_focus(job), job)
+	if a == null:
+		return
+	assign(a, job)
+	staffed += 1
+	if not _staff_told and time > 30.0:
+		_staff_told = true
+		toast.emit("Spare ants go to work on their own (− on a card frees one)", 0)
 
 func select(o: Object) -> void:
 	selected = o
@@ -579,6 +772,10 @@ func recheck_rejected() -> void:
 
 func _on_tile_changed(c: Vector2i) -> void:
 	world_version += 1
+	if planner != null and world.is_open(c):
+		planner.forget(c)
+		if not dig_marks.has(c):
+			dig_claims.erase(c)
 	if dig_marks.has(c) and world.is_open(c):
 		dig_marks.erase(c)
 		rejected.erase(c)
@@ -593,6 +790,10 @@ func _on_tile_changed(c: Vector2i) -> void:
 	_reach_dirty = true
 
 # ---------------------------------------------------------------- dig claims
+
+## A tile ants should dig: a player mark, or an order the self-running colony gave itself.
+func is_dig_order(c: Vector2i) -> bool:
+	return dig_marks.has(c) or (planner != null and planner.is_order(c))
 
 func dig_claimers(c: Vector2i) -> int:
 	return (dig_claims[c] as Dictionary).size() if dig_claims.has(c) else 0
@@ -779,6 +980,8 @@ func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -
 			continue
 		if save_for_walls and JobsDef.BUILD_MATERIALS.has(it.res):
 			continue
+		if only_res.is_empty() and it.get("surplus", false):
+			continue   # packed into the floor where it lies (_compact): not worth a trip
 		if is_dangerous(it.cell):
 			continue
 		var d2 := Vector2(it.cell - a.cell).length_squared()
@@ -787,11 +990,9 @@ func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -
 		# spoil by the haul flag is what the player asked for: it goes first
 		if haul_flag != NO_CELL and a.job == JobsDef.HAUL and Vector2(it.cell - haul_flag).length() <= HAUL_FLAG_R:
 			d2 /= 25.0
-		# what the next goal needs is worth a walk three times as long; surplus spoil waits its turn
+		# what the next goal needs is worth a walk four times as long
 		if need.has(it.res):
-			d2 /= 9.0
-		elif is_surplus(it.res):
-			d2 = d2 * 4.0 + 400.0
+			d2 /= 16.0
 		cands.append([d2, it])
 	cands.sort_custom(func(x, y): return x[0] < y[0])
 	for i in mini(4, cands.size()):
@@ -830,10 +1031,12 @@ func loose_material() -> int:
 			n += 1
 	return n
 
-func unclaimed_pickups() -> int:
+## Loose loads waiting for a hauler. Surplus spoil (packed into the floor instead) is not counted
+## unless `all`: it is nobody's job to carry it.
+func unclaimed_pickups(all := false) -> int:
 	var n := 0
 	for it in Game.pickups.items:
-		if not it.claimed:
+		if not it.claimed and (all or not it.get("surplus", false)):
 			n += 1
 	return n
 
@@ -1026,7 +1229,9 @@ func random_walkable_near(c: Vector2i, r: int, from: Vector2i) -> Vector2i:
 
 ## Where a hauler drops a load of `res`: the resource's own heap when the Economy piece is in the
 ## scene, else the depot.
-func drop_cell(res: String) -> Vector2i:
+func drop_cell(res: String, from := NO_CELL) -> Vector2i:
+	if from != NO_CELL and _use_stash(from):
+		return stash
 	if use_economy and Economy.instance != null and Economy.instance.storage != null:
 		var c := nearest_walkable(Economy.drop_cell_for(res), 2)
 		if c != NO_CELL:
@@ -1035,6 +1240,9 @@ func drop_cell(res: String) -> Vector2i:
 
 ## Economy hook: every delivery goes through here.
 func deposit(a: Ant, res: String, amount: int) -> void:
+	if stash != NO_CELL and Vector2(a.cell - stash).length() <= 2.5:
+		Economy.deposit_stash(a, res, amount, stash)   # credited at once: the stash lifts it home
+		return
 	if use_economy and Economy.instance != null and Economy.instance.fx != null:
 		Economy.deposit(a, res, amount)   # heap + HUD juice; credited when the load lands
 		return
@@ -1054,3 +1262,64 @@ func _find_depot(nest: Vector2i) -> Vector2i:
 					bd = d
 					best = p
 	return best
+
+# ---------------------------------------------------------------- deep depot (stash) + stale marks
+
+## A hauler at `from` drops at the stash rather than the nest when the stash is the nearer of the two
+## (the stash lifts everything home, so the nearer drop is always the better one).
+func _use_stash(from: Vector2i) -> bool:
+	return stash != NO_CELL and _reach.has(stash) and absi(from.y - stash.y) < absi(from.y - depot.y)
+
+## Where haulers with nothing to carry wait: by the stash near the dig front once there is one.
+func haul_post() -> Vector2i:
+	return stash if stash != NO_CELL and _reach.has(stash) else depot
+
+## Keep the stash a few rows above the deepest tunnel once the front is deep; move it down as the
+## front goes on. EconStash draws it (and Economy credits what lands on it).
+func _place_stash() -> void:
+	var r := reach()
+	var deep := depot
+	for c: Vector2i in r:
+		if c.y > deep.y:
+			deep = c
+	var old := stash
+	if deep.y - depot.y < STASH_MIN:
+		stash = NO_CELL
+	elif stash == NO_CELL or not r.has(stash) or deep.y - stash.y > STASH_MOVE or is_dangerous(stash):
+		var want := Vector2(deep.x, deep.y - STASH_BACK)
+		var best := NO_CELL
+		var bd := INF
+		for c: Vector2i in r:
+			if not world.is_solid(c + Vector2i.DOWN) or is_dangerous(c):
+				continue
+			# nearest dry floor to the spot (water pooling at the front pushes it up a little)
+			var d := Vector2(c).distance_squared_to(want) + (0.0 if c.y <= want.y else 40.0)
+			if d < bd:
+				bd = d
+				best = c
+		if best != NO_CELL and (stash == NO_CELL or best.y > stash.y or not r.has(stash) or is_dangerous(stash)):
+			stash = best
+	if stash != old:
+		EconStash.cell = stash
+		if stash != NO_CELL:
+			Game.emit_event("stash_moved", {"cell": stash, "first": old == NO_CELL})
+
+## Marks no tunnel leads to (or that no path reaches) for STRANDED_TTL seconds clear themselves, so the
+## Dig card never sits on a red "n unreachable" the player cannot do anything about.
+func _expire_stranded() -> void:
+	if int(time * 2.0) == int((time - get_physics_process_delta_time()) * 2.0):
+		return   # twice a second is plenty
+	var cut := stranded()
+	var gone: Array[Vector2i] = []
+	for c in dig_marks:
+		var bad := cut.has(c) or float(unreachable.get(c, -1.0)) > time - 4.0   # (a failed path counts a while)
+		if not bad or rejected.has(c):
+			_stranded_since.erase(c)
+			continue
+		var t0: float = _stranded_since.get(c, time)
+		_stranded_since[c] = t0
+		if time - t0 > STRANDED_TTL:
+			gone.append(c)
+	for c in gone:
+		_stranded_since.erase(c)
+		clear_marks(c)

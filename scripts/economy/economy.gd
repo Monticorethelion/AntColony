@@ -40,6 +40,7 @@ var treasure: EconTreasureGlow
 var stage: EconRevealStage
 var reveal_card: EconRevealCard
 var lock_tip: EconLockTip
+var stash_view: EconStash   ## the dig-front stash (JobsSystem.deep_depot), drawn under the ants
 var _tap_down := Vector2.ZERO
 var _tap_t := -10.0
 var _tap_ok := false
@@ -63,6 +64,18 @@ static func deposit(ant: Node, res: String, amount: int) -> void:
 	else:
 		Game.add_res(res, amount)
 		Game.emit_event("deposit", {"ant": ant, "res": res, "amount": amount})
+
+## A hauler drops a load on the dig-front stash: credited when it lands there (no walk home).
+static func deposit_stash(ant: Node, res: String, amount: int, _cell: Vector2i) -> void:
+	if amount <= 0:
+		return
+	if instance != null and instance.fx != null and instance.stash_view != null:
+		instance.fx.on_stash(ant, res, amount, instance.stash_view)
+		instance._first_banked(res)
+		Game.emit_event("deposit", {"ant": ant, "res": res, "amount": amount, "deferred": true, "stash": true})
+	else:
+		Game.add_res(res, amount)
+		Game.emit_event("deposit", {"ant": ant, "res": res, "amount": amount, "stash": true})
 
 static func is_staging() -> bool:
 	return instance != null and instance.stage != null and instance.stage.is_busy()
@@ -107,6 +120,10 @@ func setup() -> void:
 	treasure = EconTreasureGlow.new()
 	add_child(treasure)
 	treasure.setup(Game.world, frontier)
+	EconStash.cell = Vector2i(-1, -1)
+	stash_view = EconStash.new()
+	stash_view.z_index = 1   # over the loose spoil lying round it (the ants still walk over it)
+	add_child(stash_view)
 
 	ui = CanvasLayer.new()
 	ui.layer = 10
@@ -200,6 +217,10 @@ func _world_tap(p: Vector2) -> void:
 
 func _deposit_fx(ant: Node, res: String, amount: int, credit: bool) -> void:
 	fx.on_deposit(ant, res, amount, credit)
+	_first_banked(res)
+
+## The first load of a new resource gets a callout (together with the load landing).
+func _first_banked(res: String) -> void:
 	if not _known_res.has(res):
 		_known_res[res] = true
 		# callout lands together with the first load
@@ -212,6 +233,9 @@ func _on_event(kind: String, data: Dictionary) -> void:
 			if data.get("deferred", false):
 				return # our own deposit, juice already running
 			_deposit_fx(data.get("ant"), str(data.get("res", "")), int(data.get("amount", 0)), false)
+		"stash_moved":
+			if data.get("first", false):
+				toast.show_toast("Dig-front stash: loads count where they land", "check", Color("f2c544"), 3.5, true)
 		"dig_rejected":
 			var c: Vector2i = data.get("cell", Vector2i(-1, -1))
 			var tier := Tiles.tier(Game.world.get_tile(c))
@@ -236,6 +260,8 @@ func _on_purchased(id: String) -> void:
 		shop.close_after(0.4) # get out of the way: the breakthrough plays in the world
 	elif id == "brood":
 		toast.show_toast("+%d workers hatching" % EconUpgrades.BROOD_COUNT, "up", Color("8fe07a"))
+	elif id in ["lanterns", "pumps", "nursery", "armour"] and EconGoal.late_goal.is_valid():
+		pass   # the game's deep-game layer (SliceLateGame) says what the purchase did
 	else:
 		toast.show_toast("%s %s" % [EconUpgrades.title(id), EconDraw.roman(Game.level(id))], "up", Color("8fe07a"))
 

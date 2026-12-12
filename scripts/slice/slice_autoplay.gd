@@ -184,7 +184,7 @@ func _run() -> void:
 	await _wait(50)
 	# 8. the storm is long over: back at the nest, open the mouth again (Seal tool on the seal removes
 	#    it) - and a raider beetle walks in for the sugar; the new soldier and two workers go on Guard
-	m._cam_goal = WorldData.cell_to_pos(Vector2i(30, 20))
+	m._cam_goal = WorldData.cell_to_pos(Vector2i(SliceWorld.NEST.x, 20))
 	m._cam_goal_zoom = m.PLAY_ZOOM
 	m._cam_goal_t = 0.8
 	await _wait(50)
@@ -192,7 +192,7 @@ func _run() -> void:
 	await _tap(_screen(neck))
 	await _wait(6)
 	await _tap(m.bar.button_center("tool", "w_back"))
-	m.spawn_raider(Vector2i(19, SliceWorld.SURFACE - 1))
+	m.spawn_raider(Vector2i(SliceWorld.NEST.x - 11, SliceWorld.SURFACE - 1))
 	await _wait(10)
 	await _tap(m.bar.button_center("card", JobsDef.GUARD))
 	for a in m.js.ants:

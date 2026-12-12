@@ -35,6 +35,10 @@ var _post := JobsSystem.NO_CELL    ## where this ant parks while it waits
 var _last_fail := ""
 var _last_fail_t := -99.0
 var _fail_streak := 0
+var _auto_dig := false             ## the tile being dug is a self-running order (the digger carries its own spoil)
+var _auto_kind := ""               ## its JobsPlanner kind; front work (sink/widen/room) leaves the spoil for haulers
+var _rested := false               ## self-running idle ants: just had a breather (next think = an errand)
+var _cut_t := 0.0                  ## seconds spent standing somewhere no tunnel connects to the store
 
 func _init(a: Ant, sys: JobsSystem) -> void:
 	ant = a
@@ -111,6 +115,8 @@ func tick(dt: float) -> void:
 		_hazard = 0.2
 		if _check_hazards():
 			return
+		if js.self_running and _check_cut_off():
+			return
 		_check_new_orders()
 	_track_drowning(dt)
 	if brood_held != null:
@@ -142,7 +148,7 @@ func _check_new_orders() -> void:
 	var go := false
 	match ant.job:
 		JobsDef.DIG:
-			go = status == "mark earth to dig" and js.dig_marks.size() > js.rejected.size()
+			go = (status == "mark earth to dig" or js.planner != null) and js.dig_marks.size() > js.rejected.size() + js.dig_claims.size()
 		JobsDef.HAUL:
 			go = js.unclaimed_pickups() > 0 or not js.brood_to_move(ant.cell).is_empty()
 		JobsDef.IDLE:
@@ -166,6 +172,44 @@ func _settle() -> void:
 	if w != JobsSystem.NO_CELL:
 		ant.place(w)
 
+## Digging round an ant can leave it on a chunk floating in a big hollow (walkable, but no path back to
+## the store: "no path home"). After a moment it lets go and drops to the nearest connected footing.
+func _check_cut_off() -> bool:
+	if ant.moving or not (state == S.THINK or state == S.WAIT) or js.reach().has(ant.cell):
+		_cut_t = 0.0
+		return false
+	_cut_t += 0.2
+	if _cut_t < 1.6:
+		return false
+	_cut_t = 0.0
+	var r := js.reach()
+	var to := JobsSystem.NO_CELL
+	for dy in range(1, 14):   # straight down first: it falls
+		var c := ant.cell + Vector2i(0, dy)
+		if r.has(c):
+			to = c
+			break
+		if js.world.is_solid(c) and not r.has(c + Vector2i.UP):
+			break
+	if to == JobsSystem.NO_CELL:
+		var bd := INF
+		for dy in range(-6, 9):
+			for dx in range(-8, 9):
+				var c := ant.cell + Vector2i(dx, dy)
+				if r.has(c):
+					var d := Vector2(dx, dy * 0.7).length()
+					if d < bd:
+						bd = d
+						to = c
+	if to == JobsSystem.NO_CELL:
+		return false
+	ant.place(to)
+	_set_status("")
+	skip.clear()
+	state = S.THINK
+	timer = 0.1
+	return true
+
 func _prune_skip() -> void:
 	for c in skip.keys():
 		if skip[c] < js.time:
@@ -177,10 +221,17 @@ func _think() -> void:
 	_last_think = js.time
 	helping = ""
 	fear = ""
+	_set_role("")
 	_set_speed(1.0)
 	js.clear_post(ant)
 	if ant.job != JobsDef.GUARD:
 		_look(Vector2.ZERO)
+	# still holding a load (e.g. after dropping off a cut-off ledge): take it home before anything else
+	if ant.carrying != "" and (ant.job == JobsDef.DIG or ant.job == JobsDef.IDLE):
+		helping = JobsDef.HAUL
+		if _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
+			return
+		helping = ""
 	match ant.job:
 		JobsDef.DIG:
 			_think_dig()
@@ -192,6 +243,9 @@ func _think() -> void:
 			_think_guard()
 		_:
 			_set_status("")
+			if js.planner != null:
+				_think_idle_auto()
+				return
 			# idle hands help carry loose spoil to the heaps (the game; demos keep idlers resting)
 			if js.idle_help and js.unclaimed_pickups() > 0 and _think_haul(true):
 				helping = JobsDef.HAUL
@@ -233,9 +287,14 @@ func _check_hazards() -> bool:
 ## when they are going under; everyone else gets out of the water early.
 func _water_limit() -> float:
 	var dig_work := ant.job == JobsDef.DIG and helping == "" and js.dig_marks.size() > js.rejected.size()
+	# work the colony set itself is never worth drowning for: get out early, the order waits
+	if _auto_dig and (state == S.DIG or (state == S.WALK and arrive_state == S.DIG)):
+		return JobsSystem.DANGER_WATER
 	if dig_work or state == S.DIG or state == S.FIGHT or (state == S.WALK and arrive_state == S.DIG):
 		# diggers and fighters hold their breath and keep at it until they're nearly out of air
-		return INF if submerged < JobsSystem.DROWN_TIME * 0.55 else JobsSystem.SUBMERGED
+		# (the real game bails sooner: a flooded gate row drowned whole dig crews, the Dig count fell 7 -> 2)
+		var hold := 0.3 if js.self_running else 0.55
+		return INF if submerged < JobsSystem.DROWN_TIME * hold else JobsSystem.SUBMERGED
 	if state == S.BUILD or (ant.job == JobsDef.BUILD and ant.carrying != ""):
 		return JobsSystem.SUBMERGED
 	if brood_held != null or brood_goal != null:
@@ -375,7 +434,7 @@ func _fail(why: String) -> void:
 func _target_still_valid() -> bool:
 	match arrive_state:
 		S.DIG:
-			return js.dig_marks.has(target) and js.holds_dig(target, ant)
+			return js.is_dig_order(target) and js.holds_dig(target, ant)
 		S.BUILD:
 			return js.build_marks.has(target) and js.build_claims.get(target) == ant and js.world.is_open(target)
 		S.PICKUP:
@@ -441,10 +500,15 @@ func _think_dig() -> void:
 	var t := js.find_dig_target(ant, skip)
 	if not t.is_empty():
 		target = t.cell
+		_auto_dig = false
 		js.claim_dig(target, ant, t.stand)
 		_set_status("")
 		if not _walk(t.stand, S.DIG):
 			_fail("no path")
+		return
+	# self-running colony: no free marked tile -> dig what the colony found for itself (ore by the
+	# tunnels, widening a struck shaft, a side tunnel). More diggers = faster auto-expansion.
+	if js.planner != null and _take_auto_dig(false):
 		return
 	# Out of dig work, or the face is full: help clear the spoil instead of standing in line. With
 	# work still marked, only spoil near the face (so the digger is close when a spot opens up).
@@ -459,32 +523,126 @@ func _think_dig() -> void:
 	if js.dig_nudge and js.dig_marks.size() <= js.rejected.size():
 		# nothing (diggable) is marked: say so over the diggers themselves, where the player looks
 		_set_status("mark earth to dig", true)
+	if js.planner != null and js.dig_marks.size() <= js.rejected.size() and _scout():
+		return
 	if js.dig_marks.is_empty():
 		_park(js.rest_cell(), 5, false, 1.0, 2.0)
 	else:
 		_park(js.job_focus(JobsDef.DIG), 3, false, 0.4, 0.8)
 
 func _dig_tick(dt: float) -> void:
-	if not js.dig_marks.has(target) or js.world.is_open(target):
+	if not js.is_dig_order(target) or js.world.is_open(target):
 		_end_work()
 		return
 	if not js.world.can_dig(target, Game.dig_tier):
-		js.rejected[target] = true
-		js.marks_changed.emit()
-		Game.emit_event("dig_rejected", {"cell": target, "tile": js.world.get_tile(target)})
+		if js.dig_marks.has(target):
+			js.rejected[target] = true
+			js.marks_changed.emit()
+			Game.emit_event("dig_rejected", {"cell": target, "tile": js.world.get_tile(target)})
+		elif js.planner != null:
+			js.planner.forget(target)
 		_end_work()
 		return
 	work += dt
 	_pose(WorldData.cell_to_pos(target), 1.5 + 2.2 * absf(sin(work * 11.0)))
 	var wade := 1.0 if js.sim == null else js.sim.wade_factor(ant.cell)
-	if js.world.apply_dig(target, Game.dig_power * ant.stats.dig * wade * dt, Game.dig_tier):
+	var k := 0.7 if ant.job == JobsDef.IDLE else 1.0   # idle helpers dig at an easy pace; diggers put their backs in
+	if js.world.apply_dig(target, Game.dig_power * ant.stats.dig * wade * k * dt, Game.dig_tier):
+		var dug := target
 		_end_work()
+		if _auto_dig and not (_auto_kind in ["sink", "widen", "room"]):
+			_carry_own_spoil(dug)
+		_auto_dig = false
+
+## Work the colony set itself leaves no hauling backlog: the digger picks up the pellet it just cut and
+## carries it home itself (real ants dig a pellet, carry it out, come back), so the haulers stay free
+## for the player's dig and ore carries straight to the store.
+func _carry_own_spoil(c: Vector2i) -> void:
+	_auto_dig = false
+	if ant.carrying != "":
+		return
+	for it in Game.pickups.items:
+		if it.cell == c and not it.claimed:
+			Game.pickups.take(it)
+			ant.carrying = it.res
+			ant.carry_amount = it.amount
+			ant.queue_redraw()
+			_scoop_more(it)
+			if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
+				_fail("no path home")
+			return
 
 func _end_work() -> void:
 	_release()
 	ant.place(ant.cell)
 	state = S.THINK
 	timer = 0.05
+
+# ---------------------------------------------------------------- self-running colony
+
+## Claim the nearest auto dig order (JobsPlanner) and head for it. `helper` = an idle ant lending a hand.
+func _take_auto_dig(helper: bool) -> bool:
+	var t := js.planner.find_target(ant, skip, helper)
+	if t.is_empty():
+		return false
+	target = t.cell
+	_auto_dig = true
+	_auto_kind = t.kind
+	js.claim_dig(target, ant, t.stand)
+	helping = JobsDef.DIG if helper else ""
+	_set_status("")
+	if not _walk(t.stand, S.DIG):
+		_fail("no path")
+		return true
+	return true
+
+## An idle ant in the self-running colony keeps itself busy: carry loose spoil, fetch food found on the
+## surface, lend a hand at an ore pocket / side tunnel, or go and have a look round the nest, with a
+## short breather on its own spot now and then (never a crowd of sleepers).
+func _think_idle_auto() -> void:
+	# a real backlog (or a deep stash to feed) is worth the walk; otherwise only spoil close by
+	var loose := js.unclaimed_pickups()
+	if loose > 0 and _think_haul(true, INF if loose > 12 or js.stash != JobsSystem.NO_CELL else 40.0):
+		helping = "forage" if not item.is_empty() and item.get("forage", false) else JobsDef.HAUL
+		if helping == "forage":
+			_set_role("forager")
+		return
+	if not _rested and Game.rng.randf() < 0.3:
+		_rested = true
+		_park(js.rest_cell(), 7, false, 2.5, 5.0)
+		return
+	_rested = false
+	var crumb := js.planner.find_crumb(ant, skip)
+	if not crumb.is_empty() and Game.rng.randf() < 0.7:
+		crumb.claimed = true
+		item = crumb
+		helping = "forage"
+		_set_role("forager")
+		if not _walk(js.nearest_walkable(crumb.cell, 1), S.PICKUP):
+			_fail("no path")
+		return
+	if _take_auto_dig(true):
+		return
+	if Game.rng.randf() < 0.75 and _scout():
+		return
+	_rested = true
+	_park(js.rest_cell(), 7, false, 2.0, 4.0)
+
+## Walk somewhere in the nest and look around a moment (patrolling scouts keep the tunnels alive).
+func _scout() -> bool:
+	var to := js.planner.scout_spot(ant)
+	if to == JobsSystem.NO_CELL or to == ant.cell:
+		return false
+	_set_role("patrol")   # no scent trail: only foragers mark their routes
+	timer = Game.rng.randf_range(0.8, 2.0)
+	_wait_time = timer
+	return _walk(to, S.WAIT)
+
+## ColonyAnt role (only used for scent trails here: foragers and scouts lay them).
+func _set_role(r: String) -> void:
+	var ca := ant as ColonyAnt
+	if ca != null and ca.role != r:
+		ca.role = r
 
 # ---------------------------------------------------------------- haul
 
@@ -494,7 +652,7 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 		_carry_brood_to_shelter()
 		return true
 	if ant.carrying != "":
-		if not _walk(js.drop_cell(ant.carrying), S.DELIVER):
+		if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
 			_fail("no path home")
 		return true
 	# brood comes before any spoil: wet brood to the highest dry spot in reach, and (with a haul
@@ -514,8 +672,8 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 	if it.is_empty():
 		if not is_helping:
 			_set_status("")
-			# nothing to carry: wait by the store (not on top of the brood they just laid down)
-			_park(js.depot, 3, true, 0.6, 1.5)
+			# nothing to carry: wait by the store, or by the stash near a deep dig front
+			_park(js.haul_post(), 3, true, 0.6, 1.5)
 		return false
 	it.claimed = true
 	item = it
@@ -590,7 +748,7 @@ func _do_pickup() -> void:
 		timer = 0.0
 		return
 	_scoop_more(it)
-	if not _walk(js.drop_cell(ant.carrying), S.DELIVER):
+	if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
 		_fail("no path home")
 
 ## Bigger Loads (Game.carry_capacity) and big-crop castes (stats.carry) scoop up extra loose loads of
@@ -805,7 +963,21 @@ func describe() -> String:
 		S.DIG:
 			if submerged > 0.3:
 				return "Digging under water! (%.0fs of air left)" % maxf(0.0, JobsSystem.DROWN_TIME * 0.55 - submerged)
-			return "Digging on, though the water is rising!" if js.water_at(ant.cell) > 0.25 else "Digging a marked tile"
+			if js.water_at(ant.cell) > 0.25:
+				return "Digging on, though the water is rising!"
+			if not js.dig_marks.has(target) and js.planner != null:
+				match js.planner.kind_of(target):
+					"ore":
+						return "Mining a pocket it found by the tunnel"
+					"widen":
+						return "Widening the shaft so traffic flows"
+					"explore":
+						return "Pushing a side tunnel into new ground"
+					"sink":
+						return "Working the dig front deeper"
+					"room":
+						return "Cutting a chamber by the dig front"
+			return "Digging a marked tile"
 		S.BUILD:
 			return "Laying wall (%d %s left)" % [ant.carry_amount, ant.carrying] if ant.carrying != "" else "Laying wall"
 	var carrying := ant.carrying
@@ -821,7 +993,7 @@ func describe() -> String:
 				return "Can't reach the marked tiles"
 			if status == "too hard!":
 				return "Marked tiles are too hard"
-			return "Waiting for dig marks"
+			return "Looking for new ground to dig" if js.planner != null else "Waiting for dig marks"
 		JobsDef.HAUL:
 			if carrying != "":
 				return "Carrying %s to the store" % carrying
@@ -841,6 +1013,12 @@ func describe() -> String:
 			if on_post():
 				return "On guard at %s, blocking the way" % where
 			return "Taking its post at %s" % where
+	if helping == "forage":
+		return "Foraging: bringing food home from the surface" if carrying != "" else "Foraging: off to fetch food on the surface"
+	if helping == JobsDef.DIG:
+		return "Idle, so lending a hand at the dig"
 	if helping == JobsDef.HAUL:
 		return "Idle, so helping haul: %s" % ("carrying %s to the store" % carrying if carrying != "" else "fetching spoil")
+	if js.planner != null:
+		return "Looking round the nest" if ant.moving else "Taking a breather"
 	return "Idle: pick a job card, then tap me"

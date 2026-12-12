@@ -17,6 +17,15 @@ var _locked: Array[Vector2i] = []   ## visible ore that needs a higher tier
 var _badges: Array[Vector2i] = []   ## one per locked-ore cluster (its top tile)
 var _iron: Array[Vector2i] = []     ## visible, diggable iron: metallic flecks so seams read at a glance
 var _time := 0.0
+## Below this row only iron with an open face gets flecks: deep layers are laced with iron and flecking
+## every buried tile turns the rock into pale speckle (a game sets it; default: everywhere).
+var deep_row := 1 << 20
+
+func _exposed(c: Vector2i) -> bool:
+	for d in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
+		if world.is_open(c + d):
+			return true
+	return false
 
 func setup(wd: WorldData, fr: EconFrontier) -> void:
 	world = wd
@@ -54,7 +63,7 @@ func _scan() -> void:
 				continue
 			if frontier.is_sealed(c) or (frontier.busy() and frontier.reveal_delay(c) >= 0.0):
 				_hidden.append(c)
-			if t == Tiles.ORE_IRON and Tiles.tier(t) <= Game.dig_tier and not frontier.is_sealed(c):
+			if t == Tiles.ORE_IRON and Tiles.tier(t) <= Game.dig_tier and not frontier.is_sealed(c) and (y < deep_row or _exposed(c)):
 				_iron.append(c)
 			if not frontier.is_sealed(c) and Tiles.tier(t) > Game.dig_tier:
 				_locked.append(c)

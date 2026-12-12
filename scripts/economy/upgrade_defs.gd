@@ -1,28 +1,73 @@
 class_name EconUpgrades
 ## Upgrade catalogue: costs, effects, texts. Stateless; levels live in Game.upgrades.
 ##
-## Cost tuning (see report): Mandibles I needs only topsoil spoil (dirt + clay) so a starting colony
-## affords it in ~1.5 minutes of hauling; Bigger Loads I is a little cheaper and Strong Jaws I a little
-## dearer, so the first purchase is a real choice (faster hauling now vs. the rock band sooner). Later tiers need materials that only the previous tier can dig
-## (stone/iron/fiber need tier 1, amber needs tier 2), which is what makes each upgrade "open" the next.
+## Cost tuning: Mandibles I needs only topsoil spoil (dirt + clay) so a starting colony affords it in
+## ~1 minute; Bigger Loads I is a little cheaper and Strong Jaws I a little dearer, so the first purchase
+## is a real choice. Every later price is paid mostly in what the layer just above its gate yields (see
+## the Mandibles table), so biting downward never stalls on a resource only found far up the shaft.
 
-const IDS: Array[String] = ["mandibles", "jaws", "loads", "brood"]
+const IDS: Array[String] = ["mandibles", "jaws", "loads", "lanterns", "pumps", "nursery", "armour", "brood"]
+## Deep-game colony upgrades (late-game sinks): each needs a Mandibles level before it is sold, so the
+## shop grows as the colony descends. Lanterns tier N lights the biome Mandibles N+1 opened.
+const NEEDS_MANDIBLES := {"lanterns": [2, 3, 4, 5], "pumps": [2, 3, 4], "nursery": [2, 3, 4], "armour": [2, 3, 4],
+	"jaws": [0, 0, 0, 0, 4, 5], "loads": [0, 0, 0, 0, 4, 5]}
+## Biome each Lanterns tier lights (SliceWorld bands, in order below the Rootweave).
+const LIT_NAMES := ["Rustvein Caverns", "Amberdeep Hollows", "Sporelight Grottoes", "Cinder Mantle"]
 
 const DEFS := {
 	"mandibles": {
-		"name": "Mandibles", "max": 3,
-		"desc": ["Bite through roots, rock & iron", "Smash amber seams & nodules", "Grind through deep granite"],
-		"cost": [{"dirt": 14, "clay": 4}, {"iron": 14, "stone": 30, "fiber": 6}, {"amber": 10, "iron": 24, "stone": 40}],
+		"name": "Mandibles", "max": 5,
+		"desc": ["Bite through roots, rock & iron", "Smash amber seams & nodules", "Grind through the gneiss wall",
+			"Crack the basalt sill", "Shatter the obsidian crust"],
+		# Every tier is paid MOSTLY in what the layer right above its gate yields, so a player biting
+		# straight down always sees the goal chips climb (SliceWorld shaft corridor, per band):
+		#   I   topsoil loam: dirt + clay (about 40 s of hand drilling)
+		#   II  Rootweave Deeps: iron seams, pebble beds (stone), roots (fiber)
+		#   III Rustvein Caverns: iron and clay (both pay double there), a few amber nodules
+		#   IV  Amberdeep Hollows: amber (double) in pale slate (stone), a little iron
+		#   V   Sporelight Grottoes: fungus and root fiber (both double), amber carried down from above
+		"cost": [{"dirt": 10, "clay": 4}, {"iron": 14, "stone": 22, "fiber": 6}, {"iron": 30, "clay": 24, "amber": 4},
+			{"amber": 40, "stone": 40, "iron": 12}, {"fungus": 24, "fiber": 12, "amber": 24}],
 	},
 	"jaws": {
-		"name": "Strong Jaws", "max": 3,
-		"desc": ["Dig 50% faster", "Dig twice as fast", "Dig 2.5x as fast"],
-		"cost": [{"dirt": 20, "clay": 8}, {"stone": 25, "iron": 8}, {"iron": 20, "amber": 6}],
+		"name": "Strong Jaws", "max": 6,
+		"desc": ["Dig 50% faster", "Dig twice as fast", "Dig 2.5x as fast", "Dig 3x as fast", "Dig 3.5x as fast", "Dig 4x as fast"],
+		# II is Rustvein's (iron + clay), III Rustvein/Amberdeep's, IV Amberdeep's: never the same
+		# scarce resource the next Mandibles waits on
+		# V, VI: the deep gates are basalt and obsidian (14 / 16 hp): paid in Sporelight / Mantle yields
+		"cost": [{"dirt": 20, "clay": 8}, {"iron": 12, "clay": 12}, {"iron": 20, "amber": 6}, {"amber": 20, "stone": 40},
+			{"fungus": 20, "iron": 36, "amber": 16}, {"iron": 70, "stone": 70, "amber": 30}],
 	},
 	"loads": {
-		"name": "Bigger Loads", "max": 3,
-		"desc": ["Haulers carry 2 loads", "Haulers carry 3 loads", "Haulers carry 4 loads"],
-		"cost": [{"dirt": 10, "clay": 3}, {"dirt": 26, "clay": 9}, {"fiber": 12, "iron": 10}],
+		"name": "Bigger Loads", "max": 6,
+		"desc": ["Haulers carry 2 loads", "Haulers carry 3 loads", "Haulers carry 4 loads", "Haulers carry 5 loads",
+			"Haulers carry 6 loads", "Haulers carry 7 loads"],
+		"cost": [{"dirt": 10, "clay": 3}, {"dirt": 26, "clay": 9}, {"iron": 12, "clay": 16}, {"amber": 12, "stone": 30},
+			{"fiber": 18, "fungus": 16, "iron": 30}, {"iron": 60, "stone": 60, "amber": 20}],
+	},
+	# --- deep colony works (iron and amber sinks once the shaft is past Rustvein) ---------------
+	"lanterns": {
+		"name": "Glow Lanterns", "max": 4,
+		"desc": ["Light the Rustvein Caverns", "Light the Amberdeep Hollows", "Light the Sporelight Grottoes",
+			"Light the Cinder Mantle"],
+		# each tier is paid in what the biome it lights yields
+		"cost": [{"iron": 28, "fiber": 6}, {"amber": 18, "iron": 24, "stone": 16}, {"fungus": 22, "amber": 16, "fiber": 10},
+			{"iron": 44, "stone": 40, "amber": 20}],
+	},
+	"pumps": {
+		"name": "Bore Pumps", "max": 3,
+		"desc": ["Pumps water off the dig front", "Twice as fast, wider reach", "Pumps the whole bore dry"],
+		"cost": [{"iron": 36, "sugar": 6}, {"iron": 40, "amber": 12, "fiber": 10}, {"iron": 64, "stone": 40, "amber": 16}],
+	},
+	"nursery": {
+		"name": "Royal Nursery", "max": 3,
+		"desc": ["Hatch 50% faster, +2 workers", "Hatch twice as fast, +2 workers", "Hatch 3x as fast, +3 workers"],
+		"cost": [{"sugar": 16, "iron": 20}, {"sugar": 26, "amber": 14, "fiber": 10}, {"sugar": 34, "fungus": 24, "iron": 30}],
+	},
+	"armour": {
+		"name": "Chitin Armour", "max": 3,
+		"desc": ["Guards bite 40% harder", "Guards bite twice as hard", "Iron gate: raiders give up"],
+		"cost": [{"iron": 24, "fiber": 8}, {"iron": 38, "amber": 12, "stone": 20}, {"iron": 60, "stone": 50, "amber": 20}],
 	},
 	"brood": {
 		"name": "Brood Chamber", "max": 8,
@@ -32,6 +77,22 @@ const DEFS := {
 }
 
 const BROOD_COUNT := 3
+## Extra dig-speed factor on top of Strong Jaws (e.g. lantern light at the dig front); set_dig_bonus.
+static var dig_bonus := 1.0
+
+## Water mass per second Bore Pumps tier `lvl` takes out at the dig front.
+static func pump_rate(lvl: int) -> float:
+	return [0.0, 2.0, 4.0, 7.0][clampi(lvl, 0, 3)]
+
+## Brood growth multiplier of Royal Nursery tier `lvl`.
+static func nursery_boost(lvl: int) -> float:
+	return [1.0, 1.5, 2.0, 3.0][clampi(lvl, 0, 3)]
+
+static func set_dig_bonus(k: float) -> void:
+	if is_equal_approx(k, dig_bonus):
+		return
+	Game.dig_power = Game.dig_power / dig_bonus * k
+	dig_bonus = k
 
 ## Tile tier -> "Mandibles II" etc.
 static func tier_name(tier: int) -> String:
@@ -65,7 +126,24 @@ static func desc(id: String, lvl: int) -> String:
 	return arr[clampi(lvl - 1, 0, arr.size() - 1)]
 
 static func can_buy(id: String) -> bool:
-	return not is_maxed(id) and Game.can_afford(next_cost(id))
+	return not is_maxed(id) and is_open(id) and Game.can_afford(next_cost(id))
+
+## Mandibles level the next tier of `id` waits for (0 = none).
+static func needs_mandibles(id: String) -> int:
+	var arr: Array = NEEDS_MANDIBLES.get(id, [])
+	var lvl := Game.level(id) + 1
+	return int(arr[lvl - 1]) if lvl - 1 < arr.size() else 0
+
+## The next tier of `id` is on sale (its Mandibles requirement is met).
+static func is_open(id: String) -> bool:
+	return Game.level("mandibles") >= needs_mandibles(id)
+
+## The shop lists this card at all: its first tier is on sale, or it was bought before.
+static func is_listed(id: String) -> bool:
+	if Game.level(id) > 0 or not NEEDS_MANDIBLES.has(id):
+		return true
+	var arr: Array = NEEDS_MANDIBLES[id]
+	return Game.level("mandibles") >= int(arr[0])
 
 static func affordable_count() -> int:
 	var n := 0
@@ -76,7 +154,7 @@ static func affordable_count() -> int:
 
 ## Pay and apply. Effects are applied BEFORE Game.set_upgrade so upgrade_bought listeners see new stats.
 static func buy(id: String) -> bool:
-	if is_maxed(id):
+	if is_maxed(id) or not is_open(id):
 		return false
 	var lvl := Game.level(id) + 1
 	if not Game.spend(cost(id, lvl)):
@@ -85,7 +163,7 @@ static func buy(id: String) -> bool:
 		"mandibles":
 			Game.dig_tier = maxi(Game.dig_tier, lvl)
 		"jaws":
-			Game.dig_power = 1.0 + 0.5 * lvl
+			Game.dig_power = (1.0 + 0.5 * lvl) * dig_bonus
 		"loads":
 			Game.carry_capacity = 1 + lvl
 	Game.set_upgrade(id, lvl)

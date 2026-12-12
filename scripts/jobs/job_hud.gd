@@ -26,6 +26,7 @@ var show_top := true   ## draw the colony store bar (off when another piece owns
 var show_toasts := true ## draw js.toast news in the hint slot (off when the game has one toast system)
 var retry_tip := "tap to keep playing"   ## the result card's footer (a demo may restart instead)
 var hint_override := "" ## when set, the hint pill shows this (e.g. a game's opening coach) instead
+var show_hint := true   ## draw the hint pill (off when the game has one message line; see mode_hint())
 var top_reserved := 0.0
 var show_ff := false    ## demo levels: a fast-forward button at the right end of the top bar
 var fast := false ## screen px at the top owned by other HUD pieces (labels stay below it)
@@ -143,10 +144,13 @@ func _draw() -> void:
 		return
 	if scen:
 		y = _draw_banner(w, y)
-	var hy := size.y - JobsBar.PANEL_H - 54
+	var hy := size.y - JobsBar.PANEL_H - (54 if show_hint else 0)
 	var tgt := _inspect_target()
 	if tgt != null:
 		_draw_inspect(Rect2(10, hy - INSPECT_H - 8, w - 20, INSPECT_H), tgt)
+	if not show_hint:
+		top_used = y
+		return
 	# the hint / news pill never sits on top of marks the player just painted: if any mark is under
 	# its strip, it moves up under the banners instead
 	if _marks_under(hy - 6.0, hy + 48.0):
@@ -521,6 +525,10 @@ func _star(c: Vector2, r: float, col: Color) -> void:
 		var rr := r if i % 2 == 0 else r * 0.45
 		pts.append(c + Vector2.from_angle(-PI * 0.5 + i * PI / 5.0) * rr)
 	draw_colored_polygon(pts, col)
+
+## What a tap / drag does right now ("Tap ants to make them diggers"), for a game's own message line.
+func mode_hint() -> String:
+	return _hint()
 
 func _hint() -> String:
 	if bar.armed_job == JobsDef.HAUL:

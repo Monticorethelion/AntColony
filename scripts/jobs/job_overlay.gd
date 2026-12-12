@@ -173,12 +173,32 @@ func _draw_pickups(vis: Rect2) -> void:
 		var base := WorldData.cell_to_pos(c) + Vector2(0, TS * 0.32)
 		if not vis.has_point(base):
 			continue
+		if it.get("forage", false):
+			_draw_crumb(base, it)
+			continue
 		var off := Vector2((k % 3 - 1) * 3.2, -int(k / 3) * 2.6)
 		var col: Color = JobsDef.res_color(it.res)
 		draw_circle(base + off, 2.6, Color(0, 0, 0, 0.55))
 		draw_circle(base + off + Vector2(0, -0.3), 2.0, col)
 		if it.claimed:
 			draw_arc(base + off, 3.6, 0, TAU, 12, Color(JobsDef.COLOR[JobsDef.HAUL], 0.9), 0.8)
+
+## Food the foragers found on the surface: a pale sugar crumb with a slow glint, so a forager's
+## errand has a visible goal.
+func _draw_crumb(base: Vector2, it: Dictionary) -> void:
+	var p := base + Vector2(0, 0.6)
+	var ph := fmod(_t * 0.7 + float(it.cell.x) * 0.37, 1.0)
+	draw_circle(p + Vector2(0, 1.2), 3.6, Color(0, 0, 0, 0.35))
+	draw_colored_polygon(PackedVector2Array([p + Vector2(-3.2, 0.8), p + Vector2(-1.6, -2.6), p + Vector2(2.2, -2.9),
+		p + Vector2(3.4, 0.4), p + Vector2(0.4, 1.8)]), Color("f4efd8"))
+	draw_colored_polygon(PackedVector2Array([p + Vector2(-1.6, -2.6), p + Vector2(2.2, -2.9), p + Vector2(0.6, -0.6)]), Color(1, 1, 1, 0.9))
+	if ph < 0.25:
+		var k := sin(ph / 0.25 * PI)
+		var g := p + Vector2(1.2, -2.6)
+		draw_line(g + Vector2(-3.5 * k, 0), g + Vector2(3.5 * k, 0), Color(1, 1, 0.9, 0.9 * k), 0.8)
+		draw_line(g + Vector2(0, -3.5 * k), g + Vector2(0, 3.5 * k), Color(1, 1, 0.9, 0.9 * k), 0.8)
+	if it.claimed:
+		draw_arc(p, 5.0, 0, TAU, 14, Color(JobsDef.COLOR[JobsDef.HAUL], 0.6), 0.8)
 
 func _draw_depot() -> void:
 	var p := WorldData.cell_to_pos(js.depot) + Vector2(0, TS * 0.5)
@@ -267,7 +287,7 @@ func _draw_ants(vis: Rect2) -> void:
 			draw_set_transform(a.position, rot, Vector2(1.0, 0.5))
 			draw_arc(Vector2(-0.6 * s, 0), 6.2 * s, 0, TAU, 24, Color(rim, 0.35), 1.2)
 			draw_set_transform(Vector2.ZERO)
-		if b.target != JobsSystem.NO_CELL:
+		if b.target != JobsSystem.NO_CELL and (not js.self_running or js.dig_marks.has(b.target) or js.build_marks.has(b.target)):
 			tethers.append(a.position)
 			tethers.append(WorldData.cell_to_pos(b.target))
 	if tethers.size() > 0:

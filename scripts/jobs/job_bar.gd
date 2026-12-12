@@ -8,10 +8,23 @@ extends Control
 signal mode_changed
 signal extra_pressed(id: String)   ## a game-added button in the tool row (e.g. "menu")
 
-const PANEL_H := 290.0
+## Height of the panel (static so the other pieces can lay out around it before it exists).
+static var PANEL_H := 290.0
 const MARGIN := 10.0
 const TOOL_H := 82.0
 const CARD_H := 178.0
+## Compact layout for a phone game that wants the world to have the screen: a slimmer tool row and
+## short job cards (icon + name + count + status on one band, then big −/+ buttons). Same hit kinds.
+static var compact := false
+const C_MARGIN := 8.0
+const C_TOOL_H := 70.0
+const C_CARD_H := 132.0
+const C_PM_H := 64.0
+
+## Switch every JobsBar to the compact layout (call before building the HUD).
+static func use_compact(on := true) -> void:
+	compact = on
+	PANEL_H = (C_MARGIN * 3.0 + C_TOOL_H + C_CARD_H + 2.0) if on else 290.0
 
 var js: JobsSystem
 var tool := JobsDef.TOOL_LOOK   ## active designation tool ("" while a job is armed)
@@ -131,16 +144,18 @@ func _draw() -> void:
 	JobsDef.draw_round_rect(self, Rect2(0, 0, w, PANEL_H + 30), 22, Color(0.09, 0.07, 0.06, 0.96))
 	draw_line(Vector2(22, 1), Vector2(w - 22, 1), Color(1, 0.85, 0.6, 0.18), 2.0)
 	var n := JobsDef.TOOLS.size()
-	var bw := (w - MARGIN * (n + 1)) / n
-	var y := MARGIN
+	var mg := C_MARGIN if compact else MARGIN
+	var bw := (w - mg * (n + 1)) / n
+	var y := mg
+	var th := C_TOOL_H if compact else TOOL_H
 	var row: Array = []
 	row.append_array(WATER_TOOLS if water_mode else JobsDef.TOOLS)
 	for e in extras:
 		row.append(e)
 	var tn := row.size()
-	var tw := (w - MARGIN * (tn + 1)) / tn
+	var tw := (w - mg * (tn + 1)) / tn
 	for i in tn:
-		var r := Rect2(MARGIN + i * (tw + MARGIN), y, tw, TOOL_H)
+		var r := Rect2(mg + i * (tw + mg), y, tw, th)
 		if row[i] is Dictionary:
 			_hits.append({"rect": r, "kind": "extra", "id": row[i].id})
 			_draw_extra(r, row[i])
@@ -151,11 +166,14 @@ func _draw() -> void:
 			_draw_water_tool(r, id)
 		else:
 			_draw_tool(r, id)
-	y += TOOL_H + MARGIN
+	y += th + mg
 	for i in n:
 		var job: String = JobsDef.ORDER[i]
-		var r := Rect2(MARGIN + i * (bw + MARGIN), y, bw, CARD_H)
-		_draw_card(r, job)
+		var r := Rect2(mg + i * (bw + mg), y, bw, C_CARD_H if compact else CARD_H)
+		if compact:
+			_draw_card_compact(r, job)
+		else:
+			_draw_card(r, job)
 
 func _flash_k(key: String) -> float:
 	return clampf(1.0 - (_t - float(_flash.get(key, -9.0))) / 0.25, 0.0, 1.0)
@@ -171,7 +189,7 @@ func _draw_tool(r: Rect2, id: String) -> void:
 	# the paint tools draw what they leave on the map (a hatched / dashed tile), not the job's icon,
 	# so "Mark" and the Dig card never read as the same thing twice
 	var icon: String = {JobsDef.TOOL_DIG: "mark", JobsDef.TOOL_BUILD: "wall_mark"}.get(id, id)
-	JobsDef.draw_icon(self, icon, r.position + Vector2(r.size.x * 0.5, 30), 32, icon_col)
+	JobsDef.draw_icon(self, icon, r.position + Vector2(r.size.x * 0.5, 25 if compact else 30), 28 if compact else 32, icon_col)
 	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95 if on else 0.7))
 
 func _draw_extra(r: Rect2, e: Dictionary) -> void:
@@ -180,7 +198,7 @@ func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	var hot: bool = e.get("pulse", false)
 	var fill := Color(col, 0.16 + (0.14 * (0.5 + 0.5 * sin(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.35), fl)
 	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 0.9 if hot else 0.55), 3 if hot else 2)
-	var c := r.position + Vector2(r.size.x * 0.5, 30)
+	var c := r.position + Vector2(r.size.x * 0.5, 25 if compact else 30)
 	for k in 3:   # "menu" glyph: three bars
 		draw_line(c + Vector2(-15, -10 + k * 10), c + Vector2(15, -10 + k * 10), col, 4.0)
 	_text_c(str(e.get("name", e.id)), Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95))
@@ -196,7 +214,7 @@ func _draw_water_tool(r: Rect2, id: String) -> void:
 	var fl := _flash_k("tool" + id)
 	var fill := (Color(col, 0.30) if on else Color(0.3, 0.6, 0.9, 0.08)).lerp(Color(1, 1, 1, 0.35), fl)
 	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.35), 3 if on else 2)
-	var c := r.position + Vector2(r.size.x * 0.5, 30)
+	var c := r.position + Vector2(r.size.x * 0.5, 25 if compact else 30)
 	var ic := col if on else Color(col, 0.8)
 	match id:
 		"w_back":
@@ -257,6 +275,44 @@ func _draw_card(r: Rect2, job: String) -> void:
 	else:
 		_text_c("tap ant", Vector2(r.get_center().x, by + 35), 22, Color(1, 1, 1, 0.35))
 
+## Compact card: [icon name  count] / status line / big − + buttons. Tapping the top band arms the job.
+func _draw_card_compact(r: Rect2, job: String) -> void:
+	var col: Color = JobsDef.COLOR[job]
+	var on := armed_job == job
+	var cnt := js.count(job)
+	var fl := _flash_k("card" + job)
+	var fill := (Color(col, 0.28) if on else Color(1, 1, 1, 0.05)).lerp(Color(1, 1, 1, 0.3), fl)
+	var border := Color(col, 1.0 if on else 0.4)
+	var info := _card_info(job, cnt)
+	if info[1] and not on:
+		border = Color(info[2], 0.55 + 0.45 * sin(_t * 6.0))
+	var band := r.size.y - C_PM_H - 8.0
+	_hits.append({"rect": Rect2(r.position, Vector2(r.size.x, band + 2.0)), "kind": "card", "id": job})
+	JobsDef.draw_round_frame(self, r, 14, fill, border, 4 if on or info[1] else 2)
+	JobsDef.draw_icon(self, job, r.position + Vector2(18, 20), 24, col)
+	var num := str(cnt)
+	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+	draw_string(font, Vector2(r.end.x - 10 - nw, r.position.y + 31), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color.WHITE)
+	var nfs := 22
+	while nfs > 18 and font.get_string_size(JobsDef.NAME[job], HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x > r.size.x - 50 - nw:
+		nfs -= 1
+	draw_string(font, Vector2(r.position.x + 34, r.position.y + 29), JobsDef.NAME[job], HORIZONTAL_ALIGNMENT_LEFT, -1, nfs, col.lightened(0.25))
+	var ifs := 20
+	while ifs > 15 and font.get_string_size(info[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ifs).x > r.size.x - 10:
+		ifs -= 1
+	_text_c(info[0], Vector2(r.get_center().x, r.position.y + band - 4), ifs, info[2] if info[1] else (col.lightened(0.45) if info[2] == LIVE else Color(1, 1, 1, 0.55)))
+	var by := r.end.y - C_PM_H - 4
+	var half := (r.size.x - 14) * 0.5
+	var mr := Rect2(r.position.x + 5, by, half, C_PM_H)
+	var pr := Rect2(r.position.x + 9 + half, by, half, C_PM_H)
+	if job != JobsDef.IDLE:
+		_hits.append({"rect": mr, "kind": "minus", "id": job})
+		_hits.append({"rect": pr, "kind": "plus", "id": job})
+		_pm_button(mr, "−", Color(1, 1, 1, 0.08).lerp(Color(1, 1, 1, 0.4), _flash_k("minus" + job)), Color(1, 1, 1, 0.8))
+		_pm_button(pr, "+", Color(col, 0.35).lerp(Color(1, 1, 1, 0.5), _flash_k("plus" + job)), Color.WHITE)
+	else:
+		_text_c("tap ants", Vector2(r.get_center().x, by + C_PM_H * 0.5 + 8), 22, Color(1, 1, 1, 0.35))
+
 func _pm_button(r: Rect2, s: String, fill: Color, tc: Color) -> void:
 	JobsDef.draw_round_rect(self, r, 11, fill)
 	_text_c(s, Vector2(r.get_center().x, r.get_center().y + 12), 36, tc)
@@ -304,6 +360,10 @@ func _card_info(job: String, cnt: int) -> Array:
 	var calm := Color(1, 1, 1, 0.55)
 	var act := _activity(job)
 	var n := func(k: String) -> int: return int(act.get(k, 0))
+	# an ant lost on this job lately: say so (and that an idle ant filled in), so counts never drop silently
+	var lost := js.loss_note(job) if js.self_running else ""
+	if lost != "" and fmod(_t, 4.0) < 2.2:
+		return [lost, true, Color("8fd0ff")]
 	match job:
 		JobsDef.DIG:
 			var s := js.dig_summary()
@@ -319,6 +379,8 @@ func _card_info(job: String, cnt: int) -> Array:
 			if s.live == 0:
 				if cnt > 0 and js.dig_nudge and not js.alerts_off:
 					return ["mark earth!", true, warn]
+				if js.self_running and cnt > 0:   # no marks: the diggers dig what the colony found itself
+					return ["%d digging" % n.call("dig") if n.call("dig") > 0 else "exploring", false, LIVE]
 				return ["all dug" if cnt > 0 else "no marks", false, calm]
 			if cnt == 0:
 				return ["%d to dig" % (s.live - s.stranded), true, warn]
@@ -376,6 +438,8 @@ func _card_info(job: String, cnt: int) -> Array:
 				return ["to %s" % ("flag" if js.guard_flag != JobsSystem.NO_CELL else "store"), false, LIVE]
 			return ["%d on post" % n.call("post") if n.call("post") > 0 else "on post", threat, warn if threat else LIVE]
 		JobsDef.IDLE:
+			if js.self_running and cnt - n.call("wait") > 0:   # idle ants forage, carry and dig on their own
+				return ["%d helping" % (cnt - n.call("wait")), false, LIVE]
 			if n.call("help") > 0:
 				return ["%d helping" % n.call("help"), false, LIVE]
 			var work := js.unclaimed_pickups() > 0 or not js.build_marks.is_empty() or js.dig_marks.size() > js.rejected.size()

@@ -47,15 +47,21 @@ static func text_width(s: String, size: int, bold := false) -> float:
 static func para(ci: CanvasItem, pos: Vector2, s: String, size: int, col: Color, width: float, max_lines := -1) -> void:
 	ci.draw_multiline_string(font(false), pos, s, HORIZONTAL_ALIGNMENT_LEFT, width, size, max_lines, col)
 
+## Resource icon for every UI sheet: the same art as the main HUD's resource bar (EconIcons), so a
+## resource looks the same on the top bar, the goal, the shop and the Evolution tree. `size` is the box
+## the old ResIcons art filled. (EconIcons resets the draw transform: UI callers draw untransformed.)
+static func res_icon(ci: CanvasItem, res: String, c: Vector2, size: float, alpha := 1.0) -> void:
+	EconIcons.draw(ci, res, c, size * 0.92, 0.0, alpha)
+
 ## Resource chip: icon + amount. Red tint when short. Returns width used.
 static func cost_chip(ci: CanvasItem, pos: Vector2, res: String, amount: int, have: int, h := 44.0, alpha := 1.0) -> float:
 	var ok := have >= amount
 	var label := str(amount)
 	var w := 52.0 + text_width(label, 24, true)
 	var fill := Color(0.16, 0.12, 0.09, 0.95 * alpha) if ok else Color(0.35, 0.09, 0.07, 0.95 * alpha)
-	var bord := Color(ResIcons.color(res), 0.6 * alpha) if ok else Color(1.0, 0.4, 0.3, 0.9 * alpha)
+	var bord := Color(EconIcons.color(res), 0.6 * alpha) if ok else Color(1.0, 0.4, 0.3, 0.9 * alpha)
 	panel(ci, Rect2(pos, Vector2(w, h)), fill, h * 0.5, bord, 2)
-	ResIcons.draw(ci, res, pos + Vector2(h * 0.5, h * 0.5), h * 0.62, alpha)
+	UiKit.res_icon(ci, res, pos + Vector2(h * 0.5, h * 0.5), h * 0.62, alpha)
 	text(ci, pos + Vector2(h - 2, h * 0.5 + 9), label, 24, Color(1, 0.96, 0.88, alpha) if ok else Color(1, 0.7, 0.62, alpha), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	return w
 

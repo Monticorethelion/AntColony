@@ -8,15 +8,26 @@ extends Node2D
 ## PERFECT: double damage. So it's timing, not spamming. A tile beyond the mandibles' tier rings off
 ## with a clank and a padlock: the gate is felt in your own hand.
 ##
+## HOLD a finger on the face and the jaws keep biting on their own (a steady, slower rhythm that goes on
+## straight through each broken tile in the same direction, like a drill); tapping on the beat is faster.
+## Soft earth is cheap (half a pip) and a strike's spare force carries on into the next tile, so loam
+## flies; hard layers cost full pips and several bites.
+##
 ## Only tiles on a tunnel the colony can walk to can be struck (no digging from inside the rock).
 ## Input: grabs a touch that lands on a strikeable face in _input (before the scene's tools see it).
 ## If that finger then drags (or a second finger lands), the gesture is handed back to the tools
 ## untouched by re-injecting it, so marking strokes and panning still work from the face.
 
 signal struck(cell: Vector2i, broke: bool, perfect: bool)
+signal bounced(cell: Vector2i)          ## the jaws rang off a tile beyond the mandibles' tier
 
-const MAX_ENERGY := 6
-const REGEN := 0.85           ## seconds per pip
+const MAX_ENERGY := 8
+const REGEN := 0.7            ## seconds per pip
+const SOFT_HP := 1.5          ## tiles this soft (loam, fungus) cost half a pip
+const SOFT_COST := 0.5
+const CARRY := 0.75           ## share of a strike's spare force that carries into the next tile
+const CARRY_TILES := 2        ## ...for at most this many tiles
+const HOLD_EVERY := 0.7       ## a held finger bites this often (slower than the PERFECT beat)
 const STRIKE_DMG := 1.5       ## damage per strike at dig_power 1 (soil 1 hp, clay 2.5, rock 6, granite 12)
 const COOLDOWN := 0.12
 const BEAT := 0.5             ## seconds from one strike to the sweet spot of the next
@@ -31,6 +42,10 @@ var allow := Callable()        ## () -> bool: strikes allowed right now (tool, m
 var screen_ok := Callable()    ## (screen pos) -> bool: the point is over the world, not the UI
 var sealed := Callable()       ## (cell) -> bool: an open cell that is not a tunnel yet (sealed cave)
 var on_strike := Callable()    ## (cell) -> void: e.g. mark the tile so the diggers follow up
+var on_break := Callable()     ## (cell, dir into the rock) -> void: a tile the jaws broke (e.g. widen it)
+var suggest := Callable()      ## () -> Vector2i: a face for the "TAP TO BITE" hint before anything is bitten
+var hold_enabled := true       ## a held finger keeps biting
+var broken := 0                ## tiles broken by the jaws so far
 var energy := float(MAX_ENERGY)
 var strikes := 0               ## strikes landed so far (the "TAP!" hint retires once learned)
 var hint_enabled := true
@@ -58,6 +73,10 @@ var _idle_t := 0.0
 var _own := -1                 ## touch index this node has taken
 var _own_start := Vector2.ZERO
 var _skip := 0                 ## re-injected presses to let through untouched
+var _own_pos := Vector2.ZERO   ## where the owned finger is now
+var _hold_cell := Vector2i(-1, -1)   ## the tile a held finger is working
+var _hold_dir := Vector2i.ZERO       ## ...and the direction it bores in (into the rock)
+var _hold_dead := false        ## the held bite rang off a gate: stop until the finger lifts
 var _rng := RandomNumberGenerator.new()
 
 func setup(wd: WorldData, dig_fx: DigFx) -> void:
@@ -99,6 +118,10 @@ func _input(e: InputEvent) -> void:
 				return
 			_own = e.index
 			_own_start = e.position
+			_own_pos = e.position
+			_hold_dead = false
+			_hold_cell = c
+			_hold_dir = Vector2i.ZERO
 			get_viewport().set_input_as_handled()
 			strike(c)
 		elif e.index == _own:
@@ -106,6 +129,7 @@ func _input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 	elif e is InputEventScreenDrag and e.index == _own:
 		get_viewport().set_input_as_handled()
+		_own_pos = e.position
 		if e.position.distance_to(_own_start) > TAP_SLOP:
 			_handoff(e.position, null)
 
@@ -240,14 +264,20 @@ func strike(c: Vector2i) -> bool:
 		fx.punch(0.32, face * 5.0)
 		fx.sfx.play("clink", 0.8, 0.0)
 		_pop_text(center, "TOO HARD", Color(1, 0.45, 0.35))
+		_hold_dead = true
+		bounced.emit(c)
 		return false
-	if energy < 1.0:
+	var cost := SOFT_COST if hp <= SOFT_HP else 1.0
+	if energy < cost:
 		_pips_flash = _time
 		_pips_t = _time
+		if _own >= 0 and _hold_dir != Vector2i.ZERO:
+			_last_strike = _time - HOLD_EVERY + 0.1   # a held finger just waits for its breath, quietly
+			return false
 		fx.sfx.play("puff", 1.0, -4.0)
 		_pop_text(center, "CATCH YOUR BREATH", Color(0.8, 0.8, 0.85))
 		return false
-	energy -= 1.0
+	energy -= cost
 	_pips_t = _time
 	var perfect := strikes > 0 and absf((_time - _beat_t) - BEAT) <= SWEET
 	strikes += 1
@@ -266,19 +296,72 @@ func strike(c: Vector2i) -> bool:
 		_add_cracks(c, face)
 		_bars[c] = _time
 	world.apply_dig(c, dmg if not broke else left + 0.01, Game.dig_tier)
+	var into := -dir   # the way the jaws bore (into the rock)
 	if broke:
 		if hp >= 2.5:
 			fx.sfx.play("boom", lerpf(1.15, 0.8, hard), -1.0)
 		fx.punch(0.3 + hard * 0.35, Vector2(0, 3.0 + hard * 4.0))
 		fx.burst_tile(t, c, 1.5)
+		broken += 1
+		if on_break.is_valid():
+			on_break.call(c, into)
+		_carry(c, into, (dmg - left) * CARRY)
 	elif on_strike.is_valid():
 		on_strike.call(c)
+	_hold_cell = c
+	_hold_dir = into
 	if perfect:
 		_pop_text(center, "PERFECT!", Color(1, 0.84, 0.32))
 	_beat_t = _time
 	_beat_cell = c
 	struck.emit(c, broke, perfect)
 	return broke
+
+## A strike's spare force runs on into the next tiles the same way (soft earth bursts two or three at a
+## time on a PERFECT); it stops at anything the mandibles can't bite.
+func _carry(from: Vector2i, into: Vector2i, force: float) -> void:
+	var c := from
+	for k in CARRY_TILES:
+		c += into
+		if force < 0.2 or not _face_ok(c) or sealed.is_valid() and sealed.call(c):
+			return
+		var t := world.get_tile(c)
+		if Tiles.tier(t) > Game.dig_tier:
+			return
+		var i := world.idx(c)
+		var left := maxf(Tiles.hp(t) - world.damage[i], 0.0)
+		if force < left - 0.001:
+			world.apply_dig(c, force, Game.dig_tier)
+			_add_cracks(c, Vector2(-into))
+			return
+		world.apply_dig(c, left + 0.01, Game.dig_tier)
+		fx.burst_tile(t, c, 1.0)
+		broken += 1
+		if on_break.is_valid():
+			on_break.call(c, into)
+		force = (force - left) * CARRY
+
+## A held finger: bite the same tile again, or bore on into the next one the same way; fall back to
+## whatever face is under the finger.
+func _tick_hold() -> void:
+	if _own < 0 or not hold_enabled or _hold_dead or _time - _last_strike < HOLD_EVERY:
+		return
+	if not _can_take(_own_pos):
+		return
+	var c := Vector2i(-1, -1)
+	if _hold_cell.x >= 0 and world.is_solid(_hold_cell) and _face_ok(_hold_cell):
+		c = _hold_cell
+	elif _hold_dir != Vector2i.ZERO:
+		var n := _hold_cell + _hold_dir
+		while world.in_bounds(n) and world.is_open(n) and n.distance_to(_hold_cell) < 4.0:
+			n += _hold_dir   # a carried break may have opened the next tiles already
+		if _face_ok(n):
+			c = n
+	if c.x < 0:
+		c = pick(_own_pos)
+	if c.x < 0:
+		return
+	strike(c)
 
 ## Jagged crack lines spreading from the struck face into the tile (and a little past it); each
 ## strike adds more, so a hard tile visibly splits apart before it goes.
@@ -315,6 +398,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	_idle_t += delta
 	energy = minf(energy + delta / REGEN, float(MAX_ENERGY))
+	_tick_hold()
 	for k in range(_snaps.size() - 1, -1, -1):
 		_snaps[k].t += delta
 		if _snaps[k].t > 0.3:
@@ -351,6 +435,13 @@ func _find_hint() -> Vector2i:
 			continue
 		best = c
 		bt = tm
+	if best.x < 0 and strikes == 0 and suggest.is_valid():
+		best = suggest.call()
+		if best.x < 0 or not _face_ok(best):
+			return Vector2i(-1, -1)
+		var sp2 := xf * WorldData.cell_to_pos(best)
+		if sp2.y < hint_top or sp2.y > hint_bottom:
+			return Vector2i(-1, -1)
 	if best.x >= 0 and _reachable_face(best) == Vector2i(-99, -99):
 		return Vector2i(-1, -1)
 	return best

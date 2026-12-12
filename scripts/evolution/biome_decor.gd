@@ -67,6 +67,8 @@ class Chunk extends Node2D:
 				"rustpool": _rustpool(d)
 				"fossil": _fossil(d)
 				"geode": _geode(d)
+				"mushroom": _mushroom(d)
+				"ember": _ember(d)
 
 	# --- Rootweave ------------------------------------------------------------------------
 	## Strands follow the recorded root graph; each node is nudged off the cell centre (stable hash)
@@ -319,3 +321,65 @@ class Chunk extends Node2D:
 						var b0 := edge + off
 						draw_colored_polygon(PackedVector2Array([b0 + nrm * 2.2, b0 + dir * L, b0 - nrm * 2.2]), Color(1.0, 0.62, 0.15, 0.95))
 						draw_colored_polygon(PackedVector2Array([b0 + nrm * 2.2, b0 + dir * L, b0]), Color(1.0, 0.86, 0.45, 0.9))
+
+	# --- Sporelight Grottoes (main world) ---------------------------------------------------
+	## A giant grotto mushroom on a fungus floor: pale stalk, domed glowing cap with spots, a soft halo.
+	func _mushroom(d: Dictionary) -> void:
+		var c: Vector2i = d["cell"]
+		if not world.is_open(c) or world.is_open(c + Vector2i(0, 1)):
+			return
+		var ts := float(Tiles.TILE_SIZE)
+		var h: float = d["h"] * ts
+		var w: float = d["w"] * ts * 0.75
+		var base := Vector2((c.x + 0.5) * ts, (c.y + 1) * ts)
+		var top := base - Vector2(0, h)
+		var hue: float = d["hue"]
+		var cap := Color.from_hsv(lerpf(0.42, 0.55, hue), 0.45, 0.95)
+		draw_circle(top, w * 1.9, Color(cap, 0.08))
+		draw_circle(top, w * 1.25, Color(cap, 0.12))
+		_seg(base, top, 3.2, 2.2, Color("d8d4c0"))
+		_seg(base, top.lerp(base, 0.3), 1.2, 1.0, Color("a8a490"))
+		_flush()
+		draw_set_transform(top, 0.0, Vector2(1.0, 0.55))
+		draw_circle(Vector2.ZERO, w, cap.darkened(0.25))
+		draw_circle(Vector2(0, -w * 0.15), w * 0.85, cap)
+		draw_set_transform(Vector2.ZERO)
+		for k in 3:
+			var sp := top + Vector2((BiomeView.hash01(c.x, k, 41) - 0.5) * w * 1.2, -w * 0.25 * BiomeView.hash01(c.x, k, 42))
+			draw_circle(sp, 1.3, Color(1, 1, 0.9, 0.9))
+
+	# --- Cinder Mantle (main world) ---------------------------------------------------------
+	## Lava light glowing up out of a fissure / vault floor: a hot core and a wide red halo.
+	func _ember(d: Dictionary) -> void:
+		var c: Vector2i = d["cell"]
+		if not world.is_open(c):
+			return
+		var ts := float(Tiles.TILE_SIZE)
+		var r: float = d["r"] * ts
+		var h := BiomeView.hash01(c.x, c.y, 61)
+		if world.is_solid(c + Vector2i(0, 1)):
+			# a lava pool on the floor: soft heat haze, a molten lens with dark crust plates, a hot rim
+			var base := WorldData.cell_to_pos(c) + Vector2(0, ts * 0.5)
+			for k in 4:
+				draw_set_transform(base + Vector2(0, -ts * 0.4), 0.0, Vector2(1.0, 0.6))
+				draw_circle(Vector2.ZERO, r * (2.4 - k * 0.45), Color(1.0, 0.3, 0.05, 0.05))
+			draw_set_transform(base, 0.0, Vector2(1.0, 0.32))
+			draw_circle(Vector2.ZERO, r * 1.05 + 1.5, Color(0.12, 0.04, 0.02, 0.95))
+			draw_circle(Vector2.ZERO, r * 1.05, Color(1.0, 0.42, 0.08))
+			draw_circle(Vector2(0, -r * 0.15), r * 0.7, Color(1.0, 0.7, 0.25))
+			draw_set_transform(Vector2.ZERO)
+			for k in 3:
+				var px := (BiomeView.hash01(c.x, k, 62) - 0.5) * r * 1.3
+				var pw := 1.5 + BiomeView.hash01(c.y, k, 63) * r * 0.35
+				draw_line(base + Vector2(px - pw, -0.5), base + Vector2(px + pw, -0.5), Color(0.2, 0.06, 0.03, 0.85), 1.6)
+			draw_line(base + Vector2(-r * 0.8, -r * 0.3), base + Vector2(r * 0.8, -r * 0.3), Color(1.0, 0.92, 0.6, 0.55), 1.0)
+		else:
+			# a fissure: heat glowing out of a crack, a molten drip at its lip
+			var p := WorldData.cell_to_pos(c)
+			for k in 4:
+				draw_circle(p, r * (1.9 - k * 0.38), Color(1.0, 0.28, 0.05, 0.045))
+			var a := p + Vector2((h - 0.5) * ts * 0.5, -ts * 0.5)
+			var b := p + Vector2((0.5 - h) * ts * 0.4, ts * 0.5)
+			draw_line(a, b, Color(0.25, 0.06, 0.02, 0.9), 3.0)
+			draw_line(a, b, Color(1.0, 0.55, 0.15, 0.9), 1.4)
+			draw_circle(a.lerp(b, 0.5) + Vector2(0.5, 0), 1.2, Color(1.0, 0.9, 0.55))

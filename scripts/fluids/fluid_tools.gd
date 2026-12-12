@@ -11,8 +11,9 @@ extends Node2D
 ##           to the floor of the side tunnel it can tip water into); a ghost shows the
 ##           tilt and where the water will run; tap it again to build. Tap the button
 ##           to flip its direction.
-##  Removing: tap an existing seal / drain / slope with its tool: it is marked red ("tap again
-##           to remove"); a second tap removes it. A tap anywhere else cancels.
+##  Removing is its own deliberate gesture, never part of building: a plain tap on an existing
+##           seal / drain / slope only says what it is ("Sealed"). HOLD a finger on it (a ring fills)
+##           to mark it red, then tap the red mark to remove it. A tap anywhere else cancels.
 ## Taps that can't build say why, next to the finger.
 ##  Storm  - start / stop a rainstorm
 ## Lives in world space (draws placement feedback); the UI sits on its own CanvasLayer.
@@ -57,6 +58,13 @@ var _remove_prev: Array[Vector2i] = []   ## structure cells marked for removal, 
 ## Compatibility for scripted drivers written for the old rule (one tap on a structure removed
 ## it): the main game's autoplay / pacing bot set this. Players always confirm removals.
 var single_tap_remove := false
+const HOLD_REMOVE := 0.7   ## seconds a finger rests on a structure to mark it for removal
+var _hold_t := -1.0        ## seconds the current press has rested on a removable structure (-1: none)
+var _hold_cell := Vector2i(-1, -1)
+var _hold_done := false    ## the current press already marked something: its release is not a tap
+var _info_t := 0.0         ## "Sealed" note over a tapped structure
+var _info_text := ""
+var _info_cell := Vector2i(-1, -1)
 var _builds: Array[Dictionary] = []  ## {cells, t} recent builds, for the build flash
 var _toast: PanelContainer
 var _toast_label: Label
@@ -75,6 +83,14 @@ var _chip_t := 0.0
 var _under_prev := -1.0
 var _net := 0.0                      ## smoothed net loss of tunnel water (mass / real second)
 var _drain_tags: Array[Label] = []   ## per-drain "3.2/s · tank 40%" tags, screen space
+## Quiet floods (the main game): when set, the big chip is replaced by a small round flood icon that
+## shows ONLY while the water is hurting something. harm() -> {} (harmless) or
+## {"tag": "Brood wet", "cell": Vector2i}; tapping the icon emits flood_focus(cell).
+var harm := Callable()
+signal flood_focus(cell: Vector2i)
+var _harm := {}
+var _icon: Control
+var _icon_t := 0.0
 
 func setup(wd: WorldData, s: FluidSim, wx: FluidWeather) -> void:
 	world = wd
@@ -254,6 +270,10 @@ func _refresh_buttons() -> void:
 var _press_tool := ""
 
 func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventScreenDrag:
+		if e.index == _press_index and e.position.distance_to(_press_pos) >= 24.0:
+			_hold_t = -1.0   # a drag (camera pan) is not a hold
+		return
 	if not (e is InputEventScreenTouch):
 		return
 	var vp := get_viewport_rect().size
@@ -263,13 +283,39 @@ func _unhandled_input(e: InputEvent) -> void:
 		_press_pos = e.position
 		_press_index = e.index
 		_press_tool = tool
+		_hold_done = false
+		_hold_t = -1.0
+		if tool != "" and _remove_prev.is_empty():
+			var c := _screen_cell(e.position)
+			if not _removal_cells(c).is_empty():
+				_hold_t = 0.0
+				_hold_cell = c
 	elif e.index == _press_index:
 		_press_index = -1
+		_hold_t = -1.0
+		if _hold_done:
+			_hold_done = false
+			get_viewport().set_input_as_handled()
+			return
 		# only a tap that began with this tool active builds (not the tap that picked the tool)
 		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0:
 			var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
 			apply_tool(WorldData.pos_to_cell(wp))
 			get_viewport().set_input_as_handled()
+
+func _screen_cell(p: Vector2) -> Vector2i:
+	return WorldData.pos_to_cell(get_viewport().get_canvas_transform().affine_inverse() * p)
+
+## Mark the structure at c for removal (the long-press gesture; a tap on the mark removes it).
+func mark_remove(c: Vector2i) -> bool:
+	var rem := _removal_cells(c)
+	if rem.is_empty():
+		return false
+	_clear_pending()
+	_remove_prev = rem
+	_preview_t = 0.0
+	_info_t = 0.0
+	return true
 
 ## Apply the current tool at a cell. Returns true if something was built/removed.
 func apply_tool(c: Vector2i) -> bool:
@@ -292,14 +338,19 @@ func apply_tool(c: Vector2i) -> bool:
 			_fx.append({"cell": c, "t": 0.0, "ok": true})
 			Game.emit_event("fluid_removed", {"tool": tool, "cell": c})
 			return true
-	# tapping an existing structure of this tool marks it for removal (nothing changes yet)
+	# tapping an existing structure of this tool only says what it is: removing it is a separate,
+	# deliberate gesture (hold on it), so a second tap on a seal can never open the nest by mistake
 	var rem := _removal_cells(c)
 	if not rem.is_empty():
-		_clear_pending()
-		_remove_prev = rem
-		_preview_t = 0.0
-		if single_tap_remove:
+		if single_tap_remove:   # scripted drivers: the old one-tap removal
+			_clear_pending()
+			_remove_prev = rem
 			return apply_tool(c)
+		_clear_pending()
+		var what: String = {"seal": "Sealed: water stays out", "drain": "A drain is here", "slope": "A slope is here"}.get(tool, "Built")
+		_info_text = what + "  (hold to remove)"
+		_info_cell = rem[0]
+		_info_t = 2.4
 		return false
 	var pending := false
 	match tool:
@@ -600,48 +651,106 @@ func _update_status(delta: float) -> void:
 		_chip = _bubble(Color(0.05, 0.14, 0.22, 0.9), Color(0.45, 0.75, 1.0))
 		_chip_label = _chip.get_child(0)
 		_chip_label.add_theme_font_size_override("font_size", 22)
+	if harm.is_valid():
+		_update_icon(delta)
+	elif _chip_t - delta <= 0.0:
+		_chip_t = 0.5
+		_update_chip()
+	else:
+		_chip_t -= delta
+	_update_drain_tags()
+
+## The flood icon (quiet mode): visible only while harm() reports damage; pulses; tap = focus.
+func _update_icon(delta: float) -> void:
+	if _icon == null:
+		_icon = Control.new()
+		_icon.mouse_filter = Control.MOUSE_FILTER_STOP
+		_icon.draw.connect(_draw_icon)
+		_icon.gui_input.connect(func(e: InputEvent) -> void:
+			if ((e is InputEventScreenTouch and e.pressed) or (e is InputEventMouseButton and e.pressed)) and not _harm.is_empty():
+				flood_focus.emit(_harm.get("cell", Vector2i(-1, -1)))
+				_icon.accept_event())
+		_layer.add_child(_icon)
+	_chip.visible = false
 	_chip_t -= delta
 	if _chip_t <= 0.0:
 		_chip_t = 0.5
-		var under := sim.mass_underground()
-		if _under_prev >= 0.0:
-			_net = lerpf(_net, (_under_prev - under) / 0.5, 0.35)
-		_under_prev = under
-		var drains := sim.drain_flow_total() * sim.time_scale
-		var seep := sim.sump_flow() * sim.time_scale
-		if under < 3.0:
-			_chip.visible = false
+		_harm = harm.call() if sim.mass_underground() >= 3.0 else {}
+	_icon_t += delta
+	_icon.visible = not _harm.is_empty()
+	if _icon.visible:
+		var tag: String = _harm.get("tag", "")
+		_icon.position = status_rect.position
+		_icon.size = Vector2(72.0 + (EconDraw.text_width(tag, 22) + 16.0 if tag != "" else 0.0), 64.0)
+		_icon.queue_redraw()
+
+## Screen rect of the flood icon while it shows (callers keep their own taps off it).
+func icon_rect() -> Rect2:
+	return _icon.get_rect() if _icon != null and _icon.visible else Rect2()
+
+func _draw_icon() -> void:
+	var c := Vector2(32, 32)
+	var pulse := 0.5 + 0.5 * sin(_icon_t * 5.0)
+	var tag: String = _harm.get("tag", "")
+	if tag != "":
+		EconDraw.panel(_icon, Rect2(24, 12, _icon.size.x - 24, 40), Color(0.05, 0.12, 0.2, 0.88), 20, Color(0.45, 0.75, 1.0, 0.7), 2)
+		EconDraw.text(_icon, Vector2(66, 32), tag, 22, Color(0.82, 0.93, 1.0), 4)
+	_icon.draw_circle(c, 29, Color(0.04, 0.12, 0.2, 0.95))
+	_icon.draw_arc(c, 29, 0, TAU, 32, Color(0.45, 0.78, 1.0).lerp(Color(1, 0.6, 0.4), pulse * 0.6), 3.0)
+	# a water drop
+	var pts := PackedVector2Array()
+	for k in 17:
+		var a := PI * k / 16.0
+		pts.append(c + Vector2(0, 5) + Vector2(cos(a), sin(a)) * 11.0)
+	pts.append(c + Vector2(0, -17))
+	_icon.draw_colored_polygon(pts, Color(0.5, 0.8, 1.0))
+	_icon.draw_circle(c + Vector2(-4, 6), 3.0, Color(0.9, 0.97, 1.0, 0.9))
+	# alarm badge
+	_icon.draw_circle(c + Vector2(19, -19), 10, Color(1.0, 0.45, 0.3, 0.75 + 0.25 * pulse))
+	EconDraw.text_c(_icon, c + Vector2(19, -19), "!", 18, Color(0.15, 0.05, 0.02))
+
+func _update_chip() -> void:
+	var under := sim.mass_underground()
+	if _under_prev >= 0.0:
+		_net = lerpf(_net, (_under_prev - under) / 0.5, 0.35)
+	_under_prev = under
+	var drains := sim.drain_flow_total() * sim.time_scale
+	var seep := sim.sump_flow() * sim.time_scale
+	if under < 3.0:
+		_chip.visible = false
+	else:
+		var l1 := "Flooded nest: %d water" % roundi(under)
+		var l2 := ""
+		if weather != null and weather.is_raining() and _net < 0.05:
+			l2 = "Rising: rain is getting in"
+		elif drains > 0.2 and sim.drain_room() > 1.0:
+			# honest estimate: fast until the soak tanks are full, then only their seep
+			var room := sim.drain_room(true)
+			var fast := drains + seep
+			var slow := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
+			var eta := under / fast if under <= room else room / fast + (under - room) / maxf(slow, 0.05)
+			l2 = "Drains %.1f/s · dry in ~%d:%02d" % [drains, int(eta) / 60, int(eta) % 60]
+			if under > room + 5.0:
+				l2 += "\nTanks will fill: more drains = faster"
+		elif not sim.drains.is_empty() and sim.drain_room() < 1.0:
+			var slow2 := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
+			var eta3 := int(under / maxf(slow2, 0.05))
+			l2 = "Drain tanks full: ~%d:%02d\nBuild another Drain" % [eta3 / 60, eta3 % 60]
+		elif not sim.drains.is_empty() and seep > 0.01:
+			var eta4 := int(under / seep)
+			l2 = "Pools no drain reaches: ~%d:%02d\nPut a Drain in each pool" % [eta4 / 60, eta4 % 60]
+		elif seep > 0.01:
+			var eta2 := int(under / seep)
+			l2 = "Soaking away slowly: ~%d:%02d\nFaster: Menu > Water > Drain" % [eta2 / 60, eta2 % 60]
 		else:
-			var l1 := "Flooded nest: %d water" % roundi(under)
-			var l2 := ""
-			if weather != null and weather.is_raining() and _net < 0.05:
-				l2 = "Rising: rain is getting in"
-			elif drains > 0.2 and sim.drain_room() > 1.0:
-				# honest estimate: fast until the soak tanks are full, then only their seep
-				var room := sim.drain_room(true)
-				var fast := drains + seep
-				var slow := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
-				var eta := under / fast if under <= room else room / fast + (under - room) / maxf(slow, 0.05)
-				l2 = "Drains %.1f/s · dry in ~%d:%02d" % [drains, int(eta) / 60, int(eta) % 60]
-				if under > room + 5.0:
-					l2 += "\nTanks will fill: more drains = faster"
-			elif not sim.drains.is_empty() and sim.drain_room() < 1.0:
-				var slow2 := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
-				var eta3 := int(under / maxf(slow2, 0.05))
-				l2 = "Drain tanks full: ~%d:%02d\nBuild another Drain" % [eta3 / 60, eta3 % 60]
-			elif not sim.drains.is_empty() and seep > 0.01:
-				var eta4 := int(under / seep)
-				l2 = "Pools no drain reaches: ~%d:%02d\nPut a Drain in each pool" % [eta4 / 60, eta4 % 60]
-			elif seep > 0.01:
-				var eta2 := int(under / seep)
-				l2 = "Soaking away slowly: ~%d:%02d\nFaster: Menu > Water > Drain" % [eta2 / 60, eta2 % 60]
-			else:
-				l2 = "Not draining!\nMenu > Water > Drain, at the lowest floor"
-			_chip_label.text = l1 + "\n" + l2
-			_chip.visible = true
-			_chip.reset_size()
-			_chip.position = status_rect.position
-	# drain tags over each visible working drain
+			l2 = "Not draining!\nMenu > Water > Drain, at the lowest floor"
+		_chip_label.text = l1 + "\n" + l2
+		_chip.visible = true
+		_chip.reset_size()
+		_chip.position = status_rect.position
+
+## Per-drain tags over each visible working drain.
+func _update_drain_tags() -> void:
 	var xf := get_viewport().get_canvas_transform()
 	var vp := get_viewport_rect().size
 	var n := 0
@@ -687,9 +796,20 @@ func _process(delta: float) -> void:
 		_toast.modulate.a = clampf(_toast_t / 0.4, 0.0, 1.0)
 		if _toast_t <= 0.0:
 			_toast.visible = false
+	# a finger resting on a structure: the hold ring fills, then the structure is marked red
+	if _hold_t >= 0.0 and _press_index >= 0:
+		_hold_t += delta
+		if _hold_t >= HOLD_REMOVE:
+			_hold_t = -1.0
+			if mark_remove(_hold_cell):
+				_hold_done = true
+	if _info_t > 0.0:
+		_info_t -= delta
 	if not _remove_prev.is_empty():
 		var what: String = {"seal": "seal", "drain": "drain", "slope": "slope"}.get(tool, "it")
-		_place_bubble(_tip, _tip_label, "Tap again to REMOVE this %s" % what, _remove_prev[0])
+		_place_bubble(_tip, _tip_label, "Tap the red mark to REMOVE this %s" % what, _remove_prev[0])
+	elif _info_t > 0.0:
+		_place_bubble(_tip, _tip_label, _info_text, _info_cell)
 	elif _drain_prev.x >= 0 and tool == "drain":
 		_place_bubble(_tip, _tip_label, "Tap again to build a drain here", _drain_prev)
 	elif not _preview.is_empty() and tool == "seal":
@@ -748,6 +868,11 @@ func _draw() -> void:
 			draw_rect(r.grow(0.5), Color(red, 0.7 + 0.3 * pulse2), false, 1.5)
 			draw_line(r.position + Vector2(3, 3), r.end - Vector2(3, 3), Color(1, 0.85, 0.8, 0.9), 1.6)
 			draw_line(Vector2(r.end.x - 3, r.position.y + 3), Vector2(r.position.x + 3, r.end.y - 3), Color(1, 0.85, 0.8, 0.9), 1.6)
+	if _hold_t > 0.08 and _press_index >= 0:
+		var hp := WorldData.cell_to_pos(_hold_cell)
+		var k0 := clampf(_hold_t / HOLD_REMOVE, 0.0, 1.0)
+		draw_arc(hp, ts * 1.3, 0, TAU, 28, Color(0, 0, 0, 0.45), 3.0)
+		draw_arc(hp, ts * 1.3, -PI * 0.5, -PI * 0.5 + TAU * k0, 28, Color(1.0, 0.4, 0.3, 0.95), 2.5)
 	for f in _builds:
 		var k: float = f.t / 0.7
 		for p in f.cells:

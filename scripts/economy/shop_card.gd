@@ -18,6 +18,10 @@ var _deny_t0 := -10.0
 var _deny_msg := ""
 const DENY_T := 2.2
 var _down := false
+var _press_at := Vector2.ZERO
+var _dragged := 0.0
+var _body_tap := false
+const DRAG_SLOP := 18.0
 var _sparks: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _nudge_t := -10.0
@@ -51,16 +55,31 @@ func _gui_input(e: InputEvent) -> void:
 		var inside := buy_rect().grow(10).has_point(e.position)
 		if e.pressed:
 			_down = inside
-			if not inside and Rect2(Vector2.ZERO, size).has_point(e.position) and not EconUpgrades.is_maxed(id):
-				# a tap anywhere else on the card: say what is missing, or point at BUY
-				if EconUpgrades.can_buy(id):
-					nudge()
-				else:
+			_press_at = e.position
+			_dragged = 0.0
+			_body_tap = not inside and Rect2(Vector2.ZERO, size).has_point(e.position) and not EconUpgrades.is_maxed(id)
+		else:
+			# a drag over the cards scrolls the list (EconShop) and is not a tap
+			if _dragged < DRAG_SLOP:
+				if _down and inside:
 					_try_buy()
-		elif _down:
+				elif _body_tap:
+					# a tap anywhere else on the card: say what is missing, or point at BUY
+					if EconUpgrades.can_buy(id):
+						nudge()
+					else:
+						_try_buy()
 			_down = false
-			if inside:
-				_try_buy()
+			_body_tap = false
+		accept_event()
+	elif e is InputEventMouseMotion and (e.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		_dragged += absf(e.relative.y) + absf(e.relative.x) * 0.5
+		if _dragged >= DRAG_SLOP:
+			_down = false
+			_body_tap = false
+		var shop := get_parent().get_parent()
+		if shop != null and shop.has_method("scroll_by"):
+			shop.scroll_by(-e.relative.y)
 		accept_event()
 
 func _try_buy() -> void:
@@ -75,6 +94,9 @@ func _try_buy() -> void:
 				"t0": _time, "life": _rng.randf_range(0.35, 0.7),
 				"col": [Color("f2c544"), Color.WHITE, Color("ffb050")][i % 3]})
 		purchased.emit(id)
+	elif not EconUpgrades.is_open(id):
+		_deny_t0 = _time
+		_deny_msg = "Sold once you own %s" % EconUpgrades.tier_name(EconUpgrades.needs_mandibles(id))
 	else:
 		_deny_t0 = _time
 		var miss := EconUpgrades.missing(cost)
@@ -176,6 +198,13 @@ func _draw() -> void:
 		EconDraw.text(self, Vector2(162, 126), "Fully upgraded", 22, Color("9be07a"), 3)
 		EconDraw.panel(self, br, Color(0.2, 0.3, 0.15, 0.6), 16, Color("9be07a"), 2)
 		EconDraw.text_c(self, br.get_center(), "MAX", 28, Color("c9f0b0"), 4)
+	elif not EconUpgrades.is_open(id):
+		# sold once the colony is deep enough: say which Mandibles opens it
+		var nm := EconUpgrades.tier_name(EconUpgrades.needs_mandibles(id))
+		_draw_costs(EconUpgrades.next_cost(id), Vector2(162, 128), br.position.x - 10)
+		EconDraw.panel(self, br, Color("2a221c"), 16, Color("5a4636"), 2)
+		EconDraw.lock(self, br.get_center() + Vector2(0, -16), 22.0, EconLockOverlay.tier_color(EconUpgrades.needs_mandibles(id)))
+		EconDraw.text_c(self, br.get_center() + Vector2(0, 16), nm.replace("Mandibles", "Mand."), 20, Color("c8b8a4"), 3)
 	else:
 		_draw_costs(EconUpgrades.next_cost(id), Vector2(162, 128), br.position.x - 10)
 		_draw_buy(br, can)
@@ -183,7 +212,8 @@ func _draw() -> void:
 	if bt < 0.5:
 		EconDraw.panel(self, r, Color(1, 0.97, 0.85, 0.85 * (1.0 - bt / 0.5)), 18)
 	if bt < 1.3:
-		var st := {"mandibles": "BOUGHT!", "jaws": "STRONGER!", "loads": "BIGGER LOADS!", "brood": "HATCHING!"}.get(id, "BOUGHT!") as String
+		var st := {"mandibles": "BOUGHT!", "jaws": "STRONGER!", "loads": "BIGGER LOADS!", "brood": "HATCHING!",
+			"lanterns": "LIT!", "pumps": "PUMPING!", "nursery": "FASTER!", "armour": "ARMOURED!"}.get(id, "BOUGHT!") as String
 		# stamped over the icon box, so the title and description stay readable
 		var k := clampf(bt / 0.16, 0.0, 1.0)
 		var sc := lerpf(2.2, 1.0, k * k)
@@ -245,6 +275,14 @@ func _draw_preview(at: Vector2, max_x: float) -> void:
 			EconDraw.text(self, at, "Carry %d -> %d per trip" % [Game.carry_capacity, 1 + lvl], 21, gold, 3)
 		"brood":
 			EconDraw.text(self, at, "+%d workers for the colony" % EconUpgrades.BROOD_COUNT, 21, gold, 3)
+		"lanterns":
+			EconDraw.text(self, at, "Lamps, vault beacons, dig +25%", 20, EconUpgradeIcons.lantern_col(lvl), 3)
+		"pumps":
+			EconDraw.text(self, at, "Drains %s water / s at the front" % _num(EconUpgrades.pump_rate(lvl)), 21, Color("8fd0ff"), 3)
+		"nursery":
+			EconDraw.text(self, at, "Hatch speed x%s -> x%s" % [_num(EconUpgrades.nursery_boost(lvl - 1)), _num(EconUpgrades.nursery_boost(lvl))], 21, gold, 3)
+		"armour":
+			EconDraw.text(self, at, "Raiders routed faster" if lvl < 3 else "No more raids on the nest", 21, gold, 3)
 
 static func _num(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, roundf(v)) else "%.1f" % v

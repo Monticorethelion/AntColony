@@ -8,9 +8,16 @@ signal denied(id: String, missing: Dictionary)
 signal closed
 
 const SHEET_H := 832.0
+const MAX_SHEET_H := 1170.0   ## the sheet grows with the cards on sale, up to this; then the list scrolls
+const LIST_TOP := 104.0
 const CARD_GAP := 172.0
 
 var cards := {}  ## id -> EconShopCard
+var _clip: Control            ## the card list (clipped under the sheet's header)
+var _scroll := 0.0
+var _scroll_max := 0.0
+var _shown: Array[String] = []
+var _hints: Control
 var _open := 0.0
 var _target := 0.0
 var _time := 0.0
@@ -21,19 +28,29 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+	_clip = Control.new()
+	_clip.clip_contents = true
+	_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_clip)
 	for id: String in EconUpgrades.IDS:
 		var c := EconShopCard.new()
 		c.id = id
-		add_child(c)
+		_clip.add_child(c)
 		c.purchased.connect(func(i: String) -> void: purchased.emit(i))
 		c.denied.connect(func(i: String, m: Dictionary) -> void: denied.emit(i, m))
 		cards[id] = c
+	_hints = Control.new()
+	_hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hints.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_hints)
+	_hints.draw.connect(func() -> void: _draw_hints(_hints))
 
 func open() -> void:
 	if Economy.is_staging():
 		return   # the breakthrough owns the screen: no shopping over the cinematic
 	visible = true
 	_target = 1.0
+	_scroll = 0.0
 	for c: EconShopCard in cards.values():
 		c.locked = false
 	_close_at = -1.0
@@ -60,9 +77,40 @@ static func _ease_back(x: float) -> float:
 	var c3 := c1 + 1.0
 	return 1.0 + c3 * pow(x - 1.0, 3.0) + c1 * pow(x - 1.0, 2.0)
 
+## Cards on sale (or owned), in catalogue order, the fully upgraded ones last.
+func listed() -> Array[String]:
+	var out: Array[String] = []
+	var done: Array[String] = []
+	for id: String in EconUpgrades.IDS:
+		if not EconUpgrades.is_listed(id):
+			continue
+		if EconUpgrades.is_maxed(id):
+			done.append(id)
+		else:
+			out.append(id)
+	out.append_array(done)
+	return out
+
+func sheet_h() -> float:
+	return clampf(LIST_TOP + 8.0 + _shown.size() * CARD_GAP + 12.0, SHEET_H, MAX_SHEET_H)
+
 func sheet_rect() -> Rect2:
 	var e := _ease_back(_open) if _target > 0.5 else _open * _open
-	return Rect2(12, size.y - SHEET_H * e, size.x - 24, SHEET_H + 60)
+	var h := sheet_h()
+	return Rect2(12, size.y - h * e, size.x - 24, h + 60)
+
+## A finger dragging over the cards scrolls the list (EconShopCard forwards its drags here).
+func scroll_by(dy: float) -> void:
+	_scroll = clampf(_scroll + dy, 0.0, _scroll_max)
+
+## Bring a card into view (e.g. a scripted tap, or a lock tip opening the shop on it).
+func reveal(id: String) -> void:
+	var i := _shown.find(id)
+	if i >= 0:
+		var list_h := sheet_h() - LIST_TOP - 12.0
+		var top := 8.0 + i * CARD_GAP
+		if top - _scroll < 0.0 or top + EconShopCard.H - _scroll > list_h:
+			_scroll = clampf(top - 8.0, 0.0, _scroll_max)
 
 func _x_rect() -> Rect2:
 	var sr := sheet_rect()
@@ -78,14 +126,23 @@ func _process(delta: float) -> void:
 		visible = false
 		_set_cam_drag(true)
 		closed.emit()
+	_shown = listed()
 	var sr := sheet_rect()
-	var i := 0
+	var list_h := sheet_h() - LIST_TOP - 12.0
+	_scroll_max = maxf(0.0, 8.0 + _shown.size() * CARD_GAP - 12.0 - list_h)
+	_scroll = clampf(_scroll, 0.0, _scroll_max)
+	_clip.position = sr.position + Vector2(0, LIST_TOP)
+	_clip.size = Vector2(sr.size.x, list_h)
 	for id: String in EconUpgrades.IDS:
+		cards[id].visible = _shown.has(id)
+	var i := 0
+	for id: String in _shown:
 		var c: EconShopCard = cards[id]
 		c.size = Vector2(sr.size.x - 32, EconShopCard.H)
-		c.base_pos = sr.position + Vector2(16, 112 + i * CARD_GAP)
+		c.base_pos = Vector2(16, 8 + i * CARD_GAP - _scroll)
 		i += 1
 	queue_redraw()
+	_hints.queue_redraw()
 
 func _gui_input(e: InputEvent) -> void:
 	if _target < 0.5:
@@ -108,7 +165,7 @@ func _draw() -> void:
 	EconDraw.panel(self, sr, Color("1d150f"), 28, Color("c08a4a"), 3, 16)
 	draw_rect(Rect2(sr.position.x + sr.size.x * 0.5 - 40, sr.position.y + 10, 80, 6), Color(1, 1, 1, 0.15))
 	EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "COLONY UPGRADES", 32, Color("f2d9a8"), 5)
-	EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay", 22,
+	EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", 22,
 		Color(0.8, 0.72, 0.6), 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	var xr := _x_rect()
 	var xc := xr.get_center()
@@ -116,3 +173,20 @@ func _draw() -> void:
 	draw_arc(xc, 34, 0, TAU, 24, Color("c08a4a"), 2.0)
 	draw_line(xc + Vector2(-12, -12), xc + Vector2(12, 12), Color("f2d9a8"), 5.0)
 	draw_line(xc + Vector2(12, -12), xc + Vector2(-12, 12), Color("f2d9a8"), 5.0)
+
+## Scroll hints over the clipped list: a fade + chevron where more cards hide (drawn by the clip's
+## sibling overlay so it sits over the cards).
+func _draw_hints(ci: CanvasItem) -> void:
+	if _scroll_max <= 0.0:
+		return
+	var r := Rect2(_clip.position, _clip.size)
+	var a := 0.5 + 0.5 * sin(_time * 4.0)
+	if _scroll < _scroll_max - 2.0:
+		var y := r.end.y
+		for k in 6:
+			ci.draw_rect(Rect2(r.position.x + 6, y - 8.0 * (k + 1), r.size.x - 12, 8), Color(0.11, 0.08, 0.06, 0.16 * (6 - k)))
+		var c := Vector2(r.get_center().x, y - 20)
+		ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-18, -8), c + Vector2(18, -8), c + Vector2(0, 8)]), Color(0.95, 0.8, 0.5, 0.6 + 0.4 * a))
+	if _scroll > 2.0:
+		var c2 := Vector2(r.get_center().x, r.position.y + 14)
+		ci.draw_colored_polygon(PackedVector2Array([c2 + Vector2(-18, 8), c2 + Vector2(18, 8), c2 + Vector2(0, -8)]), Color(0.95, 0.8, 0.5, 0.6 + 0.4 * a))

@@ -57,6 +57,17 @@ func on_deposit(ant: Variant, res: String, amount: int, credit: bool) -> void:
 		_flights.append({"res": res, "amt": share, "t0": _time + k * 0.07, "from": from,
 			"credit": credit, "spin": _rng.randf_range(-1.0, 1.0)})
 
+## A load dropped on the dig-front stash: it hops onto the stash heap and is credited when it lands
+## (then rides the stash's lift line up while its icon flies to the top bar, as a nest deposit does).
+func on_stash(ant: Variant, res: String, amount: int, stash: EconStash) -> void:
+	if amount <= 0:
+		return
+	var from := stash.top() + Vector2(0, -14)
+	if ant is Node2D and is_instance_valid(ant):
+		from = (ant as Node2D).global_position + Vector2(0, -4)
+	_flights.append({"res": res, "amt": amount, "t0": _time, "from": from, "credit": true,
+		"spin": _rng.randf_range(-1.0, 1.0), "stash": stash})
+
 func inflight(res: String) -> int:
 	return int(_inflight.get(res, 0))
 
@@ -102,8 +113,14 @@ func _land(f: Dictionary) -> void:
 	var amt: int = f.amt
 	if f.credit:
 		Game.add_res(res, amt)
-	storage.land(res, amt, not f.credit)
-	var p := storage.pile_top(res)
+	var p := Vector2.ZERO
+	var st: EconStash = f.get("stash")
+	if st != null and is_instance_valid(st):
+		st.landed(res, amt)
+		p = st.top()
+	else:
+		storage.land(res, amt, not f.credit)
+		p = storage.pile_top(res)
 	_burst(p, EconIcons.color(res), 7)
 	_inflight[res] = int(_inflight.get(res, 0)) + amt
 	_ups.append({"res": res, "amt": amt, "t0": _time, "from": p})
@@ -111,8 +128,9 @@ func _land(f: Dictionary) -> void:
 		_pops[res].amt += amt
 		_pops[res].last = _time
 		_pops[res].punch = _time
+		_pops[res].at = p
 	else:
-		_pops[res] = {"amt": amt, "t0": _time, "last": _time, "punch": _time}
+		_pops[res] = {"amt": amt, "t0": _time, "last": _time, "punch": _time, "at": p}
 
 func _burst(at_world: Vector2, col: Color, n: int) -> void:
 	for i in n:
@@ -128,7 +146,8 @@ func _draw() -> void:
 			continue
 		var k := clampf(t / HOP_T, 0.0, 1.0)
 		var a: Vector2 = f.from
-		var b := storage.pile_top(f.res)
+		var fst: EconStash = f.get("stash")
+		var b := fst.top() if fst != null and is_instance_valid(fst) else storage.pile_top(f.res)
 		var p := a.lerp(b, k) + Vector2(0, -22.0 * 4.0 * k * (1.0 - k))
 		var s := 9.0 * z * (1.0 + 0.3 * sin(k * PI))
 		EconIcons.draw(self, f.res, _w2s(p), s, t * 9.0 * f.spin)
@@ -160,7 +179,7 @@ func _draw_pop(res: String, pop: Dictionary, _i: int) -> void:
 	var a := clampf((POP_LIFE - since) / 0.3, 0.0, 1.0) * clampf(age / 0.06, 0.0, 1.0)
 	var punch := exp(-(_time - pop.punch) * 12.0)
 	var rise := minf(age, 0.6) * 24.0
-	var at := _w2s(storage.pile_top(res)) + Vector2(0, -26.0 - rise)
+	var at := _w2s(pop.get("at", storage.pile_top(res))) + Vector2(0, -26.0 - rise)
 	var col := EconIcons.color(res).lightened(0.6)
 	col.a = a
 	var fs := int(26 + 8.0 * punch)

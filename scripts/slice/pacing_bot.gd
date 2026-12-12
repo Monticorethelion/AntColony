@@ -31,12 +31,50 @@ func start(main: Node) -> void:
 		if kind in ["ant_lost", "storm_start", "storm_end", "breakthrough"]:
 			print("PACING event %s %s ants=%d" % [kind, _fmt(m.time), m.js.ants.size()]))
 
+var _perf_last := 0
+var _perf_sum := 0.0
+var _perf_n := 0
+var _perf_max := 0.0
+var _perf_slow := 0
+
+## Frame-time probe: wall-clock usec between frames (headless --fixed-fps runs flat out, so this is
+## the real CPU cost of one game frame). Reported with each status line, then reset.
+func _perf_tick() -> void:
+	var now := Time.get_ticks_usec()
+	if _perf_last > 0:
+		var ms := (now - _perf_last) / 1000.0
+		_perf_sum += ms
+		_perf_n += 1
+		_perf_max = maxf(_perf_max, ms)
+		if ms > 16.7:
+			_perf_slow += 1
+	_perf_last = now
+
+func _perf_report() -> void:
+	if _perf_n == 0:
+		return
+	print("PACING perf %s frame avg %.2f ms max %.1f ms slow(>16.7ms) %d/%d  sim %.2f ms  dug-depth row %d  chunks %d" % [
+		_fmt(_t), _perf_sum / _perf_n, _perf_max, _perf_slow, _perf_n, m.sim.frame_usec / 1000.0, _deepest(), m.terrain._chunks.size()])
+	_perf_sum = 0.0
+	_perf_n = 0
+	_perf_max = 0.0
+	_perf_slow = 0
+
+## Deepest cell the colony's tunnels reach (how far down it has dug).
+func _deepest() -> int:
+	var best := 0
+	for c: Vector2i in m.js.reach():
+		best = maxi(best, c.y)
+	return best
+
 func _process(delta: float) -> void:
+	_perf_tick()
 	_t = m.time
 	_milestones()
 	if _t >= _status_t:
 		_status_t += 30.0
 		_status()
+		_perf_report()
 	if _t < _next or Economy.is_staging() or m.menu.is_open():
 		return
 	_next = _t + THINK
@@ -60,6 +98,12 @@ func _milestones() -> void:
 			caste = true
 	_hit("first_caste", caste)
 	_hit("deep_layer", m._goal_done)
+	for k in range(3, 6):
+		_hit("mandibles%d" % k, Game.level("mandibles") >= k)
+	for i in SliceWorld.LAYERS.size():
+		_hit("layer_%s" % Biomes.all()[int(SliceWorld.LAYERS[i][1])].id, m._layer_i > i)
+	if m.late != null:
+		_hit("heart", m.late.heart_open)
 
 func _status() -> void:
 	var js: JobsSystem = m.js
@@ -141,9 +185,16 @@ func _plan_marks() -> bool:
 	return false
 
 var _shaft_y := SliceWorld.CAVE_FLOOR + 1
+## Row just past the gate the colony cannot dig yet (the shaft stops there until the next Mandibles).
+func _shaft_limit() -> int:
+	for g: Array in SliceWorld.GATES:
+		if int(g[2]) > Game.dig_tier:
+			return int(g[0]) + 1
+	return int(SliceWorld.HEART_C.y)
+
 ## Keep the shaft going down a screen at a time: a new 2-wide stroke once the last one is nearly dug.
 func _shaft_marks() -> bool:
-	if _shaft_y > SliceWorld.GOAL_ROW + 1:
+	if _shaft_y > _shaft_limit():
 		return false
 	var left := 0
 	for y in range(maxi(_shaft_y - STROKE, SliceWorld.CAVE_FLOOR + 1), _shaft_y):
@@ -152,7 +203,7 @@ func _shaft_marks() -> bool:
 				left += 1
 	if left > 4:
 		return false
-	var y1 := mini(_shaft_y + STROKE - 1, SliceWorld.GOAL_ROW + 1)
+	var y1 := mini(_shaft_y + STROKE - 1, _shaft_limit())
 	var n := _drag(SliceWorld.SHAFT_X, _shaft_y, y1) + _drag(SliceWorld.SHAFT_X + 1, _shaft_y, y1)
 	print("PACING shaft rows %d..%d (+%d marks) at %s" % [_shaft_y, y1, n, _fmt(_t)])
 	_shaft_y = y1 + 1
@@ -201,13 +252,17 @@ func _goal_marks() -> bool:
 	var need := EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
 	var want := []
 	if need.has("stone"):
-		want.append(Tiles.ROCK)
+		want.append_array([Tiles.ROCK, Tiles.GRANITE, Tiles.BASALT])
 	if need.has("iron"):
 		want.append(Tiles.ORE_IRON)
 	if need.has("fiber"):
 		want.append(Tiles.ROOT)
 	if need.has("amber"):
 		want.append(Tiles.ORE_AMBER)
+	if need.has("fungus"):
+		want.append(Tiles.FUNGUS)
+	if need.has("clay"):
+		want.append(Tiles.CLAY)
 	if want.is_empty():
 		return false
 	return _tunnel_to(want, 1 if lazy else 24)
@@ -253,7 +308,7 @@ func _tunnel_to(want: Array, max_len: int) -> bool:
 			continue
 		for d in JobsSystem.N4:
 			var n: Vector2i = c + d
-			if not par.has(n) and _diggable(n) and n.y < SliceWorld.DEEP_BAND:
+			if not par.has(n) and _diggable(n) and n.y < _shaft_limit() - 1:
 				par[n] = c
 				dist[n] = int(dist[c]) + 1
 				q.append(n)
@@ -295,7 +350,9 @@ func _shop() -> bool:
 	if lazy:
 		return false
 	var need := EconUpgrades.next_cost("mandibles") if not EconUpgrades.is_maxed("mandibles") else {}
-	for id in ["loads", "jaws"]:
+	# the deep-game works (lanterns, pumps, nursery, armour) too, once on sale: a player buys what the
+	# goal row / Menu badge says is ready, as long as it does not eat the next Mandibles
+	for id in ["loads", "jaws", "lanterns", "pumps", "nursery", "armour"]:
 		if EconUpgrades.can_buy(id) and not _competes(EconUpgrades.next_cost(id), need) and _noticed(id):
 			_buy(id)
 			return true

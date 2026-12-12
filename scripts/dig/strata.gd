@@ -55,17 +55,23 @@ static func row_tint(depth: float) -> Color:
 	var dark := 1.0 - 0.28 * (1.0 - exp(-depth / 70.0))
 	return Color(col.r * dark, col.g * dark, col.b * dark)
 
-## Continuous band coordinate (0..3) that ramps over the 6 rows before each boundary.
+## Terrain-shader look of band b (0 plain, 1 sediment banding, 2 pale bedding seams, 3 molten veins):
+## an optional 5th entry of the band row, else the band's index (the dig piece's four bands).
+static func style(b: int) -> float:
+	var row: Array = BANDS[clampi(b, 0, BANDS.size() - 1)]
+	return float(row[4]) if row.size() > 4 else float(b)
+
+## Continuous band-look coordinate (0..3) that ramps over the 6 rows before each boundary.
 static func band_coord(depth: float) -> float:
 	var b := band_at(depth)
-	var k := float(b)
+	var k := style(b)
 	if b + 1 < BANDS.size():
 		var next_start: float = BANDS[b + 1][0]
-		k += clampf((depth - (next_start - 6.0)) / 6.0, 0.0, 1.0) * 0.5
+		k += clampf((depth - (next_start - 6.0)) / 6.0, 0.0, 1.0) * 0.5 * (style(b + 1) - style(b))
 	if b > 0:
 		var start: float = BANDS[b][0]
-		k -= clampf((start + 6.0 - depth) / 6.0, 0.0, 1.0) * 0.5
-	return k
+		k -= clampf((start + 6.0 - depth) / 6.0, 0.0, 1.0) * 0.5 * (style(b) - style(b - 1))
+	return clampf(k, 0.0, 3.0)
 
 ## Builds a 1 x height RGBA image of row tints for the shader; alpha carries band_coord / 3.
 static func tint_image(wd: WorldData) -> Image:
@@ -75,6 +81,33 @@ static func tint_image(wd: WorldData) -> Image:
 		var col := row_tint(d)
 		col.a = band_coord(maxf(d, 0.0)) / 3.0
 		img.set_pixel(0, y, col)
+	return img
+
+## Optional biome look of band b: a 6th entry of the band row, "amber" / "spore" / "lava" (or "").
+static func look(b: int) -> String:
+	var row: Array = BANDS[clampi(b, 0, BANDS.size() - 1)]
+	return str(row[5]) if row.size() > 5 else ""
+
+const LOOK_CH := {"amber": 0, "spore": 1, "lava": 2}
+
+## 1 x height image of biome-look weights for the terrain shader (r amber, g spore, b lava), ramped
+## over a few rows at each band boundary.
+static func look_image(wd: WorldData) -> Image:
+	var img := Image.create(1, wd.height, false, Image.FORMAT_RGBA8)
+	for y in wd.height:
+		var d := float(y - wd.surface_y)
+		var w := [0.0, 0.0, 0.0]
+		if d >= 0.0:
+			var b := band_at(d)
+			var k := 1.0
+			var start: float = BANDS[b][0]
+			k = minf(k, clampf((d - start + 2.0) / 6.0, 0.0, 1.0))
+			if b + 1 < BANDS.size():
+				k = minf(k, clampf((float(BANDS[b + 1][0]) - d + 2.0) / 6.0, 0.0, 1.0))
+			var lk := look(b)
+			if LOOK_CH.has(lk):
+				w[LOOK_CH[lk]] = k
+		img.set_pixel(0, y, Color(w[0], w[1], w[2], 1.0))
 	return img
 
 ## Fog colour for undiscovered earth at a depth: a deep shade of the band's own colour, so unexplored
@@ -93,4 +126,6 @@ static func material_name(t: int) -> String:
 		Tiles.ORE_IRON: return "Iron seam"
 		Tiles.ORE_AMBER: return "Amber seam"
 		Tiles.BEDROCK: return "Mantle crust"
+		Tiles.BASALT: return "Basalt sill"
+		Tiles.OBSIDIAN: return "Obsidian crust"
 	return "Hard earth"
