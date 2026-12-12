@@ -215,3 +215,6 @@ Biggest flaw: a deep threat's telegraph and its answer don't stay in step, and t
 - First storm teaches: a big "SEAL THE NEST MOUTH" card with one-tap seal, gentler rain, and the bore bottom acts as a sump during the first two storms.
 - When the jaws bounce off a gate, the game rings the nearest vein of the missing resource or points an arrow to it.
 - Deep bands brighter (a double texture multiply was crushing dark rock), tunnels stay hollow, water bright blue in dark bands; --dev-bore starts at the bore.
+
+### Threats round — critic after the readability pass: NOT YET, 5/10
+Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labels in Rustvein/Amberdeep; "+ this way" hint stuck over toasts; chip and world label repeat the same text; RAIDER tags stack; threat labels and chips draw over the Shop panel; the EXTEND SHAFT ghost draws over NEST and the job cards). Also: deep telegraphs mostly text (gas a faint tint; no card seen); beetle-gate highlights light every tunnel; the surface storm card pops up at 270–457 m; iron piles up unspent (700+) while stone/clay gate buys; 100+ loose pickups in the bot run. Good: beetles (card, SHOW ME, guards charge), early loop, shop cards, strong band art, iron-rain telegraph.
