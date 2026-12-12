@@ -7,9 +7,9 @@ extends Control
 
 signal chosen(id: String)
 
-const IDS: Array[String] = ["shop", "evolve", "brood", "water"]
-const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools"}
-const COLS := {"shop": Color("f2c544"), "evolve": Color("ff8a5a"), "brood": Color("f0dcb0"), "water": Color("6fc3ff")}
+const IDS: Array[String] = ["shop", "evolve", "brood", "water", "build"]   # build: ThreatDirector's Build sheet
+const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools", "build": "Build"}
+const COLS := {"shop": Color("f2c544"), "evolve": Color("ff8a5a"), "brood": Color("f0dcb0"), "water": Color("6fc3ff"), "build": Color("86d46b")}
 const BTN := Vector2(334, 112)
 const GAP := 12.0
 
@@ -48,7 +48,8 @@ func toggle() -> void:
 		open()
 
 func sheet_rect() -> Rect2:
-	var h := BTN.y * 2 + GAP * 3 + 46
+	var rows := (IDS.size() + 1) / 2
+	var h := BTN.y * rows + GAP * (rows + 1) + 46
 	return Rect2(14, size.y - bottom - h - 8, size.x - 28, h)
 
 func button_rect(id: String) -> Rect2:
@@ -151,6 +152,16 @@ func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
 		"water":   # drop
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -22), c + Vector2(13, 2), c + Vector2(0, 18), c + Vector2(-13, 2)]), col)
 			draw_circle(c + Vector2(0, 5), 13, col)
+		"build":   # a brick wall
+			for row in 3:
+				var y0 := -19.0 + row * 13.0
+				if row % 2 == 0:
+					draw_rect(Rect2(c + Vector2(-20, y0), Vector2(19, 11)), col)
+					draw_rect(Rect2(c + Vector2(1, y0), Vector2(19, 11)), col)
+				else:
+					draw_rect(Rect2(c + Vector2(-20, y0), Vector2(9, 11)), col)
+					draw_rect(Rect2(c + Vector2(-9, y0), Vector2(19, 11)), col)
+					draw_rect(Rect2(c + Vector2(12, y0), Vector2(8, 11)), col)
 
 ## [lines, font size] for a button's sub-line: shrink to fit, else wrap onto two lines (never clips).
 func _fit_sub(sub: String, max_w: float) -> Array:

@@ -12,13 +12,35 @@ var glide_rate := 4.0
 var _glide_on := false
 var _glide_goal := Vector2.ZERO
 var _glide_set := Vector2.ZERO
+## Pinned (additive, fixes round): while a finger is held on the world (a held bite) the view must not
+## move under it, or later bites land on other rock. Glides are refused, and anything that still moved
+## the camera is put back at the end of the frame (this node processes last). Only the player's own
+## drag (pan_by) moves a pinned camera.
+var pinned := false:
+	set(v):
+		if v and not pinned:
+			_pin_pos = position
+			_pin_zoom = zoom
+			_glide_on = false
+		pinned = v
+var _pin_pos := Vector2.ZERO
+var _pin_zoom := Vector2.ONE
 
 func _ready() -> void:
 	make_current()
+	process_priority = 1000   # after every other mover, so a pin restore lands this frame
+
+## The player's own pan: moves even a pinned camera (and moves the pin with it).
+func pan_by(world_delta: Vector2) -> void:
+	position += world_delta
+	clamp_to_bounds()
+	_pin_pos = position
 
 ## Ease the camera centre toward a world point (e.g. the dig front). Stops by itself when there, or as
 ## soon as anything else moves the camera (the player panning), so it never fights a finger.
 func follow_to(p: Vector2, rate := 4.0) -> void:
+	if pinned:
+		return
 	_glide_goal = p
 	glide_rate = rate
 	if not _glide_on:
@@ -32,6 +54,12 @@ func is_following() -> bool:
 	return _glide_on
 
 func _process(delta: float) -> void:
+	if pinned:
+		_glide_on = false
+		if position != _pin_pos or zoom != _pin_zoom:
+			position = _pin_pos
+			zoom = _pin_zoom
+		return
 	if not _glide_on:
 		return
 	if position.distance_to(_glide_set) > 0.75:

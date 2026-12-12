@@ -185,3 +185,23 @@ Biggest flaw: mid-game depth can stall with nothing on screen to restart it (6.0
 
 ### Deep world round — critic: NOT YET, 6/10
 Biggest flaw: going deeper gets less interesting. Past Rustvein every band plays the same: a 1–2-wide shaft through a dark field with 3–4 ants in view and the same "Smash the X: 0/12" goal; no new hazard, creature, fluid or job. Great = each band brings one new rule or threat answered with jobs, water tools or castes (lava/gas pockets to wall off, a flooded band needing Divers, cavern set-pieces), and 10+ ants visibly working the face. Also: mid-game clay stall hands-off (storm strip hides the goal row); camera moves under a held finger and the reveal tour eats taps; storms have no teeth and the cistern confirm tap became a dig mark; label overlaps (EXTEND SHAFT on TAP TO BITE, NEST over the band label, cramped resource bar). Strong: first ~6 minutes, early surface/nest art, Rustvein glow, Heart look, Evolve/Brood sheets.
+
+## Threats round (Monti: "make each threat unique and have a few ways to solve it")
+Every band below the surface now has its own threat (telegraph → event → 3+ answers → resolved), with a first-encounter threat card, a threat chip, and a new Menu > Build sheet (preview, then confirm).
+| band | threat | answers |
+|---|---|---|
+| 2 Rustvein | beetle nests raid the stash | beetle gate (build), guards + rally (job), bite the hive core (tactic), armour (shop) |
+| 3 Amberdeep | resin seeps slow ants and set into plugs | drip tray pays amber (build), dig the plug (job), Glow Lanterns II keep it runny (shop) |
+| 4 Sporelight | spore blooms sicken ants | pop the puffball (tactic), vent shaft / spore curtain (build), Spore Filters (shop), Nurse/Diver |
+| 5 Cinder Mantle | lava breaches | ember door / quench tank (build), water quenches to obsidian (tactic), Ember Carapace (shop) |
+| 6 Glasswing | cave-ins in wide halls | prop (build), Shoring (shop), Digger braces (caste), keep spans narrow (tactic) |
+| 7 Bonebed | bone mites steal food | sealed larder / pit trap (build), guards (job), Repellent (shop), crack the vault early (tactic) |
+| 8 Aquifer | pressure breaches flood the front | bulkhead (build), Bore Pumps (shop), Diver plugs springs (caste), cisterns |
+| 9 Halite | brine thirst slows crews and jaws | humidifier (build), Carrier water (caste), Cuticle (shop), drink at pools (tactic) |
+| 10 Olivine | gas pockets choke and explode | gas vent (build), Gas Pump (shop), Divers ferry gas (caste), skirt the pocket (tactic) |
+| 11 Furnace | heat faints ants; magma tides | cooling vent (build), Heat Shield (shop), Divers resist (caste), avoid wide halls (tactic) |
+| 12 Starstone | rock bursts from fast digging | perfect-beat taps (tactic), rock brace (build), Relief Bores (shop), Digger bleeds pressure |
+| 13 Ironfall | molten iron rain | iron awning / ingot mold pays iron (build), Ironhide (shop), low ceilings (tactic) |
+| 14 Lodestone | magnetic storms scramble paths | pheromone beacon (build), Compass (shop), Carrier/Digger immune (caste) |
+| 15 Heart | quakes that echo every earlier threat | quake prop (build), Quake Sense (shop), dig between pulses, all earlier answers |
+- **fixes:** camera is pinned while a finger holds the bite (follows after lift); upgrade reveal is ~3 s, any tap skips it and nothing leaks into dig marks; storms escalate (longer, heavier, roof seep spoils food from storm 2, ants caught outside), with a "STAYED DRY!" payoff for prepared colonies; major events are spaced 30 s apart; slim storm strip keeps the goal row visible; label overlaps fixed and compact resource numbers (1.2k).

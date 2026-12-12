@@ -10,6 +10,9 @@ extends Control
 
 var mouth := Vector2i(-1, -1)     ## the cell just above the nest mouth's middle (badge anchor)
 var strip_rect := Rect2()         ## screen rect the storm strip covers (the goal row)
+## Slim strip (fixes round): a thin second line (e.g. right under the top bar) instead of covering the
+## goal row, so the goal and its blocker stay readable through a storm warning. One line, smaller text.
+var slim := false
 var view_top := 0.0               ## badge only between these screen ys
 var view_bottom := 1280.0
 var sealed := Callable()          ## () -> bool
@@ -90,8 +93,15 @@ func _draw_badge(s: bool, threat: bool, pulse: float) -> void:
 	var tip := Vector2(p.x, p.y - 4.0)
 	draw_colored_polygon(PackedVector2Array([tip, Vector2(p.x - 7.0, r.end.y), Vector2(p.x + 7.0, r.end.y)]), edge)
 
-## The storm strip over the goal row.
+## Is the storm strip up right now (the owner moves its message line down under it).
+func strip_on() -> bool:
+	return _strip_on
+
+## The storm strip over the goal row (or, slim, as its own thin line).
 func _draw_strip(s: bool, eta: float, pulse: float) -> void:
+	if slim:
+		_draw_slim(s, eta, pulse)
+		return
 	var r := strip_rect.grow_individual(-6, -4, -6, -4)
 	var ct := "" if s else _catch()
 	if ct != "":   # rain into a cistern with room: good news, in blue
@@ -112,3 +122,26 @@ func _draw_strip(s: bool, eta: float, pulse: float) -> void:
 	EconDraw.text(self, Vector2(x, r.get_center().y), head, 22, Color(0.75, 0.9, 1.0), 3)
 	x += EconDraw.text_width(head, 22) + 12.0
 	EconDraw.text(self, Vector2(x, r.get_center().y), tail, 22, Color(0.8, 1.0, 0.75) if ok else Color(1.0, 0.92, 0.88), 3)
+
+## One thin line: [lock] Storm in 0:42  nest mouth OPEN: tap to seal
+func _draw_slim(s: bool, eta: float, pulse: float) -> void:
+	var r := strip_rect.grow_individual(-6, -2, -6, -2)
+	var ct := "" if s else _catch()
+	var ok := s and not _leaking()
+	var bg := Color(0.05, 0.16, 0.28, 0.95) if ct != "" else (Color(0.07, 0.2, 0.1, 0.95) if ok else Color(0.36 + 0.12 * pulse, 0.07, 0.05, 0.95))
+	var edge := Color(0.55, 0.85, 1.0) if ct != "" else (Color(0.55, 0.95, 0.5) if ok else Color(1.0, 0.6, 0.5))
+	EconDraw.panel(self, r, bg, 12, edge, 2)
+	var fs := 20
+	var head := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
+	var tail := ""
+	if ct != "":
+		tail = "cistern catching %s" % ct
+	elif s:
+		tail = "another hole lets rain in: tap" if _leaking() else "nest mouth SEALED"
+	else:
+		tail = "nest mouth OPEN: tap to seal"
+	EconDraw.lock(self, Vector2(r.position.x + 18.0, r.get_center().y), 18.0, edge, 0.0 if (s or ct != "") else 1.0, false)
+	var x := r.position.x + 36.0
+	EconDraw.text(self, Vector2(x, r.get_center().y), head, fs, Color(0.75, 0.9, 1.0), 3)
+	x += EconDraw.text_width(head, fs) + 10.0
+	EconDraw.text(self, Vector2(x, r.get_center().y), tail, fs, Color(0.8, 1.0, 0.75) if ok else Color(1.0, 0.92, 0.88), 3)

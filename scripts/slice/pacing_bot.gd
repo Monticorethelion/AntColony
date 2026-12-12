@@ -227,6 +227,8 @@ func _status() -> void:
 func _drill_tick() -> void:
 	if not drill or m.strike == null or Economy.is_staging() or m.menu.is_open():
 		return
+	if _threat_holds_drill():
+		return
 	_drill_t += get_process_delta_time()
 	if fmod(_drill_t, DRILL_ON + DRILL_OFF) > DRILL_ON or _t < _drill_next:
 		return
@@ -262,6 +264,8 @@ func _act() -> void:
 	var js: JobsSystem = m.js
 	if _storm():
 		return
+	if _threats():
+		return
 	if _raid():
 		return
 	if _shop():
@@ -271,6 +275,32 @@ func _act() -> void:
 	if _plan_marks():
 		return
 	_balance(js)
+
+## The band threats (scripts/threats): any active threat with a bot_act() answers itself like a
+## sensible player would (buy / build / assign); the note is logged. (THREATS B)
+func _threats() -> bool:
+	var d: ThreatDirector = ThreatDirector.inst
+	if d == null:
+		return false
+	for tier: int in d.threats:
+		var th: BandThreat = d.threats[tier]
+		if th != null and th.active and th.has_method("bot_act"):
+			var note: String = th.call("bot_act", self)
+			if note != "":
+				print("PACING threat %s band %d: %s" % [_fmt(_t), tier, note])
+				return true
+	return false
+
+## A threat may ask the drill to wait (e.g. thick gas at the dig face with ants in it).
+func _threat_holds_drill() -> bool:
+	var d: ThreatDirector = ThreatDirector.inst
+	if d == null:
+		return false
+	for tier: int in d.threats:
+		var th: BandThreat = d.threats[tier]
+		if th != null and th.active and th.has_method("hold_drill") and th.call("hold_drill"):
+			return true
+	return false
 
 ## Mark a vertical run of tiles as one drag (what the Mark tool does along a stroke).
 func _drag(x: int, y0: int, y1: int) -> int:

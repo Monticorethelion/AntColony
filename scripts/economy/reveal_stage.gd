@@ -10,17 +10,21 @@ extends Node
 ##         bottom when it fits at a readable zoom, clear of the HUD and the bottom buttons); control is
 ##         handed back
 ## Input is locked from the purchase (hold()) to the hand-back: every touch/click is swallowed before the
-## GUI sees it, so no button (UPGRADES, Menu...) can open anything over the cinematic. Once the new
-## ground is framed, a tap skips straight to the settle.
+## GUI sees it, so no button (UPGRADES, Menu...) can open anything over the cinematic. Any tap skips
+## straight to the settle (the crack still lands), and a finger that touched during the tour stays
+## swallowed until it lifts, plus a short guard after the hand-back, so no tap meant for the cinematic
+## ever reaches the world (a stray dig mark) or a button.
 
 signal cracked(origin: Vector2)
 signal finished
 
-const PUSH_T := 0.55
-const VEIL_T := 0.8
-const PULL_T := 1.05
-const HOLD_END := 4.4
-const BACK_T := 0.8
+const PUSH_T := 0.4
+const VEIL_T := 0.55
+const PULL_T := 0.75
+const HOLD_END := 2.6
+const BACK_T := 0.6
+const SKIP_AFTER := 0.12      ## a tap this long after the start skips the rest
+const GUARD_T := 0.35         ## new touches swallowed this long after the hand-back
 
 ## true (default): the camera settles on the newly opened ground with the next barrier in view.
 ## false: it eases back to where the player had it.
@@ -30,6 +34,12 @@ var safe_top := 230.0
 var safe_bottom := 300.0
 ## Never settle further out than this (ants must stay readable).
 var settle_min_zoom := 2.0
+## Optional () -> Vector2 (world px; x < 0 = none): where to hand control back (e.g. the player's dig
+## front), instead of the new ground or the old view. Zoom stays the player's own.
+var home_at := Callable()
+var _eat := {}                 ## touch indices pressed during the tour: swallowed until they lift
+var _eat_mouse := false
+var _guard := 0.0
 var _held := false
 var frontier: EconFrontier
 var card: EconRevealCard
@@ -60,7 +70,7 @@ func hold(on: bool) -> void:
 	_held = on
 
 func is_busy() -> bool:
-	return _held or _t >= 0.0
+	return _held or _t >= 0.0 or _guard > 0.0
 
 func play(origin: Vector2, summary: Dictionary, tier: int) -> void:
 	_cam = get_viewport().get_camera_2d()
@@ -98,6 +108,11 @@ func play(origin: Vector2, summary: Dictionary, tier: int) -> void:
 		_wide_pos = Vector2(origin.x, (top + bot) * 0.5 - 150.0 / _wide_zoom)
 	if end_on_new_ground and _framed(summary):
 		_settle(origin, summary.rect)
+	if home_at.is_valid():
+		var h: Vector2 = home_at.call()
+		if h.x >= 0.0:
+			_home_pos = h
+			_home_zoom = _from_zoom
 	_set_drag(false)
 
 ## Something to frame and name: newly opened ground, or (a tier that opens nothing sealed) the tiles
@@ -154,26 +169,56 @@ static func _smooth(x: float) -> float:
 	return x * x * (3.0 - 2.0 * x)
 
 func _input(e: InputEvent) -> void:
-	if not is_busy():
-		return
 	if not (e is InputEventScreenTouch or e is InputEventScreenDrag or e is InputEventMouseButton or e is InputEventMouseMotion):
+		return
+	if not is_busy():
+		# after the hand-back: the rest of a finger that touched during the tour, and (briefly) new ones
+		if e is InputEventScreenTouch or e is InputEventScreenDrag:
+			if _eat.has(e.index):
+				if e is InputEventScreenTouch and not e.pressed:
+					_eat.erase(e.index)
+				get_viewport().set_input_as_handled()
+		elif e is InputEventMouseButton and _eat_mouse:
+			if not e.pressed:
+				_eat_mouse = false
+			get_viewport().set_input_as_handled()
 		return
 	# the cinematic owns the screen: nothing underneath (buttons, menus, world taps) gets this touch
 	get_viewport().set_input_as_handled()
-	if _t < PULL_T + 0.3 or _back_t0 >= 0.0:
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			_eat[e.index] = true
+		else:
+			_eat.erase(e.index)
+	elif e is InputEventMouseButton:
+		_eat_mouse = e.pressed
+	if _t < 0.0 or _t < SKIP_AFTER or _back_t0 >= 0.0:
 		return
 	if e is InputEventScreenTouch and e.pressed:
-		_begin_back()
+		_skip()
+
+## A tap during the tour: the crack and the veil land at once, the card goes, the camera heads home.
+func _skip() -> void:
+	if not _cracked:
+		_cracked = true
+		cracked.emit(_origin)
+	if not _veiled:
+		_veiled = true
+		if frontier != null:
+			frontier.play(_veil_origin)
+	_carded = true
+	if card != null:
+		card.dismiss()
+	_begin_back()
 
 func _begin_back() -> void:
 	_back_t0 = _t
 	if _cam != null:
 		_from_pos = _cam.position
 		_from_zoom = _cam.zoom.x
-	if card != null:
-		card.dismiss()
 
 func _process(delta: float) -> void:
+	_guard = maxf(_guard - delta, 0.0)
 	if _t < 0.0:
 		return
 	_t += delta
@@ -216,5 +261,6 @@ func _process(delta: float) -> void:
 func _finish_if_done() -> void:
 	if _back_t0 >= 0.0 and _t - _back_t0 >= BACK_T:
 		_t = -1.0
+		_guard = GUARD_T
 		_set_drag(true)
 		finished.emit()

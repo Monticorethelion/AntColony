@@ -6,15 +6,80 @@ class_name EconUpgrades
 ## is a real choice. Every later price is paid mostly in what the layer just above its gate yields (see
 ## the Mandibles table), so biting downward never stalls on a resource only found far up the shaft.
 
-const IDS: Array[String] = ["mandibles", "jaws", "loads", "lanterns", "pumps", "nursery", "armour", "brood"]
+const IDS: Array[String] = ["mandibles", "jaws", "loads", "lanterns", "pumps", "nursery", "armour", "brood", "heatshield", "relief", "ironhide", "compass", "quakesense", "shoring", "repellent", "cuticle", "gaspump", "filters", "carapace"]
 ## Deep-game colony upgrades (late-game sinks): each needs a Mandibles level before it is sold, so the
 ## shop grows as the colony descends. Lanterns tier N lights the biome Mandibles N+1 opened.
-const NEEDS_MANDIBLES := {"lanterns": [2, 3, 4, 5], "pumps": [2, 3, 4], "nursery": [2, 3, 4], "armour": [2, 3, 4],
+const NEEDS_MANDIBLES := {
+	# threats, bands 4-5 (scripts/threats/t04_spores.gd, t05_lava.gd, THREATS A)
+	"filters": [4], "carapace": [5],
+	# deep threats, bands 6-10 (scripts/threats/t06..t10, THREATS B): on sale with the band's Mandibles
+	"shoring": [6, 6], "repellent": [7, 7], "cuticle": [9, 9], "gaspump": [10, 10],
+	# deep threats, bands 11-15 (scripts/threats/t11..t15, THREATS C): on sale with the band's Mandibles
+	"heatshield": [11, 11], "relief": [12, 12], "ironhide": [13, 13], "compass": [14, 14], "quakesense": [15, 15],
+	"lanterns": [2, 3, 4, 5], "pumps": [2, 3, 4], "nursery": [2, 3, 4], "armour": [2, 3, 4],
 	"jaws": [0, 0, 0, 0, 4, 5], "loads": [0, 0, 0, 0, 4, 5]}
 ## Biome each Lanterns tier lights (SliceWorld bands, in order below the Rootweave).
 const LIT_NAMES := ["Rustvein Caverns", "Amberdeep Hollows", "Sporelight Grottoes", "Cinder Mantle"]
 
 const DEFS := {
+	# --- threat answers, bands 4-5 (THREATS A) ---------------------------------------------------
+	"filters": {
+		"name": "Spore Filters", "max": 1,
+		"desc": ["Ants sicken 4x slower in spore clouds"],
+		"cost": [{"fungus": 16, "fiber": 10}],
+	},
+	"carapace": {
+		"name": "Ember Carapace", "max": 1,
+		"desc": ["Ants caught by lava scramble out unhurt"],
+		"cost": [{"iron": 30, "stone": 36}],
+	},
+	# --- deep threat answers, bands 6-10 (scripts/threats/t06..t10, THREATS B) --------------------
+	"shoring": {
+		"name": "Shoring", "max": 2,
+		"desc": ["Ants shore wide roofs: safe span 10", "Crystal halls hold: safe span 16"],
+		"cost": [{"stone": 30, "iron": 16}, {"amber": 24, "stone": 30}],
+	},
+	"repellent": {
+		"name": "Mite Repellent", "max": 2,
+		"desc": ["Bitter scent: mites shun the stash", "Mites flee any ant they meet"],
+		"cost": [{"amber": 18, "stone": 24}, {"sugar": 30, "stone": 30, "iron": 12}],
+	},
+	"cuticle": {
+		"name": "Salt-hard Cuticle", "max": 2,
+		"desc": ["Ants dry out half as fast", "Ants never faint from thirst"],
+		"cost": [{"clay": 30, "fungus": 16}, {"fiber": 30, "sugar": 24}],
+	},
+	"gaspump": {
+		"name": "Gas Pump", "max": 2,
+		"desc": ["Pumps gas off the dig front", "Twice as fast, the whole bore"],
+		"cost": [{"fiber": 26, "sugar": 20, "stone": 12}, {"iron": 36, "amber": 20}],
+	},
+	# --- deep threat answers, bands 11-15 (scripts/threats/t11..t15, THREATS C) ------------------
+	"heatshield": {
+		"name": "Heat Shield", "max": 2,
+		"desc": ["Furnace heat builds half as fast", "Ants never faint from heat"],
+		"cost": [{"iron": 24, "amber": 16, "stone": 12}, {"stone": 36, "iron": 24, "amber": 10}],
+	},
+	"relief": {
+		"name": "Relief Bores", "max": 2,
+		"desc": ["Rock pressure bleeds off twice as fast", "Digging builds half the pressure"],
+		"cost": [{"stone": 30, "amber": 14}, {"amber": 30, "sugar": 24}],
+	},
+	"ironhide": {
+		"name": "Ironhide", "max": 2,
+		"desc": ["Iron drops only stun, never kill", "Molten iron rolls off: no burns"],
+		"cost": [{"amber": 26, "sugar": 20, "stone": 14}, {"iron": 40, "amber": 16}],
+	},
+	"compass": {
+		"name": "Lodestone Compass", "max": 2,
+		"desc": ["Half the ants lose their way", "No ant loses its way"],
+		"cost": [{"iron": 36, "amber": 14}, {"iron": 44, "amber": 20}],
+	},
+	"quakesense": {
+		"name": "Quake Sense", "max": 2,
+		"desc": ["Ants brace before each quake", "Quakes shake loose half the rock"],
+		"cost": [{"iron": 40, "amber": 20}, {"amber": 30, "iron": 30, "stone": 20}],
+	},
 	"mandibles": {
 		"name": "Mandibles", "max": 5,
 		"desc": ["Bite through roots, rock & iron", "Smash amber seams & nodules", "Grind through the gneiss wall",

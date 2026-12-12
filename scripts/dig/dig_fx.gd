@@ -481,6 +481,7 @@ func _text(pos: Vector2, text: String, size: float, col: Color) -> void:
 	var hw := w * 0.125 + 4.0
 	if vis.size.x > hw * 2.0:
 		pos.x = clampf(pos.x, vis.position.x + hw, vis.end.x - hw - 40.0 / maxf(get_canvas_transform().get_scale().x, 0.01))
+	draw_set_transform(pos, 0.0, Vector2(0.25, 0.25))   # (fixes) the label was drawn at the world origin: a clipped "GH!" at the map's left edge
 	var o := Vector2(-w * 0.5, 0)
 	draw_string_outline(_font, o, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 10, Color(0.08, 0.04, 0.02, col.a))
 	draw_string(_font, o, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)

@@ -95,6 +95,9 @@ static func brood(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> 
 	ci.draw_line(pc + Vector2(-0.07 * s, 0), pc + Vector2(0.07 * s, 0), Color(1, 1, 1, a), maxf(s * 0.04, 2.0))
 	ci.draw_line(pc + Vector2(0, -0.07 * s), pc + Vector2(0, 0.07 * s), Color(1, 1, 1, a), maxf(s * 0.04, 2.0))
 
+## Icons registered by other pieces (threat upgrades): id -> Callable(ci, c, s, lvl, a).
+static var custom := {}
+
 static func draw(ci: CanvasItem, id: String, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
 	match id:
 		"mandibles": mandibles(ci, c, s, lvl, a)
@@ -105,6 +108,9 @@ static func draw(ci: CanvasItem, id: String, c: Vector2, s: float, lvl: int, a :
 		"pumps": pump(ci, c, s, lvl, a)
 		"nursery": nursery(ci, c, s, lvl, a)
 		"armour": armour(ci, c, s, lvl, a)
+		_:   # threat upgrades register their own icon (scripts/threats): custom[id] = Callable(ci, c, s, lvl, a)
+			if custom.has(id):
+				(custom[id] as Callable).call(ci, c, s, lvl, a)
 
 ## Light colour of the biome a Lanterns tier lights (Rustvein, Amberdeep, Sporelight, Mantle).
 static func lantern_col(lvl: int) -> Color:

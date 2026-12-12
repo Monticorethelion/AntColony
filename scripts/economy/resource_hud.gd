@@ -59,7 +59,8 @@ func shown(res: String) -> int:
 
 ## Screen position of a resource's icon.
 func slot_center(res: String) -> Vector2:
-	return Vector2(float(_x.get(res, 14.0)) + (24.0 if _compact() else 30.0), bar_h * 0.5)
+	var sw := _slot_w(visible_res().size())
+	return Vector2(float(_x.get(res, 14.0)) + (19.0 if sw < 100.0 else (24.0 if sw < 128.0 else 30.0)), bar_h * 0.5)
 
 func land(res: String) -> void:
 	_bounce[res] = _time
@@ -102,10 +103,11 @@ func _draw() -> void:
 	var list := visible_res()
 	var sw := _slot_w(list.size())
 	var cp := sw < 128.0
-	var rad := 20.0 if cp else 25.0
-	var icx := 24.0 if cp else 30.0
-	var tx := 48.0 if cp else 62.0
-	var fs := 25 if cp else 28
+	var mini := sw < 100.0   # the whole bank (7-8 slots): smaller icons and digits so counts never touch
+	var rad := 16.0 if mini else (20.0 if cp else 25.0)
+	var icx := 19.0 if mini else (24.0 if cp else 30.0)
+	var tx := 38.0 if mini else (48.0 if cp else 62.0)
+	var fs := 22 if mini else (25 if cp else 28)
 	for res: String in list:
 		if not _x.has(res):
 			continue
@@ -130,7 +132,7 @@ func _draw() -> void:
 			col = col.lerp(EconIcons.color(res).lightened(0.5), minf(pop * 2.5, 1.0))
 		if da < 0.5:
 			col = col.lerp(Color("ff6a50"), 1.0 - da / 0.5)
-		var ts := int(fs + pop * 10.0)
+		var ts := int(fs + pop * (6.0 if mini else 10.0))
 		EconDraw.text(self, Vector2(x + tx, bar_h * 0.5 - pop * 3.0), fmt(have), ts, col, 4)
 		if list.find(res) > 0:
 			draw_line(Vector2(x - 6, 16), Vector2(x - 6, bar_h - 16), Color(1, 0.9, 0.7, 0.08), 2.0)
