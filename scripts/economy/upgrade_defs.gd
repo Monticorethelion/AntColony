@@ -77,12 +77,24 @@ const DEFS := {
 }
 
 const BROOD_COUNT := 3
+## Extra tiers past a card's own table, added by a game with more layers (the main game's deep world:
+## Mandibles VI .. XV and matching Jaws / Loads / Lanterns / Pumps tiers):
+## id -> {"cost": Array[Dictionary], "desc": Array[String], "needs": Array[int] (Mandibles level each
+## extra tier waits for)}. Extra tier i is level DEFS[id].max + 1 + i.
+static var EXTRA := {}
+## Optional extra gate on the next tier of an upgrade: (id: String) -> String, a reason it is not on sale
+## yet ("" = no objection). The deep world sets it so deep Mandibles wait until the band above is reached.
+static var gate_why: Callable
+
+## The extra gate's reason the next tier of `id` is held back ("" when nothing holds it).
+static func held_why(id: String) -> String:
+	return str(gate_why.call(id)) if gate_why.is_valid() else ""
 ## Extra dig-speed factor on top of Strong Jaws (e.g. lantern light at the dig front); set_dig_bonus.
 static var dig_bonus := 1.0
 
 ## Water mass per second Bore Pumps tier `lvl` takes out at the dig front.
 static func pump_rate(lvl: int) -> float:
-	return [0.0, 2.0, 4.0, 7.0][clampi(lvl, 0, 3)]
+	return [0.0, 2.0, 4.0, 7.0, 10.0, 14.0, 20.0][clampi(lvl, 0, 6)]
 
 ## Brood growth multiplier of Royal Nursery tier `lvl`.
 static func nursery_boost(lvl: int) -> float:
@@ -102,7 +114,7 @@ static func title(id: String) -> String:
 	return DEFS[id].name
 
 static func max_level(id: String) -> int:
-	return DEFS[id].max
+	return DEFS[id].max + (EXTRA[id]["cost"] as Array).size() if EXTRA.has(id) else DEFS[id].max
 
 static func is_maxed(id: String) -> bool:
 	return Game.level(id) >= max_level(id)
@@ -116,6 +128,9 @@ static func cost(id: String, lvl: int) -> Dictionary:
 			c["fungus"] = 3 * n
 		return c
 	var arr: Array = DEFS[id].cost
+	if lvl > int(DEFS[id].max) and EXTRA.has(id):
+		var ex: Array = EXTRA[id]["cost"]
+		return ex[clampi(lvl - int(DEFS[id].max) - 1, 0, ex.size() - 1)]
 	return arr[clampi(lvl - 1, 0, arr.size() - 1)]
 
 static func next_cost(id: String) -> Dictionary:
@@ -123,6 +138,9 @@ static func next_cost(id: String) -> Dictionary:
 
 static func desc(id: String, lvl: int) -> String:
 	var arr: Array = DEFS[id].desc
+	if lvl > int(DEFS[id].max) and EXTRA.has(id):
+		var ex: Array = EXTRA[id]["desc"]
+		return ex[clampi(lvl - int(DEFS[id].max) - 1, 0, ex.size() - 1)]
 	return arr[clampi(lvl - 1, 0, arr.size() - 1)]
 
 static func can_buy(id: String) -> bool:
@@ -132,11 +150,15 @@ static func can_buy(id: String) -> bool:
 static func needs_mandibles(id: String) -> int:
 	var arr: Array = NEEDS_MANDIBLES.get(id, [])
 	var lvl := Game.level(id) + 1
+	if lvl > int(DEFS[id].max) and EXTRA.has(id):
+		var ex: Array = EXTRA[id].get("needs", [])
+		var j := lvl - int(DEFS[id].max) - 1
+		return int(ex[j]) if j < ex.size() else 0
 	return int(arr[lvl - 1]) if lvl - 1 < arr.size() else 0
 
 ## The next tier of `id` is on sale (its Mandibles requirement is met).
 static func is_open(id: String) -> bool:
-	return Game.level("mandibles") >= needs_mandibles(id)
+	return Game.level("mandibles") >= needs_mandibles(id) and held_why(id) == ""
 
 ## The shop lists this card at all: its first tier is on sale, or it was bought before.
 static func is_listed(id: String) -> bool:

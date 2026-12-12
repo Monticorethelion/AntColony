@@ -27,6 +27,10 @@ var lazy := OS.get_cmdline_user_args().has("--pacing-lazy")
 func start(main: Node) -> void:
 	m = main
 	print("PACING bot on%s" % (" (lazy)" if lazy else ""))
+	for arg in OS.get_cmdline_user_args():   # a deep start (--dev-tier / --dev-bore): carry on from the bore
+		if arg.begins_with("--dev-bore="):
+			_shaft_y = int(arg.trim_prefix("--dev-bore=")) + 1
+			_phase = 4
 	Game.event.connect(func(kind: String, data: Dictionary) -> void:
 		if kind in ["ant_lost", "storm_start", "storm_end", "breakthrough"]:
 			print("PACING event %s %s ants=%d" % [kind, _fmt(m.time), m.js.ants.size()]))
@@ -98,10 +102,16 @@ func _milestones() -> void:
 			caste = true
 	_hit("first_caste", caste)
 	_hit("deep_layer", m._goal_done)
-	for k in range(3, 6):
+	for k in range(3, EconUpgrades.max_level("mandibles") + 1):
 		_hit("mandibles%d" % k, Game.level("mandibles") >= k)
 	for i in SliceWorld.LAYERS.size():
 		_hit("layer_%s" % Biomes.all()[int(SliceWorld.LAYERS[i][1])].id, m._layer_i > i)
+	if m.deep != null:   # the deep world's bands (arrival cards), and every 50 m of depth
+		for i in SliceDeepBands.BANDS.size():
+			_hit("layer_%s" % str(SliceDeepBands.BANDS[i]["name"]).to_snake_case(), m.deep.reached() > i)
+		var dm := Strata.meters(float(_deepest() - m.world.surface_y))
+		for k in range(1, 13):
+			_hit("depth_%dm" % (k * 50), dm >= k * 50.0)
 	if m.late != null:
 		_hit("heart", m.late.heart_open)
 
@@ -190,7 +200,10 @@ func _shaft_limit() -> int:
 	for g: Array in SliceWorld.GATES:
 		if int(g[2]) > Game.dig_tier:
 			return int(g[0]) + 1
-	return int(SliceWorld.HEART_C.y)
+	for b: Dictionary in SliceDeepBands.BANDS:   # the deep world's gates VI .. XV
+		if int(b["tier"]) > Game.dig_tier:
+			return int(b["gate"]) + 1
+	return int(SliceDeepBands.HEART_C.y)
 
 ## Keep the shaft going down a screen at a time: a new 2-wide stroke once the last one is nearly dug.
 func _shaft_marks() -> bool:
@@ -263,6 +276,9 @@ func _goal_marks() -> bool:
 		want.append(Tiles.FUNGUS)
 	if need.has("clay"):
 		want.append(Tiles.CLAY)
+	for t: int in Tiles.DROP:   # the deep world's rocks pay too (stone, clay, iron, amber)
+		if t >= Tiles.GEODE_ROCK and need.has(str(Tiles.DROP[t][0])) and not want.has(t):
+			want.append(t)
 	if want.is_empty():
 		return false
 	return _tunnel_to(want, 1 if lazy else 24)

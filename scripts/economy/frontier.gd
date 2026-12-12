@@ -112,12 +112,17 @@ var _playing := false
 var _pending := false
 var _pv := {}          ## tier -> preview summary
 var _pv_dirty := false
+var _air := PackedByteArray()          ## cached _colony_air(), kept up incrementally
+var _air_full := true                  ## recompute it from scratch (ground closed, world grew, nest moved)
+var _air_seeds := PackedInt32Array()   ## cells opened since: flood from them if they touch the colony
+var _air_nest := Vector2i(-1, -1)
 
 ## Veil sprite goes above everything in the world (z 5); the wash sits just over the terrain (z 0, but
 ## added before the ants in tree order so they are not tinted).
 func setup(wd: WorldData) -> void:
 	world = wd
 	wd.tile_changed.connect(func(_c: Vector2i) -> void: _pv_dirty = true)
+	wd.tile_changed.connect(_air_changed)
 	_img = Image.create(wd.width, wd.height, false, Image.FORMAT_RGBA8)
 	_opened.resize(wd.width * wd.height)
 	_sealed = _compute(Game.dig_tier)
@@ -171,13 +176,25 @@ func _compute(tier: int) -> PackedByteArray:
 	var w := world.width
 	var n := w * world.height
 	var reached := PackedByteArray()
-	reached.resize(n)
 	var q := PackedInt32Array()
-	var start := Game.nest_cell
-	if not world.in_bounds(start):
-		start = Vector2i(w / 2, world.surface_y)
-	q.append(world.idx(start))
-	reached[world.idx(start)] = 1
+	var top := _top_row(tier)
+	if top > 0:
+		# a tall world: everything above `top` counts as reached (open or diggable at this tier); the
+		# flood starts from the row above it, so only the band around the dig front is walked
+		reached.resize(top * w)
+		reached.fill(1)
+		reached.resize(n)
+		for x in w:
+			var si := (top - 1) * w + x
+			if Tiles.hp(world.tiles[si]) < INF and not _locked(world.tiles[si], tier):
+				q.append(si)
+	else:
+		reached.resize(n)
+		var start := Game.nest_cell
+		if not world.in_bounds(start):
+			start = Vector2i(w / 2, world.surface_y)
+		q.append(world.idx(start))
+		reached[world.idx(start)] = 1
 	var head := 0
 	var dirs := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 	while head < q.size():
@@ -201,12 +218,12 @@ func _compute(tier: int) -> PackedByteArray:
 			q.append(ni)
 	var sealed := PackedByteArray()
 	sealed.resize(n)
-	for i in n:
+	for i in range(top * w, n):
 		var t := world.tiles[i]
 		if reached[i] == 0 and Tiles.hp(t) < INF:
 			sealed[i] = 1
 	# undiggable border cells take the state of their neighbours so the veil reaches the world edge
-	for i in n:
+	for i in range(top * w, n):
 		if Tiles.hp(world.tiles[i]) == INF:
 			var c := Vector2i(i % w, i / w)
 			for d: Vector2i in dirs:
@@ -215,6 +232,32 @@ func _compute(tier: int) -> PackedByteArray:
 					sealed[i] = 1
 					break
 	return sealed
+
+## A tall (streamed) world: tier -> first row the sealed flood has to walk (everything above it is open
+## or diggable at that tier). Unset = flood the whole world from the nest.
+var flood_top := Callable()
+
+func _top_row(tier: int) -> int:
+	if not flood_top.is_valid():
+		return 0
+	return clampi(int(flood_top.call(tier)), 0, world.height - 1)
+
+## The world grew downward (WorldData.grown): extend the per-cell data, recompute what is sealed and
+## repaint the rows that can have changed (from the flood window down).
+func on_world_grown(old_h: int) -> void:
+	var n := world.width * world.height
+	_air_full = true
+	_opened.resize(n)
+	_img.crop(world.width, world.height)
+	_sealed = _compute(_tier)
+	_pv.clear()
+	var from := mini(_top_row(_tier), old_h - 2) * world.width
+	for i in range(maxi(from, 0), n):
+		_write(i, _sealed[i], _sealed[i])
+	_tex.set_image(_img)
+	var wpx := Vector2(world.width, world.height) * Tiles.TILE_SIZE
+	_wash_mat.set_shader_parameter("world_px", wpx)
+	_veil_mat.set_shader_parameter("world_px", wpx)
 
 static func _locked(t: int, tier: int) -> bool:
 	return t != Tiles.AIR and Tiles.tier(t) > tier
@@ -262,7 +305,7 @@ func preview(new_tier: int, hint := Vector2(-1, -1)) -> Dictionary:
 		var now := _compute(new_tier)
 		var opened := PackedByteArray()
 		opened.resize(now.size())
-		for i in now.size():
+		for i in range(mini(_top_row(new_tier), _top_row(_tier)) * world.width, now.size()):
 			if _sealed[i] == 1 and now[i] == 0:
 				opened[i] = 1
 		var out := _summarize(opened, new_tier)
@@ -393,25 +436,54 @@ func gate_info(hint := Vector2(-1, -1)) -> Dictionary:
 func _colony_air() -> PackedByteArray:
 	var w := world.width
 	var n := w * world.height
-	var out := PackedByteArray()
-	out.resize(n)
-	var start := Game.nest_cell
-	if not world.in_bounds(start) or world.tiles[world.idx(start)] != Tiles.AIR:
-		return out
-	var q := PackedInt32Array([world.idx(start)])
-	out[q[0]] = 1
+	if _air_full or _air.size() != n or _air_nest != Game.nest_cell:
+		_air_full = false
+		_air_seeds.clear()
+		_air_nest = Game.nest_cell
+		_air = PackedByteArray()
+		_air.resize(n)
+		var start := Game.nest_cell
+		if world.in_bounds(start) and world.tiles[world.idx(start)] == Tiles.AIR:
+			_air_flood(world.idx(start))
+		return _air
+	# a deep colony's tunnels run thousands of rows: only flood out from what was opened since
+	for i in _air_seeds:
+		if i >= n or _air[i] == 1 or world.tiles[i] != Tiles.AIR:
+			continue
+		var x := i % w
+		if (x + 1 < w and _air[i + 1] == 1) or (x > 0 and _air[i - 1] == 1) \
+				or (i + w < n and _air[i + w] == 1) or (i - w >= 0 and _air[i - w] == 1):
+			_air_flood(i)
+	_air_seeds.clear()
+	return _air
+
+func _air_flood(from: int) -> void:
+	var w := world.width
+	var n := _air.size()
+	var q := PackedInt32Array([from])
+	_air[from] = 1
 	var head := 0
 	while head < q.size():
 		var i := q[head]
 		head += 1
 		for j: int in [i + 1, i - 1, i + w, i - w]:
-			if j < 0 or j >= n or out[j] == 1 or world.tiles[j] != Tiles.AIR:
+			if j < 0 or j >= n or _air[j] == 1 or world.tiles[j] != Tiles.AIR:
 				continue
 			if (j == i + 1 and j % w == 0) or (j == i - 1 and i % w == 0):
 				continue
-			out[j] = 1
+			_air[j] = 1
 			q.append(j)
-	return out
+
+func _air_changed(c: Vector2i) -> void:
+	if _air_full or not world.in_bounds(c):
+		return
+	var i := world.idx(c)
+	if world.tiles[i] == Tiles.AIR:
+		_air_seeds.append(i)
+		if _air_seeds.size() > 4096:
+			_air_full = true
+	elif i < _air.size() and _air[i] == 1:
+		_air_full = true   # ground closed a colony tunnel: it may have cut a part off
 
 ## Plain ground between `gate` and the nearest open tunnel the colony reaches (0 = the colony stands at
 ## the gate). Small BFS out from the gate, so the goal banner can poll it cheaply. -1 if no tunnel is
@@ -464,14 +536,15 @@ func prepare(new_tier: int, hint := Vector2(-1, -1)) -> Dictionary:
 	var now := _compute(new_tier)
 	var opened := PackedByteArray()
 	opened.resize(now.size())
-	for i in now.size():
+	var from := mini(_top_row(new_tier), _top_row(_tier)) * world.width
+	for i in range(from, now.size()):
 		if _sealed[i] == 1 and now[i] == 0:
 			opened[i] = 1
 	var out := _summarize(opened, new_tier)
 	var g := _gate_search(opened, new_tier, hint)
 	out.gate = g.gate
 	out.earth = g.earth
-	for i in now.size():
+	for i in range(from, now.size()):
 		if opened[i] == 1:
 			_opened[i] = new_tier
 			_write(i, 1, 0)

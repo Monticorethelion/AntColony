@@ -17,6 +17,37 @@ func _init(wd: WorldData) -> void:
 		for x in wd.width:
 			_refresh(Vector2i(x, y))
 	wd.tile_changed.connect(_on_tile_changed)
+	wd.grown.connect(_on_grown)
+
+## Extra rows the grid is allocated past the world's bottom when the world grows (a streamed deep world
+## grows in small steps; the AStar grid is only rebuilt when it runs out of slack).
+var grow_slack := 768
+
+## The world grew downward. Within the grid's slack only the new rows (and the old bottom row) are
+## refreshed; past it the grid is reallocated and re-marked: all solid (native), then only open cells.
+func _on_grown(old_h: int) -> void:
+	if world.height > astar.region.size.y:
+		astar.region = Rect2i(0, 0, world.width, world.height + grow_slack)
+		astar.update()
+		astar.fill_solid_region(astar.region, true)
+		var t := world.tiles
+		var i := t.find(Tiles.AIR)
+		while i >= 0:
+			var c := Vector2i(i % world.width, i / world.width)
+			astar.set_point_solid(c, not world.is_walkable(c))
+			i = t.find(Tiles.AIR, i + 1)
+		return
+	# new rows are already solid in the grid (allocated that way); only their open cells, and the old
+	# bottom rows they now touch, need a look
+	for y in range(maxi(old_h - 2, 0), mini(old_h + 1, world.height)):
+		for x in world.width:
+			_refresh(Vector2i(x, y))
+	var t := world.tiles
+	var i := t.find(Tiles.AIR, (old_h + 1) * world.width)
+	while i >= 0:
+		var c := Vector2i(i % world.width, i / world.width)
+		astar.set_point_solid(c, not world.is_walkable(c))
+		i = t.find(Tiles.AIR, i + 1)
 
 func _on_tile_changed(c: Vector2i) -> void:
 	for dy in range(-1, 2):
@@ -24,7 +55,7 @@ func _on_tile_changed(c: Vector2i) -> void:
 			_refresh(c + Vector2i(dx, dy))
 
 func _refresh(c: Vector2i) -> void:
-	if world.in_bounds(c):
+	if world.in_bounds(c) and c.y < astar.region.size.y:
 		astar.set_point_solid(c, not world.is_walkable(c))
 
 func is_walkable(c: Vector2i) -> bool:

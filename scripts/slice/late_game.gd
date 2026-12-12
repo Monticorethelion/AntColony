@@ -89,7 +89,8 @@ func _dev() -> void:
 		elif arg.begins_with("--dev-lit="):
 			for i in int(arg.trim_prefix("--dev-lit=")):
 				Game.upgrades["mandibles"] = maxi(Game.level("mandibles"), i + 2)
-				Game.add_res("iron", 100); Game.add_res("amber", 100); Game.add_res("stone", 100); Game.add_res("fungus", 100); Game.add_res("fiber", 100)
+				for k in ["iron", "amber", "stone", "fungus", "fiber", "sugar", "clay"]:
+					Game.add_res(k, 150)
 				EconUpgrades.buy("lanterns")
 
 func _exit_tree() -> void:
@@ -98,16 +99,34 @@ func _exit_tree() -> void:
 
 # ------------------------------------------------------------------ biomes
 
-## Rows [first, last] of the biome lantern tier k (1..4) lights.
+## Rows [first, last] of the biome lantern tier k lights: 1..4 the main world's Rustvein .. Cinder
+## Mantle, 5.. the deep world's bands (SliceDeepBands, lantern k lights the band behind Mandibles k+1).
 static func band_rows(k: int) -> Vector2i:
+	if k >= 5:
+		var i := k - 5
+		return Vector2i(int(SliceDeepBands.BANDS[i]["gate"]) + 2, SliceDeepBands.last_row(i))
 	var g: Array = SliceWorld.GATES
 	var y0 := int(g[k][0]) + 2
-	var y1 := int(g[k + 1][0]) - 1 if k + 1 < g.size() else SliceWorld.H - 2
+	var y1 := int(g[k + 1][0]) - 1 if k + 1 < g.size() else int(SliceDeepBands.BANDS[0]["gate"]) - 1
 	return Vector2i(y0, y1)
 
-## Lantern tier lighting this row (1..4), or 0.
+static func lit_count() -> int:
+	return 4 + SliceDeepBands.BANDS.size()
+
+## Name of the biome lantern tier k (1-based) lights.
+static func lit_name(k: int) -> String:
+	if k <= 4:
+		return EconUpgrades.LIT_NAMES[k - 1]
+	return str(SliceDeepBands.BANDS[k - 5]["name"])
+
+static func lit_short(k: int) -> String:
+	if k <= 4:
+		return SHORT[k - 1]
+	return str(SliceDeepBands.BANDS[k - 5]["short"])
+
+## Lantern tier lighting this row, or 0.
 static func tier_of_row(row: int) -> int:
-	for k in range(1, 5):
+	for k in range(1, lit_count() + 1):
 		var r := band_rows(k)
 		if row >= r.x - 2 and row <= r.y:
 			return k
@@ -147,7 +166,7 @@ func _light_up() -> void:
 		if lk != "":
 			glow.lit_boost[lk] = 0.6
 		glow.refresh()
-		var nm: String = EconUpgrades.LIT_NAMES[_lit - 1]
+		var nm: String = lit_name(_lit)
 		MsgLine.say("%s lit! Its hidden vaults glow on the map" % nm, MsgLine.HIGH, 3.4, col, "check")
 	_update_beacons()
 
@@ -202,7 +221,7 @@ func _update_beacons() -> void:
 		if b.is_open:
 			continue
 		var c := Vector2i(b.bounds.get_center())
-		if bool(pk.infos[i].get("heart", false)) and Game.level("mandibles") >= 5:
+		if bool(pk.infos[i].get("heart", false)) and Game.level("mandibles") >= SliceDeepBands.max_tier():
 			_beacons.append(c)
 		elif is_lit_row(c.y):
 			_beacons.append(c)
@@ -262,8 +281,8 @@ func _tick_pumps() -> void:
 	if lv <= 0 or f.x < 0:
 		return
 	var sim: FluidSim = m.sim
-	var up: int = [0, 4, 8, 40][lv]
-	var side: int = [0, 3, 5, 9][lv]
+	var up: int = [0, 4, 8, 40, 60, 90, 140][clampi(lv, 0, 6)]
+	var side: int = [0, 3, 5, 9, 12, 16, 22][clampi(lv, 0, 6)]
 	var budget := EconUpgrades.pump_rate(lv) * 0.25
 	var cells: Array = []
 	for y in range(f.y - up, f.y + 4):
@@ -331,11 +350,11 @@ func _tick_armour(delta: float) -> void:
 ## EconGoal.late_goal: see the class comment.
 func goal(ready_only: bool) -> Dictionary:
 	var L := Game.level("lanterns")
-	var reached: int = m._layer_i
-	if L < 4 and L < reached and EconUpgrades.is_open("lanterns"):
+	var reached: int = m._layer_i + (m.deep.reached() if m.deep != null else 0)
+	if L < lit_count() and L < reached and EconUpgrades.is_open("lanterns"):
 		var cost := EconUpgrades.next_cost("lanterns")
-		var nm: String = EconUpgrades.LIT_NAMES[L]
-		var sh: String = SHORT[L]
+		var nm: String = lit_name(L + 1)
+		var sh: String = lit_short(L + 1)
 		if Game.can_afford(cost):
 			return {"key": "light_ready%d" % L, "kind": "ready", "text": "Light the %s - %s!" % [nm, EconGoal.shop_hint],
 				"short": "Lanterns ready: light %s" % sh, "prog": 1.0, "cost": cost, "upg": "lanterns", "lvl": L,
@@ -346,13 +365,14 @@ func goal(ready_only: bool) -> Dictionary:
 	if ready_only:
 		return {}
 	if not heart_open:
-		var hc := Vector2i(SliceWorld.HEART_C)
-		var top := int(SliceWorld.HEART_C.y - SliceWorld.HEART_R.y)
+		var hc := Vector2i(SliceDeepBands.HEART_C)
+		var top := int(SliceDeepBands.HEART_C.y - SliceDeepBands.HEART_R.y)
 		var deep := maxi(m._front.y, SliceWorld.CAVE_FLOOR)
 		var togo := maxf(0.0, Strata.meters(float(top - deep)))
+		var g0 := int(SliceDeepBands.BANDS[SliceDeepBands.BANDS.size() - 1]["gate"])
 		return {"key": "heart", "kind": "late", "text": "Reach the Heart of the Earth",
 			"short": "The Heart: %.1f m to go" % togo if togo > 0.05 else "Break into the Heart!",
-			"prog": clampf(float(deep - SliceWorld.GATES[4][0]) / float(top - SliceWorld.GATES[4][0]), 0.0, 1.0),
+			"prog": clampf(float(deep - g0) / float(top - g0), 0.0, 1.0),
 			"cell": hc, "done": "The Heart is open!", "done_if": func() -> bool: return heart_open}
 	var pk: SlicePockets = m.pockets
 	var total := 0
@@ -408,12 +428,12 @@ func heart_reached() -> void:
 	var vaults := 0
 	for b in pk.breaches:
 		vaults += 1 if b.is_open else 0
-	_stats = {"time": m.time, "depth": Strata.meters(float(SliceWorld.HEART_C.y - SliceWorld.SURFACE)),
+	_stats = {"time": m.time, "depth": Strata.meters(float(SliceDeepBands.HEART_C.y - SliceWorld.SURFACE)),
 		"ants": m.js.ants.size(), "ups": ups, "vaults": vaults - 1, "vault_n": pk.breaches.size() - 1}
 	m._caption = ["THE HEART!", "Your colony has reached the centre of the earth"]
 	m._caption_t = 0.0
 	MsgLine.clear()
-	var hc := WorldData.cell_to_pos(Vector2i(SliceWorld.HEART_C))
+	var hc := WorldData.cell_to_pos(Vector2i(SliceDeepBands.HEART_C))
 	m._glide_to(hc, 1.7, 2.5)
 	m.fx.sfx.play("fanfare", 0.8, 0.0)
 	_update_beacons()
@@ -530,18 +550,18 @@ func _draw() -> void:
 		var wp := WorldData.cell_to_pos(c)
 		if not v.grow(60.0).has_point(wp):
 			continue
-		var heart := c == Vector2i(SliceWorld.HEART_C)
+		var heart := c == Vector2i(SliceDeepBands.HEART_C)
 		var rad := (90.0 if heart else 52.0) + 6.0 * pa
 		var col := Color(1, 0.75, 0.3) if heart else Color(1, 0.92, 0.6)
 		draw_arc(wp, rad, 0, TAU, 48, Color(col, 0.25 + 0.3 * pa), 2.5)
 		draw_arc(wp, rad * 0.75, 0, TAU, 40, Color(col, 0.12 + 0.15 * pa), 1.5)
 	# the opened Heart keeps glowing: golden motes rise out of it
 	if heart_open:
-		var hc := WorldData.cell_to_pos(Vector2i(SliceWorld.HEART_C))
+		var hc := WorldData.cell_to_pos(Vector2i(SliceDeepBands.HEART_C))
 		if v.grow(200.0).has_point(hc):
 			for i in 40:
 				var h1 := fposmod(sin(i * 12.9898) * 43758.5453, 1.0)
 				var h2 := fposmod(sin(i * 78.233) * 12345.678, 1.0)
 				var k2 := fposmod(h2 + clock * (0.08 + 0.05 * h1), 1.0)
-				var p2 := hc + Vector2((h1 - 0.5) * SliceWorld.HEART_R.x * 2.0 * Tiles.TILE_SIZE, (0.6 - k2 * 1.6) * SliceWorld.HEART_R.y * Tiles.TILE_SIZE)
+				var p2 := hc + Vector2((h1 - 0.5) * SliceDeepBands.HEART_R.x * 2.0 * Tiles.TILE_SIZE, (0.6 - k2 * 1.6) * SliceDeepBands.HEART_R.y * Tiles.TILE_SIZE)
 				draw_circle(p2, 1.6 + h1 * 1.4, Color(1, 0.85, 0.4, 0.8 * (1.0 - k2)))

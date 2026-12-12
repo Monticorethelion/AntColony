@@ -96,7 +96,8 @@ func _try_buy() -> void:
 		purchased.emit(id)
 	elif not EconUpgrades.is_open(id):
 		_deny_t0 = _time
-		_deny_msg = "Sold once you own %s" % EconUpgrades.tier_name(EconUpgrades.needs_mandibles(id))
+		var why := EconUpgrades.held_why(id)
+		_deny_msg = why if why != "" else "Sold once you own %s" % EconUpgrades.tier_name(EconUpgrades.needs_mandibles(id))
 	else:
 		_deny_t0 = _time
 		var miss := EconUpgrades.missing(cost)
@@ -169,8 +170,12 @@ func _draw() -> void:
 		if lvl > 0:
 			EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width("x%d" % lvl, 22), 30), "x%d" % lvl, 22, Color(0.8, 0.75, 0.65), 3)
 	else:
-		for i in EconUpgrades.max_level(id):
-			var pc := Vector2(w - 32 - (EconUpgrades.max_level(id) - 1 - i) * 32, 30)
+		# a long tier ladder (the deep world's Mandibles VI .. XV) shows a window of 6 pips round the level
+		var mx := EconUpgrades.max_level(id)
+		var shown := mini(mx, 6)
+		var first := clampi(lvl - 2, 0, maxi(mx - shown, 0))
+		for i in range(first, first + shown):
+			var pc := Vector2(w - 32 - (first + shown - 1 - i) * 32, 30)
 			var owned := i < lvl
 			draw_circle(pc, 13, Color(0, 0, 0, 0.6))
 			draw_circle(pc, 11, EconLockOverlay.tier_color(i + 1) if owned else Color(1, 1, 1, 0.1))
@@ -201,6 +206,8 @@ func _draw() -> void:
 	elif not EconUpgrades.is_open(id):
 		# sold once the colony is deep enough: say which Mandibles opens it
 		var nm := EconUpgrades.tier_name(EconUpgrades.needs_mandibles(id))
+		if EconUpgrades.held_why(id) != "":
+			nm = "Dig deeper"
 		_draw_costs(EconUpgrades.next_cost(id), Vector2(162, 128), br.position.x - 10)
 		EconDraw.panel(self, br, Color("2a221c"), 16, Color("5a4636"), 2)
 		EconDraw.lock(self, br.get_center() + Vector2(0, -16), 22.0, EconLockOverlay.tier_color(EconUpgrades.needs_mandibles(id)))

@@ -510,6 +510,8 @@ func _think_dig() -> void:
 	# tunnels, widening a struck shaft, a side tunnel). More diggers = faster auto-expansion.
 	if js.planner != null and _take_auto_dig(false):
 		return
+	if js.planner != null:
+		js.planner.note_starved()   # a spare digger: the front stops resting and widens for it (planner)
 	# Out of dig work, or the face is full: help clear the spoil instead of standing in line. With
 	# work still marked, only spoil near the face (so the digger is close when a spot opens up).
 	var no_work := js.dig_marks.size() <= js.rejected.size()

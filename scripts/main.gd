@@ -81,6 +81,7 @@ var pockets: SlicePockets             ## sealed pockets in every deep band (map 
 var late: SliceLateGame               ## deep-game upgrades, milestones, arrival cards, the ending (late-game fixer)
 var deep_glow: SliceDeepGlow          ## the deep biomes' own light (amber, sporelight fungi, lava)
 var minimap: SliceMinimap
+var deep: SliceDeep                   ## the deep world: bands generated on demand down to the core (deep world builder)
 var _deep_t := 0.0
 var _coach := 0
 var _coach_t := 0.0
@@ -250,6 +251,7 @@ func _ready() -> void:
 	# (one row above the NEST / DIG FRONT buttons, so its "tap to drain" tag never runs under them)
 	water_tools.status_rect = Rect2(12, 1280.0 - JobsBar.PANEL_H - 158.0, 64, 64)
 	water_tools.harm = func() -> Dictionary: return _harm
+	water_tools.tap_snap = _seal_snap   # a seal tap on the open "neck" lands on the nearest tunnel mouth (flow)
 	water_tools.flood_focus.connect(func(c: Vector2i) -> void:
 		if c.x >= 0:
 			_glide_to(WorldData.cell_to_pos(c), PLAY_ZOOM, 1.4))
@@ -258,6 +260,8 @@ func _ready() -> void:
 	add_child(deep_flood)
 	deep_flood.setup(world, sim)
 	deep_flood.blocked = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c)
+	if js.planner != null:   # the colony's own sinking bore may break into plain dry caves, never sealed ones (flow)
+		js.planner.blocked = deep_flood.blocked
 	deep_flood.say = func(t: String) -> void: MsgLine.say(t, MsgLine.NORMAL, 3.0, Color("8fd0ff"), "storm")
 	water_tools.flood_focus.connect(func(c: Vector2i) -> void:
 		if str(_harm.get("tag", "")).begins_with("Dig flooded") and deep_flood.dig_sump(c):
@@ -288,6 +292,7 @@ func _ready() -> void:
 	strike.struck.connect(func(c: Vector2i, _b: bool, _p: bool) -> void:
 		_set_front(c, true))
 	strike.bounced.connect(func(_c: Vector2i) -> void: _bounced = true)
+	strike.struck.connect(_on_ghost_bite)
 	_mod = CanvasModulate.new()
 	add_child(_mod)
 
@@ -375,6 +380,8 @@ func _ready() -> void:
 	add_child(input)
 	input.setup(js, bar, cam)
 	input.hud = jhud
+	input.rally_once = true       # the Rally tool puts itself away after a flag, or 8 s unused (flow)
+	input.rally_timeout = 8.0
 	jover.setup(js)
 	jover.input = input
 	js.toast.connect(func(text: String, kind: int) -> void:
@@ -450,6 +457,7 @@ func _ready() -> void:
 	MsgLine.add_hold(banner.is_big)
 	MsgLine.add_hold(func() -> bool: return _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0))
 	late.setup(self)
+	deep = SliceDeep.attach(self)   # the deep world below the Cinder Mantle: streamed bands down to the core
 	MsgLine.add_hold(late.card_showing)   # one thing at a time: the line waits while a layer card is up
 	MsgLine.say("Rootweave Loam: sugar, fungus and root fiber", MsgLine.LOW, 2.6, Biomes.all()[0].accent, "fungus")
 	# any finger on the screen counts as the player at the controls (the idle camera drift waits)
@@ -492,9 +500,14 @@ func _on_caste_chosen(id: String) -> void:
 		econ.toast.show_toast("No free niche: wait for a hatch" if brood.free_slot() < 0 else "Not enough food for that egg", "lock", Color("ff8a70"), 2.0, true)
 
 func _frame_brood() -> void:
+	# flow: only a short look when the brood is already near the view; a far trip up to the nest would
+	# park the camera away from the dig front (the message line says the egg was laid)
+	if absf(brood.dome_c.y - cam.position.y) > 18.0 * Tiles.TILE_SIZE:
+		return
 	_cam_goal = brood.dome_c + Vector2(0, -18)
 	_cam_goal_zoom = maxf(cam.zoom.x, 3.0)
 	_cam_goal_t = 1.2
+	_return_t = maxf(_return_t, 2.8)   # a look at the egg, then back to the dig front (flow)
 
 func _on_event(kind: String, data: Dictionary) -> void:
 	match kind:
@@ -673,6 +686,8 @@ func _refresh_menu_info() -> void:
 		bsub = "Raising %s" % Castes.display_name(it["caste"]).to_lower()
 	elif brood.free_slot() < 0:
 		bsub = "All niches full"
+	elif not Game.can_afford(Castes.brood_cost("worker")):
+		bsub = "Eggs cost sugar: have %d" % Game.get_res("sugar")   # flow: what the brood eats, shown
 	var raisable := false
 	for c in Castes.ORDER:
 		if c != "worker" and Castes.is_unlocked(c) and Game.can_afford(Castes.brood_cost(c)) and brood.free_slot() >= 0 and it.is_empty():
@@ -708,6 +723,7 @@ func _process(delta: float) -> void:
 	_tick_flood_costs(delta)
 	_tick_raids(delta)
 	_tick_camera(delta)
+	_tick_return(delta)
 	_tick_presence(delta)
 	_tick_deep(delta)
 	_tick_coach(delta)
@@ -838,8 +854,8 @@ func _tick_coach(delta: float) -> void:
 			if Game.level("mandibles") > 0:
 				_next_coach()
 		COACH_SHELF:
-			if cave.is_open:
-				_next_coach()
+			if cave.is_open or hud.dig_depth() > float(SliceWorld.CAVE_FLOOR - world.surface_y + 2):
+				_next_coach()   # (flow) a bore that went round the hidden cave is past the shelf too
 		COACH_ORE:
 			if _coach_t > 6.0:
 				_next_coach()
@@ -875,8 +891,8 @@ func _bottleneck_hint() -> String:
 	if s.stranded > 0 and s.face == 0:
 		return "Marks out of reach: mark from a tunnel's end"
 	var dig := js.count(JobsDef.DIG)
-	if s.face > 0 and dig > s.face * JobsSystem.DIGGERS_PER_TILE + 2:
-		return "Face full: mark a wider face, or move diggers to Haul"
+	if s.face > 0 and dig > s.face * JobsSystem.DIGGERS_PER_TILE + 2 and not _colony_sinking():
+		return "Diggers wait: tap EXTEND SHAFT under the bore" if not _ghost.is_empty() else ""
 	return ""
 
 func _coach_step() -> Array:
@@ -971,7 +987,7 @@ func _tick_hint(coach: String, hidden: bool) -> void:
 	var storm := coach.begins_with("Storm") or coach.begins_with("Rain")
 	if storm:
 		col = Color("8fd0ff")
-	if bar.armed_job != "" or bar.is_water_tool() or (coach == "" and _mode_hint_t > 0.0):
+	if bar.armed_job != "" or bar.is_water_tool() or bar.tool == JobsDef.TOOL_FLAG or (coach == "" and _mode_hint_t > 0.0):
 		text = jhud.mode_hint()
 		col = JobsDef.COLOR[bar.armed_job] if bar.armed_job != "" else (JobsBar.WATER_COLOR if bar.is_water_tool() else Color(0.9, 0.86, 0.78))
 		if storm:
@@ -1005,6 +1021,8 @@ func _draw_overlay() -> void:
 			var col := Color(1, 0.85, 0.35, 0.95)
 			c.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-16, -22), tip + Vector2(16, -22)]), col)
 			c.draw_line(tip + Vector2(0, -20), tip + Vector2(0, -44), col, 7.0)
+	_draw_ghost(c)
+	_draw_need_spot(c)
 	if _caption_t >= 0.0:
 		var t := _caption_t
 		var a := minf(t * 6.0, 1.0) * clampf((2.6 - t) / 0.45, 0.0, 1.0)
@@ -1085,6 +1103,7 @@ func _tick_deep(delta: float) -> void:
 		deepest = maxi(deepest, c.y)
 	sim.scan_rows = mini(deepest + 3, world.height)
 	sim.seep_ok = js.reach()   # only water the colony can reach gets the deep seep (sealed aquifers stay full)
+	_tick_flow_depth()
 
 ## Aquifers: flooded caves deep down wait, full and still, behind their walls. Each cell gets the mass
 ## it holds at rest (water is slightly compressible: a little more per full cell above it), so the
@@ -1288,3 +1307,235 @@ func _busiest_spot(near: Vector2) -> Vector2:
 			best = c
 			_best_n = n
 	return best
+
+# ------------------------------------------------------------------ flow: depth always moves (flow builder)
+
+var _return_t := -1.0                ## seconds until the camera glides back to the dig front (-1: no return due)
+var _ui_prev := false
+var _stg_prev := false
+var _wm_prev := false
+var _depth_best := 0.0
+var _depth_t := 0.0                  ## time the dig depth last grew
+var _ghost: Array[Vector2i] = []     ## EXTEND SHAFT: the 2-wide stretch offered under a stalled bore
+const GHOST_AFTER := 18.0            ## seconds of no new depth before the ghost is offered
+const GHOST_ROWS := 6
+
+## The colony is cutting its own way down right now (spare diggers sink and widen the bore bottom).
+func _colony_sinking() -> bool:
+	return js.planner != null and js.planner.sinking
+
+## Where "the dig front" is for the camera: the player's last bite if it is recent and near the bottom,
+## else the bottom of the colony's deepest bore.
+func _flow_front() -> Vector2i:
+	var b := js.planner.bottom_cell if js.planner != null else Vector2i(-1, -1)
+	if _front.x >= 0 and (b.x < 0 or (time - _bite_t < 40.0 and _front.y >= b.y - 8)):
+		return _front
+	return b if b.x >= 0 else _front
+
+## After any menu, sheet, shop, staged reveal or water trip closes (and the brood close-up), the camera
+## glides back to the dig front, so the next touch lands on the face that moves the depth. A finger on
+## the world first (the player already doing something) cancels the return.
+func _tick_return(delta: float) -> void:
+	var ui := menu.is_open() or tree.is_shown() or sheet.visible or econ.shop.is_open()
+	var stg := Economy.is_staging()
+	var wm := bar.water_mode
+	if (_ui_prev and not ui) or (_wm_prev and not wm):
+		_return_t = maxf(_return_t, 0.45)
+	if _stg_prev and not stg:
+		_return_t = maxf(_return_t, 1.4)   # the reveal framed the new ground: a beat to look at it
+	_ui_prev = ui
+	_stg_prev = stg
+	_wm_prev = wm
+	if _return_t < 0.0:
+		return
+	if input._touches.size() > 0 or strike._own >= 0:
+		_return_t = -1.0
+		return
+	_return_t -= delta
+	if _return_t > 0.0 or ui or stg or wm or _cam_goal.x >= 0.0 or _caption_t >= 0.0:
+		return
+	_return_t = -1.0
+	var f := _flow_front()
+	if f.x < 0:
+		return
+	var wp := WorldData.cell_to_pos(f)
+	var sp := get_viewport().get_canvas_transform() * wp
+	if sp.y > TOP_H + 160.0 and sp.y < 1280.0 - JobsBar.PANEL_H - 200.0 and sp.x > 80.0 and sp.x < 600.0:
+		return   # already in view
+	var z := clampf(cam.zoom.x, PLAY_ZOOM, 3.2)
+	_glide_to(wp + Vector2(0, 110.0 / z), z, 1.7)
+
+var _need_spot := Vector2i(-1, -1)   ## a face in view that yields what the next Mandibles lacks (gate waits)
+var _need_res := ""
+
+## Twice a second: the dig clock (when did the depth last grow?) and the EXTEND SHAFT offer.
+func _tick_flow_depth() -> void:
+	_tick_need_spot()
+	var d: float = hud.dig_depth()
+	if d > _depth_best + 0.01:
+		_depth_best = d
+		_depth_t = time
+		_ghost.clear()
+		return
+	if time - _depth_t < GHOST_AFTER or Economy.is_staging():
+		_ghost.clear()
+		return
+	var b := _ghost_anchor()
+	if b.x < 0:
+		_ghost.clear()
+		return
+	if not _ghost.is_empty() and _ghost[0].y == b.y + 1 and world.is_solid(_ghost[0]):
+		return
+	_ghost.clear()
+	# a 2-wide stretch straight down from the bore's bottom, through ground the jaws can cut now
+	var side := 1 if world.is_open(b + Vector2i.RIGHT) or not world.is_open(b + Vector2i.LEFT) else -1
+	for k in range(1, GHOST_ROWS + 1):
+		var row: Array[Vector2i] = []
+		for x in [b.x, b.x + side]:
+			var c := Vector2i(x, b.y + k)
+			if _ghost_ok(c):
+				row.append(c)
+		if row.is_empty() or (k == 1 and not row.has(Vector2i(b.x, b.y + 1))):
+			break
+		_ghost.append_array(row)
+
+## The floor the ghost hangs from: under the dig front the camera returns to (_flow_front), when that
+## bore is (nearly) the colony's deepest; else the deepest bore's bottom.
+func _ghost_anchor() -> Vector2i:
+	var b := js.planner.bottom_cell if js.planner != null else Vector2i(-1, -1)
+	var f := _flow_front()
+	if f.x < 0:
+		return b
+	if world.is_solid(f):
+		f += Vector2i.UP   # a bitten tile not broken yet: its open side is the floor above it
+	var k := 0
+	while k < 12 and world.is_open(f + Vector2i.DOWN):
+		f += Vector2i.DOWN
+		k += 1
+	if not world.is_open(f) or (b.x >= 0 and f.y < b.y):
+		return b   # only a floor on the deepest row: the ghost must offer NEW depth
+	return f
+
+func _ghost_ok(c: Vector2i) -> bool:
+	if not world.in_bounds(c) or c.y >= world.height - 3 or not world.is_solid(c):
+		return false
+	var t := world.get_tile(c)
+	if t == Tiles.BEDROCK or t == Tiles.BUILT_WALL or Tiles.tier(t) > Game.dig_tier or not world.can_dig(c, Game.dig_tier):
+		return false
+	if world.has_flag(c, WorldData.FLAG_STRUCTURE) or world.has_flag(c, WorldData.FLAG_DESIGNATED) or Economy.is_hidden(c) or pockets.is_sealed(c):
+		return false
+	return cave.is_open or not cave.contains(c)
+
+## A bite on the ghost: the whole stretch is marked, the diggers take it from there.
+func _on_ghost_bite(c: Vector2i, _broke: bool, _perfect: bool) -> void:
+	if _ghost.is_empty() or not (_ghost.has(c) or _ghost.has(c + Vector2i.DOWN)):
+		return
+	for g in _ghost:
+		if world.is_solid(g) and not world.has_flag(g, WorldData.FLAG_DESIGNATED):
+			js.designate_dig(g)
+	_ghost.clear()
+	_depth_t = time
+	fx.sfx.play("chime", 1.2, -4.0)
+	MsgLine.say("Shaft extended: the diggers follow you down", MsgLine.NORMAL, 2.4, Color(1, 0.86, 0.45), "info")
+
+## EXTEND SHAFT: a pulsing ghost of the next stretch of shaft under the stalled bore, with a tag.
+func _draw_ghost(c: Control) -> void:
+	if _ghost.is_empty() or menu.is_open() or econ.shop.is_open() or sheet.visible or tree.is_shown() or bar.is_water_tool():
+		return
+	var xf := get_viewport().get_canvas_transform()
+	var z := xf.get_scale().x
+	var ts := Tiles.TILE_SIZE * z
+	var pulse := 0.5 + 0.5 * sin(time * 5.0)
+	var top := Vector2(INF, INF)
+	var low := -INF
+	for g in _ghost:
+		var sp := xf * (Vector2(g) * Tiles.TILE_SIZE)
+		var r := Rect2(sp, Vector2(ts, ts)).grow(-1.0)
+		c.draw_rect(r, Color(1, 0.85, 0.4, 0.10 + 0.14 * pulse))
+		c.draw_rect(r, Color(1, 0.88, 0.45, 0.55 + 0.4 * pulse), false, 2.0)
+		if sp.y < top.y or (sp.y == top.y and sp.x < top.x):
+			top = sp
+		low = maxf(low, sp.y + ts)
+	if top.y < TOP_H + 40.0 or top.y > 1280.0 - JobsBar.PANEL_H - 40.0 or top.x < -ts or top.x > 700.0 - ts:
+		return   # the tag only over a ghost the player can see (the camera return brings it into view)
+	# the arrow and tag sit just above the first ghost row (the bore's floor)
+	var cx := top.x + ts
+	var bob := sin(time * 6.0) * 4.0
+	var lbl := "TAP: EXTEND SHAFT"
+	var fs := 24
+	var tw := EconDraw.text_width(lbl, fs)
+	var lp := Vector2(clampf(cx - tw * 0.5, 14.0, 640.0 - tw), low + 40.0 + bob)
+	if lp.y > 1280.0 - JobsBar.PANEL_H - 100.0:
+		lp.y = top.y - 70.0 + bob
+	c.draw_rect(Rect2(lp.x - 12, lp.y - 28, tw + 24, 40), Color(0.08, 0.05, 0.03, 0.85))
+	c.draw_rect(Rect2(lp.x - 12, lp.y - 28, tw + 24, 40), Color(1, 0.85, 0.4, 0.6 + 0.4 * pulse), false, 2.0)
+	EconDraw.text(c, lp, lbl, fs, Color(1, 0.95, 0.8), 3)
+
+## Seal taps snap to a real tunnel mouth: a tap on open ground (the sky over the nest mouth, a wide hall)
+## lands on the nearest spot within 4 tiles where a seal fits. Taps on a seal or its preview stay put.
+func _seal_snap(c: Vector2i) -> Vector2i:
+	if water_tools.tool != "seal" or world.get_tile(c) == Tiles.BUILT_WALL:
+		return c
+	for p: Vector2i in water_tools._preview:
+		if absi(p.x - c.x) <= 1 and absi(p.y - c.y) <= 1:
+			return c
+	if not (water_tools.seal_span(c)[0] as Array).is_empty():
+		return c
+	var best := c
+	var bd := INF
+	for dy in range(-4, 5):
+		for dx in range(-4, 5):
+			var q := c + Vector2i(dx, dy)
+			var dd := Vector2(dx, dy).length()
+			if dd >= bd or not world.in_bounds(q) or not world.is_open(q) or q.y < world.surface_y:
+				continue
+			if not (water_tools.seal_span(q)[0] as Array).is_empty():
+				best = q
+				bd = dd
+	return best
+
+## Waiting at a gate for the next Mandibles: the depth can't move, but the player's own jaws can fetch
+## what the goal lacks. The face in view nearest the middle that yields it gets a ring and "+stone"
+## (only while the bore's floor is a gate the jaws can't cut yet, so it never competes with digging down).
+func _tick_need_spot() -> void:
+	_need_spot = Vector2i(-1, -1)
+	_need_res = ""
+	if js.planner == null or Economy.is_staging() or EconUpgrades.is_maxed("mandibles"):
+		return
+	var b := js.planner.bottom_cell
+	if b.x < 0 or Tiles.tier(world.get_tile(b + Vector2i.DOWN)) <= Game.dig_tier:
+		return
+	var need := EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
+	if need.is_empty():
+		return
+	var vr := _view_rect().grow(-Tiles.TILE_SIZE * 1.5)
+	var c0 := WorldData.pos_to_cell(vr.position)
+	var c1 := WorldData.pos_to_cell(vr.end)
+	var mid := vr.get_center()
+	var bd := INF
+	for y in range(maxi(c0.y, world.surface_y + 3), mini(c1.y, world.height - 1) + 1):
+		for x in range(maxi(c0.x, 1), mini(c1.x, world.width - 2) + 1):
+			var c := Vector2i(x, y)
+			var drop: Array = Tiles.DROP.get(world.get_tile(c), [])
+			if drop.is_empty() or not need.has(str(drop[0])):
+				continue
+			var dd := WorldData.cell_to_pos(c).distance_squared_to(mid)
+			if dd < bd and strike.can_strike(c):
+				bd = dd
+				_need_spot = c
+				_need_res = str(drop[0])
+
+func _draw_need_spot(c: Control) -> void:
+	if _need_spot.x < 0 or menu.is_open() or econ.shop.is_open() or sheet.visible or tree.is_shown() or bar.is_water_tool() or strike._own >= 0:
+		return
+	var sp := get_viewport().get_canvas_transform() * WorldData.cell_to_pos(_need_spot)
+	var k := fmod(time * 1.3, 1.0)
+	var col := Color(0.75, 1, 0.6)
+	c.draw_arc(sp, 18.0 + 22.0 * k, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), 3.0)
+	c.draw_arc(sp, 18.0, 0, TAU, 32, Color(col, 0.95), 3.0)
+	var lbl := "BITE: +" + _need_res
+	var fs := 22
+	var tw := EconDraw.text_width(lbl, fs)
+	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, 640.0 - tw), sp.y - 34.0 + sin(time * 6.0) * 3.0)
+	c.draw_rect(Rect2(lp.x - 10, lp.y - 25, tw + 20, 34), Color(0.06, 0.08, 0.04, 0.82))
+	EconDraw.text(c, lp, lbl, fs, col.lightened(0.3), 3)

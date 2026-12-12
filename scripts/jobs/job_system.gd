@@ -788,6 +788,12 @@ func _on_tile_changed(c: Vector2i) -> void:
 	# opening ground can make other marks reachable again
 	unreachable.clear()
 	_reach_dirty = true
+	# reach is kept incrementally while ground only opens (a deep bore is thousands of cells); ground
+	# that closes (a seal, a wall) forces a full recompute
+	if world.is_open(c):
+		_reach_seeds.append(c)
+	else:
+		_reach_full = true
 
 # ---------------------------------------------------------------- dig claims
 
@@ -862,11 +868,39 @@ func stranded() -> Dictionary:
 func is_stranded(c: Vector2i) -> bool:
 	return stranded().has(c)
 
+var _reach_seeds: Array[Vector2i] = []   ## cells opened since the last reach update
+var _reach_full := true                  ## something closed (or first run): walk the whole reach again
+var _reach_depot := Vector2i(-1, -1)
+
 func _recompute_reach() -> void:
 	_reach_dirty = false
 	_reach_t = time
 	var seen := {depot: true}
 	var q: Array[Vector2i] = [depot]
+	if not _reach_full and _reach_depot == depot and _reach.has(depot):
+		# incremental: around each opened cell, drop cells that stopped being walkable and grow the
+		# reach from any newly walkable cell touching it
+		seen = _reach
+		q.clear()
+		for sc in _reach_seeds:
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var n := sc + Vector2i(dx, dy)
+					if seen.has(n) and not nav.is_walkable(n) and n != depot:
+						seen.erase(n)
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var n := sc + Vector2i(dx, dy)
+					if seen.has(n) or not nav.is_walkable(n):
+						continue
+					for d in N8:
+						if seen.has(n + d):
+							seen[n] = true
+							q.append(n)
+							break
+	_reach_seeds.clear()
+	_reach_full = false
+	_reach_depot = depot
 	var i := 0
 	while i < q.size():
 		var c := q[i]

@@ -58,6 +58,9 @@ var _remove_prev: Array[Vector2i] = []   ## structure cells marked for removal, 
 ## Compatibility for scripted drivers written for the old rule (one tap on a structure removed
 ## it): the main game's autoplay / pacing bot set this. Players always confirm removals.
 var single_tap_remove := false
+## Optional (cell) -> cell: where a world tap really lands (a game snaps a seal tap on open ground to the
+## nearest tunnel mouth). Unset: the tapped cell.
+var tap_snap := Callable()
 const HOLD_REMOVE := 0.7   ## seconds a finger rests on a structure to mark it for removal
 var _hold_t := -1.0        ## seconds the current press has rested on a removable structure (-1: none)
 var _hold_cell := Vector2i(-1, -1)
@@ -300,7 +303,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		# only a tap that began with this tool active builds (not the tap that picked the tool)
 		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0:
 			var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
-			apply_tool(WorldData.pos_to_cell(wp))
+			var tc := WorldData.pos_to_cell(wp)
+			apply_tool(tap_snap.call(tc) if tap_snap.is_valid() else tc)
 			get_viewport().set_input_as_handled()
 
 func _screen_cell(p: Vector2) -> Vector2i:

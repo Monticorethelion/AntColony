@@ -36,15 +36,7 @@ func setup(wd: WorldData, late_game: SliceLateGame) -> void:
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	material = m
 	_soft = _radial(64)
-	for y0 in range(0, wd.height, ROWS):
-		var ch := GlowChunk.new()
-		ch.glow = self
-		ch.y0 = y0
-		ch.y1 = mini(y0 + ROWS, wd.height)
-		ch.use_parent_material = true
-		ch.visible = false
-		_chunks.append(ch)
-		add_child(ch)
+	_add_chunks()
 	_lamps = Node2D.new()
 	_lamps.use_parent_material = true
 	_lamps.draw.connect(_draw_lamps)
@@ -54,6 +46,29 @@ func setup(wd: WorldData, late_game: SliceLateGame) -> void:
 	_motes.draw.connect(_draw_motes)
 	add_child(_motes)
 	wd.tile_changed.connect(_on_tile_changed)
+
+## Glow chunks for every 16 rows of the world (more are added as a streamed world grows).
+func _add_chunks() -> void:
+	var y0 := 0 if _chunks.is_empty() else _chunks[_chunks.size() - 1].y0
+	if not _chunks.is_empty():
+		_chunks[_chunks.size() - 1].y1 = mini(y0 + ROWS, world.height)
+		_chunks[_chunks.size() - 1].queue_redraw()
+		y0 += ROWS
+	while y0 < world.height:
+		var ch := GlowChunk.new()
+		ch.glow = self
+		ch.y0 = y0
+		ch.y1 = mini(y0 + ROWS, world.height)
+		ch.use_parent_material = true
+		ch.visible = false
+		_chunks.append(ch)
+		add_child(ch)
+		if _lamps != null:
+			move_child(ch, _lamps.get_index())   # chunks stay under the lamps and motes
+		y0 += ROWS
+
+func on_world_grown(_old_h: int) -> void:
+	_add_chunks()
 
 static func _radial(n: int) -> Texture2D:
 	var g := Gradient.new()
@@ -111,7 +126,7 @@ func _process(delta: float) -> void:
 	for ch in _chunks:
 		if ch.visible:
 			var lk := look_of(ch.y0 + ROWS / 2)
-			var sp := 1.6 if lk == "lava" else (0.7 if lk == "amber" else 1.1)
+			var sp := 1.6 if lk == "lava" or lk == "iron" else (0.7 if lk == "amber" or lk == "fossil" or lk == "core" else 1.1)
 			ch.modulate = Color(1, 1, 1, 0.86 + 0.14 * sin(_t * sp + ch.y0 * 0.37))
 	_lamps.queue_redraw()
 	_motes.queue_redraw()
@@ -165,6 +180,28 @@ func _draw_motes() -> void:
 				x += sin(_t * 2.0 + i) * 6.0
 				col = Color(1.0, 0.5 + 0.3 * h3, 0.15, 0.7 * (1.0 - k))
 				r = 1.2 + h3 * 1.3
+			"crystal", "star", "salt":   # glitter hanging in the air, twinkling
+				y = v.position.y + fposmod(h2 * v.size.y + _t * (2.0 if lk != "salt" else 9.0) * (h3 + 0.3), v.size.y)
+				var tw := 0.5 + 0.5 * sin(_t * (3.0 + h3 * 4.0) + i * 2.1)
+				col = (Color(0.75, 0.6, 1.0) if lk == "crystal" else (Color(0.85, 0.92, 1.0) if lk == "star" else Color(1.0, 0.9, 0.9))) * Color(1, 1, 1, 0.25 + 0.6 * tw)
+				r = 0.9 + h3 * 1.1
+			"aquifer":   # bubbles rising through the drowned halls
+				var kb := fposmod(h2 + _t * (0.04 + 0.05 * h3), 1.0)
+				y = v.end.y - kb * v.size.y
+				x += sin(_t * 1.5 + i) * 4.0
+				col = Color(0.55, 0.95, 1.0, 0.5 * (1.0 - kb))
+				r = 1.2 + h3 * 1.6
+			"iron", "core":   # sparks / gold motes rising
+				var ks := fposmod(h2 + _t * (0.06 + 0.06 * h3), 1.0)
+				y = v.end.y - ks * v.size.y
+				x += sin(_t * 2.4 + i) * 5.0
+				col = (Color(1.0, 0.55, 0.2) if lk == "iron" else Color(1.0, 0.85, 0.4)) * Color(1, 1, 1, 0.75 * (1.0 - ks))
+				r = 1.1 + h3 * 1.4
+			"olivine", "lode", "fossil":   # fine dust, faintly lit
+				y = v.position.y + fposmod(h2 * v.size.y + _t * 4.0 * (h3 - 0.3), v.size.y)
+				x += sin(_t * 0.5 + i) * 7.0
+				col = Color(0.6, 1.0, 0.45, 0.4) if lk == "olivine" else (Color(0.6, 0.8, 1.0, 0.45) if lk == "lode" else Color(1.0, 0.95, 0.8, 0.3))
+				r = 1.0 + h3
 			_:         # amber dust hangs and glitters
 				y = v.position.y + fposmod(h2 * v.size.y + _t * 3.0 * (h3 - 0.5), v.size.y)
 				x += sin(_t * 0.4 + i) * 6.0
@@ -233,6 +270,53 @@ class GlowChunk extends Node2D:
 							var col := Color(0.3, 1.0, 0.82) if hue < 0.6 else (Color(0.5, 0.9, 1.0) if hue < 0.85 else Color(0.72, 0.5, 1.0))
 							_spot(tex, face, 18.0 + h * 30.0, Color(col, 0.3 * seen * boost))
 							_cap(face, d, col, seen, h)
+					"crystal":   # crystal faces catching light, amber geodes glowing warm
+						if t == Tiles.ORE_AMBER:
+							_spot(tex, face, 26.0, Color(1.0, 0.6, 0.2, 0.36 * seen * boost))
+						elif h < 0.22:
+							var hue := _h(x, y, 5)
+							var cc := Color(0.6, 0.45, 1.0) if hue < 0.55 else (Color(0.45, 0.75, 1.0) if hue < 0.85 else Color(1.0, 0.6, 0.9))
+							_spot(tex, face, 16.0 + h * 50.0, Color(cc, 0.26 * seen * boost))
+							_shard(face, d, cc, seen, h)
+					"fossil":    # phosphorescent fossils in the walls, honey nodules aglow
+						if t == Tiles.ORE_SUGAR:
+							_spot(tex, face, 20.0, Color(1.0, 0.9, 0.6, 0.3 * seen * boost))
+						elif h < 0.1:
+							_spot(tex, face, 22.0, Color(0.9, 0.95, 0.8, 0.16 * seen * boost))
+							_shell(face - Vector2(d) * 2.0, seen, h)
+					"aquifer":   # brine moss glows sea-green, the walls ripple with caustic light
+						if t == Tiles.FUNGUS:
+							_spot(tex, face, 26.0, Color(0.3, 1.0, 0.8, 0.34 * seen * boost))
+						elif h < 0.2:
+							_spot(tex, face, 20.0 + h * 70.0, Color(0.2, 0.7, 1.0, 0.18 * seen * boost))
+					"salt":      # salt crystals sparkle pink-white
+						if h < 0.2:
+							_spot(tex, face, 14.0 + h * 40.0, Color(1.0, 0.8, 0.85, 0.22 * seen * boost))
+							draw_circle(face - Vector2(d) * 1.5, 1.4, Color(1, 0.95, 0.95, 0.8 * seen))
+					"olivine":   # green glints, iron burning orange
+						if t == Tiles.ORE_IRON and h < 0.5:
+							_spot(tex, face, 16.0, Color(1.0, 0.45, 0.2, 0.24 * seen))
+						elif h < 0.16:
+							_spot(tex, face, 16.0 + h * 50.0, Color(0.55, 1.0, 0.3, 0.22 * seen * boost))
+					"star":      # pressure diamonds: points of white light
+						if t == Tiles.ORE_AMBER:
+							_spot(tex, face, 22.0, Color(1.0, 0.65, 0.3, 0.3 * seen * boost))
+						elif h < 0.3:
+							_spot(tex, face, 10.0 + h * 30.0, Color(0.6, 0.7, 1.0, 0.22 * seen * boost))
+							_star(face - Vector2(d) * 1.0, seen, h)
+					"iron":      # molten iron weeping from the rock
+						if t == Tiles.ORE_IRON or h < 0.1:
+							_spot(tex, face, 22.0 + h * 80.0, Color(1.0, 0.42, 0.1, 0.34 * seen * boost))
+							if d.y >= 0 and h < 0.06:
+								draw_line(face, face + Vector2(0, 5.0 + h * 40.0), Color(1.0, 0.6, 0.2, 0.8 * seen), 1.4)
+					"lode":      # a cold blue shimmer off the iron shell
+						if h < 0.12:
+							_spot(tex, face, 18.0 + h * 60.0, Color(0.4, 0.65, 1.0, 0.22 * seen * boost))
+						elif t == Tiles.ORE_AMBER:
+							_spot(tex, face, 20.0, Color(1.0, 0.65, 0.3, 0.3 * seen))
+					"core":      # the Heart's gold light everywhere
+						if h < 0.35 or t == Tiles.ORE_AMBER:
+							_spot(tex, face, 20.0 + h * 70.0, Color(1.0, 0.7, 0.25, 0.3 * seen * boost))
 					"lava":
 						if h < 0.12 or t == Tiles.ORE_AMBER:
 							_spot(tex, face, 26.0 + h * 90.0, Color(1.0, 0.32, 0.06, 0.4 * seen * boost))
@@ -242,6 +326,33 @@ class GlowChunk extends Node2D:
 
 	func _spot(tex: Texture2D, p: Vector2, r: float, col: Color) -> void:
 		draw_texture_rect(tex, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
+
+	## A crystal blade jutting from the wall face into the air.
+	func _shard(face: Vector2, d: Vector2i, col: Color, seen: float, h: float) -> void:
+		var out := Vector2(d)
+		var side := Vector2(-out.y, out.x)
+		var tip := face + out * (3.0 + h * 12.0) + side * (h - 0.1) * 10.0
+		var b0 := face - out * 1.0 + side * 1.6
+		var b1 := face - out * 1.0 - side * 1.6
+		draw_colored_polygon(PackedVector2Array([b0, tip, b1]), Color(col.lightened(0.3), 0.75 * seen))
+		draw_line(face, tip, Color(1, 1, 1, 0.7 * seen), 0.8)
+
+	## A little ammonite spiral glowing in the rock.
+	func _shell(p: Vector2, seen: float, h: float) -> void:
+		var pts := PackedVector2Array()
+		var r := 2.5 + h * 20.0
+		for s in 14:
+			var a := s * 0.7
+			pts.append(p + Vector2(cos(a), sin(a)) * r * (1.0 - s / 16.0))
+		draw_polyline(pts, Color(1.0, 0.97, 0.85, 0.65 * seen), 1.0)
+
+	## A four-pointed star of light.
+	func _star(p: Vector2, seen: float, h: float) -> void:
+		var r := 2.0 + h * 8.0
+		var col := Color(0.92, 0.95, 1.0, 0.85 * seen)
+		draw_line(p - Vector2(r, 0), p + Vector2(r, 0), col, 1.0)
+		draw_line(p - Vector2(0, r), p + Vector2(0, r), col, 1.0)
+		draw_circle(p, 1.0, Color(1, 1, 1, seen))
 
 	## A small glowing fungus cap growing out of the wall face, its stalk from the rock.
 	func _cap(face: Vector2, d: Vector2i, col: Color, seen: float, h: float) -> void:

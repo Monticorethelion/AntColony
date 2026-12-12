@@ -72,4 +72,11 @@ static func lock(ci: CanvasItem, c: Vector2, h: float, body: Color, open_t := 0.
 	ci.draw_circle(body_r.get_center() + Vector2(0, bh * 0.08), maxf(bh * 0.14, 0.6), Color(0, 0, 0, body.a * 0.7))
 
 static func roman(n: int) -> String:
-	return ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII"][clampi(n, 0, 8)]
+	if n <= 0:
+		return ""
+	var out := ""
+	for p: Array in [[10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]:
+		while n >= int(p[0]):
+			out += str(p[1])
+			n -= int(p[0])
+	return out

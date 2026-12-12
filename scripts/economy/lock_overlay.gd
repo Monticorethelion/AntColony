@@ -27,6 +27,8 @@ static func tier_color(t: int) -> Color:
 		3: return Color("b9a2f5")
 		4: return Color("7fd8c0")   # main world's basalt sill
 		5: return Color("ff6a3c")   # main world's obsidian crust
+	if t >= 6:   # the deep world's gates (VI ..): a hue wheel, bright enough to read on dark rock
+		return Color.from_hsv(fposmod(0.55 + (t - 6) * 0.13, 1.0), 0.55, 1.0)
 	return Color("e05050")
 
 func setup(wd: WorldData) -> void:

@@ -36,7 +36,8 @@ func setup(wd: WorldData, camera: CameraRig, pk: SlicePockets = null) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_img = Image.create(wd.width, wd.height, false, Image.FORMAT_RGBA8)
 	_redraw_all()
-	_tex = ImageTexture.create_from_image(_img)
+	_window()
+	_tex = ImageTexture.create_from_image(_view_img())
 	wd.tile_changed.connect(func(c: Vector2i) -> void:
 		# a dig reveals the fog around it: refresh a small patch, not just the cell
 		for dy in range(-3, 4):
@@ -68,6 +69,23 @@ func _color(c: Vector2i) -> Color:
 		return EconLockOverlay.tier_color(Tiles.tier(t)).darkened(0.35)
 	return band.darkened(0.45)
 
+## The world grew downward (streamed deep world): extend the map and paint the new rows.
+## The new rows are painted a few per frame (_process): they lie well below the dig, off the map.
+var _grow_row := -1
+
+func on_world_grown(old_h: int) -> void:
+	_img.crop(world.width, world.height)
+	_grow_row = maxi(old_h - 2, 0) if _grow_row < 0 else mini(_grow_row, maxi(old_h - 2, 0))
+
+## Only the rows on show go to the GPU (a tall world's full map would be megabytes per upload).
+const VIEW_PAD := 32
+var _view_top := -1
+
+func _view_img() -> Image:
+	var h := mini(int(ceil(_rows)) + VIEW_PAD * 2, world.height)
+	_view_top = clampi(int(_top) - VIEW_PAD, 0, maxi(world.height - h, 0))
+	return _img.get_region(Rect2i(0, _view_top, world.width, h))
+
 func _paint(c: Vector2i) -> void:
 	if world.in_bounds(c):
 		_img.set_pixel(c.x, c.y, _color(c))
@@ -90,7 +108,16 @@ func _process(delta: float) -> void:
 		_full = false
 		_tier = Game.dig_tier
 		_row = 0
+	if _grow_row >= 0:
+		for y in range(_grow_row, mini(_grow_row + ROWS_PER_FRAME, world.height)):
+			for x in world.width:
+				_img.set_pixel(x, y, _color(Vector2i(x, y)))
+		_grow_row += ROWS_PER_FRAME
+		_dirty = true
+		if _grow_row >= world.height:
+			_grow_row = -1
 	if _row >= 0:
+		# a full redraw starts near the camera (what is on show first), then sweeps the rest
 		for y in range(_row, mini(_row + ROWS_PER_FRAME, world.height)):
 			for x in world.width:
 				_img.set_pixel(x, y, _color(Vector2i(x, y)))
@@ -98,10 +125,16 @@ func _process(delta: float) -> void:
 		_dirty = true
 		if _row >= world.height:
 			_row = -1
-	if _t <= 0.0 and _dirty:
+	_window()
+	var moved := _view_top < 0 or _top < _view_top or _top + _rows > _view_top + _rows + VIEW_PAD * 2 - 1
+	if moved or (_t <= 0.0 and _dirty):
 		_t = UPLOAD_EVERY
 		_dirty = false
-		_tex.update(_img)
+		var vi := _view_img()
+		if vi.get_size() == Vector2i(_tex.get_size()):
+			_tex.update(vi)
+		else:
+			_tex.set_image(vi)
 	queue_redraw()
 
 ## World rows shown: centred on the camera, clamped to the world.
@@ -117,7 +150,7 @@ func _draw() -> void:
 	_window()
 	var r := Rect2(Vector2.ZERO, size)
 	draw_rect(r.grow(3), Color(0.05, 0.035, 0.025, 0.85))
-	draw_texture_rect_region(_tex, r, Rect2(0, _top, world.width, _rows))
+	draw_texture_rect_region(_tex, r, Rect2(0, _top - maxi(_view_top, 0), world.width, _rows))
 	var k := size.x / float(world.width)
 	# the camera's view
 	if cam != null:

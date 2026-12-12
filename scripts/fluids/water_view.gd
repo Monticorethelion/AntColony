@@ -85,6 +85,13 @@ func setup(wd: WorldData, s: FluidSim) -> void:
 	_sw.resize(wd.width)
 	_sw_t.resize(wd.width)
 	_rng.seed = 11
+	wd.grown.connect(func(_old_h: int) -> void:   # a streamed deep world grew: extend the per-cell arrays
+		var n := wd.width * wd.height
+		_cls.resize(n)
+		_cprev.resize(n)
+		_ccnt.resize(n)
+		_body.resize(n)
+		_flow.resize(n))
 
 func _process(delta: float) -> void:
 	if world == null:
