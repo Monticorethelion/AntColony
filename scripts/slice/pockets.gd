@@ -20,20 +20,31 @@ func setup(wd: WorldData, terrain: TerrainView, pockets: Array[Dictionary]) -> v
 	world = wd
 	lights = Node2D.new()
 	lights.name = "PocketLights"
-	for i in pockets.size():
-		var p: Dictionary = pockets[i]
-		var b := DigCaveBreach.new()
-		add_child(b)
-		var none: Array[Vector2i] = []
-		b.setup(wd, terrain, p["hollow"], none, p.get("disguise", {}))
-		lights.add_child(b.light)
-		breaches.append(b)
-		infos.append(p)
-		for c: Vector2i in p["hollow"]:
-			for d: Vector2i in JobsSystem.N8:   # diagonal too: the nav lets ants slip through corners
-				if not p["hollow"].has(c + d):
-					_edge[c + d] = i
+	_terrain = terrain
+	for p in pockets:
+		add(p)
 	wd.tile_dug.connect(_on_dug)
+
+var _terrain: TerrainView
+
+## One more sealed pocket (the deep world adds them as its rows are generated). Returns its breach.
+func add(p: Dictionary) -> DigCaveBreach:
+	var i := breaches.size()
+	var b := DigCaveBreach.new()
+	add_child(b)
+	var none: Array[Vector2i] = []
+	b.setup(world, _terrain, p["hollow"], none, p.get("disguise", {}))
+	if lights != null:
+		lights.add_child(b.light)
+	breaches.append(b)
+	infos.append(p)
+	for c: Vector2i in p["hollow"]:
+		for d: Vector2i in JobsSystem.N8:   # diagonal too: the nav lets ants slip through corners
+			if not p["hollow"].has(c + d):
+				_edge[c + d] = i
+	b.process_mode = Node.PROCESS_MODE_DISABLED   # woken when near the screen (_process)
+	b.light.visible = false
+	return b
 
 func _on_dug(c: Vector2i, _old: int) -> void:
 	if not _edge.has(c):

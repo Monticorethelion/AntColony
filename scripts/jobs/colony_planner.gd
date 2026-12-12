@@ -30,7 +30,7 @@ const PLAN_EVERY := 1.2
 const SCAN_PER_FRAME := 150
 const MAX_CRUMBS := 3
 const CRUMB_GAP := Vector2(9.0, 15.0)   ## seconds between surface food finds
-const PRIORITY := {"ore": -10.0, "widen": -3.0, "explore": 4.0, "sink": -12.0, "room": -4.0}
+const PRIORITY := {"ore": -10.0, "widen": -3.0, "explore": 4.0, "sink": -40.0, "room": -4.0}   ## sink: the depth keeps moving first
 const CAP := {"ore": 2, "widen": 1, "explore": 1, "sink": 2, "room": 2}   ## ants per auto tile
 const FRONT_BAND := 16      ## rows above the deepest tunnel that count as "the front"
 const FRONT_PULL := 22.0    ## Dig-job ants prefer front work by this many cells of walking
@@ -57,16 +57,35 @@ var _root_chain := {}       ## dug root cell -> its depth (so the next tile alon
 var weather: Node = null    ## optional FluidWeather (duck-typed .state: 0 = clear)
 ## Plain materials the next goal still needs (JobsSystem.goal_needs): stone or clay walls touching a
 ## tunnel are mined like ore while the goal wants them (at most WANT_CAP tiles per plan).
-const WANT_TILES := {Tiles.ROCK: "stone", Tiles.GRANITE: "stone", Tiles.BASALT: "stone", Tiles.CLAY: "clay"}
+const WANT_TILES := {Tiles.ROCK: "stone", Tiles.GRANITE: "stone", Tiles.BASALT: "stone", Tiles.CLAY: "clay", Tiles.SOIL: "dirt"}
 const WANT_CAP := 10
 var _want := {}
 var _want_n := 0
+var _need := {}             ## what the next Mandibles still lacks (orders that yield it are worked first)
+const NEED_PULL := 30.0     ## cells of walking a goal-material order is worth
 var _bottom: Array[Vector2i] = []   ## deepest tunnel cells of the plan in progress
 var _band: Array[Vector2i] = []     ## bore cells near the front (plan in progress)
 var _front_keys: Array = []         ## floor cells near the front (gallery starts)
 var _new_front_keys: Array = []
 var _sink_ready := 0.0
 var _room_t := 25.0
+## Dig-job ants that found nothing to do (face full, no free order) report here (note_starved): while
+## any are waiting the front stops resting between rows and the bore bottom is widened to three, so
+## every spare digger has a tile to bite and the depth keeps moving toward the goal on its own.
+var _starved_t := -100.0
+var _starved_n := 0
+var sinking := false         ## the last plan found a tile to sink (the bore can still go down)
+var bottom_cell := Vector2i(-1, -1)   ## a cell on the colony's deepest row (nearest the main bore)
+
+## A digger has nothing to do right now.
+func note_starved() -> void:
+	if js.time - _starved_t > 2.0:
+		_starved_n = 0
+	_starved_t = js.time
+	_starved_n += 1
+
+func hungry() -> bool:
+	return js.time - _starved_t < 3.0
 
 func _init(sys: JobsSystem) -> void:
 	js = sys
@@ -83,7 +102,8 @@ func tick(dt: float) -> void:
 			_start_scan()
 	_crumb_t -= dt
 	if _crumb_t <= 0.0:
-		_crumb_t = Game.rng.randf_range(CRUMB_GAP.x, CRUMB_GAP.y)
+		# a colony short of sugar (eggs and castes eat it; the deep layers have none) forages harder
+		_crumb_t = Game.rng.randf_range(CRUMB_GAP.x, CRUMB_GAP.y) * (0.6 if _sugar_short() else 1.0)
 		_drop_crumb()
 
 func is_order(c: Vector2i) -> bool:
@@ -114,8 +134,12 @@ func _start_scan() -> void:
 	_band = []
 	_new_front_keys = []
 	var need := js.goal_needs()
+	_need = need
 	for t in WANT_TILES:
 		if need.has(WANT_TILES[t]):
+			_want[t] = true
+	for t in Tiles.DROP:   # the deep world's own rocks pay out stone / clay / iron too
+		if not ORE.has(t) and need.has(str(Tiles.DROP[t][0])):
 			_want[t] = true
 	if _scan.is_empty():
 		_finish_scan()
@@ -146,7 +170,7 @@ func _scan_step(n: int) -> void:
 			if _fresh.has(m):
 				continue
 			var t := world.get_tile(m)
-			var wanted: bool = _want.has(t) and _want_n < WANT_CAP and m.y > nest_y
+			var wanted: bool = _want.has(t) and _want_n < (WANT_CAP * 2 if hungry() else WANT_CAP) and m.y > nest_y
 			if (ORE.has(t) or wanted) and m.y >= top and world.can_dig(m, Game.dig_tier) and _safe(m, reach):
 				if wanted and not ORE.has(t):
 					_want_n += 1
@@ -206,6 +230,25 @@ func _widen_side(c: Vector2i, reach: Dictionary) -> Vector2i:
 func _soft_ok(n: Vector2i, reach: Dictionary) -> bool:
 	return SOFT.has(world.get_tile(n)) and n.y >= world.surface_y + 3 and n.y <= front_y \
 		and world.can_dig(n, Game.dig_tier) and _safe(n, reach) and not world.has_flag(n, WorldData.FLAG_STRUCTURE)
+
+## Optional (cell) -> bool from the game: open space that must stay shut (a sealed cave or pocket the
+## player breaks into themselves). With it, the sinking bore may break into plain dry caves on its own.
+var blocked := Callable()
+
+## Safe for the bore to sink into: dry all round, and (when the game says which spaces are sealed) any
+## unreached open space beside it is a plain cave, not a sealed one; without that, the strict _safe.
+func _sink_safe(n: Vector2i, reach: Dictionary) -> bool:
+	if not blocked.is_valid():
+		return _safe(n, reach)
+	if n.x < 2 or n.x > world.width - 3 or n.y > world.height - 3:
+		return false
+	for d in N8:
+		var m := n + d
+		if js.water_at(m) > 0.15:
+			return false
+		if world.is_open(m) and not reach.has(m) and (blocked.call(m) or m.y < world.surface_y + 3):
+			return false
+	return true
 
 ## No open cell the colony hasn't reached is next to n (sealed caves, pockets, the sky), and no water
 ## nearby. (An open cell next to solid ground is always walkable, so "open and not in reach" means
@@ -365,18 +408,41 @@ func _plan_front(fresh: Dictionary) -> void:
 	var reach := js.reach()
 	if front_y < Game.nest_cell.y + 6:
 		return
-	# sink: the bottom cells of the deepest tunnel, the tile right under them
-	if js.time >= _sink_ready:
+	# sink: the bottom cells of the deepest tunnel, the tile right under them. Diggers waiting for work
+	# (hungry) take the rest out of it: no breather between rows, the whole bottom row sinks, and the
+	# bottom is cut out to three wide so up to six ants bite at once.
+	var hungry_now := hungry()
+	sinking = false
+	bottom_cell = Vector2i(-1, -1)
+	if not _bottom.is_empty():
+		var bx := Game.nest_cell.x
+		bottom_cell = _bottom[0]
+		for b in _bottom:
+			if absi(b.x - bx) < absi(bottom_cell.x - bx):
+				bottom_cell = b
+	if js.time >= _sink_ready or hungry_now:
 		var n := 0
+		var cap := 3 if hungry_now else 2
 		for b in _bottom:
 			var d := b + Vector2i.DOWN
-			if n < 2 and _plain_ok(d) and d.y < world.height - 3 and _safe(d, reach) and js.water_at(b) < 0.1 and not fresh.has(d):
+			if n < cap and _plain_ok(d) and d.y < world.height - 3 and _sink_safe(d, reach) and js.water_at(b) < 0.1 and not fresh.has(d):
 				fresh[d] = "sink"
 				n += 1
+		sinking = n > 0
+		if hungry_now and _bottom.size() < 3:
+			# a 1- or 2-wide bottom: cut its sides so the next row has room for a crew
+			for b: Vector2i in _bottom.duplicate():
+				for s: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT]:
+					var e: Vector2i = b + s
+					if fresh.has(e) or not world.is_solid(e) or not _plain_ok(e) or not _safe(e, reach) or e.x < 3 or e.x > world.width - 4:
+						continue
+					fresh[e] = "sink"
+					sinking = true
 	# widen: bore cells near the front get to three wide (any cuttable tile, not just soft earth)
 	var widened := 0
+	var wcap := 10 if hungry_now else 6
 	for c in _band:
-		if widened >= 6:
+		if widened >= wcap:
 			break
 		var w := _row_width(c)
 		if w.y - w.x + 1 >= 3:
@@ -475,6 +541,8 @@ func find_target(a: Ant, skip: Dictionary, helper: bool) -> Dictionary:
 		var sc := sqrt(d2) + float(PRIORITY[kind])
 		if not helper and c.y >= front_y - FRONT_BAND - 8:
 			sc -= FRONT_PULL   # diggers go where the colony is growing: the front
+		if not _need.is_empty() and kind == "ore" and _need.has(str(Tiles.DROP.get(world.get_tile(c), [""])[0])):
+			sc -= NEED_PULL    # ...but what the next Mandibles lacks comes first (the gate waits on it)
 		cands.append([sc, c, st, kind])
 	cands.sort_custom(func(x, y): return x[0] < y[0])
 	for i in mini(5, cands.size()):
@@ -532,7 +600,7 @@ func _drop_crumb() -> void:
 	for it in Game.pickups.items:
 		if it.get("forage", false):
 			n += 1
-	if n >= MAX_CRUMBS:
+	if n >= MAX_CRUMBS + (2 if _sugar_short() else 0):
 		return
 	var reach := js.reach()
 	for tries in 10:
@@ -546,10 +614,13 @@ func _drop_crumb() -> void:
 		var c := Vector2i(x, y)
 		if not world.is_open(c) or not world.is_solid(c + Vector2i.DOWN) or not reach.has(c) or js.water_at(c) > 0.05:
 			continue
-		Game.pickups.add(c, "sugar", 1)
+		Game.pickups.add(c, "sugar", 2 if _sugar_short() and js.time > 240.0 else 1)
 		Game.pickups.items.back()["forage"] = true
 		Game.pickups.items.back()["born"] = js.time
 		return
+
+func _sugar_short() -> bool:
+	return Game.get_res("sugar") < 12
 
 func _announce_ore(t: int) -> void:
 	var res: String = ORE[t]

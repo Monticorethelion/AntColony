@@ -45,6 +45,9 @@ var on_strike := Callable()    ## (cell) -> void: e.g. mark the tile so the digg
 var on_break := Callable()     ## (cell, dir into the rock) -> void: a tile the jaws broke (e.g. widen it)
 var suggest := Callable()      ## () -> Vector2i: a face for the "TAP TO BITE" hint before anything is bitten
 var hold_enabled := true       ## a held finger keeps biting
+## A held drill boring sideways turns DOWN once it is through the tile under the finger, whenever the
+## floor below can be bitten (depth is the goal; a finger held further along still bores sideways).
+var prefer_down := true
 var broken := 0                ## tiles broken by the jaws so far
 var energy := float(MAX_ENERGY)
 var strikes := 0               ## strikes landed so far (the "TAP!" hint retires once learned)
@@ -188,6 +191,8 @@ func pick(sp: Vector2) -> Vector2i:
 				d -= 8.0
 			if Tiles.tier(world.get_tile(c)) > Game.dig_tier:
 				d += 10.0
+			elif prefer_down and _tunnel(c + Vector2i.UP):
+				d -= 6.0   # a floor under the finger beats the wall beside it: the drill goes down
 			cands.append([d, c])
 	cands.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for k in cands:
@@ -195,6 +200,10 @@ func pick(sp: Vector2) -> Vector2i:
 		if _reachable_face(c) != Vector2i(-99, -99):
 			return c
 	return Vector2i(-1, -1)
+
+## A tile the jaws can bite right now (within the tier, on a tunnel the colony can walk to).
+func can_strike(c: Vector2i) -> bool:
+	return _face_ok(c) and Tiles.tier(world.get_tile(c)) <= Game.dig_tier and _reachable_face(c) != Vector2i(-99, -99)
 
 ## Cheap test: a solid, struck-able tile with an open tunnel cell beside it.
 func _face_ok(c: Vector2i) -> bool:
@@ -351,6 +360,9 @@ func _tick_hold() -> void:
 	var c := Vector2i(-1, -1)
 	if _hold_cell.x >= 0 and world.is_solid(_hold_cell) and _face_ok(_hold_cell):
 		c = _hold_cell
+	elif _hold_dir != Vector2i.ZERO and prefer_down and _hold_dir.y == 0 and _turn_down_ok():
+		c = _hold_cell + Vector2i.DOWN
+		_hold_dir = Vector2i.DOWN
 	elif _hold_dir != Vector2i.ZERO:
 		var n := _hold_cell + _hold_dir
 		while world.in_bounds(n) and world.is_open(n) and n.distance_to(_hold_cell) < 4.0:
@@ -362,6 +374,18 @@ func _tick_hold() -> void:
 	if c.x < 0:
 		return
 	strike(c)
+
+## The sideways drill is at (or past) the finger and the floor under the opened tile can be bitten.
+func _turn_down_ok() -> bool:
+	if _hold_cell.x < 0 or not world.is_open(_hold_cell):
+		return false
+	var fc := WorldData.pos_to_cell(get_viewport().get_canvas_transform().affine_inverse() * _own_pos)
+	if (fc.x - _hold_cell.x) * _hold_dir.x > 0:
+		return false   # the finger is further along: keep boring toward it
+	var below := _hold_cell + Vector2i.DOWN
+	if not _face_ok(below) or Tiles.tier(world.get_tile(below)) > Game.dig_tier:
+		return false
+	return not (sealed.is_valid() and sealed.call(below))
 
 ## Jagged crack lines spreading from the struck face into the tile (and a little past it); each
 ## strike adds more, so a hard tile visibly splits apart before it goes.

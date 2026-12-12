@@ -32,6 +32,13 @@ var _stroke_moved := false                ## the stroke crossed into another cel
 var wide_brush := true
 var _stroke_first := true
 
+## Rally tool (optional, off by default): put it away after a flag is planted (rally_once) and after
+## rally_timeout seconds armed without a touch, back to rally_back; the bar then shows the change.
+var rally_once := false
+var rally_timeout := 0.0
+var rally_back := JobsDef.TOOL_DIG
+var _flag_t := 0.0
+
 const TAP_SLOP := 16.0
 const ANT_PICK_PX := 44.0
 
@@ -46,6 +53,19 @@ func setup(sys: JobsSystem, b: JobsBar, c: CameraRig) -> void:
 func _process(delta: float) -> void:
 	if not _painting:
 		cursor_alpha = maxf(0.0, cursor_alpha - delta * 3.0)
+	if bar != null and bar.tool == JobsDef.TOOL_FLAG and bar.armed_job == "":
+		_flag_t = 0.0 if not _touches.is_empty() else _flag_t + delta
+		if rally_timeout > 0.0 and _flag_t > rally_timeout:
+			_put_rally_away("Rally put away")
+	else:
+		_flag_t = 0.0
+
+func _put_rally_away(why: String) -> void:
+	_flag_t = 0.0
+	if bar.tool == JobsDef.TOOL_FLAG:
+		bar.set_tool(rally_back)
+		if why != "":
+			js.toast.emit(why, 0)
 
 func _world(p: Vector2) -> Vector2:
 	return get_viewport().get_canvas_transform().affine_inverse() * p
@@ -203,6 +223,8 @@ func _tap(p: Vector2) -> void:
 			js.toast.emit("Rally flags go in a tunnel.", 0)
 		else:
 			js.set_guard_flag(spot)
+			if rally_once:
+				_put_rally_away.call_deferred("")
 	elif bar.tool == JobsDef.TOOL_LOOK:
 		# inspect: the raider wins if it's under the finger, else the nearest ant, else deselect
 		var wp := _world(p)

@@ -236,32 +236,56 @@ class Chunk extends Node2D:
 		_flush()
 
 	# --- Rustvein -------------------------------------------------------------------------
+	## Rust-stained stalactites: each one its own shape (a lumpy, slightly bent drip-stone, sometimes with
+	## a thin sister spike), only some still dripping. Thinned out by a stable hash so a ceiling reads as
+	## a few formations, not a row of identical posts.
 	func _stalactite(d: Dictionary) -> void:
 		var c: Vector2i = d["cell"]
 		if not world.is_open(c) or world.is_open(c + Vector2i(0, -1)):
 			return
+		var h := BiomeView.hash01(c.x, c.y, 71)
+		if h < 0.45:
+			return
 		var ts := float(Tiles.TILE_SIZE)
-		var top := Vector2((c.x + 0.5) * ts, c.y * ts)
-		var L: float = d["len"] * ts
-		var hw: float = d["w"] * ts * 0.45
-		var tip := top + Vector2(0, L)
-		draw_colored_polygon(PackedVector2Array([top + Vector2(-hw, -1), top + Vector2(0, -1), tip]), Color("b0603c"))
-		draw_colored_polygon(PackedVector2Array([top + Vector2(0, -1), top + Vector2(hw, -1), tip]), Color("6e3020"))
-		draw_line(top + Vector2(-hw * 0.4, 2), tip.lerp(top, 0.25) + Vector2(-1, 0), Color("e07a3a"), 1.0)
-		draw_circle(tip + Vector2(0, 1.5), 1.5, Color(1.0, 0.62, 0.32, 0.9))
+		var top := Vector2((c.x + 0.2 + 0.6 * BiomeView.hash01(c.x, c.y, 72)) * ts, c.y * ts)
+		var L: float = d["len"] * ts * (0.6 + 0.8 * BiomeView.hash01(c.x, c.y, 73))
+		var hw: float = d["w"] * ts * (0.3 + 0.3 * BiomeView.hash01(c.x, c.y, 74))
+		_drip_stone(top, L, hw, 1.0, h)
+		if h > 0.8:   # a thin sister spike
+			_drip_stone(top + Vector2(hw * 1.6 * (1.0 if h > 0.9 else -1.0), 0), L * 0.45, hw * 0.5, 1.0, h * 0.5)
+		if h > 0.7:   # still dripping: a dark rust bead, not a light
+			draw_circle(top + Vector2((h - 0.85) * 2.0, L + 2.0), 1.1, Color(0.62, 0.28, 0.12, 0.85))
+
+	## A lumpy drip-stone from `base` along dir (1 down from a ceiling, -1 up from a floor).
+	func _drip_stone(base: Vector2, L: float, hw: float, dir: float, h: float) -> void:
+		var bend := (h - 0.6) * hw * 1.4
+		var pts := PackedVector2Array()
+		var n := 5
+		for i in n + 1:   # left flank, root to tip
+			var k := float(i) / n
+			var wv := hw * (1.0 - k) * (1.0 + 0.18 * sin(k * 9.0 + h * 20.0))
+			pts.append(base + Vector2(-wv + bend * k * k, dir * (L * k - 1.0)))
+		for i in range(n - 1, -1, -1):   # right flank back up
+			var k := float(i) / n
+			var wv := hw * (1.0 - k) * (1.0 + 0.18 * cos(k * 7.0 + h * 13.0))
+			pts.append(base + Vector2(wv + bend * k * k, dir * (L * k - 1.0)))
+		draw_colored_polygon(pts, Color("4e2216").lerp(Color("7a3a24"), h))
+		# the lit flank and a rust stain running down it
+		var tip := base + Vector2(bend, dir * L)
+		draw_line(base + Vector2(-hw * 0.45, dir * 1.0), base.lerp(tip, 0.7) + Vector2(-hw * 0.12, 0), Color(0.82, 0.45, 0.25, 0.55), 1.0)
 
 	func _stalagmite(d: Dictionary) -> void:
 		var c: Vector2i = d["cell"]
 		if not world.is_open(c) or world.is_open(c + Vector2i(0, 1)):
 			return
+		var h := BiomeView.hash01(c.x, c.y, 75)
+		if h < 0.4:
+			return
 		var ts := float(Tiles.TILE_SIZE)
-		var bot := Vector2((c.x + 0.5) * ts, (c.y + 1) * ts)
-		var L: float = d["len"] * ts
-		var hw: float = d["w"] * ts * 0.55
-		var tip := bot - Vector2(0, L)
-		draw_colored_polygon(PackedVector2Array([bot + Vector2(-hw, 1), tip, bot + Vector2(0, 1)]), Color("b0603c"))
-		draw_colored_polygon(PackedVector2Array([bot + Vector2(0, 1), tip, bot + Vector2(hw, 1)]), Color("7a3824"))
-		draw_line(tip + Vector2(-1, 2), bot + Vector2(-hw * 0.5, -1), Color("d8844a"), 1.0)
+		var bot := Vector2((c.x + 0.2 + 0.6 * BiomeView.hash01(c.x, c.y, 76)) * ts, (c.y + 1) * ts)
+		var L: float = d["len"] * ts * (0.5 + 0.7 * BiomeView.hash01(c.x, c.y, 77))
+		var hw: float = d["w"] * ts * (0.35 + 0.35 * h)
+		_drip_stone(bot, L, hw, -1.0, h)
 
 	func _rustpool(d: Dictionary) -> void:
 		var c: Vector2i = d["cell"]

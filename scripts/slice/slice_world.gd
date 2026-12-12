@@ -18,7 +18,9 @@ extends RefCounted
 ##   rows 254..255 BASALT SILL (Mandibles IV)
 ##   rows 256..343 Sporelight Grottoes: fungus and fiber (double here), glowing mushroom grottoes, lakes
 ##   rows 344..345 OBSIDIAN CRUST (Mandibles V)
-##   rows 346..478 Cinder Mantle: iron and stone (double here) in lava-lit basalt, down to the Heart
+##   rows 346..479 Cinder Mantle: iron and stone (double here) in lava-lit basalt, the Ember Geode vault
+##   rows 480..    the deep world (SliceDeepBands / SliceDeepGen): ten more bands behind Mandibles VI..XV,
+##                 generated in chunks ahead of the dig, down to the Heart of the Earth at row ~5905
 ## Off the main shaft line every band also holds sealed pockets (hidden hollows lined with that band's
 ## riches, broken open like the crystal cave: `pockets`) and open side caves to dig over to.
 ## All x positions of the opening are the original 60-wide slice's plus OX (the world grew wider).
@@ -54,7 +56,7 @@ const LAYERS := [
 	[257, 3, "SPORELIGHT GROTTOES", "Fungus forests and hidden lakes"],
 	[347, 4, "CINDER MANTLE", "Lava light below: iron and stone pay double"],
 ]
-const HEART_C := Vector2(36.0, 463.0)     ## the sealed chamber at the bottom: the end of the dig
+const HEART_C := Vector2(36.0, 463.0)     ## the Ember Geode, the Mantle's great vault (the Heart is at the core now)
 const HEART_R := Vector2(13.0, 6.0)
 
 ## Strata names/tints for the depth HUD and the terrain shader (tiles below the surface); the 5th
@@ -63,7 +65,7 @@ const HEART_R := Vector2(13.0, 6.0)
 const BANDS := [
 	[0, "Rootweave Loam", Color(0.5, 0.45, 0.4), Color("5e4434"), 0],
 	[24, "Rootweave Deeps", Color(0.55, 0.47, 0.39), Color("8a6a40"), 1],
-	[60, "Rustvein Caverns", Color(0.66, 0.38, 0.32), Color("a0452e"), 2],
+	[60, "Rustvein Caverns", Color(0.66, 0.38, 0.32), Color("a0452e"), 2, "rust"],
 	[152, "Amberdeep Hollows", Color(0.62, 0.52, 0.42), Color("c08a30"), 0, "amber"],
 	[242, "Sporelight Grottoes", Color(0.42, 0.56, 0.54), Color("3f9a78"), 1, "spore"],
 	[332, "Cinder Mantle", Color(0.62, 0.36, 0.32), Color("d0502a"), 3, "lava"],
@@ -415,10 +417,11 @@ func _pockets(wd: WorldData) -> void:
 	_pocket(wd, Vector2(14, 378), 5.5, 3.0, [I, A, I], Tiles.BASALT, "A fire-amber vault", 18)
 	_pocket(wd, Vector2(58, 420), 5.5, 3.0, [A, I, A], Tiles.BASALT, "A fire-amber vault", 19)
 
-## The Heart of the Earth: a vast sealed chamber at the bottom, lined with every riche at once.
+## The Ember Geode: the Cinder Mantle's great sealed chamber (once the end of the dig; the Heart of the
+## Earth now lies at the true core, SliceDeepBands.HEART_C, ~600 m down).
 func _heart(wd: WorldData) -> void:
 	_pocket(wd, HEART_C, HEART_R.x, HEART_R.y, [Tiles.ORE_AMBER, Tiles.ORE_IRON, Tiles.ORE_AMBER, Tiles.ORE_SUGAR],
-		Tiles.BASALT, "THE HEART OF THE EARTH", 23, true)
+		Tiles.BASALT, "The Ember Geode: the Mantle's hidden hoard", 23)
 
 ## One sealed pocket: plain band material around it (so no cavern touches it), a lumpy hollow (AIR in
 ## the world, painted over by DigCaveBreach until breached) and its walls studded with `lining`.
@@ -434,7 +437,7 @@ func _pocket(wd: WorldData, ctr: Vector2, rx: float, ry: float, lining: Array, b
 	for y in range(area.position.y, area.end.y):
 		for x in range(area.position.x, area.end.x):
 			var c := Vector2i(x, y)
-			if c.x <= 1 or c.x >= W - 2 or c.y >= H - 2:
+			if c.x <= 1 or c.x >= W - 2 or c.y >= wd.height - 2:
 				continue
 			var d := Vector2((x - ctr.x) / rx, (y - ctr.y) / ry).length() + n.get_noise_2d(x, y) * 0.18
 			if d < 1.0:

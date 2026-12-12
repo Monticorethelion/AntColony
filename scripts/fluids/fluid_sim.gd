@@ -71,6 +71,11 @@ var drains := {}                  ## idx -> rate (mass / sim-second)
 var drain_flow := {}              ## idx -> smoothed recent removal (mass / sim-second), for visuals
 var drain_store := {}             ## idx -> mass in that drain's soak tank (0..DRAIN_CAP)
 var gutters := {}                 ## idx -> dir (-1 / +1)
+## Cisterns (the main game): drain tanks keep what they catch (no seep into the rock); the colony's
+## gardens drink it (take_from_tank) and pay food for it. tank_cap is each tank's size.
+var keep_tanks := false
+var tank_dir := {}                ## idx -> Vector2i: where a drain's tank lies (down; or a side wall for a shaft cistern)
+var tank_cap := DRAIN_CAP
 var vflow := PackedFloat32Array()   ## mass each cell dropped into the cell below last step (renderers: falling vs resting)
 var total_drained := 0.0
 var total_absorbed := 0.0
@@ -104,6 +109,11 @@ var frame_usec := 0               ## sim CPU time spent in the last physics fram
 ## it just below its dig front: sealed water deeper down sits still (asleep) until the colony gets near.
 ## Moving water anywhere is still simulated (the active-cell list does not depend on it).
 var scan_rows := 0
+## A tall (streamed) world: water only moves in rows above keep_top and inside `band` (the rows round
+## the dig front); elsewhere it freezes where it stands (costs nothing) and resumes when set_band()
+## brings the band over it again. band.x < 0 = all water moves (the default).
+var keep_top := 0
+var band := Vector2i(-1, -1)
 
 var _kind := PackedByteArray()
 var _hflow := PackedFloat32Array()  ## signed flow across the edge (i -> i+1) last step
@@ -141,6 +151,7 @@ func setup(wd: WorldData) -> void:
 	_under.resize(_w)
 	_refresh_rain_cells()
 	world.tile_changed.connect(_on_tile_changed)
+	world.grown.connect(_on_world_grown)
 	add_to_group("fluid_sim")
 	var g := _game()
 	if g:
@@ -149,6 +160,45 @@ func setup(wd: WorldData) -> void:
 	for i in n:
 		if world.water[i] > 0.0:
 			_wake(i)
+
+## The world grew downward (a streamed deep world): extend the per-cell arrays (row-major, so every
+## existing cell keeps its index).
+func _on_world_grown(_old_h: int) -> void:
+	_h = world.height
+	var n := _w * _h
+	wet.resize(n)
+	flooded.resize(n)
+	_kind.resize(n)
+	_hflow.resize(n)
+	_mark.resize(n)
+	_tmark.resize(n)
+	_lmark.resize(n)
+	vflow.resize(n)
+	# water the new rows start with (sealed flooded caves, set at rest) stays asleep until a dig
+	# beside it wakes it (_on_tile_changed): far-off aquifers cost nothing
+
+func _frozen_row(y: int) -> bool:
+	return band.x >= 0 and y >= keep_top and (y < band.x or y > band.y)
+
+## Move the live band (see `band`); water in rows it newly covers wakes up.
+func set_band(b: Vector2i) -> void:
+	if b == band:
+		return
+	var old := band
+	band = b
+	if b.x < 0:
+		return
+	var span := _w - 2
+	var m := world.water
+	for y in range(maxi(b.x, keep_top), mini(b.y + 1, _h)):
+		if old.x >= 0 and y >= old.x and y <= old.y:
+			continue
+		var r0 := y * _w + 1
+		if m.slice(r0, r0 + span).count(0.0) == span:
+			continue
+		for i in range(r0, r0 + span):
+			if m[i] > 0.0:
+				_wake(i)
 
 ## The sim registered by the running scene (or null).
 static func get_instance() -> FluidSim:
@@ -224,7 +274,7 @@ func _open_seep() -> float:
 func drain_fill(c: Vector2i) -> float:
 	if not world.in_bounds(c):
 		return 0.0
-	return drain_store.get(world.idx(c), 0.0) / DRAIN_CAP
+	return drain_store.get(world.idx(c), 0.0) / tank_cap
 
 ## A cell inside the ground (a tunnel), as opposed to open sky over the surface.
 ## A column is underground below its own roof, and a narrow shaft is underground once
@@ -239,9 +289,15 @@ func mass_underground() -> float:
 	var s := 0.0
 	var m := world.water
 	var y_end := _h if scan_rows <= 0 else mini(scan_rows, _h)
-	for x in range(1, _w - 1):
-		for y in range(maxi(_under[x], world.surface_y), y_end):
-			s += m[y * _w + x]
+	var span := _w - 2
+	# row-major with dry rows skipped natively (a tall world's bore is thousands of dry rows)
+	for y in range(world.surface_y, y_end):
+		var row := y * _w
+		if m.slice(row + 1, row + _w - 1).count(0.0) == span:
+			continue
+		for x in range(1, _w - 1):
+			if y >= _under[x]:
+				s += m[row + x]
 	return s
 
 func total_mass() -> float:
@@ -305,6 +361,7 @@ func remove_structure(c: Vector2i) -> bool:
 	drains.erase(i)
 	drain_flow.erase(i)
 	drain_store.erase(i)
+	tank_dir.erase(i)
 	gutters.erase(i)
 	world.set_flag(c, WorldData.FLAG_STRUCTURE, false)
 	_wake_around(i)
@@ -372,11 +429,14 @@ func step(dt: float) -> void:
 	var vfn := PackedFloat32Array()
 	vfn.resize(w * h)
 
+	var frz := band.x >= 0
 	for i in active:
 		var rem: float = m[i]
 		if rem <= 0.0 or t[i] != air:
 			continue
 		var y: int = i / w
+		if frz and y >= keep_top and (y < band.x or y > band.y):
+			continue   # outside the live band: frozen until set_band() wakes it
 		var x: int = i - y * w
 		var k: int = kind[i]
 		var moved := false
@@ -502,8 +562,8 @@ func step(dt: float) -> void:
 	# pool funnels down smoothly instead of a hole being punched under the water
 	for i in drains:
 		# the tank seeps away; the grate takes no more than the tank can hold
-		var store: float = maxf(drain_store[i] - DRAIN_SOAK * dt, 0.0)
-		var cap: float = minf(drains[i] * dt, DRAIN_CAP - store)
+		var store: float = drain_store[i] if keep_tanks else maxf(drain_store[i] - DRAIN_SOAK * dt, 0.0)
+		var cap: float = maxf(minf(drains[i] * dt, tank_cap - store), 0.0)
 		var total := 0.0
 		for j in [i, i - 1, i + 1]:
 			if t[j] != air or nw[j] <= 0.0:
@@ -608,8 +668,13 @@ func _find_sumps(nw: PackedFloat32Array) -> void:
 	var st := _stamp
 	var stack := PackedInt32Array()
 	var y_end := _h - 1 if scan_rows <= 0 else mini(scan_rows, _h - 1)
-	for x in range(1, w - 1):
-		for y in range(maxi(_under[x], world.surface_y), y_end):
+	var span := w - 2
+	for y in range(world.surface_y, y_end):
+		if nw.slice(y * w + 1, y * w + w - 1).count(0.0) == span:
+			continue   # a dry row (most of a tall world): skipped natively
+		for x in range(1, w - 1):
+			if y < _under[x]:
+				continue
 			var i0 := y * w + x
 			if seen[i0] == st or nw[i0] < 0.02 or t[i0] != Tiles.AIR:
 				continue
@@ -698,8 +763,24 @@ func drain_room(working_only := false) -> float:
 	for i in drain_store:
 		if working_only and drain_flow.get(i, 0.0) < 0.1:
 			continue
-		s += DRAIN_CAP - drain_store[i]
+		s += maxf(tank_cap - drain_store[i], 0.0)
 	return s
+
+## Water held in all tanks (cisterns).
+func tank_total() -> float:
+	var s := 0.0
+	for i in drain_store:
+		s += drain_store[i]
+	return s
+
+## Take up to `amount` out of the tank of drain idx `i` (a garden drinking a cistern); returns what it got.
+func take_from_tank(i: int, amount: float) -> float:
+	var have: float = drain_store.get(i, 0.0)
+	var got := minf(have, maxf(amount, 0.0))
+	if got > 0.0:
+		drain_store[i] = have - got
+		_wake_around(i)   # a full tank that backed water up can swallow again
+	return got
 
 ## Total drain intake right now (smoothed, mass / sim-second), for HUDs.
 func drain_flow_total() -> float:
@@ -897,9 +978,15 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 	var t := world.tiles
 	if _scan_row >= hh:
 		_scan_row = 0
+	var span := w - 2
 	for _r in rows:
 		var y := _scan_row
 		_scan_row = (_scan_row + 1) % hh
+		var r0 := y * w + 1
+		if _frozen_row(y):
+			continue
+		if nw.slice(r0, r0 + span).count(0.0) == span and wet.slice(r0, r0 + span).count(0.0) == span and flooded.slice(r0, r0 + span).count(0) == span:
+			continue   # nothing wet or watery in this row: nothing to dry, seep or wake
 		for x in range(1, w - 1):
 			var i := y * w + x
 			if t[i] != Tiles.AIR:

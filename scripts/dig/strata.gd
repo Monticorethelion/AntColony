@@ -83,20 +83,20 @@ static func tint_image(wd: WorldData) -> Image:
 		img.set_pixel(0, y, col)
 	return img
 
-## Optional biome look of band b: a 6th entry of the band row, "amber" / "spore" / "lava" (or "").
+## Optional biome look of band b: a 6th entry of the band row, "amber" / "spore" / "lava" / "rust" (or "").
 static func look(b: int) -> String:
 	var row: Array = BANDS[clampi(b, 0, BANDS.size() - 1)]
 	return str(row[5]) if row.size() > 5 else ""
 
-const LOOK_CH := {"amber": 0, "spore": 1, "lava": 2}
+const LOOK_CH := {"amber": 0, "spore": 1, "lava": 2, "rust": 3}
 
-## 1 x height image of biome-look weights for the terrain shader (r amber, g spore, b lava), ramped
+## 1 x height image of biome-look weights for the terrain shader (r amber, g spore, b lava, a rust), ramped
 ## over a few rows at each band boundary.
 static func look_image(wd: WorldData) -> Image:
 	var img := Image.create(1, wd.height, false, Image.FORMAT_RGBA8)
 	for y in wd.height:
 		var d := float(y - wd.surface_y)
-		var w := [0.0, 0.0, 0.0]
+		var w := [0.0, 0.0, 0.0, 0.0]
 		if d >= 0.0:
 			var b := band_at(d)
 			var k := 1.0
@@ -107,7 +107,7 @@ static func look_image(wd: WorldData) -> Image:
 			var lk := look(b)
 			if LOOK_CH.has(lk):
 				w[LOOK_CH[lk]] = k
-		img.set_pixel(0, y, Color(w[0], w[1], w[2], 1.0))
+		img.set_pixel(0, y, Color(w[0], w[1], w[2], w[3]))
 	return img
 
 ## Fog colour for undiscovered earth at a depth: a deep shade of the band's own colour, so unexplored
@@ -117,8 +117,13 @@ static func fog_color(depth: float) -> Color:
 	var col: Color = BANDS[b][3]
 	return col.darkened(0.72)
 
+## Extra material names (tile -> name) a game adds for its own layers (the deep world's gates).
+static var EXTRA_NAMES := {}
+
 ## Display name for the material that forms a hard layer.
 static func material_name(t: int) -> String:
+	if EXTRA_NAMES.has(t):
+		return str(EXTRA_NAMES[t])
 	match t:
 		Tiles.ROCK: return "Slate shelf"
 		Tiles.GRANITE: return "Gneiss wall"

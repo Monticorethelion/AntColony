@@ -33,6 +33,8 @@ func just_closed() -> bool:
 	return _time - hidden_at < 0.3
 
 static func tile_name(t: int) -> String:
+	if Strata.EXTRA_NAMES.has(t):
+		return str(Strata.EXTRA_NAMES[t])
 	match t:
 		Tiles.ROCK: return "Rock band"
 		Tiles.GRANITE: return "Granite shelf"

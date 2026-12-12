@@ -36,6 +36,13 @@ var view_top := 200.0                 ## the dig front counts as off screen abov
 var view_bottom := 330.0              ## ... or this close to the bottom (DIG FRONT button shows)
 ## When set, a haul tally is handed to this (Dictionary res -> amount) instead of drawn as a chip.
 var tally_to := Callable()
+## A tall (streamed) world: the gauge spans this many rows below the surface (0 = the world's height),
+## mapped with depth^gauge_pow (< 1 keeps the shallow layers readable while the bottom sits far below).
+var gauge_rows := 0
+var gauge_pow := 1.0
+## > 0: the twice-a-second hard-layer scan only covers rows from this far above the deepest tunnel
+## down (rows above keep their last scan); 0 = the whole world.
+var scan_back := 0
 
 var world: WorldData
 var camera: Camera2D
@@ -249,27 +256,31 @@ func _scan() -> void:
 	_locks.clear()
 	var first := {}   ## tile -> row
 	var inner := float(world.width - 2)
-	for y in range(world.surface_y, world.height - 1):
+	var y_start := world.surface_y if scan_back <= 0 else maxi(world.surface_y, _deepest - scan_back)
+	# the tile types too hard for the current tier; each row is counted per type with native counts
+	var hard: Array[int] = []
+	for t: int in Tiles.HP:
+		if t != Tiles.AIR and t != Tiles.BEDROCK and Tiles.tier(t) > Game.dig_tier:
+			hard.append(t)
+	var tiles := world.tiles
+	var w := world.width
+	for y in range(y_start, world.height - 1):
 		var n := 0
-		var row_first := {}
-		for x in range(1, world.width - 1):
-			var t := world.tiles[y * world.width + x]
-			if t == Tiles.AIR or Tiles.tier(t) <= Game.dig_tier or t == Tiles.BEDROCK:
-				continue
-			n += 1
-			if t != Tiles.ROOT and t != Tiles.ROCK:
-				row_first[t] = true
+		var row := tiles.slice(y * w + 1, y * w + w - 1)
+		for t in hard:
+			var k := row.count(t)
+			if k > 0:
+				n += k
+				if t != Tiles.ROOT and t != Tiles.ROCK and not first.has(t):
+					first[t] = y
 		_hard_rows[y] = 1 if n / inner >= 0.45 else 0
 		if _hard_rows[y] == 1 and not first.has(Tiles.ROCK) and _dominant_hard(y) == Tiles.ROCK:
 			first[Tiles.ROCK] = y
-		for t in row_first:
-			if not first.has(t):
-				first[t] = y
 	for t in first:
 		_locks.append([first[t], t, Tiles.tier(t)])
 	# every hard layer's top edge counts too (a deep band of a material already seen higher up, e.g. a
 	# full amber seam below a lone amber nodule, is still the next wall)
-	for y in range(world.surface_y + 1, world.height - 1):
+	for y in range(y_start + 1, world.height - 1):
 		if _hard_rows[y] == 1 and _hard_rows[y - 1] == 0:
 			var dom := _dominant_hard(y)
 			var dup := false
@@ -330,8 +341,11 @@ func _dominant_hard(row: int) -> int:
 
 func _row_to_gauge(row: float) -> float:
 	var depth := row - world.surface_y
-	var total := float(world.height - 1 - world.surface_y)
-	return gauge_top + clampf(depth / total, 0.0, 1.0) * (gauge_bottom - gauge_top)
+	var total := float(gauge_rows if gauge_rows > 0 else world.height - 1 - world.surface_y)
+	var k := clampf(depth / total, 0.0, 1.0)
+	if gauge_pow != 1.0:
+		k = pow(k, gauge_pow)
+	return gauge_top + k * (gauge_bottom - gauge_top)
 
 func _draw_hud() -> void:
 	var c := _ctl
@@ -396,10 +410,11 @@ func _draw_gauge(c: Control, cam_row: float) -> void:
 		var bc: Color = Strata.BANDS[i][3]
 		c.draw_rect(Rect2(gx, y0, gauge_w, y1 - y0), bc)
 		c.draw_line(Vector2(gx, y0), Vector2(gx + gauge_w, y0), Color(0, 0, 0, 0.6), 2.0)
-	for r in range(world.surface_y, world.height - 1):
-		if _hard_rows.size() > r and _hard_rows[r] == 1:
-			var y := _row_to_gauge(r)
-			c.draw_line(Vector2(gx + gauge_w - 8, y), Vector2(gx + gauge_w, y), Color(0.95, 0.2, 0.12, 0.8), 3.0)
+	var hr := _hard_rows.find(1, world.surface_y)
+	while hr >= 0 and hr < world.height - 1:
+		var hy := _row_to_gauge(hr)
+		c.draw_line(Vector2(gx + gauge_w - 8, hy), Vector2(gx + gauge_w, hy), Color(0.95, 0.2, 0.12, 0.8), 3.0)
+		hr = _hard_rows.find(1, hr + 1)
 	# ground out of reach (below the first wall) is dimmed; an upgrade visibly rolls the open stretch down
 	if _open_row >= 0:
 		var yo := _row_to_gauge(_open_shown)
@@ -507,7 +522,7 @@ func _strata_marks(c: Control) -> void:
 		_txt(c, Vector2(r.position.x + 34, r.position.y + 25), gtag, 22, tc.lightened(0.4))
 
 static func _roman(n: int) -> String:
-	return ["", "I", "II", "III", "IV"][clampi(n, 0, 4)]
+	return EconDraw.roman(n)
 
 ## Dashed warning line across the screen at the top of the hard layer the diggers just bounced off.
 func _world_line(c: Control, row: int, need: int, a: float) -> void:

@@ -58,6 +58,9 @@ var _remove_prev: Array[Vector2i] = []   ## structure cells marked for removal, 
 ## Compatibility for scripted drivers written for the old rule (one tap on a structure removed
 ## it): the main game's autoplay / pacing bot set this. Players always confirm removals.
 var single_tap_remove := false
+## Optional (cell) -> cell: where a world tap really lands (a game snaps a seal tap on open ground to the
+## nearest tunnel mouth). Unset: the tapped cell.
+var tap_snap := Callable()
 const HOLD_REMOVE := 0.7   ## seconds a finger rests on a structure to mark it for removal
 var _hold_t := -1.0        ## seconds the current press has rested on a removable structure (-1: none)
 var _hold_cell := Vector2i(-1, -1)
@@ -87,6 +90,13 @@ var _drain_tags: Array[Label] = []   ## per-drain "3.2/s · tank 40%" tags, scre
 ## shows ONLY while the water is hurting something. harm() -> {} (harmless) or
 ## {"tag": "Brood wet", "cell": Vector2i}; tapping the icon emits flood_focus(cell).
 var harm := Callable()
+## Cistern mode (the main game): the Drain tool builds cisterns. Their tanks keep the water
+## (FluidSim.keep_tanks) for the colony's gardens, and one can hang in a shaft with its tank cut into
+## the side wall, catching rain as it falls. build_cost is paid per cistern ({} = free).
+var cistern_mode := false
+var build_cost := {}
+const CISTERN_RATE := 12.0               ## a cistern's grate swallows this much per sim-second (catches a storm's stream)
+var _drain_side := Vector2i(0, 1)        ## where the pending ghost's tank goes (down, or into a side wall)
 signal flood_focus(cell: Vector2i)
 var _harm := {}
 var _icon: Control
@@ -300,7 +310,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		# only a tap that began with this tool active builds (not the tap that picked the tool)
 		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0:
 			var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
-			apply_tool(WorldData.pos_to_cell(wp))
+			var tc := WorldData.pos_to_cell(wp)
+			apply_tool(tap_snap.call(tc) if tap_snap.is_valid() else tc)
 			get_viewport().set_input_as_handled()
 
 func _screen_cell(p: Vector2) -> Vector2i:
@@ -347,7 +358,7 @@ func apply_tool(c: Vector2i) -> bool:
 			_remove_prev = rem
 			return apply_tool(c)
 		_clear_pending()
-		var what: String = {"seal": "Sealed: water stays out", "drain": "A drain is here", "slope": "A slope is here"}.get(tool, "Built")
+		var what: String = {"seal": "Sealed: water stays out", "drain": "A cistern is here" if cistern_mode else "A drain is here", "slope": "A slope is here"}.get(tool, "Built")
 		_info_text = what + "  (hold to remove)"
 		_info_cell = rem[0]
 		_info_t = 2.4
@@ -481,14 +492,37 @@ func _drain(c: Vector2i) -> bool:
 		var near_ghost := absi(g.x - c.x) <= 1 and c.y >= g.y - 2 and c.y <= g.y + 1
 		var near_tap := absi(_drain_tap.x - c.x) <= 1 and absi(_drain_tap.y - c.y) <= 1
 		_drain_prev = Vector2i(-1, -1)
+		if _drain_side.y == 0:   # a shaft cistern: the ghost sits in the open shaft, any tap near it builds
+			near_ghost = absi(g.x - c.x) <= 1 and absi(g.y - c.y) <= 1
 		if near_ghost or near_tap:
-			if sim.add_drain(g):
+			if not build_cost.is_empty() and not Game.can_afford(build_cost):
+				return _fail(c, "Needs " + ", ".join(build_cost.keys().map(func(k): return "%d %s" % [build_cost[k], k])))
+			if sim.add_drain(g, CISTERN_RATE if cistern_mode else FluidSim.DEFAULT_DRAIN_RATE):
+				if not build_cost.is_empty():
+					Game.spend(build_cost)
+				sim.tank_dir[world.idx(g)] = _drain_side
 				_builds.append({"cells": [g], "t": 0.0})
 				return true
-			return _fail(c, "Can't build a drain here")
+			return _fail(c, "Can't build a %s here" % ("cistern" if cistern_mode else "drain"))
 	var o := _nearest_open(c)
 	if o.x < 0:
 		return _fail(c, "Solid ground: tap a tunnel floor")
+	if cistern_mode:
+		var side := shaft_side(o)
+		if side.x != 0:
+			# a shaft cistern: a catch grate across the shaft, its tank cut into the side wall
+			if not sim.is_underground(o.x, o.y):
+				return _fail(c, "Open ground: cisterns go in tunnels")
+			for i in sim.drains:
+				var d := Vector2i(i % world.width, i / world.width)
+				if absi(d.x - o.x) <= 2 and absi(d.y - o.y) <= 3:
+					return _fail(c, "Too close to another cistern")
+			_drain_prev = o
+			_drain_side = side
+			_drain_tap = c
+			_preview_t = 0.0
+			return false
+	_drain_side = Vector2i(0, 1)
 	# settle onto the floor below the tap
 	for _k in 8:
 		if world.is_open(o + Vector2i(0, 1)):
@@ -516,6 +550,34 @@ func _drain(c: Vector2i) -> bool:
 	_drain_tap = c
 	_preview_t = 0.0
 	return false
+
+## Cistern mode: an open cell in a vertical shaft (no floor right under it, open run at most 3 wide)
+## whose side wall has solid rock for a tank: the direction of that wall (Vector2i(+-1, 0)), else zero.
+func shaft_side(o: Vector2i) -> Vector2i:
+	if not world.is_open(o) or not world.is_open(o + Vector2i.DOWN):
+		return Vector2i.ZERO
+	var l := o.x
+	var r := o.x
+	while world.is_open(Vector2i(l - 1, o.y)) and o.x - l < 4:
+		l -= 1
+	while world.is_open(Vector2i(r + 1, o.y)) and r - o.x < 4:
+		r += 1
+	if r - l + 1 > 3:
+		return Vector2i.ZERO
+	for d in [Vector2i(1, 0), Vector2i(-1, 0)]:
+		var edge := Vector2i(r, o.y) if d.x > 0 else Vector2i(l, o.y)
+		var ok := true
+		for k in range(1, 4):
+			for dy in [-1, 0, 1]:
+				if not world.is_solid(edge + Vector2i(d.x * k, dy)):
+					ok = false
+		if ok:
+			return d
+	return Vector2i.ZERO
+
+## Cistern mode: the cell a cistern tapped at c would sit on (snapped like the tool does), or (-1, -1).
+func ghost_cell() -> Vector2i:
+	return _drain_prev
 
 ## The cells a slope tapped at c would occupy, snapped down onto a floor: in a tunnel the
 ## trough lies on the floor; in a shaft it drops to the first row where a side tunnel's
@@ -773,7 +835,10 @@ func _update_drain_tags() -> void:
 			_drain_tags.append(l)
 		var tag := _drain_tags[n]
 		n += 1
-		tag.text = ("%.1f/s" % flow if flow >= 0.1 else "idle") + (" · tank %d%%" % roundi(fill * 100.0) if fill < 0.98 else " · tank full")
+		if cistern_mode:
+			tag.text = ("+%.1f/s · " % flow if flow >= 0.1 else "") + ("%d/%d" % [roundi(fill * sim.tank_cap), roundi(sim.tank_cap)] if fill < 0.98 else "FULL")
+		else:
+			tag.text = ("%.1f/s" % flow if flow >= 0.1 else "idle") + (" · tank %d%%" % roundi(fill * 100.0) if fill < 0.98 else " · tank full")
 		tag.add_theme_color_override("font_color", Color(0.75, 0.93, 1.0) if fill < 0.98 else Color(1.0, 0.75, 0.5))
 		tag.reset_size()
 		tag.position = sp - Vector2(tag.size.x * 0.5, tag.size.y)
@@ -806,12 +871,13 @@ func _process(delta: float) -> void:
 	if _info_t > 0.0:
 		_info_t -= delta
 	if not _remove_prev.is_empty():
-		var what: String = {"seal": "seal", "drain": "drain", "slope": "slope"}.get(tool, "it")
+		var what: String = {"seal": "seal", "drain": "cistern" if cistern_mode else "drain", "slope": "slope"}.get(tool, "it")
 		_place_bubble(_tip, _tip_label, "Tap the red mark to REMOVE this %s" % what, _remove_prev[0])
 	elif _info_t > 0.0:
 		_place_bubble(_tip, _tip_label, _info_text, _info_cell)
 	elif _drain_prev.x >= 0 and tool == "drain":
-		_place_bubble(_tip, _tip_label, "Tap again to build a drain here", _drain_prev)
+		var cost_s := "" if build_cost.is_empty() else "  (" + ", ".join(build_cost.keys().map(func(k): return "%d %s" % [build_cost[k], k])) + ")"
+		_place_bubble(_tip, _tip_label, ("Tap again: cistern holds %d water%s" % [roundi(sim.tank_cap), cost_s]) if cistern_mode else "Tap again to build a drain here", _drain_prev)
 	elif not _preview.is_empty() and tool == "seal":
 		_place_bubble(_tip, _tip_label, "Tap again to seal (%d tile%s)" % [_preview.size(), "" if _preview.size() == 1 else "s"], _preview[0])
 	elif not _slope_prev.is_empty() and tool == "slope":
@@ -858,7 +924,10 @@ func _draw() -> void:
 	if not _slope_prev.is_empty() and tool == "slope":
 		_draw_slope_preview()
 	if _drain_prev.x >= 0 and tool == "drain":
-		_draw_drain_preview()
+		if _drain_side.y == 0:
+			_draw_shaft_preview()
+		else:
+			_draw_drain_preview()
 	if not _remove_prev.is_empty():
 		var pulse2 := 0.5 + 0.5 * sin(_preview_t * 8.0)
 		var red := Color(1.0, 0.3, 0.25)
@@ -913,6 +982,24 @@ func _draw_drain_preview() -> void:
 	if _drain_tap.y < c.y - 1:
 		draw_arc(tapc, ts * (0.9 + 0.15 * pulse), 0, TAU, 24, gold, 2.0)
 		draw_line(tapc + Vector2(0, ts), Vector2(tapc.x, grate.position.y - 3.0), Color(gold, 0.7), 1.5)
+
+## Ghost shaft cistern: a catch grate across the shaft, a pipe into the side wall and the tank in the rock.
+func _draw_shaft_preview() -> void:
+	var ts := float(Tiles.TILE_SIZE)
+	var pulse := 0.5 + 0.5 * sin(_preview_t * 7.0)
+	var gold := Color(1.0, 0.92, 0.65, 0.95)
+	var r := FluidWaterPlay.shaft_rects(world, _drain_prev, _drain_side)
+	var grate: Rect2 = r[0]
+	var tank: Rect2 = r[1]
+	draw_rect(grate, Color(0.75, 0.8, 0.85, 0.45 + 0.3 * pulse))
+	draw_rect(grate.grow(1.0), gold, false, 1.5)
+	draw_rect(tank, Color(0.4, 0.7, 1.0, 0.14 + 0.12 * pulse))
+	draw_rect(tank, Color(gold, 0.8), false, 1.4)
+	# falling drops caught by the grate and run into the tank
+	for k in 3:
+		var ph := fposmod(_preview_t * 0.9 + k * 0.33, 1.0)
+		var x := lerpf(grate.position.x + 3.0, grate.end.x - 3.0, (k + 0.5) / 3.0)
+		draw_circle(Vector2(x, grate.position.y - ts * 1.5 * (1.0 - ph)), 1.6, Color(0.7, 0.9, 1.0, 0.9 * ph))
 
 ## Ghost trough at its snapped spot, tilted the way it will be built, with water drops
 ## running along the path the caught water will take. If the ghost snapped away from the

@@ -6,6 +6,9 @@ extends RefCounted
 signal tile_changed(cell: Vector2i)            ## any change to a tile type
 signal tile_dug(cell: Vector2i, old_type: int) ## a solid tile became AIR by digging
 signal tile_damaged(cell: Vector2i, frac: float) ## frac = remaining hp fraction
+## The grid grew downward (a streamed deep world): rows old_h .. height-1 are new. Rows are stored
+## row-major, so every existing cell keeps its index; listeners only extend their own per-cell data.
+signal grown(old_h: int)
 
 var width: int
 var height: int
@@ -27,6 +30,25 @@ func _init(w: int = 60, h: int = 220, surface: int = 12) -> void:
 	damage.resize(w * h)
 	water.resize(w * h)
 	flags.resize(w * h)
+
+## Add rows at the bottom (filled with BEDROCK until a generator writes them). Emits nothing: call
+## finish_grow(old_h) once the new rows hold their real tiles, so listeners see the final ground.
+func grow_rows(new_h: int) -> int:
+	var old_h := height
+	if new_h <= height:
+		return old_h
+	var n := width * new_h
+	tiles.resize(n)
+	damage.resize(n)
+	water.resize(n)
+	flags.resize(n)
+	for i in range(width * old_h, n):
+		tiles[i] = Tiles.BEDROCK
+	height = new_h
+	return old_h
+
+func finish_grow(old_h: int) -> void:
+	grown.emit(old_h)
 
 func idx(c: Vector2i) -> int:
 	return c.y * width + c.x

@@ -25,6 +25,21 @@ var border_masks: Array = []  ## [dir 0..3 (up, down, left, right)][variant 0..3
 var _edge_cache := {}      ## key -> [mask Image, overlay Image]
 var rng := RandomNumberGenerator.new()
 
+## Bulk types with a second, stacked atlas (rows ATLAS..2*ATLAS): the Rustvein ironstone look. Which
+## one a cell shows is picked by its row (row_var, filled by TerrainView from the Strata looks), so every
+## caller of image_for / src_rect (chunks, sealed caves, dig debris) stays consistent.
+const VARIANT_TYPES := [Tiles.SOIL, Tiles.CLAY, Tiles.ROCK]
+var row_var := PackedByteArray()   ## world row -> atlas variant of VARIANT_TYPES (0 normal, 1 ironstone)
+
+## Ores are drawn as connected, outlined veins: a seamless fill per ore (world-aligned), cut by a blob
+## mask built from which of the 8 neighbours hold the same ore (metaballs), so a run of ore tiles reads
+## as one rounded vein with a dark outline and a lit top edge instead of a grid of speckled squares.
+const ORE_TYPES := [Tiles.ORE_IRON, Tiles.ORE_AMBER, Tiles.ORE_SUGAR]
+const ORE_A := 250        ## ore fill alpha: tells the terrain shader "ore" (keeps its own colour)
+const BACK_A := 204       ## tunnel back-wall alpha: tells the shader "hollow" (drawn dark, opaque)
+var ore_fill := {}         ## ore type -> seamless ATLAS image
+var _ore_cache := {}       ## 9-bit neighbour key -> [mask, overlay, dim]
+
 func _init() -> void:
 	rng.seed = 4242
 	clear_tile = Image.create(TEX, TEX, false, Image.FORMAT_RGBA8)
@@ -42,6 +57,12 @@ func _init() -> void:
 	atlas[Tiles.ORE_SUGAR] = _gen_per_tile(Tiles.ORE_SUGAR)
 	atlas[Tiles.ORE_IRON] = _gen_per_tile(Tiles.ORE_IRON)
 	atlas[Tiles.ORE_AMBER] = _gen_per_tile(Tiles.ORE_AMBER)
+	atlas[Tiles.SOIL] = _stack(atlas[Tiles.SOIL], _gen_rust_soil())
+	atlas[Tiles.CLAY] = _stack(atlas[Tiles.CLAY], _gen_rust_clay())
+	atlas[Tiles.ROCK] = _stack(atlas[Tiles.ROCK], _gen_rust_rock())
+	ore_fill[Tiles.ORE_IRON] = _gen_ore_fill(Tiles.ORE_IRON)
+	ore_fill[Tiles.ORE_AMBER] = _gen_ore_fill(Tiles.ORE_AMBER)
+	ore_fill[Tiles.ORE_SUGAR] = _gen_ore_fill(Tiles.ORE_SUGAR)
 	_gen_cracks()
 	_gen_grass()
 	_gen_borders()
@@ -51,7 +72,17 @@ func src_rect(t: int, c: Vector2i) -> Rect2i:
 	if PER_TILE.has(t):
 		var hsh := _hash(c)
 		return Rect2i((hsh & 3) * TEX, ((hsh >> 2) & 3) * TEX, TEX, TEX)
-	return Rect2i((c.x & 3) * TEX, (c.y & 3) * TEX, TEX, TEX)
+	var v := 0
+	if c.y >= 0 and c.y < row_var.size() and VARIANT_TYPES.has(t):
+		v = row_var[c.y]
+	return Rect2i((c.x & 3) * TEX, (c.y & 3) * TEX + v * ATLAS, TEX, TEX)
+
+## Two atlases one above the other (variant 0 on top).
+static func _stack(a: Image, b: Image) -> Image:
+	var img := Image.create(ATLAS, ATLAS * 2, false, Image.FORMAT_RGBA8)
+	img.blit_rect(a, Rect2i(0, 0, ATLAS, ATLAS), Vector2i.ZERO)
+	img.blit_rect(b, Rect2i(0, 0, ATLAS, ATLAS), Vector2i(0, ATLAS))
+	return img
 
 func image_for(t: int) -> Image:
 	return atlas.get(t, atlas[Tiles.SOIL])
@@ -117,7 +148,15 @@ func _gen_air() -> Image:
 		pc.line(p, p + d, 1.0, Color("1a0e06"), 0.6)
 	for i in 160:
 		pc.blend_px(rng.randi() % ATLAS, rng.randi() % ATLAS, Color("5e4229"), 0.5)
-	return pc.to_image()
+	var img := pc.to_image()
+	_set_alpha(img, BACK_A)
+	return img
+
+static func _set_alpha(img: Image, a8: int) -> void:
+	var d := img.get_data()
+	for i in range(3, d.size(), 4):
+		d[i] = a8
+	img.set_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, d)
 
 func _gen_soil(mid: Color, pebble_amt: float) -> Image:
 	var pc := PixCanvas.new(ATLAS, ATLAS)
@@ -127,7 +166,7 @@ func _gen_soil(mid: Color, pebble_amt: float) -> Image:
 		for x in ATLAS:
 			var v := n.get_pixel(x, y).r * 0.65 + f.get_pixel(x, y).r * 0.35
 			pc.set_px(x, y, _ramp(mid.darkened(0.35), mid, mid.lightened(0.2), v))
-	for i in 420:
+	for i in 240:
 		var x := rng.randi() % ATLAS
 		var y := rng.randi() % ATLAS
 		if rng.randf() < 0.6:
@@ -143,7 +182,7 @@ func _gen_soil(mid: Color, pebble_amt: float) -> Image:
 			pc.line(p, q, 1.0, Color("a07a48"), 0.45)
 			p = q
 			ang += rng.randf_range(-0.6, 0.6)
-	for i in int(26 * pebble_amt):
+	for i in int(18 * pebble_amt):
 		var base := Color("8d8068").lerp(Color("b59a74"), rng.randf())
 		_pebble(pc, rng.randf() * ATLAS, rng.randf() * ATLAS, rng.randf_range(1.4, 3.2), base)
 	return pc.to_image()
@@ -169,35 +208,36 @@ func _gen_clay() -> Image:
 
 func _gen_rock(dark: Color, light: Color, crack_amt: float) -> Image:
 	var pc := PixCanvas.new(ATLAS, ATLAS)
-	var facet := _cell_noise(0.07, 7, FastNoiseLite.RETURN_CELL_VALUE)
-	var edge := _cell_noise(0.07, 7, FastNoiseLite.RETURN_DISTANCE2_SUB)
+	# broad facets (about a tile across) and few cracks: calm at play zoom, no fine crazing
+	var facet := _cell_noise(0.04, 7, FastNoiseLite.RETURN_CELL_VALUE)
+	var edge := _cell_noise(0.04, 7, FastNoiseLite.RETURN_DISTANCE2_SUB)
 	var f := _noise(0.3, 8)
 	for y in ATLAS:
 		for x in ATLAS:
 			var fv := facet.get_pixel(x, y).r
 			var ev := edge.get_pixel(x, y).r
-			var v := fv * 0.55 + f.get_pixel(x, y).r * 0.3 + 0.15
+			var v := fv * 0.55 + f.get_pixel(x, y).r * 0.15 + 0.22
 			var col := dark.lerp(light, v)
-			if ev < 0.06 + crack_amt * 0.1:
-				col = dark.darkened(0.55)
-			elif ev < 0.14 + crack_amt * 0.1:
-				col = col.lightened(0.12) # lit lip next to the crack
+			if ev < 0.03 + crack_amt * 0.04:
+				col = dark.darkened(0.45)
+			elif ev < 0.07 + crack_amt * 0.05:
+				col = col.lightened(0.1) # lit lip next to the crack
 			pc.set_px(x, y, col)
-	for i in 200:
+	for i in 50:
 		pc.blend_px(rng.randi() % ATLAS, rng.randi() % ATLAS, light.lightened(0.3), 0.4)
 	return pc.to_image()
 
 func _gen_granite() -> Image:
 	var pc := PixCanvas.new(ATLAS, ATLAS)
-	var f := _noise(0.12, 9)
-	var edge := _cell_noise(0.05, 10, FastNoiseLite.RETURN_DISTANCE2_SUB)
+	var f := _noise(0.06, 9)
+	var edge := _cell_noise(0.028, 10, FastNoiseLite.RETURN_DISTANCE2_SUB)
 	for y in ATLAS:
 		for x in ATLAS:
 			var col := Color("3d3844").lerp(Color("57505e"), f.get_pixel(x, y).r)
-			if edge.get_pixel(x, y).r < 0.05:
-				col = Color("1c1820")
+			if edge.get_pixel(x, y).r < 0.03:
+				col = Color("2a2530")
 			pc.set_px(x, y, col)
-	for i in 900:
+	for i in 260:
 		var x := rng.randi() % ATLAS
 		var y := rng.randi() % ATLAS
 		var r := rng.randf()
@@ -515,4 +555,186 @@ func edge_piece(key: int) -> Array:
 					ov.blend_px(x, y, Color("000000"), 0.55 * k2 * k2)
 	var res := [mask.to_image(), ov.to_image()]
 	_edge_cache[key] = res
+	return res
+
+# ---------------------------------------------------------------- Rustvein ironstone (variant 1)
+# Calm, low-contrast bases: the terrain shader paints them with the band's large-scale beds (banded
+# ironstone, cracks, rust stains), so the texture itself carries almost no fine speckle. Brightness
+# tells the materials apart: earth mid (~0.42 lum), clay lenses pale (> 0.6), boulders dark (~0.3).
+
+func _gen_rust_soil() -> Image:
+	var pc := PixCanvas.new(ATLAS, ATLAS)
+	var n := _noise(0.025, 41)
+	var f := _noise(0.12, 42)
+	for y in ATLAS:
+		for x in ATLAS:
+			var nv := n.get_pixel(x, y).r
+			# faint laminae: two integer periods over the atlas so it stays seamless
+			var lam := sin(TAU * (float(y) * 4.0 / ATLAS + nv * 0.7))
+			var v := 0.42 + (nv - 0.5) * 0.06 + (f.get_pixel(x, y).r - 0.5) * 0.035 + lam * 0.018
+			pc.set_px(x, y, Color(v * 1.02, v, v * 0.98))
+	# a few small dark pits (vugs), widely spaced
+	for i in 10:
+		var cx := rng.randf() * ATLAS
+		var cy := rng.randf() * ATLAS
+		pc.disc(cx, cy, rng.randf_range(0.9, 1.5), Color(0.22, 0.21, 0.21), 0.7)
+		pc.blend_px(int(cx), int(cy) + 2, Color(0.5, 0.49, 0.48), 0.5)
+	return pc.to_image()
+
+func _gen_rust_clay() -> Image:
+	var pc := PixCanvas.new(ATLAS, ATLAS)
+	var n := _noise(0.03, 43)
+	for y in ATLAS:
+		for x in ATLAS:
+			var nv := n.get_pixel(x, y).r
+			var lam := 0.5 + 0.5 * sin(TAU * (float(y) * 6.0 / ATLAS + nv * 0.8))
+			var v := 0.74 + (nv - 0.5) * 0.05 + lam * 0.05
+			pc.set_px(x, y, Color(v, v * 0.84, v * 0.7))
+	return pc.to_image()
+
+func _gen_rust_rock() -> Image:
+	# big rounded boulders: each cellular facet shaded as a lit dome, dark seams between
+	var pc := PixCanvas.new(ATLAS, ATLAS)
+	var dist := _cell_noise(0.045, 44, FastNoiseLite.RETURN_DISTANCE)
+	var edge := _cell_noise(0.045, 44, FastNoiseLite.RETURN_DISTANCE2_SUB)
+	var val := _cell_noise(0.045, 44, FastNoiseLite.RETURN_CELL_VALUE)
+	for y in ATLAS:
+		for x in ATLAS:
+			var d := dist.get_pixel(x, y).r
+			var e := edge.get_pixel(x, y).r
+			var v := 0.3 + val.get_pixel(x, y).r * 0.05 + (0.5 - d) * 0.08
+			# light from the upper left: the texel above-left nearer the facet centre reads brighter
+			var dn := dist.get_pixel(x - 1, y - 1).r if x > 0 and y > 0 else d
+			v += clampf((dn - d) * 6.0, -0.05, 0.05)
+			var col := Color(v, v * 0.95, v * 1.0)
+			if e < 0.05:
+				col = Color(0.12, 0.1, 0.1)
+			elif e < 0.1:
+				col = col.lightened(0.1)
+			pc.set_px(x, y, col)
+	return pc.to_image()
+
+# ---------------------------------------------------------------- ore veins
+
+func _gen_ore_fill(t: int) -> Image:
+	var pc := PixCanvas.new(ATLAS, ATLAS)
+	var n := _noise(0.05, 50 + t)
+	var f := _noise(0.22, 60 + t)
+	var facets := _cell_noise(0.12, 70, FastNoiseLite.RETURN_CELL_VALUE)
+	var fedge := _cell_noise(0.12, 70, FastNoiseLite.RETURN_DISTANCE2_SUB)
+	for y in ATLAS:
+		for x in ATLAS:
+			var nv := n.get_pixel(x, y).r
+			var fv := f.get_pixel(x, y).r
+			var col: Color
+			match t:
+				Tiles.ORE_IRON:
+					# banded hematite: steel-blue layers with thin red jasper stripes
+					var s := sin(TAU * (float(y) * 5.0 / ATLAS + float(x) * 1.0 / ATLAS + nv * 0.9))
+					col = Color(0.44, 0.48, 0.58).lerp(Color(0.72, 0.76, 0.86), 0.5 + 0.5 * s)
+					if s > 0.93:
+						col = Color(0.72, 0.26, 0.18)
+					col = col.darkened((fv - 0.5) * 0.18)
+				Tiles.ORE_AMBER:
+					col = Color(0.92, 0.56, 0.12).lerp(Color(1.0, 0.84, 0.42), clampf(nv * 1.2 - 0.1, 0.0, 1.0))
+					col = col.darkened((fv - 0.5) * 0.12)
+				_:   # sugar: glassy facets, each a slightly different shade
+					var fc := facets.get_pixel(x, y).r
+					col = Color(0.84, 0.78, 0.64).lerp(Color(1.0, 0.98, 0.92), clampf(fc * 1.2 - 0.1, 0.0, 1.0))
+					if fedge.get_pixel(x, y).r < 0.06:
+						col = Color(0.7, 0.62, 0.48)
+			pc.set_px(x, y, col)
+	var spark := Color(1, 1, 1) if t != Tiles.ORE_AMBER else Color(1.0, 0.98, 0.8)
+	for i in 34:
+		var x := rng.randi() % ATLAS
+		var y := rng.randi() % ATLAS
+		pc.set_px(x, y, spark)
+		pc.blend_px(x + 1, y, spark, 0.45)
+		pc.blend_px(x, y + 1, spark, 0.3)
+	if t == Tiles.ORE_AMBER:
+		for i in 10:   # trapped seeds
+			pc.disc(rng.randf() * ATLAS, rng.randf() * ATLAS, 0.9, Color(0.35, 0.15, 0.03), 0.85)
+	var img := pc.to_image()
+	_set_alpha(img, ORE_A)
+	return img
+
+const ORE_DISC := 9.0     ## radius (texels) of the nugget at each ore cell's centre
+const ORE_LINK := 6.5     ## half-width of the neck joining two side-by-side ore cells
+const ORE_DIAG := 5.0     ## half-width of the neck joining two diagonal ore cells
+const ORE_K := 4.0        ## smooth-union fillet (texels)
+
+static func _seg_d(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var t := clampf((p - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+
+static func _smin(a: float, b: float, k: float) -> float:
+	var h := clampf(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+	return lerpf(b, a, h) - k * h * (1.0 - h)
+
+## Signed distance (texels, < 0 inside) to the vein through the ore cells of a 3x3 key: a nugget per
+## cell, necks between touching cells (diagonals too), smooth-unioned. Every shape that can reach this
+## tile is in its 3x3, so neighbouring tiles always agree at their shared edge.
+func _ore_sd(key: int, p: Vector2) -> float:
+	var d := 1000.0
+	for i in 9:
+		if (key & (1 << i)) == 0:
+			continue
+		var ci := Vector2((i % 3 - 1) * TEX + TEX * 0.5, (i / 3 - 1) * TEX + TEX * 0.5)
+		d = _smin(d, p.distance_to(ci) - ORE_DISC, ORE_K)
+		for j in range(i + 1, 9):
+			if (key & (1 << j)) == 0:
+				continue
+			var dx := absi(j % 3 - i % 3)
+			var dy := absi(j / 3 - i / 3)
+			if dx > 1 or dy > 1:
+				continue
+			var cj := Vector2((j % 3 - 1) * TEX + TEX * 0.5, (j / 3 - 1) * TEX + TEX * 0.5)
+			d = _smin(d, _seg_d(p, ci, cj) - (ORE_DIAG if dx + dy == 2 else ORE_LINK), ORE_K)
+	return d
+
+## key: bit i = neighbour i of the 3x3 (row-major, bit 4 = the cell) holds the same ore.
+## Returns [mask (alpha: vein texels), overlay (outline, lit top rim, shading), dim (vein-shaped shade)].
+func ore_piece(key: int) -> Array:
+	if _ore_cache.has(key):
+		return _ore_cache[key]
+	var mask := PixCanvas.new(TEX, TEX)
+	mask.wrap = false
+	var ov := PixCanvas.new(TEX, TEX)
+	ov.wrap = false
+	var dim := PixCanvas.new(TEX, TEX)
+	dim.wrap = false
+	# signed distance sampled once on a (TEX + 2)^2 grid; normals from neighbouring samples
+	var n := TEX + 2
+	var grid := PackedFloat32Array()
+	grid.resize(n * n)
+	for gy in n:
+		for gx in n:
+			grid[gy * n + gx] = _ore_sd(key, Vector2(gx - 0.5, gy - 0.5))
+	for y in TEX:
+		for x in TEX:
+			var i := (y + 1) * n + x + 1
+			var sd := grid[i]
+			var g := Vector2(grid[i + 1] - grid[i - 1], grid[i + n] - grid[i - n])
+			var nrm := g.normalized() if g.length() > 0.0001 else Vector2.ZERO   # outward normal
+			if sd <= 0.0:
+				mask.set_px(x, y, Color.WHITE)
+				dim.set_px(x, y, Color(0.1, 0.05, 0.04, 0.3))
+				var d_in := -sd
+				if d_in < 1.2:
+					ov.blend_px(x, y, Color(0.06, 0.03, 0.02), 0.85)            # crisp outline
+				elif d_in < 3.8:
+					var k := 1.0 - (d_in - 1.2) / 2.6
+					var lit := -nrm.y * 0.7 - nrm.x * 0.45                      # light from the upper left
+					if lit > 0.0:
+						ov.blend_px(x, y, Color(1, 1, 0.95), 0.55 * lit * k)
+					else:
+						ov.blend_px(x, y, Color(0, 0, 0), 0.4 * -lit * k)
+			else:
+				if sd < 1.0:
+					ov.blend_px(x, y, Color(0.05, 0.02, 0.01), 0.8)              # outline, outer half
+				elif sd < 3.0 and nrm.y > -0.2:
+					ov.blend_px(x, y, Color(0, 0, 0), 0.3 * (1.0 - (sd - 1.0) / 2.0))   # drop shadow
+	var res := [mask.to_image(), ov.to_image(), dim.to_image()]
+	_ore_cache[key] = res
 	return res

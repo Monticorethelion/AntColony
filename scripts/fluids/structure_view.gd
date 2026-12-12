@@ -54,6 +54,8 @@ func _draw() -> void:
 			b.x += 1
 		_draw_slope(c, b, sim.gutters[i])
 	for i in sim.drains:
+		if sim.keep_tanks:
+			break   # cisterns (main game): FluidWaterPlay draws them with their gardens
 		var c := Vector2i(i % world.width, i / world.width)
 		_draw_drain(c, sim.drain_flow.get(i, 0.0))
 	for i in sim.sumps:
