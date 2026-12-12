@@ -249,6 +249,9 @@ func text_at(s: String, p: Vector2, col: Color, size := FONT_PX) -> void:
 	var f := ThemeDB.fallback_font
 	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := p - Vector2(w * 0.5, -size * 0.35)
+	# words (not glyphs like "!" or "z") go through the one alert lane (budget, priority, modal sheets)
+	if s.length() > 2 and not WorldLabels.ask("b%d:%s" % [band_tier, s.get_slice(" ", 0)], WorldLabels.HINT, WorldLabels.world_rect(self, p, w + 4.0, size * 1.3), "threat:%d" % band_tier):
+		return
 	draw_string_outline(f, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 3, Color(0, 0, 0, col.a * 0.85))
 	draw_string(f, at, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 

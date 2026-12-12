@@ -399,6 +399,16 @@ func status() -> String:
 		return "Nests handled: %d of %d" % [done, nests.size()]
 	return ""
 
+## The world callout (the chip says the rest): one word for what is happening at the marker.
+func callout() -> String:
+	for e: Dictionary in raiders:
+		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
+			return "BEETLE RAID"
+	for n in nests:
+		if n.state == "dig":
+			return "BREAK-IN HERE"
+	return "BEETLE NEST"
+
 func _dig_nest() -> Dictionary:
 	for n in nests:
 		if n.state == "dig":
@@ -521,6 +531,8 @@ func _gate_ok(c: Vector2i) -> String:
 		return "Gates go in an open tunnel"
 	if c.y < SliceWorld.SURFACE + 2:
 		return "Gates go underground"
+	if not _on_route(c):
+		return "Gates go on the beetles' way in: their tunnel or the breach"
 	var s := _span(c)
 	if s.size() > 4:
 		return "Too wide here: pick a narrow tunnel"
@@ -528,6 +540,35 @@ func _gate_ok(c: Vector2i) -> String:
 		if (g.data.cells as Array).has(c):
 			return "There is a gate here already"
 	return ""
+
+func build_focus(_build_id: String) -> Array:
+	return []   # (_on_route says exactly where a gate helps)
+
+## Only where beetles actually come: in (or beside) a nest's dug tunnel, a few cells round its breach,
+## or next to a raider on the move. (Not every tunnel in the band - the green marks say where it helps.)
+func _on_route(c: Vector2i) -> bool:
+	for n in nests:
+		var st := str(n.state)
+		if st != "dig" and st != "open":
+			continue
+		var path: Array = n.path
+		var dug := path.size() if st == "open" else int(n.dug)
+		for i in dug:
+			var p: Vector2i = path[i]
+			if absi(p.x - c.x) + absi(p.y - c.y) <= 1:
+				return true
+		var b: Vector2i = n.breach
+		if b.x >= 0 and absi(b.x - c.x) <= 3 and absi(b.y - c.y) <= 3:
+			return true
+		var mo: Vector2i = n.mouth
+		if st == "open" and absi(mo.x - c.x) <= 2 and absi(mo.y - c.y) <= 2:
+			return true
+	for e: Dictionary in raiders:
+		if is_instance_valid(e.r):
+			var rc: Vector2i = (e.r as JobsRaider).cell
+			if absi(rc.x - c.x) <= 3 and absi(rc.y - c.y) <= 3:
+				return true
+	return false
 
 func _gate_place(c: Vector2i) -> Variant:
 	if _gate_ok(c) != "":

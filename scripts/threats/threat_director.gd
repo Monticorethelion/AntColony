@@ -78,6 +78,7 @@ var _card_q: Array = []     ## BandThreat waiting for their card
 var _card: BandThreat = null
 var _card_t := 0.0
 var _card_a := 0.0
+var _card_press := {}        ## touch index -> it began on the settled card (only those answer it)
 # build sheet / placing
 var _sheet := false
 var _sheet_a := 0.0
@@ -157,6 +158,17 @@ static func base_speed(a: Ant) -> float:
 		return float(inst._base[a][0])
 	return float(a.stats.speed)
 
+## A live threat says biting now is unsafe (thick gas at the face, a quake about to hit): the
+## "TAP TO BITE" prompt stands down.
+static func drill_unsafe() -> bool:
+	if inst == null:
+		return false
+	for tier: int in inst.threats:
+		var t: BandThreat = inst.threats[tier]
+		if t != null and t.active and t.has_method("hold_drill") and bool(t.call("hold_drill")):
+			return true
+	return false
+
 static func deepest() -> int:
 	return inst._deepest if inst != null else 0
 
@@ -207,6 +219,7 @@ func setup(main: Node) -> void:
 		if id == "build":
 			open_sheet())
 	MsgLine.add_hold(func() -> bool: return _card != null or _sheet)
+	ThreatSmelter.register()   # the iron sink: spare iron -> stone / clay (Menu > Build, from Mandibles II)
 
 func _exit_tree() -> void:
 	if inst == self:
@@ -262,6 +275,7 @@ func _process(dt: float) -> void:
 		if t.active and _card == null and not _sheet:
 			t.tick(dt * speed * (0.5 if _arm != "" else 1.0))
 	_apply_slow()
+	ThreatSmelter.tick(dt)
 	_tick_card(dt)
 	_tick_valid()
 	if _focus_hold > 0.0:   # the player asked to see the threat: no drift / glide back for a while
@@ -274,12 +288,13 @@ func _process(dt: float) -> void:
 	if _arm != "" or _sheet:   # picking / placing: the camera stays where the player put it (no glide back)
 		m._hands_off = 0.0
 		m._return_t = -1.0
-		m._cam_goal = Vector2(-1, -1)
+		if _focus_hold <= 0.0:   # (a glide this director started - to the spots a build can go - runs on)
+			m._cam_goal = Vector2(-1, -1)
 	# the Build button in the Menu says what it holds (main rebuilds menu.info every 0.4 s, before us)
 	var info: Dictionary = m.menu.info
 	if not info.has("build"):
 		var n := _open_builds().size()
-		info["build"] = {"sub": ("%d threat answer%s to place" % [n, "" if n == 1 else "s"]) if n > 0 else "Answers to threats", "badge": false}
+		info["build"] = {"sub": ("%d to build: threat answers" % n) if n > 0 else "Answers to threats", "badge": false}
 	layer.queue_redraw()
 	ui.queue_redraw()
 
@@ -306,7 +321,8 @@ func _apply_slow() -> void:
 # ------------------------------------------------------------------ card
 
 func _tick_card(dt: float) -> void:
-	if _card == null and not _card_q.is_empty() and not Economy.is_staging() and not m.econ.shop.is_open() and not m.menu.is_open():
+	if _card == null and not _card_q.is_empty() and not Economy.is_staging() and not m.econ.shop.is_open() and not m.menu.is_open() \
+			and not (m.late != null and m.late.card_showing()) and not m.tree.is_shown() and not m.sheet.visible:
 		_card = _card_q.pop_front()
 		_card_t = 0.0
 		m.fx.sfx.play("clink", 0.7, -4.0)
@@ -432,9 +448,10 @@ func _chip_rect() -> Rect2:
 
 func _draw_chip(c: Control) -> void:
 	var t := _chip_threat()
-	if t == null or _card != null or _sheet:
+	if t == null or _card != null or _sheet or WorldLabels.modal():
 		return
 	var r := _chip_rect()
+	WorldLabels.reserve(_chip_hit())   # (no world label sits on the chip)
 	var acc := t.accent()
 	var u := clampf(t.urgency(), 0.0, 1.0)
 	var pulse := 0.5 + 0.5 * sin(_t * (3.0 + 5.0 * u))
@@ -452,6 +469,9 @@ func _open_builds() -> Array[String]:
 	var out: Array[String] = []
 	for id in _build_order:
 		var tier := int(BUILDS[id].tier)
+		var when: Variant = BUILDS[id].get("when")
+		if when is Callable and (when as Callable).is_valid() and not bool((when as Callable).call()):
+			continue
 		if tier == 0 or known.has(tier) or threats.get(tier) != null:
 			out.append(id)
 	return out
@@ -540,7 +560,7 @@ func _draw_sheet(c: Control) -> void:
 	c.draw_set_transform(Vector2(0, (1.0 - k) * 60.0))
 	EconDraw.panel(c, r, Color(0.08, 0.06, 0.05, 0.96 * k), 22, Color(0.55, 0.85, 0.45, 0.6 * k), 3, 8)
 	EconDraw.text(c, r.position + Vector2(22, 40), "Build", 30, Color(1, 0.94, 0.82, k), 4)
-	EconDraw.text(c, r.position + Vector2(118, 42), "answers to the threats down here", 21, Color(0.75, 0.9, 0.65, k), 3)
+	EconDraw.text(c, r.position + Vector2(118, 42), "threat answers and colony works", 21, Color(0.75, 0.9, 0.65, k), 3)
 	var ids := _sheet_ids()
 	if ids.is_empty():
 		EconDraw.text(c, r.position + Vector2(30, 130), "Nothing to build yet: answers appear with each threat", 22, Color(1, 1, 1, 0.6 * k), 3)
@@ -594,7 +614,7 @@ func _draw_bar(c: Control) -> void:
 	EconDraw.panel(c, b, Color(0.07, 0.06, 0.04, 0.93), 20, Color(KIND_COL.build, 0.85), 3, 6)
 	_draw_icon(c, d.icon, b.position + Vector2(46, 44), 46)
 	EconDraw.text(c, b.position + Vector2(86, 28), str(d.label), 25, Color(1, 0.96, 0.88), 4)
-	var line := ("Tap a green spot to preview it" if not _valid.is_empty() else "Looking for a spot...") if _ghost.x < 0 else ("Tap the ghost again to build" if _ghost_why == "" else _ghost_why)
+	var line := ("Tap a green spot to preview it" if not _valid.is_empty() else ("No good spot yet: it goes where the trouble is" if _scan_found_wide and not _scan_wide else "Looking for a spot...")) if _ghost.x < 0 else ("Tap the ghost again to build" if _ghost_why == "" else _ghost_why)
 	EconDraw.text(c, b.position + Vector2(86, 62), line, 21, Color(0.85, 1, 0.7) if _ghost_why == "" else Color(1, 0.6, 0.5), 3)
 	var x := _x_rect()
 	EconDraw.panel(c, x.grow(-8), Color(0.3, 0.12, 0.1, 0.9), 16, Color(1, 0.6, 0.5, 0.8), 2)
@@ -608,6 +628,8 @@ func _draw_bar(c: Control) -> void:
 		cx -= cw
 		EconIcons.draw(c, res, Vector2(cx + 14, b.position.y + 28), 22)
 		EconDraw.text(c, Vector2(cx + 28, b.position.y + 28), s, 21, Color.WHITE if Game.get_res(res) >= int(d.cost[res]) else Color(1, 0.5, 0.4), 3)
+
+var _bot_place := false   ## place_now (scripted players): the BUILD_NEAR limit is for taps and highlights
 
 func _try_place(cell: Vector2i) -> void:
 	var d: Dictionary = BUILDS[_arm]
@@ -637,6 +659,8 @@ func _try_place(cell: Vector2i) -> void:
 	_ghost = _snap(cell)
 	var why: Variant = d.can_place.call(_ghost)
 	_ghost_why = ("" if why else "Can't build there") if why is bool else str(why)
+	if _ghost_why == "" and not _bot_place and not _near_ok(_ghost):
+		_ghost_why = "Too far from the trouble: pick a green spot"
 
 ## Place a build without the tool (scripted players): preview + confirm in one call. "" = built.
 func place_now(id: String, cell: Vector2i) -> String:
@@ -644,9 +668,11 @@ func place_now(id: String, cell: Vector2i) -> String:
 		return "no such build"
 	_arm = id
 	_ghost = Vector2i(-1, -1)
+	_bot_place = true
 	_try_place(cell)
 	var why := _ghost_why
 	_try_place(cell)
+	_bot_place = false
 	var ok := _arm == ""
 	disarm()
 	return "" if ok else (why if why != "" else "not built")
@@ -678,6 +704,7 @@ func _draw_ui() -> void:
 		_draw_sheet(c)
 	if _arm != "":
 		_draw_bar(c)
+		WorldLabels.reserve(_bar_rect().grow(6))
 	_draw_marker(c)
 	_draw_chip(c)
 	if _card != null:
@@ -726,7 +753,7 @@ func _chip_hit() -> Rect2:
 func _draw_marker(c: Control) -> void:
 	_arrow_r = Rect2()
 	var t := _chip_threat()
-	if t == null or _card != null or _sheet or t.urgency() < 0.35:
+	if t == null or _card != null or _sheet or t.urgency() < 0.35 or WorldLabels.modal():
 		return
 	var f := t.focus_cell()
 	if f.x < 0:
@@ -735,10 +762,12 @@ func _draw_marker(c: Control) -> void:
 	var u := clampf(t.urgency(), 0.0, 1.0)
 	var pulse := 0.5 + 0.5 * sin(_t * (4.0 + 6.0 * u))
 	var sp := to_screen(WorldData.cell_to_pos(f))
-	# (the view minus the top bar, the depth gauge and the NEST / DIG FRONT buttons over the bottom panel)
-	var vr := Rect2(16, m.TOP_H + 60.0, ui.size.x - 70.0, ui.size.y - JobsBar.PANEL_H - m.TOP_H - 200.0)
-	var lbl := t.marker_text()
-	var fs := 26
+	# (the world area minus a margin for the ring; the NEST / DIG FRONT buttons are reserved rects)
+	var la := WorldLabels.area()
+	var vr := Rect2(la.position.x + 10.0, la.position.y + 20.0, la.size.x - 30.0, la.size.y - 140.0)
+	# ONE short callout per threat in the world (the chip carries the detail): "BEETLE RAID", "GAS 8s"
+	var lbl := t.callout()
+	var fs := 24
 	if vr.has_point(sp):
 		var rad := 40.0 + 10.0 * pulse
 		c.draw_arc(sp, rad + 3.0, 0, TAU, 40, Color(0, 0, 0, 0.55), 9.0)
@@ -746,12 +775,14 @@ func _draw_marker(c: Control) -> void:
 		c.draw_arc(sp, rad + 14.0 + 10.0 * pulse, 0, TAU, 40, Color(acc, 0.35 * (1.0 - pulse)), 3.0)
 		if lbl != "":
 			var tw := EconDraw.text_width(lbl, fs)
-			var y := sp.y - rad - 40.0
-			if y < m.TOP_H + 50.0:
-				y = sp.y + rad + 40.0
-			var pr := Rect2(clampf(sp.x - tw * 0.5 - 18.0, 8.0, ui.size.x - tw - 52.0), y - 24.0, tw + 36.0, 48.0)
-			EconDraw.panel(c, pr, Color(0.04, 0.04, 0.06, 0.9), 16, Color(acc, 0.9), 3)
-			EconDraw.text_c(c, pr.get_center() + Vector2(0, 1), lbl, fs, Color(1, 0.97, 0.9), 4)
+			var pr := Rect2()
+			for y: float in [sp.y - rad - 34.0, sp.y + rad + 34.0]:   # above the ring, else under it
+				pr = WorldLabels.fit(Rect2(sp.x - tw * 0.5 - 16.0, y - 22.0, tw + 32.0, 44.0))
+				if not WorldLabels.reserved_hit(pr) and pr.position.y > la.position.y + 1.0:
+					break
+			if WorldLabels.ask("threat:%d" % t.band_tier, WorldLabels.THREAT, pr, "threat:%d" % t.band_tier):
+				EconDraw.panel(c, pr, Color(0.04, 0.04, 0.06, 0.9), 16, Color(acc, 0.9), 3)
+				EconDraw.text_c(c, pr.get_center() + Vector2(0, 1), lbl, fs, Color(1, 0.97, 0.9), 4)
 		return
 	# off screen: an arrow on the edge of the view, pointing at it, with the countdown
 	var cpos := vr.get_center()
@@ -766,13 +797,20 @@ func _draw_marker(c: Control) -> void:
 	var tip := at + dn * 34.0
 	c.draw_colored_polygon(PackedVector2Array([tip + dn * 6.0, at - side * 30.0 - dn * 4.0, at + side * 30.0 - dn * 4.0]), Color(0, 0, 0, 0.6))
 	c.draw_colored_polygon(PackedVector2Array([tip, at - side * 24.0, at + side * 24.0]), Color(acc, 0.8 + 0.2 * pulse))
-	var txt := lbl if lbl != "" else t.title
+	var txt := lbl if lbl != "" else t.title.to_upper()
 	var tw2 := EconDraw.text_width(txt, 24)
 	var pc := at - dn * 46.0
-	var pr2 := Rect2(clampf(pc.x - tw2 * 0.5 - 16.0, 8.0, ui.size.x - tw2 - 48.0), clampf(pc.y - 22.0, m.TOP_H + 50.0, ui.size.y - JobsBar.PANEL_H - 60.0), tw2 + 32.0, 44.0)
-	EconDraw.panel(c, pr2, Color(0.04, 0.04, 0.06, 0.88), 16, Color(acc, 0.9), 3)
-	EconDraw.text_c(c, pr2.get_center() + Vector2(0, 1), txt, 24, Color(1, 0.97, 0.9), 4)
-	_arrow_r = pr2.merge(Rect2(at - Vector2(40, 40), Vector2(80, 80))).grow(8)
+	_arrow_r = Rect2(at - Vector2(40, 40), Vector2(80, 80)).grow(8)
+	# the label beside the arrow: behind it, else above / below it (clear of the chip and the buttons)
+	var pr2 := Rect2()
+	for off: Vector2 in [Vector2.ZERO, Vector2(0, -70), Vector2(0, 70), Vector2(0, -130)]:
+		pr2 = WorldLabels.fit(Rect2(pc.x - tw2 * 0.5 - 16.0 + off.x, pc.y - 22.0 + off.y, tw2 + 32.0, 44.0))
+		if not WorldLabels.reserved_hit(pr2):
+			break
+	if WorldLabels.ask("threat:%d" % t.band_tier, WorldLabels.THREAT, pr2, "threat:%d" % t.band_tier):
+		EconDraw.panel(c, pr2, Color(0.04, 0.04, 0.06, 0.88), 16, Color(acc, 0.9), 3)
+		EconDraw.text_c(c, pr2.get_center() + Vector2(0, 1), txt, 24, Color(1, 0.97, 0.9), 4)
+		_arrow_r = pr2.merge(_arrow_r).grow(8)
 
 # ------------------------------------------------------------------ valid spots for the armed build
 
@@ -804,7 +842,27 @@ func _arm_threat() -> BandThreat:
 		return null
 	return threats.get(int(BUILDS[_arm].tier))
 
+## Builds go where they help: within BUILD_NEAR tiles of the threat's build_focus() (its marker, the
+## dig front), not on every open tile of the band.
+const BUILD_NEAR := 12
+var _near_pts: Array = []
+var _near_frame := -1
+
+func _near_ok(cell: Vector2i) -> bool:
+	if Engine.get_process_frames() != _near_frame:
+		_near_frame = Engine.get_process_frames()
+		var t := _arm_threat()
+		_near_pts = t.build_focus(_arm) if t != null else []
+	if _near_pts.is_empty():
+		return true
+	for p: Vector2i in _near_pts:
+		if absi(p.x - cell.x) <= BUILD_NEAR and absi(p.y - cell.y) <= BUILD_NEAR:
+			return true
+	return false
+
 func _ok_at(cell: Vector2i) -> bool:
+	if not _near_ok(cell):
+		return false
 	var why: Variant = BUILDS[_arm].can_place.call(cell)
 	return why if why is bool else str(why) == ""
 
@@ -819,13 +877,17 @@ func _tick_valid() -> void:
 		if _scan_wide:   # the wide search finished: fly to the nearest spot the build can go (once)
 			_scan_found_wide = true
 			if not _scan_acc.is_empty():
+				_valid = _scan_acc.duplicate()   # (all of them: panning back and forth keeps them marked)
 				var p := WorldData.cell_to_pos(_scan_acc[0])
 				m._glide_to(p, clampf(m.cam.zoom.x, m.PLAY_ZOOM, 3.0), 1.0)
 				_focus_hold = maxf(_focus_hold, 3.0)
 				MsgLine.say("Green marks show where it can go", MsgLine.HIGH, 2.4, KIND_COL.build, "info")
 		elif not _scan_cells.is_empty():
-			_valid = _scan_acc.duplicate()
-			next_wide = _valid.is_empty() and not _scan_found_wide
+			if not _scan_acc.is_empty() or not _scan_found_wide:
+				_valid = _scan_acc.duplicate()
+			else:   # nothing in view, but the wide search found spots: keep those still good
+				_valid = _valid.filter(func(v: Vector2i) -> bool: return _ok_at(v))
+			next_wide = _scan_acc.is_empty() and not _scan_found_wide
 		_scan_acc.clear()
 		_scan_wide = next_wide
 		_scan_cells = _view_cells(_scan_wide)
@@ -837,8 +899,8 @@ func _tick_valid() -> void:
 		budget -= 1
 		if world.in_bounds(cc) and _ok_at(cc):
 			_scan_acc.append(cc)
-			if _scan_wide:
-				_scan_i = _scan_cells.size()   # the nearest is enough
+			if _scan_wide and _scan_acc.size() >= 120:
+				_scan_i = _scan_cells.size()   # (enough: nearest first)
 
 ## A tap a cell or so off a valid spot snaps to it (fingers are wide).
 func _snap(cell: Vector2i) -> Vector2i:
@@ -903,6 +965,9 @@ func _input(e: InputEvent) -> void:
 	if e.pressed:
 		if _card != null:
 			_own(e)
+			# only a touch that STARTS on the settled card answers it: a finger already drilling when
+			# the card popped up (its release) or a tap in its first moment does not wipe it unread
+			_card_press[e.index] = _card_t > 0.6
 			return
 		if _sheet:
 			_own(e)
@@ -934,7 +999,9 @@ func _input(e: InputEvent) -> void:
 		_swallow.erase(e.index)
 		get_viewport().set_input_as_handled()
 		if _card != null:
-			if _card_t > 0.25:
+			var fresh: bool = _card_press.get(e.index, false)
+			_card_press.erase(e.index)
+			if fresh and _card_t > 0.6:
 				var ct := _card
 				var show := _card_show_rect(_card_rect(ct)).grow(6).has_point(p)
 				_card = null

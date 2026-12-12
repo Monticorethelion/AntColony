@@ -141,12 +141,31 @@ func _draw() -> void:
 			col = Color("ffd37a")   # a prompt, not a fault: "give us something to dig"
 		items.append({"prio": 1, "text": txt, "anchor": g.anchor + Vector2(0, -8), "col": col, "fs": BUBBLE_FS, "kind": "bubble", "alpha": 1.0})
 	# --- raider: name + hp bar
+	# Raiders close together share ONE tag ("RAIDER ×3", the weakest one's health); each still gets
+	# a slim health bar of its own (no text).
+	var packs: Array = []   # {sp, n, rd}
 	for r in js.raiders:
 		var rd := r as JobsRaider
 		if rd == null or not rd.visible_in_world():
 			continue
 		var sp := _to_screen(rd.position)
-		items.append({"prio": 0, "text": "RAIDER", "anchor": sp + Vector2(0, -12.0 * zoom), "col": Color("ff8a8a"), "fs": 22, "kind": "raider", "alpha": 1.0, "raider": rd})
+		var bw := 14.0 * zoom
+		var bp := sp + Vector2(-bw * 0.5, -10.0 * zoom)
+		draw_rect(Rect2(bp, Vector2(bw, 4)), Color(0, 0, 0, 0.6))
+		draw_rect(Rect2(bp, Vector2(bw * rd.hp_frac(), 4)), Color("ff5050").lerp(Color("ffd060"), 1.0 - rd.hp_frac()))
+		var joined := false
+		for pk in packs:
+			if (pk.sp as Vector2).distance_to(sp) < 160.0:
+				pk.n += 1
+				if rd.hp_frac() < (pk.rd as JobsRaider).hp_frac():
+					pk.rd = rd
+				joined = true
+				break
+		if not joined:
+			packs.append({"sp": sp, "n": 1, "rd": rd})
+	for pk in packs:
+		var txt := "RAIDER" if pk.n == 1 else "RAIDER ×%d" % pk.n
+		items.append({"prio": 0, "text": txt, "anchor": (pk.sp as Vector2) + Vector2(0, -16.0 * zoom), "col": Color("ff8a8a"), "fs": 22, "kind": "raider", "alpha": 1.0, "raider": pk.rd})
 	# --- floaters (ride their ant)
 	for f in _floats:
 		var k: float = f.t / FLOAT_LIFE
@@ -224,6 +243,11 @@ func _layout_and_draw(items: Array, top: float, bottom: float) -> void:
 		r = _clamp_y(up, top, bottom)
 		if it.kind == "float" and absf(r.end.y - anchor.y) > 36.0:
 			continue   # no room near its ant: a floater shoved far away would only mislead
+		# the game's one alert lane (WorldLabels): budget, priority, modal sheets, the world area
+		var wl_key := ("raider:%d" % (it.raider as Object).get_instance_id()) if it.kind == "raider" else (str(it.kind) + ":" + str(it.text))
+		# (raider tags share the beetle threat's callout group: "BEETLE RAID" already names them)
+		if not WorldLabels.ask(wl_key, WorldLabels.HINT if it.kind == "raider" else WorldLabels.LOW, r, "threat:2" if it.kind == "raider" else ""):
+			continue
 		placed.append(r.grow(2.0))
 		var a: float = it.alpha
 		if (r.get_center() + Vector2(0, size.y * 0.5)).distance_to(anchor) > 10.0 and it.kind != "float":

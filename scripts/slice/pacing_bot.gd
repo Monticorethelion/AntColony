@@ -282,6 +282,10 @@ func _threats() -> bool:
 	var d: ThreatDirector = ThreatDirector.inst
 	if d == null:
 		return false
+	var sm := ThreatSmelter.bot_act(self)   # (decluttering round) the iron sink, once iron piles up
+	if sm != "":
+		print("PACING smelter %s: %s" % [_fmt(_t), sm])
+		return true
 	for tier: int in d.threats:
 		var th: BandThreat = d.threats[tier]
 		if th != null and th.active and th.has_method("bot_act"):

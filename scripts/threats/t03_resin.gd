@@ -323,18 +323,24 @@ func _draw() -> void:
 		var mid := wp.lerp(op, 0.5)
 		match str(s.state):
 			"warn":
+				# (sized to read at play zoom: a hot glowing weep in the wall, swelling beads and a
+				# pulsing double ring, growing as the ooze nears)
 				var k := clampf(float(s.t) / WARN, 0.0, 1.0)
-				for i in 4:
-					var bp := mid + Vector2(sin(i * 2.1) * 4.0, -4.0 + i * 2.5)
-					draw_circle(bp, 1.0 + 1.6 * k, Color(1, 0.7, 0.2, 0.9))
-				var dy := fmod(_t * 18.0, 14.0)
-				draw_circle(mid + Vector2(0, dy), 1.2, Color(1, 0.75, 0.25, 0.9))
-				draw_circle(mid, 10 + 3 * sin(_t * 6.0), Color(1, 0.65, 0.15, 0.15 + 0.15 * k))
-				draw_arc(mid, 12, 0, TAU, 20, Color(1, 0.7, 0.2, 0.5 + 0.4 * sin(_t * 6.0)), 1.4)
+				var pul := 0.5 + 0.5 * sin(_t * (5.0 + 6.0 * k))
+				draw_circle(mid, 16 + 4 * pul, Color(1, 0.6, 0.12, 0.16 + 0.2 * k))
+				draw_line(wp, mid, Color(1, 0.72, 0.22, 0.5 + 0.4 * k), 2.0 + 2.0 * k)
+				for i in 5:
+					var bp := mid + Vector2(sin(i * 2.1 + _t) * 6.0, -6.0 + i * 3.0)
+					draw_circle(bp, 1.8 + 2.6 * k, Color(1, 0.72, 0.2, 0.95))
+				var dy := fmod(_t * 18.0, 18.0)
+				draw_circle(mid + Vector2(0, dy), 2.2, Color(1, 0.78, 0.3, 0.95))
+				draw_arc(mid, 18 + 3 * pul, 0, TAU, 28, Color(1, 0.72, 0.22, 0.6 + 0.4 * pul), 2.4)
+				draw_arc(mid, 26 + 6 * pul, 0, TAU, 28, Color(1, 0.6, 0.15, 0.35 * (1.0 - pul)), 2.0)
 			"ooze":
-				draw_circle(mid, 4.0, Color(1, 0.7, 0.15, 0.95))
-				draw_line(wp, op, Color(1, 0.75, 0.25, 0.9), 3.0)
-				draw_circle(mid, 9 + 2 * sin(_t * 4.0), Color(1, 0.6, 0.1, 0.18))
+				draw_circle(mid, 14 + 3 * sin(_t * 4.0), Color(1, 0.6, 0.1, 0.25))
+				draw_line(wp, op, Color(1, 0.75, 0.25, 0.95), 5.0)
+				draw_circle(mid, 6.0, Color(1, 0.7, 0.15, 0.95))
+				draw_circle(mid + Vector2(-1.5, -1.5), 2.0, Color(1, 0.95, 0.7, 0.9))
 			"dry":
 				draw_circle(mid, 2.5, Color(0.6, 0.35, 0.1, 0.8))
 

@@ -195,6 +195,8 @@ func _pill(text: String, col: Color, icon: String, a: float, pop: float, loud: b
 	var cy := y + (h - H) * 0.5 - (1.0 - a) * 12.0
 	var r := Rect2(span * 0.5 - w * 0.5, cy - h * 0.5, w, h)
 	var bc := Color(col, a * (1.0 if loud else 0.55))
+	if a > 0.05:
+		WorldLabels.reserve(r.grow(4))   # (no world label / hint ever covers the message line)
 	EconDraw.panel(self, r, Color(0.08, 0.055, 0.04, (0.94 if loud else 0.82) * a), minf(h * 0.5, 25.0), bc, 3 if loud else 2, 8)
 	var ic := Vector2(r.position.x + 32 * pop, cy)
 	_icon(icon, ic, bc, a)

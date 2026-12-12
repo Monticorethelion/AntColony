@@ -369,7 +369,7 @@ func _draw() -> void:
 		var k := clampf(clock / (WARN_T if stage == 1 else QUAKE_T), 0.0, 1.0)
 		draw_arc(fp, 24.0, 0, TAU, 40, Color(0, 0, 0, 0.4), 5.0)
 		draw_arc(fp, 24.0, -PI / 2, -PI / 2 + TAU * k, 40, Color(1.0, 0.35, 0.15, 0.9), 3.5)
-		if stage == 2:
+		if stage == 2 and WorldLabels.ask("quake_hold", WorldLabels.TUTOR, WorldLabels.world_rect(self, fp + Vector2(0, -34), 32, 14)):
 			draw_string(ThemeDB.fallback_font, fp + Vector2(-14, -30), "HOLD", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.5, 0.3))
 	for d in _dust:
 		var k := float(d.t) / 1.2

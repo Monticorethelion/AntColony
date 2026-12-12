@@ -120,6 +120,7 @@ const CREW_SIZE := 5
 func _ready() -> void:
 	Game.reset()
 	seed(4242)
+	WorldLabels.setup(self)   # the one alert lane: every world text label asks it before drawing
 	JobsBar.use_compact()   # clean screen: slim bottom panel (sizes below read JobsBar.PANEL_H)
 	Strata.BANDS = SliceWorld.BANDS.duplicate(true)
 	EconGoal.shop_hint = "open Menu > Shop"
@@ -472,8 +473,14 @@ func _ready() -> void:
 			var lk := _sky_leak()
 			if _neck_sealed() and lk.x >= 0:
 				_glide_to(WorldData.cell_to_pos(lk + Vector2i(0, 1)), PLAY_ZOOM, 1.2)
-	seal_status.suppress = func() -> bool: return Economy.is_staging() or _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0)
-	seal_status.badge_off = func() -> bool: return bar.is_water_tool()
+	seal_status.suppress = func() -> bool: return Economy.is_staging() or _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0) or econ.shop.is_open() or tree.is_shown() or sheet.visible
+	seal_status.badge_off = func() -> bool:   # the mouth's OPEN / SEALED tag is a world label too
+		if bar.is_water_tool():
+			return true
+		var mp := get_viewport().get_canvas_transform() * (WorldData.cell_to_pos(seal_status.mouth) + Vector2(0, -Tiles.TILE_SIZE * 0.6))
+		if mp.y < -60.0 or mp.y > 1340.0:
+			return true
+		return not WorldLabels.ask("mouth", WorldLabels.HINT, WorldLabels.fit(Rect2(mp.x - 90.0, mp.y - 44.0, 180.0, 40.0)))
 	top_ui.add_child(seal_status)
 	storm_prompt = SliceStormPrompt.new()   # the teaching storm: one big "seal the nest mouth" button
 	storm_prompt.bottom = JobsBar.PANEL_H + 90.0
@@ -482,6 +489,8 @@ func _ready() -> void:
 		if Game.autoplay or _neck_sealed() or menu.is_open() or Economy.is_staging() or econ.shop.is_open():
 			return false
 		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
+			return false
+		if _storm_far():   # deep down the surface storm is a slim strip in the top bar, not a card
 			return false
 		var si: float = seal_status.storm_in.call()
 		return (_storms == 0 and si > 0.0) or (_storms == 1 and weather.state != FluidWeather.State.CLEAR)
@@ -708,6 +717,44 @@ func _say_tally(t: Dictionary) -> void:
 func _cell_screen(c: Vector2i) -> Vector2:
 	return get_viewport().get_canvas_transform() * WorldData.cell_to_pos(c)
 
+## Spoil left behind: once the dig-front stash moves down, loose loads lying far up the old route are
+## never the nearest job for a hauler again, so they pile up (the pacing bot saw 80-120 loose, most of
+## them > 30 rows from the stash and over a minute old). The nest's own carriers bring those home,
+## slowly (one load every BACKHAUL_EVERY s, only while the backlog is real), credited like a delivery.
+const BACKHAUL_EVERY := 1.2
+const BACKHAUL_AGE := 50.0
+const BACKHAUL_FAR := 30.0
+var _backhaul_t := 0.0
+
+func _tick_backhaul(delta: float) -> void:
+	_backhaul_t -= delta
+	if _backhaul_t > 0.0 or js.stash == JobsSystem.NO_CELL:
+		return
+	_backhaul_t = BACKHAUL_EVERY
+	if js.unclaimed_pickups() < 24:
+		return
+	var best: Dictionary = {}
+	var bt := INF
+	for it in Game.pickups.items:
+		if it.claimed or it.get("surplus", false):
+			continue
+		var born := float(it.get("born", js.time))
+		if js.time - born < BACKHAUL_AGE or Vector2(it.cell - js.stash).length() < BACKHAUL_FAR:
+			continue
+		if born < bt:
+			bt = born
+			best = it
+	if best.is_empty():
+		return
+	Game.pickups.take(best)
+	Game.add_res(str(best.res), int(best.amount))
+
+## The player works far below the surface (the storm's card would only interrupt; the strip says it).
+func _storm_far() -> bool:
+	var f := _flow_front()
+	var cy := WorldData.pos_to_cell(cam.position).y
+	return (f.x >= 0 and f.y > SliceWorld.SURFACE + 40) or cy > SliceWorld.SURFACE + 40
+
 func _neck_sealed() -> bool:
 	for x in range(SliceWorld.NECK_X.x, SliceWorld.NECK_X.y + 1):
 		var any := false
@@ -851,6 +898,13 @@ func _physics_process(_dt: float) -> void:
 func _process(delta: float) -> void:
 	time += delta
 	_tap_quiet = maxf(_tap_quiet - delta, 0.0)
+	# world labels keep off the buttons and the minimap over the view
+	if nest_btn.visible:
+		WorldLabels.reserve(nest_btn.rect.grow(6))
+	if hud._jump_shown:
+		WorldLabels.reserve(hud.jump_rect.grow(6))
+	if minimap != null and minimap.visible:
+		WorldLabels.reserve(Rect2(minimap.position, minimap.size).grow(6))
 	cam.drag_enabled = false   # JobsInput owns one-finger panning (the economy/shop may re-enable it)
 	_tick_pin()
 	input.blocked = menu.is_open() or tree.is_shown() or sheet.visible or econ.shop.is_open()
@@ -859,6 +913,7 @@ func _process(delta: float) -> void:
 		_badge_t = 0.4
 		_refresh_menu_info()
 	_tick_brood_queue()
+	_tick_backhaul(delta)
 	_tick_weather(delta)
 	_tick_bore_sump(delta)
 	_tick_flood_costs(delta)
@@ -1752,7 +1807,7 @@ var _bounce_said := -100.0
 ## Twice a second: the dig clock (when did the depth last grow?) and the EXTEND SHAFT offer.
 func _tick_flow_depth() -> void:
 	_tick_need_spot()
-	strike.hint_enabled = _ghost.is_empty()   # one "tap here" at a time: EXTEND SHAFT wins over TAP TO BITE
+	strike.hint_enabled = _ghost.is_empty() and not ThreatDirector.drill_unsafe()   # one "tap here" at a time: EXTEND SHAFT wins over TAP TO BITE (and no bite prompt into thick gas)
 	var d: float = hud.dig_depth()
 	if d > _depth_best + 0.01:
 		_depth_best = d
@@ -1822,7 +1877,7 @@ func _on_ghost_bite(c: Vector2i, _broke: bool, _perfect: bool) -> void:
 
 ## EXTEND SHAFT: a pulsing ghost of the next stretch of shaft under the stalled bore, with a tag.
 func _draw_ghost(c: Control) -> void:
-	if _ghost.is_empty() or menu.is_open() or econ.shop.is_open() or sheet.visible or tree.is_shown() or bar.is_water_tool():
+	if _ghost.is_empty() or WorldLabels.modal() or bar.is_water_tool():
 		return
 	var xf := get_viewport().get_canvas_transform()
 	var z := xf.get_scale().x
@@ -1830,17 +1885,32 @@ func _draw_ghost(c: Control) -> void:
 	var pulse := 0.5 + 0.5 * sin(time * 5.0)
 	var top := Vector2(INF, INF)
 	var low := -INF
+	# clipped to the world view: never over the top bar, the bottom panel or the NEST / DIG FRONT buttons
+	var va := WorldLabels.view_area()
+	var btns: Array[Rect2] = []
+	if nest_btn.visible:
+		btns.append(nest_btn.rect.grow(4))
+	if hud._jump_shown:
+		btns.append(hud.jump_rect.grow(4))
 	for g in _ghost:
 		var sp := xf * (Vector2(g) * Tiles.TILE_SIZE)
-		var r := Rect2(sp, Vector2(ts, ts)).grow(-1.0)
+		var r := Rect2(sp, Vector2(ts, ts)).grow(-1.0).intersection(va)
+		if r.size.x < 2.0 or r.size.y < 2.0:
+			continue
+		var hidden := false
+		for b in btns:
+			if b.intersects(r):
+				hidden = true
+		if hidden:
+			continue
 		c.draw_rect(r, Color(1, 0.85, 0.4, 0.10 + 0.14 * pulse))
 		c.draw_rect(r, Color(1, 0.88, 0.45, 0.55 + 0.4 * pulse), false, 2.0)
 		if sp.y < top.y or (sp.y == top.y and sp.x < top.x):
 			top = sp
 		low = maxf(low, sp.y + ts)
-	if top.y < TOP_H + 40.0 or top.y > 1280.0 - JobsBar.PANEL_H - 40.0 or top.x < -ts or top.x > 700.0 - ts:
-		return   # the tag only over a ghost the player can see (the camera return brings it into view)
-	# the arrow and tag sit just above the first ghost row (the bore's floor)
+	if top.y == INF:
+		return
+	# the tag sits just under the ghost (or above the bore's floor when there is no room below)
 	var cx := top.x + ts
 	var bob := sin(time * 6.0) * 4.0
 	var lbl := "TAP: EXTEND SHAFT"
@@ -1849,8 +1919,12 @@ func _draw_ghost(c: Control) -> void:
 	var lp := Vector2(clampf(cx - tw * 0.5, 14.0, 640.0 - tw), low + 40.0 + bob)
 	if lp.y > 1280.0 - JobsBar.PANEL_H - 100.0:
 		lp.y = top.y - 70.0 + bob
-	c.draw_rect(Rect2(lp.x - 12, lp.y - 28, tw + 24, 40), Color(0.08, 0.05, 0.03, 0.85))
-	c.draw_rect(Rect2(lp.x - 12, lp.y - 28, tw + 24, 40), Color(1, 0.85, 0.4, 0.6 + 0.4 * pulse), false, 2.0)
+	var box := WorldLabels.fit(Rect2(lp.x - 12, lp.y - 28, tw + 24, 40))
+	if not WorldLabels.ask("ghost", WorldLabels.TUTOR, box):
+		return
+	lp = box.position + Vector2(12, 28)
+	c.draw_rect(box, Color(0.08, 0.05, 0.03, 0.85))
+	c.draw_rect(box, Color(1, 0.85, 0.4, 0.6 + 0.4 * pulse), false, 2.0)
 	EconDraw.text(c, lp, lbl, fs, Color(1, 0.95, 0.8), 3)
 
 ## Seal taps snap to a real tunnel mouth: a tap on open ground (the sky over the nest mouth, a wide hall)
@@ -1882,13 +1956,14 @@ func _seal_snap(c: Vector2i) -> Vector2i:
 ## The nearest vein of what the next Mandibles lacks, out of view or not yet reachable: a ring on it
 ## when it is on screen ("dig to it"), else an arrow on the edge of the view pointing at it.
 func _draw_need_far(c: Control) -> void:
-	if menu.is_open() or econ.shop.is_open() or sheet.visible or tree.is_shown() or bar.is_water_tool() or strike._own >= 0 or Economy.is_staging():
+	if WorldLabels.modal() or bar.is_water_tool() or strike._own >= 0 or not _need_hint_live():
 		return
 	if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
 		return
 	var col := Color(0.75, 1, 0.6)
 	var sp := get_viewport().get_canvas_transform() * WorldData.cell_to_pos(_need_far)
-	var vr := Rect2(30, TOP_H + 70.0, 600, 1280.0 - JobsBar.PANEL_H - TOP_H - 260.0)
+	var la := WorldLabels.area()
+	var vr := Rect2(40, la.position.y + 60.0, 580, la.end.y - la.position.y - 230.0)
 	var k := fmod(time * 1.3, 1.0)
 	var lbl := "%s HERE: dig to it" % _need_res.to_upper()
 	if vr.has_point(sp):
@@ -1909,9 +1984,38 @@ func _draw_need_far(c: Control) -> void:
 		lbl = "+%s this way" % _need_res
 	var fs := 24
 	var tw := EconDraw.text_width(lbl, fs)
-	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, 640.0 - tw), clampf(sp.y - 40.0, TOP_H + 60.0, 1280.0 - JobsBar.PANEL_H - 150.0))
-	EconDraw.panel(c, Rect2(lp.x - 12, lp.y - 27, tw + 24, 40), Color(0.06, 0.08, 0.04, 0.88), 12, Color(col, 0.8), 2)
-	EconDraw.text(c, lp, lbl, fs, col.lightened(0.3), 3)
+	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, 640.0 - tw), sp.y - 40.0)
+	var box := WorldLabels.fit(Rect2(lp.x - 12, lp.y - 27, tw + 24, 40))
+	if not WorldLabels.ask("need", WorldLabels.HINT, box):
+		return
+	_need_seen_t += get_process_delta_time()
+	EconDraw.panel(c, box, Color(0.06, 0.08, 0.04, 0.88), 12, Color(col, 0.8), 2)
+	EconDraw.text(c, box.position + Vector2(12, 27), lbl, fs, col.lightened(0.3), 3)
+
+## The "+stone this way" / "BITE: +stone" hint is help, not a fixture: it goes once the player has
+## followed it (got some of what it points at) or after NEED_SHOW s on screen, then rests NEED_REST s.
+const NEED_SHOW := 12.0
+const NEED_REST := 50.0
+var _need_seen_t := 0.0
+var _need_for := ""
+var _need_have := 0
+var _need_rest_until := -1.0
+
+func _need_hint_live() -> bool:
+	if _need_res == "":
+		return false
+	if _need_res != _need_for:
+		_need_for = _need_res
+		_need_have = Game.get_res(_need_res)
+		_need_seen_t = 0.0
+	if time < _need_rest_until:
+		_need_have = Game.get_res(_need_res)
+		return false
+	if _need_seen_t > NEED_SHOW or Game.get_res(_need_res) > _need_have + 1:
+		_need_rest_until = time + NEED_REST
+		_need_seen_t = 0.0
+		return false
+	return true
 
 func _tick_need_spot() -> void:
 	_need_spot = Vector2i(-1, -1)
@@ -1965,9 +2069,11 @@ func _draw_need_spot(c: Control) -> void:
 	if _need_spot.x < 0 and _need_far.x >= 0:
 		_draw_need_far(c)
 		return
-	if _need_spot.x < 0 or menu.is_open() or econ.shop.is_open() or sheet.visible or tree.is_shown() or bar.is_water_tool() or strike._own >= 0:
+	if _need_spot.x < 0 or WorldLabels.modal() or bar.is_water_tool() or strike._own >= 0 or not _need_hint_live():
 		return
 	var sp := get_viewport().get_canvas_transform() * WorldData.cell_to_pos(_need_spot)
+	if not WorldLabels.view_area().has_point(sp):
+		return
 	var k := fmod(time * 1.3, 1.0)
 	var col := Color(0.75, 1, 0.6)
 	c.draw_arc(sp, 18.0 + 22.0 * k, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), 3.0)
@@ -1976,5 +2082,9 @@ func _draw_need_spot(c: Control) -> void:
 	var fs := 22
 	var tw := EconDraw.text_width(lbl, fs)
 	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, 640.0 - tw), sp.y - 34.0 + sin(time * 6.0) * 3.0)
-	c.draw_rect(Rect2(lp.x - 10, lp.y - 25, tw + 20, 34), Color(0.06, 0.08, 0.04, 0.82))
-	EconDraw.text(c, lp, lbl, fs, col.lightened(0.3), 3)
+	var box := WorldLabels.fit(Rect2(lp.x - 10, lp.y - 25, tw + 20, 34))
+	if not WorldLabels.ask("need", WorldLabels.TUTOR, box):
+		return
+	_need_seen_t += get_process_delta_time() * 0.5   # (a bite prompt in reach stays up longer)
+	c.draw_rect(box, Color(0.06, 0.08, 0.04, 0.82))
+	EconDraw.text(c, box.position + Vector2(10, 25), lbl, fs, col.lightened(0.3), 3)

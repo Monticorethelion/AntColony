@@ -31,6 +31,7 @@ var pockets: Array[Dictionary] = []   ## {c, done, told}
 var _release: Array[Dictionary] = []  ## {c, left}
 var _step_t := 0.0
 var _choke := {}                  ## Ant -> seconds in dense gas
+var _slowed := {}                 ## Ant -> true while it chokes in the haze (cough puffs)
 var _out := {}                    ## Ant -> time it wakes
 var _burn: Array[Dictionary] = [] ## {c, t}: fire sweeping the gassed tunnels
 var _bubbles: Array[Dictionary] = []
@@ -102,6 +103,11 @@ func status() -> String:
 	if _pocket_near >= 0:
 		return "Gas pocket ahead"
 	return ""
+
+func callout() -> String:
+	if total > 2.0:
+		return "GAS CLOUD"
+	return "GAS POCKET" if _pocket_near >= 0 else ""
 
 func gas_at(c: Vector2i) -> float:
 	return float(gas.get(c, 0.0))
@@ -307,9 +313,11 @@ func _ants(dt: float) -> void:
 		var g := gas_near(a.cell) if not gas.is_empty() else 0.0
 		if a.caste == "diver" or g < CHOKE:
 			_choke.erase(a)
+			_slowed.erase(a)
 			set_mul(a, "gas", 1.0)
 			continue
 		set_mul(a, "gas", 0.55)
+		_slowed[a] = true
 		if g >= DENSE:
 			_choke[a] = float(_choke.get(a, 0.0)) + dt
 			if float(_choke[a]) >= FAINT_AFTER:
@@ -382,6 +390,14 @@ func _ignite(at: Vector2i, why: String) -> void:
 		dense += gas_at(c)
 		_burn.append({"c": c, "t": t + int(burnt[c]) * 0.03})
 		gas.erase(c)
+	# the fire runs back into the pocket it came from: gas still leaking from it burns too (no
+	# "gas is gone" while the pocket keeps pouring)
+	_release = _release.filter(func(r: Dictionary) -> bool:
+		for dy in range(-2, 3):
+			for dx in range(-2, 3):
+				if burnt.has(Vector2i(r.c) + Vector2i(dx, dy)):
+					return false
+		return true)
 	var p := WorldData.cell_to_pos(start)
 	shake(clampf(0.4 + dense / 40.0, 0.4, 1.0))
 	sfx("boom", 0.7, 0.0)
@@ -392,9 +408,12 @@ func _ignite(at: Vector2i, why: String) -> void:
 	else:
 		blasts += 1
 		_no_reward = true
-		var what := "%s: BOOM! " % why
-		what += ("an ant was lost, " if lost > 0 else "") + ("%d knocked out" % hurt if hurt > 0 else "")
-		say(what + ". Vent the gas, or clear the ants before a burn-off", MsgLine.ALARM, 4.0, Color("ffb040"), "lock")
+		var parts: Array[String] = []
+		if lost > 0:
+			parts.append("an ant was lost")
+		if hurt > 0:
+			parts.append("%d knocked out" % hurt)
+		say("%s: BOOM! %s. Vent the gas, or clear the ants before a burn-off" % [why, ", ".join(parts)], MsgLine.ALARM, 4.0, Color("ffb040"), "lock")
 	floater("BOOM!" if hurt + lost > 0 else "whoosh", p + Vector2(0, -16), Color("ffb040"))
 
 func _tick_burn(_delta: float) -> void:
@@ -443,25 +462,43 @@ func _draw() -> void:
 	if world == null:
 		return
 	var vr := view_rect()
-	# the haze: a soft green blob per gassed cell, thicker where there is more
+	# the haze: a thick, rolling green cloud. Each gassed cell is a filled square (so neighbours fuse
+	# into one body), with drifting puffs on top and a bright rim wherever the cloud meets clean air.
+	var dirs := [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 	for c: Vector2i in gas:
 		var v: float = gas[c]
 		var p := WorldData.cell_to_pos(c)
 		if not vr.has_point(p):
 			continue
-		var a := clampf(v * 0.55, 0.06, 0.6)
-		var wob := Vector2(sin(t * 1.3 + c.x * 0.7) * 1.5, cos(t * 1.1 + c.y * 0.9) * 1.5)
-		draw_circle(p + wob, TS * 0.72, Color(0.55, 0.85, 0.25, a * 0.55))
-		draw_circle(p - wob, TS * 0.45, Color(0.7, 0.95, 0.35, a * 0.5))
+		var a := clampf(0.22 + v * 0.45, 0.22, 0.72)
+		var r := Rect2(p - Vector2(TS, TS) * 0.5, Vector2(TS, TS))
+		draw_rect(r, Color(0.42, 0.72, 0.16, a))
+		# rolling puffs: two lobes per cell drifting slowly up and sideways
+		for k in 2:
+			var ph := t * (0.6 + 0.25 * k) + c.x * 0.9 + c.y * 1.7 + k * 2.1
+			var q := p + Vector2(sin(ph) * TS * 0.3, -fmod(t * 3.0 + k * 4.0 + c.x, TS * 0.6) + TS * 0.2)
+			draw_circle(q, TS * (0.38 + 0.12 * sin(ph * 1.3)) * clampf(0.6 + v, 0.6, 1.3), Color(0.68, 0.95, 0.32, a * 0.55))
+		# the edge: where the next cell holds (almost) no gas, a bright wobbling rim
+		for d: Vector2i in dirs:
+			if gas_at(c + d) >= 0.08:
+				continue
+			var n := Vector2(d)
+			var mid := p + n * TS * 0.5
+			var side := Vector2(-n.y, n.x) * TS * 0.5
+			var wob := n * sin(t * 2.4 + c.x * 1.3 + c.y * 0.7) * 1.2
+			draw_line(mid - side + wob, mid + side + wob, Color(0.85, 1.0, 0.45, clampf(0.45 + v * 0.5, 0.45, 0.95)), 2.0)
+			draw_line(mid - side + wob - n * 2.0, mid + side + wob - n * 2.0, Color(0.55, 0.9, 0.25, 0.35), 3.0)
 	# the hidden pocket ahead: a dashed ring in the rock where it sits
 	if _pocket_near >= 0:
 		var pk: Dictionary = pockets[_pocket_near]
 		var pc := WorldData.cell_to_pos(pk.c)
 		var r := (POCKET_R + 0.5) * TS
+		# (big enough to read at play zoom: a thick hissing ring and a swelling green glow)
+		draw_circle(pc, r, Color(0.5, 0.8, 0.2, 0.16 + 0.08 * sin(t * 3.0)))
 		for i in 16:
 			var a0 := i * TAU / 16.0 + t * 0.4
-			draw_arc(pc, r, a0, a0 + TAU / 32.0, 3, Color(0.7, 1.0, 0.4, 0.7), 1.5)
-		draw_circle(pc, r, Color(0.5, 0.8, 0.2, 0.08 + 0.05 * sin(t * 3.0)))
+			draw_arc(pc, r, a0, a0 + TAU / 32.0, 4, Color(0.78, 1.0, 0.45, 0.9), 3.0)
+		draw_arc(pc, r + 4.0 + 3.0 * sin(t * 4.0), 0, TAU, 40, Color(0.7, 1.0, 0.4, 0.35), 2.0)
 		warn_pin(pc + Vector2(0, -r * 0.4), accent(), "GAS", 0.3)
 	for b: Dictionary in _bubbles:
 		draw_arc(b.p, 1.8, 0, TAU, 8, Color(0.75, 1.0, 0.45, 1.0 - float(b.t) / 1.4), 1.0)
@@ -478,9 +515,21 @@ func _draw() -> void:
 			for i in 3:
 				var ang := t * 4.0 + i * TAU / 3.0
 				draw_circle(a.position + Vector2(cos(ang) * 6.0, -12 + sin(ang) * 2.0), 1.5, Color("d8ff90"))
-	for a: Ant in _choke:
-		if is_instance_valid(a) and fmod(t + a.get_instance_id() % 10 * 0.1, 0.8) < 0.4:
-			text_at("cough", a.position + Vector2(0, -14), Color(0.8, 1, 0.5, 0.8), 7)
+	# choking ants cough: green puffs burst from the head every half second, and the ant shudders
+	# (they move at half speed in the cloud - set_mul)
+	for k0 in _slowed.keys():
+		if not is_instance_valid(k0):
+			_slowed.erase(k0)
+			continue
+		var a: Ant = k0
+		if not vr.has_point(a.position) or _out.has(a):
+			continue
+		var ph := fmod(t * 2.0 + float(a.get_instance_id() % 7) * 0.13, 1.0)
+		var head := a.position + Vector2(cos(a.rotation), sin(a.rotation)) * 6.0 + Vector2(0, -3)
+		for k in 3:
+			var q := head + Vector2(cos(k * 2.1 + a.rotation) * 4.0, -2.0 - k * 1.5) * (0.6 + ph * 2.2)
+			draw_circle(q, 1.4 + ph * 2.6, Color(0.8, 1.0, 0.5, 0.85 * (1.0 - ph)))
+		draw_arc(a.position, 7.0 + sin(t * 30.0) * 0.8, 0, TAU, 16, Color(0.75, 1.0, 0.4, 0.5), 1.2)
 	draw_fx()
 
 # ------------------------------------------------------------------ pacing bot

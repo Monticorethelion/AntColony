@@ -83,6 +83,28 @@ func marker_text() -> String:
 		head = head.substr(0, 24 - cd.length()).strip_edges() + "..."
 	return head + cd
 
+## The ONE short world callout on the marker over focus_cell() (the chip carries the detail, so this
+## never repeats status()): the threat's name, plus its countdown when status() has one ("GAS 8s").
+## Override for a sharper word ("BEETLE RAID"). Keep it under ~16 characters.
+func callout() -> String:
+	var head := title.to_upper()
+	if head.length() > 16:
+		head = head.get_slice(" ", 0)
+	var m := RegEx.create_from_string("(\\d+)s\\b").search(status())
+	return head + ((" %ss" % m.get_string(1)) if m != null else "")
+
+## Where a build of `build_id` helps: the valid-spot highlights and taps keep within
+## ThreatDirector.BUILD_NEAR tiles of one of these cells (default: the threat's focus and the live dig
+## front). Return [] when the build's own can_place already says exactly where it goes.
+func build_focus(_build_id: String) -> Array:
+	var out := []
+	var f := focus_cell()
+	if f.x >= 0:
+		out.append(f)
+	if main != null and "_front" in main and main._front.x >= 0:
+		out.append(main._front)
+	return out
+
 ## 0 calm .. 1 urgent: the chip pulses and sorts by this (the most urgent threat owns the chip).
 func urgency() -> float:
 	return 0.0

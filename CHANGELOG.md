@@ -218,3 +218,10 @@ Biggest flaw: a deep threat's telegraph and its answer don't stay in step, and t
 
 ### Threats round — critic after the readability pass: NOT YET, 5/10
 Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labels in Rustvein/Amberdeep; "+ this way" hint stuck over toasts; chip and world label repeat the same text; RAIDER tags stack; threat labels and chips draw over the Shop panel; the EXTEND SHAFT ghost draws over NEST and the job cards). Also: deep telegraphs mostly text (gas a faint tint; no card seen); beetle-gate highlights light every tunnel; the surface storm card pops up at 270–457 m; iron piles up unspent (700+) while stone/clay gate buys; 100+ loose pickups in the bot run. Good: beetles (card, SHOW ME, guards charge), early loop, shop cards, strong band art, iron-rain telegraph.
+
+## Threats round — declutter pass
+- One alert lane: a WorldLabels arbiter caps world text at 3 labels (threat callout > bite prompt > hints), clamps them between the top bar and the bottom panel, keeps them off the chip, buttons and minimap, and shows one callout per threat (short, not repeating the chip). Raider tags merge ("RAIDER ×N"). Any open sheet or card hides all world labels, chips and markers.
+- Hints expire once followed or after 12 s; the EXTEND SHAFT ghost is clipped to the world and skips the buttons; the surface storm card no longer appears when you're deep (the slim strip carries it).
+- Build highlights focus on the threat: beetle gates only on the beetles' route; other builds within 12 tiles of the threat or dig front; the camera really glides to found spots.
+- Gas clouds are thick and animated with coughing ants; resin telegraphs 2–3× bigger; threat cards can't be wiped by a finger already drilling.
+- Iron Smelter build turns spare iron into the stone/clay the next gate needs; left-behind loads far up the old route are credited so the backlog stays at 24–53 (was 50–92).
