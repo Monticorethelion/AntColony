@@ -92,6 +92,15 @@ var _flash := {}            ## placed entry -> time built (pop-in)
 var _sheet_scroll := 0.0    ## px the build list is scrolled (a finger drag scrolls it)
 var _sheet_frame := -100    ## frame the sheet opened (the Menu tap that opened it is still in flight)
 const ROW_H := 112.0
+# valid-spot highlights while a build is armed (scanned a few hundred cells a frame)
+var _valid: Array[Vector2i] = []      ## cells the armed build accepts (last finished scan)
+var _scan_acc: Array[Vector2i] = []
+var _scan_cells: Array[Vector2i] = []
+var _scan_i := 0
+var _scan_wide := false               ## the scan in progress is the wide search (nothing valid in view)
+var _scan_found_wide := false         ## the wide search already moved the camera for this arming
+var _focus_hold := 0.0                ## s the camera stays on a threat the player asked to see
+var _arrow_r := Rect2()               ## the off-screen threat arrow (tap = fly there)
 
 # ------------------------------------------------------------------ static API
 
@@ -248,10 +257,17 @@ func _process(dt: float) -> void:
 		if r == Vector2i.ZERO:
 			r = band_rows(tier)
 		t.active = _deepest >= r.x - LEAD and _deepest <= r.y + TRAIL
-		if t.active:
-			t.tick(dt * speed)
+		# fair clocks: threats wait while the player reads their card or picks a build, and run at
+		# half pace while a build is being placed (the answer can be put in place before the event)
+		if t.active and _card == null and not _sheet:
+			t.tick(dt * speed * (0.5 if _arm != "" else 1.0))
 	_apply_slow()
 	_tick_card(dt)
+	_tick_valid()
+	if _focus_hold > 0.0:   # the player asked to see the threat: no drift / glide back for a while
+		_focus_hold -= dt
+		m._hands_off = 0.0
+		m._return_t = -1.0
 	_sheet_a = move_toward(_sheet_a, 1.0 if _sheet else 0.0, dt * 6.0)
 	if _arm != "" and (m.menu.is_open() or m.econ.shop.is_open()):
 		disarm()
@@ -335,8 +351,22 @@ func _card_layout(t: BandThreat, w: float) -> Dictionary:
 		var lines := _wrap(how + ((" (" + where + ")") if where != "" else ""), 21, w - 72 - 112)
 		rows.append({"a": a, "lines": lines})
 		h += 40.0 + lines.size() * 26.0 + 8.0
-	h += 64.0
+	h += 104.0   # the SHOW ME / GOT IT buttons
 	return {"blurb": blurb, "rows": rows, "h": h}
+
+## The card's rect on screen (k: 0..1 slide-in).
+func _card_rect(t: BandThreat, k := 1.0) -> Rect2:
+	var vs := ui.size
+	var w := vs.x - 48.0
+	var h: float = _card_layout(t, w).h
+	return Rect2(24, maxf(m.TOP_H + 16.0, (vs.y - JobsBar.PANEL_H - h) * 0.5 + 20.0) + (1.0 - k) * 40.0, w, h)
+
+## The card's two buttons: SHOW ME (fly to the threat) and GOT IT.
+func _card_show_rect(r: Rect2) -> Rect2:
+	return Rect2(r.position.x + 28, r.end.y - 94, r.size.x * 0.5 - 40, 72)
+
+func _card_ok_rect(r: Rect2) -> Rect2:
+	return Rect2(r.get_center().x + 12, r.end.y - 94, r.size.x * 0.5 - 40, 72)
 
 func _draw_card(c: Control) -> void:
 	var t := _card
@@ -374,7 +404,13 @@ func _draw_card(c: Control) -> void:
 			EconDraw.text(c, Vector2(tr.end.x + 12, y + 8), l, 21, Color(0.9, 0.86, 0.8, k), 3)
 			y += 26.0
 		y += 8.0
-	EconDraw.text_c(c, Vector2(r.get_center().x, r.end.y - 28), "Tap to continue", 22, Color(acc.lightened(0.35), (0.6 + 0.4 * sin(_t * 4.0)) * k), 3)
+	var sr := _card_show_rect(r)
+	var pulse := 0.6 + 0.4 * sin(_t * 4.0)
+	EconDraw.panel(c, sr, Color(acc, 0.28 * k), 18, Color(acc, (0.7 + 0.3 * pulse) * k), 3)
+	EconDraw.text_c(c, sr.get_center() + Vector2(0, 1), "SHOW ME", 26, Color(1, 0.97, 0.9, k), 4)
+	var orr := _card_ok_rect(r)
+	EconDraw.panel(c, orr, Color(0.2, 0.2, 0.2, 0.5 * k), 18, Color(1, 1, 1, 0.45 * k), 2)
+	EconDraw.text_c(c, orr.get_center() + Vector2(0, 1), "GOT IT", 26, Color(1, 0.97, 0.9, k), 4)
 
 # ------------------------------------------------------------------ the threat chip (bottom-left)
 
@@ -458,7 +494,13 @@ func arm(id: String) -> void:
 	_ghost = Vector2i(-1, -1)
 	_ghost_why = ""
 	_sheet = false
-	MsgLine.say("%s: tap a spot, then tap it again to build" % BUILDS[id].label, MsgLine.HIGH, 3.0, KIND_COL.build, "info")
+	_valid.clear()
+	_scan_acc.clear()
+	_scan_cells.clear()
+	_scan_i = 0
+	_scan_wide = false
+	_scan_found_wide = false
+	MsgLine.say("%s: tap a green spot, then tap it again to build" % BUILDS[id].label, MsgLine.HIGH, 3.0, KIND_COL.build, "info")
 
 func disarm() -> void:
 	_arm = ""
@@ -552,7 +594,7 @@ func _draw_bar(c: Control) -> void:
 	EconDraw.panel(c, b, Color(0.07, 0.06, 0.04, 0.93), 20, Color(KIND_COL.build, 0.85), 3, 6)
 	_draw_icon(c, d.icon, b.position + Vector2(46, 44), 46)
 	EconDraw.text(c, b.position + Vector2(86, 28), str(d.label), 25, Color(1, 0.96, 0.88), 4)
-	var line := "Tap a spot to preview it" if _ghost.x < 0 else ("Tap the ghost again to build" if _ghost_why == "" else _ghost_why)
+	var line := ("Tap a green spot to preview it" if not _valid.is_empty() else "Looking for a spot...") if _ghost.x < 0 else ("Tap the ghost again to build" if _ghost_why == "" else _ghost_why)
 	EconDraw.text(c, b.position + Vector2(86, 62), line, 21, Color(0.85, 1, 0.7) if _ghost_why == "" else Color(1, 0.6, 0.5), 3)
 	var x := _x_rect()
 	EconDraw.panel(c, x.grow(-8), Color(0.3, 0.12, 0.1, 0.9), 16, Color(1, 0.6, 0.5, 0.8), 2)
@@ -592,8 +634,8 @@ func _try_place(cell: Vector2i) -> void:
 		Game.emit_event("threat_build", {"id": _arm, "cell": _ghost})
 		disarm()
 		return
-	_ghost = cell
-	var why: Variant = d.can_place.call(cell)
+	_ghost = _snap(cell)
+	var why: Variant = d.can_place.call(_ghost)
 	_ghost_why = ("" if why else "Can't build there") if why is bool else str(why)
 
 ## Place a build without the tool (scripted players): preview + confirm in one call. "" = built.
@@ -611,6 +653,7 @@ func place_now(id: String, cell: Vector2i) -> String:
 
 func _draw_world() -> void:
 	var c := layer
+	_draw_valid(c)
 	for e: Dictionary in placed_list:
 		var d: Dictionary = BUILDS.get(e.id, {})
 		if d.is_empty():
@@ -635,9 +678,196 @@ func _draw_ui() -> void:
 		_draw_sheet(c)
 	if _arm != "":
 		_draw_bar(c)
+	_draw_marker(c)
 	_draw_chip(c)
 	if _card != null:
 		_draw_card(c)
+
+
+# ------------------------------------------------------------------ show the threat (chip, card, arrow)
+
+## Where a threat is: its focus cell, else the live dig front.
+func _where(t: BandThreat) -> Vector2i:
+	var f := t.focus_cell()
+	if f.x < 0 and m._front.x >= 0:
+		f = m._front
+	return f
+
+## Fly the camera to the live threat and keep it there a while (no drift, no glide back).
+func focus_threat(t: BandThreat) -> void:
+	if t == null:
+		return
+	var f := _where(t)
+	if f.x < 0:
+		return
+	var z := clampf(m.cam.zoom.x, m.PLAY_ZOOM, 3.0)
+	var p := WorldData.cell_to_pos(f) + Vector2(0, 60.0 / z)   # a little above centre: the chip / bar stay clear
+	var far := 1100.0 / z
+	if m.cam.position.distance_to(p) > far:   # a long way off (a band away): cut close, then glide in
+		m.cam.position = p + (m.cam.position - p).limit_length(far * 0.4)
+		m.cam.clamp_to_bounds()
+	m._glide_to(p, z, 1.3)
+	m._hands_off = 0.0
+	m._return_t = -1.0
+	_focus_hold = 8.0
+	m.fx.sfx.play("clink", 1.2, -8.0)
+
+## The chip's whole tap area: the round icon and the pill beside it.
+func _chip_hit() -> Rect2:
+	var r := _chip_rect()
+	var t := _chip_threat()
+	if t == null:
+		return r
+	var tw := EconDraw.text_width(t.status(), 22)
+	return r.merge(Rect2(r.position.x + 30, r.position.y + 4, 60 + tw, 56)).grow(8)
+
+## Big screen-space marker on the threat that owns the chip (constant size at any zoom): a pulsing
+## ring with a dark halo and a countdown pill; off screen, an arrow on the edge that flies there.
+func _draw_marker(c: Control) -> void:
+	_arrow_r = Rect2()
+	var t := _chip_threat()
+	if t == null or _card != null or _sheet or t.urgency() < 0.35:
+		return
+	var f := t.focus_cell()
+	if f.x < 0:
+		return
+	var acc := t.accent()
+	var u := clampf(t.urgency(), 0.0, 1.0)
+	var pulse := 0.5 + 0.5 * sin(_t * (4.0 + 6.0 * u))
+	var sp := to_screen(WorldData.cell_to_pos(f))
+	# (the view minus the top bar, the depth gauge and the NEST / DIG FRONT buttons over the bottom panel)
+	var vr := Rect2(16, m.TOP_H + 60.0, ui.size.x - 70.0, ui.size.y - JobsBar.PANEL_H - m.TOP_H - 200.0)
+	var lbl := t.marker_text()
+	var fs := 26
+	if vr.has_point(sp):
+		var rad := 40.0 + 10.0 * pulse
+		c.draw_arc(sp, rad + 3.0, 0, TAU, 40, Color(0, 0, 0, 0.55), 9.0)
+		c.draw_arc(sp, rad, 0, TAU, 40, Color(acc, 0.75 + 0.25 * pulse), 5.0)
+		c.draw_arc(sp, rad + 14.0 + 10.0 * pulse, 0, TAU, 40, Color(acc, 0.35 * (1.0 - pulse)), 3.0)
+		if lbl != "":
+			var tw := EconDraw.text_width(lbl, fs)
+			var y := sp.y - rad - 40.0
+			if y < m.TOP_H + 50.0:
+				y = sp.y + rad + 40.0
+			var pr := Rect2(clampf(sp.x - tw * 0.5 - 18.0, 8.0, ui.size.x - tw - 52.0), y - 24.0, tw + 36.0, 48.0)
+			EconDraw.panel(c, pr, Color(0.04, 0.04, 0.06, 0.9), 16, Color(acc, 0.9), 3)
+			EconDraw.text_c(c, pr.get_center() + Vector2(0, 1), lbl, fs, Color(1, 0.97, 0.9), 4)
+		return
+	# off screen: an arrow on the edge of the view, pointing at it, with the countdown
+	var cpos := vr.get_center()
+	var d := (sp - cpos)
+	if d.length() < 1.0:
+		return
+	var dn := d.normalized()
+	var sx: float = (vr.size.x * 0.5 - 40.0) / maxf(absf(dn.x), 0.001)
+	var sy: float = (vr.size.y * 0.5 - 40.0) / maxf(absf(dn.y), 0.001)
+	var at := cpos + dn * minf(sx, sy)
+	var side := Vector2(-dn.y, dn.x)
+	var tip := at + dn * 34.0
+	c.draw_colored_polygon(PackedVector2Array([tip + dn * 6.0, at - side * 30.0 - dn * 4.0, at + side * 30.0 - dn * 4.0]), Color(0, 0, 0, 0.6))
+	c.draw_colored_polygon(PackedVector2Array([tip, at - side * 24.0, at + side * 24.0]), Color(acc, 0.8 + 0.2 * pulse))
+	var txt := lbl if lbl != "" else t.title
+	var tw2 := EconDraw.text_width(txt, 24)
+	var pc := at - dn * 46.0
+	var pr2 := Rect2(clampf(pc.x - tw2 * 0.5 - 16.0, 8.0, ui.size.x - tw2 - 48.0), clampf(pc.y - 22.0, m.TOP_H + 50.0, ui.size.y - JobsBar.PANEL_H - 60.0), tw2 + 32.0, 44.0)
+	EconDraw.panel(c, pr2, Color(0.04, 0.04, 0.06, 0.88), 16, Color(acc, 0.9), 3)
+	EconDraw.text_c(c, pr2.get_center() + Vector2(0, 1), txt, 24, Color(1, 0.97, 0.9), 4)
+	_arrow_r = pr2.merge(Rect2(at - Vector2(40, 40), Vector2(80, 80))).grow(8)
+
+# ------------------------------------------------------------------ valid spots for the armed build
+
+func _view_cells(wide: bool) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var xf := get_viewport().get_canvas_transform()
+	var inv := xf.affine_inverse()
+	var a := WorldData.pos_to_cell(inv * Vector2(0, m.TOP_H))
+	var b := WorldData.pos_to_cell(inv * Vector2(ui.size.x, ui.size.y - JobsBar.PANEL_H))
+	if wide:   # nothing in view: look around the threat (or the dig front), nearest first
+		var t := _arm_threat()
+		var f: Vector2i = _where(t) if t != null else m._front
+		if f.x < 0:
+			return out
+		for r in range(0, 46):
+			for dy in range(-r, r + 1):
+				for dx in ([-r, r] if absi(dy) != r else range(-r, r + 1)):
+					var cc := f + Vector2i(dx, dy)
+					if absi(dx) <= 22 and world.in_bounds(cc):
+						out.append(cc)
+		return out
+	for y in range(maxi(a.y, 0), mini(b.y + 1, world.height)):
+		for x in range(maxi(a.x, 0), mini(b.x + 1, world.width)):
+			out.append(Vector2i(x, y))
+	return out
+
+func _arm_threat() -> BandThreat:
+	if _arm == "":
+		return null
+	return threats.get(int(BUILDS[_arm].tier))
+
+func _ok_at(cell: Vector2i) -> bool:
+	var why: Variant = BUILDS[_arm].can_place.call(cell)
+	return why if why is bool else str(why) == ""
+
+func _tick_valid() -> void:
+	if _arm == "":
+		_valid.clear()
+		_scan_cells.clear()
+		_scan_i = 0
+		return
+	if _scan_i >= _scan_cells.size():
+		var next_wide := false
+		if _scan_wide:   # the wide search finished: fly to the nearest spot the build can go (once)
+			_scan_found_wide = true
+			if not _scan_acc.is_empty():
+				var p := WorldData.cell_to_pos(_scan_acc[0])
+				m._glide_to(p, clampf(m.cam.zoom.x, m.PLAY_ZOOM, 3.0), 1.0)
+				_focus_hold = maxf(_focus_hold, 3.0)
+				MsgLine.say("Green marks show where it can go", MsgLine.HIGH, 2.4, KIND_COL.build, "info")
+		elif not _scan_cells.is_empty():
+			_valid = _scan_acc.duplicate()
+			next_wide = _valid.is_empty() and not _scan_found_wide
+		_scan_acc.clear()
+		_scan_wide = next_wide
+		_scan_cells = _view_cells(_scan_wide)
+		_scan_i = 0
+	var budget := 400
+	while _scan_i < _scan_cells.size() and budget > 0:
+		var cc: Vector2i = _scan_cells[_scan_i]
+		_scan_i += 1
+		budget -= 1
+		if world.in_bounds(cc) and _ok_at(cc):
+			_scan_acc.append(cc)
+			if _scan_wide:
+				_scan_i = _scan_cells.size()   # the nearest is enough
+
+## A tap a cell or so off a valid spot snaps to it (fingers are wide).
+func _snap(cell: Vector2i) -> Vector2i:
+	if _arm == "" or _ok_at(cell):
+		return cell
+	var best := cell
+	var bd := 99.0
+	for v: Vector2i in _valid:
+		var d := Vector2(v - cell).length()
+		if d <= 1.5 and d < bd:
+			bd = d
+			best = v
+	return best
+
+func _draw_valid(c: Node2D) -> void:
+	if _arm == "" or _valid.is_empty():
+		return
+	var ts := float(Tiles.TILE_SIZE)
+	var pulse := 0.5 + 0.5 * sin(_t * 4.0)
+	var fill := Color(0.45, 1.0, 0.4, 0.16 + 0.1 * pulse)
+	var line := Color(0.6, 1.0, 0.5, 0.55 + 0.3 * pulse)
+	if _valid.size() > 160:   # a whole open cave is valid: soft dots, not a wall of squares
+		for v: Vector2i in _valid:
+			c.draw_circle(WorldData.cell_to_pos(v), 2.6, line)
+		return
+	for v: Vector2i in _valid:
+		var r := Rect2(Vector2(v) * ts, Vector2(ts, ts)).grow(-2.0)
+		c.draw_rect(r, fill)
+		c.draw_rect(r, line, false, 1.2)
 
 # ------------------------------------------------------------------ input
 
@@ -692,7 +922,10 @@ func _input(e: InputEvent) -> void:
 				_touch_moved = false
 				return
 			return
-		if _chip_threat() != null and _chip_rect().grow(6).has_point(p):
+		if _chip_threat() != null and _chip_hit().has_point(p):
+			_own(e)
+			return
+		if _arrow_r.has_area() and _arrow_r.has_point(p):
 			_own(e)
 			return
 	else:
@@ -702,7 +935,11 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if _card != null:
 			if _card_t > 0.25:
+				var ct := _card
+				var show := _card_show_rect(_card_rect(ct)).grow(6).has_point(p)
 				_card = null
+				if show:
+					focus_threat(ct)
 			return
 		if _sheet:
 			var mine: bool = e.index == _touch   # (the release of the Menu tap that opened the sheet is not a pick)
@@ -734,11 +971,15 @@ func _input(e: InputEvent) -> void:
 					_try_place(_world_at(p))
 			return
 		var t := _chip_threat()
-		if t != null and _chip_rect().grow(6).has_point(p):
-			show_card(t)
-			var f := t.focus_cell()
-			if f.x >= 0:
-				m._glide_to(WorldData.cell_to_pos(f), maxf(m.cam.zoom.x, m.PLAY_ZOOM), 1.2)
+		if t != null and (_chip_hit().has_point(p) or (_arrow_r.has_area() and _arrow_r.has_point(p))):
+			# the chip (icon or pill) and the edge arrow fly to the live threat; tapped again while the
+			# camera is already on it, the chip brings the threat's card back (its answers)
+			var fp := to_screen(WorldData.cell_to_pos(_where(t)))
+			var vc := Vector2(ui.size.x * 0.5, (m.TOP_H + ui.size.y - JobsBar.PANEL_H) * 0.5)
+			if _focus_hold > 0.0 and fp.distance_to(vc) < 220.0 and _chip_hit().has_point(p):
+				show_card(t)
+			else:
+				focus_threat(t)
 
 func _own(e: InputEventScreenTouch) -> void:
 	_swallow[e.index] = true

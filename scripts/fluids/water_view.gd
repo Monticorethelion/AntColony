@@ -47,6 +47,21 @@ func use_deep_palette() -> void:
 	depth_px = 100.0
 	edge_a = 0.4
 	edge_w = 4.0
+	_pal0 = [c_surf, c_mid, c_deep, edge_a]
+
+var _pal0: Array = []   ## the palette use_deep_palette() set (lift() blends from it)
+var lift_k := 0.0
+
+## Deep bands (dark rock): blend the ground-water palette toward a bright, opaque blue so water stays
+## clearly lighter than the rock around it (k 0 = the normal palette .. 1 = fully lifted).
+func lift(k: float) -> void:
+	if _pal0.is_empty() or is_equal_approx(k, lift_k):
+		return
+	lift_k = k
+	c_surf = (_pal0[0] as Color).lerp(Color(0.62, 0.88, 1.0, 0.95), k)
+	c_mid = (_pal0[1] as Color).lerp(Color(0.36, 0.68, 0.95, 0.92), k)
+	c_deep = (_pal0[2] as Color).lerp(Color(0.24, 0.52, 0.86, 0.92), k)
+	edge_a = lerpf(float(_pal0[3]), 0.15, k)
 
 var _t := 0.0
 var _dt := 0.016

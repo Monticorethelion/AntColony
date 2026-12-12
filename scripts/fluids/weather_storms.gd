@@ -58,7 +58,7 @@ func setup(wd: WorldData, s: FluidSim, w: FluidWeather, jobs: JobsSystem) -> voi
 static func plan(n: int) -> Dictionary:
 	var k := clampi(n - 1, 0, 6)
 	return {
-		"rate": [0.28, 0.38, 0.44, 0.5, 0.54, 0.58, 0.6][k],
+		"rate": [0.22, 0.38, 0.44, 0.5, 0.54, 0.58, 0.6][k],
 		"dur": [14.0, 26.0, 32.0, 38.0, 44.0, 48.0, 52.0][k],
 		"wind": [0.25, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8][k],
 		"seep": [0.35, 1.0, 1.3, 1.6, 1.8, 2.0, 2.2][k],

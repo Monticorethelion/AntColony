@@ -19,7 +19,7 @@ const PERFECT_EASE := 0.07   ## a perfect strike takes this much off
 const BLEED := 0.03          ## per second, on its own
 const BRACE_R := 6.0
 const STUN_T := 5.0
-const CRACKLE_T := 1.3
+const CRACKLE_T := 2.0
 const CALM_FOR := 45.0
 
 var pressure := 0.0

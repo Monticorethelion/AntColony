@@ -13,8 +13,8 @@ extends BThreat
 ##   RESOLVED   a creaking roof propped / braced in time: "The roof holds" + crystals shaken loose (+amber)
 
 const SAFE := [6, 10, 16]          ## safe roof span by Shoring level
-const WARN := 11.0                 ## seconds of creaking before the fall
-const WARN_DIGGER := 17.0
+const WARN := 14.0                 ## seconds of creaking before the fall
+const WARN_DIGGER := 20.0
 const SCAN_EVERY := 0.6
 const COOLDOWN := 5.0              ## after a fall / a save, before the next creak may start
 const BRACE_AFTER := 3.5           ## a Digger braces a creaking roof this long into the creak

@@ -81,6 +81,9 @@ func _dev() -> void:
 					if world.get_tile(c) != Tiles.BEDROCK:
 						world.set_tile(c, Tiles.AIR)
 			m._front = Vector2i(SliceWorld.SHAFT_X, to)
+			m._set_front(m._front, true)   # the bore's bottom is the dig front ...
+			m.cam.position = WorldData.cell_to_pos(m._front) + Vector2(0, 40)   # ... and the camera opens on it
+			m.cam.clamp_to_bounds()
 		elif arg.begins_with("--dev-tier="):   # main sets the dig tier; own the Mandibles too (shop, goals)
 			Game.upgrades["mandibles"] = int(arg.trim_prefix("--dev-tier="))
 		elif arg == "--dev-rich":

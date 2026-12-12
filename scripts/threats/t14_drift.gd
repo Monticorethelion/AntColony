@@ -13,7 +13,7 @@ extends BandThreat
 
 const KEY := "t14_drift"
 const CALM := Vector2(38.0, 60.0)
-const WARN_T := 6.0
+const WARN_T := 10.0
 const STORM_T := 18.0
 const BEACON_R := 9.0
 const CONFUSED_T := 7.0
@@ -86,7 +86,7 @@ func status() -> String:
 	if stage == 2:
 		return "Magnetic storm: %d ants lost their way" % detours if not resolved else "Magnetic storm (ants hold course)"
 	if stage == 1:
-		return "Magnetic storm building!"
+		return "Magnetic storm in %ds!" % ceili(clock)
 	if resolved:
 		return "Ants hold their bearing"
 	return "Next magnetic storm in %ds" % ceili(clock) if phase >= 2 else "The rock hums"

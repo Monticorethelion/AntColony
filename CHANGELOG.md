@@ -208,3 +208,10 @@ Every band below the surface now has its own threat (telegraph → event → 3+ 
 
 ### Threats round — critic: NOT YET, 6/10
 Biggest flaw: a deep threat's telegraph and its answer don't stay in step, and the camera doesn't take you there (Aquifer: chip tap didn't fly to the weeping wall, spring marker tiny in a near-black band, Bulkhead had no valid target once the spring dried, 24 s of nothing to tap). Also: the first storm floods a 1-wide bore and drowns 6 ants before the warning teaches; the Rustvein gate gives "TOO HARD" with no pointer sideways to iron; deep bands too dark on a phone. Strong: early Motherload loop, crisp shop cards, seal flow, beetle nests (best threat).
+
+## Threats round — readability fix pass
+- Tapping the threat chip (anywhere on it) or the card's new SHOW ME flies the camera to the live threat; a fixed-size pulsing marker with a countdown (and an edge arrow when off screen) marks the most urgent threat; threat clocks pause while the card or Build sheet is open.
+- Placing a build lights every valid spot green, glides to the nearest one if none is in view, and snaps near-miss taps; Bulkheads can be pre-placed on any Aquifer bore wall and brace nearby walls; the Aquifer gush is 6 water/s and visibly fills the bore; longer warnings for cave-ins, tides, magnetic storms and quakes.
+- First storm teaches: a big "SEAL THE NEST MOUTH" card with one-tap seal, gentler rain, and the bore bottom acts as a sump during the first two storms.
+- When the jaws bounce off a gate, the game rings the nearest vein of the missing resource or points an arrow to it.
+- Deep bands brighter (a double texture multiply was crushing dark rock), tunnels stay hollow, water bright blue in dark bands; --dev-bore starts at the bore.

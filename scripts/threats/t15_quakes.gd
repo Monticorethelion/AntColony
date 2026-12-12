@@ -20,7 +20,7 @@ extends BandThreat
 const KEY := "t15_quake"
 const BEAT := 1.5
 const EVERY := Vector2(26.0, 34.0)
-const WARN_T := 7.0
+const WARN_T := 10.0
 const QUAKE_T := 3.0
 const PROP_R := 6.0
 const STUN_T := 4.0

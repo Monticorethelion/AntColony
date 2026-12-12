@@ -18,7 +18,7 @@ const COOL_OUT := 14.0         ## ...or anywhere above the band
 const FAINT_T := 6.0
 const VENT_R := 7.0            ## cells
 const TIDE_EVERY := Vector2(55.0, 80.0)
-const TIDE_WARN := 6.0
+const TIDE_WARN := 12.0   ## (readability: long enough to see it, get the ants out or place a vent)
 const TIDE_RISE := 7.0
 const TIDE_HOLD := 6.0
 const TIDE_MAX := 3            ## cells the tide climbs over the cavern floor
@@ -99,6 +99,8 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 func status() -> String:
 	if resolved:
 		return "Heat under control"
+	if not tide.is_empty() and int(tide.stage) == 0:
+		return "Magma tide in %ds: get out!" % ceili(maxf(0.0, TIDE_WARN - float(tide.t)))
 	if not tide.is_empty() and int(tide.stage) <= 1:
 		return "Magma tide rising!"
 	var hot := 0

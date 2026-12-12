@@ -70,6 +70,19 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_line(c + Vector2(0, -s * 0.15), c + Vector2(0, s * 0.12), Color(0.1, 0.05, 0.02), maxf(2.0, s * 0.09))
 	ci.draw_circle(c + Vector2(0, s * 0.26), maxf(1.5, s * 0.05), Color(0.1, 0.05, 0.02))
 
+## Short label on the big on-screen marker over focus_cell() (with its countdown). Default: status().
+func marker_text() -> String:
+	var s := status()
+	if s.length() <= 26:
+		return s
+	# long: the part before the colon, plus the countdown if there is one ("Puffball swelling 12s")
+	var head := s.get_slice(":", 0).strip_edges() if s.contains(":") else s
+	var m := RegEx.create_from_string("(\\d+)s\\b").search(s)
+	var cd := (" %ss" % m.get_string(1)) if m != null and not head.contains(m.get_string(0)) else ""
+	if head.length() + cd.length() > 26:
+		head = head.substr(0, 24 - cd.length()).strip_edges() + "..."
+	return head + cd
+
 ## 0 calm .. 1 urgent: the chip pulses and sorts by this (the most urgent threat owns the chip).
 func urgency() -> float:
 	return 0.0

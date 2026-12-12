@@ -254,7 +254,11 @@ func status() -> String:
 	if ooze > 0:
 		return "Resin oozing%s: %d ants stuck" % [" (lamps keep it runny)" if _warm() else "", _slowed.size()] if _slowed.size() > 0 else "Resin seep oozing"
 	if warn > 0:
-		return "Resin beading on a wall"
+		var left := WARN
+		for s2 in seeps:
+			if s2.state == "warn":
+				left = minf(left, WARN - float(s2.t))
+		return "Resin beading: bursts in %ds" % ceili(maxf(0.0, left))
 	if resin.size() > 0:
 		return "Resin %s" % ("draining away" if _warm() else "setting into amber")
 	if not plug_cells.is_empty():

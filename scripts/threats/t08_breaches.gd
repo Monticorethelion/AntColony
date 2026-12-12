@@ -13,8 +13,11 @@ extends BThreat
 
 const FIRST_AFTER := 16.0
 const GAP := Vector2(55.0, 80.0)
-const WARN := 11.0
-const RATE := 2.6                 ## water mass per second from a spring
+const WARN := 16.0
+const RATE := 6.0                 ## water mass per second from a spring (a real gush: it fills the bore)
+const BULK_DY := 6                ## a bulkhead braces the walls this many rows above and below it ...
+const BULK_DX := 3                ## ... and this many columns either side (both walls of the bore)
+const HOLD_T := 3.0               ## s a braced wall weeps before the bulkhead visibly holds it
 const SPRING_T := 22.0
 const DIVER_PLUG := 5.0           ## seconds a diver needs at the spring
 const BULK_COST := {"stone": 10, "iron": 8}   ## not clay/fungus: the Mandibles IX gate needs them
@@ -34,6 +37,7 @@ var _drips: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _banked0 := 0.0
 var _wet_t := 0.0                 ## seconds of this spring the dig front stood flooded
+var _held_by := Vector2i(-1, -1)  ## the bulkhead bracing the weeping wall (it will hold), or (-1,-1)
 
 func _init() -> void:
 	id = "breaches"
@@ -41,7 +45,7 @@ func _init() -> void:
 	title = "Pressure breaches"
 	blurb = "The sea in the rock bursts through the walls and floods the bore"
 	answers = [
-		{"kind": "build", "name": "Bulkhead", "how": "An iron hatch on the weeping wall or the spring"},
+		{"kind": "build", "name": "Bulkhead", "how": "An iron hatch on a bore wall: braces the walls around it (build ahead!), caps a spring"},
 		{"kind": "upgrade", "name": "Bore Pumps", "how": "Shop: pump the flood off the dig front"},
 		{"kind": "caste", "name": "Diver", "how": "A Diver swims to the spring and plugs it", "where": "Menu > Evolve, Brood"},
 		{"kind": "build", "name": "Cistern", "how": "A Drain below the bore banks the water", "where": "Menu > Water tools"},
@@ -52,7 +56,7 @@ func setup(_main: Node) -> void:
 	super.setup(_main)
 	_rng.seed = 8008
 	ThreatDirector.add_build("bulkhead", "Bulkhead", _icon_bulk, BULK_COST, bulk_why, _place_bulk, _draw_bulk,
-		"Iron hatch: holds a weeping wall, caps a spring", band_tier)
+		"Iron hatch on a bore wall: braces nearby walls", band_tier)
 
 func _icon_bulk(ci: CanvasItem, c: Vector2, sz: float) -> void:
 	BThreatArt.bulkhead_icon(ci, c, sz)
@@ -71,7 +75,16 @@ func urgency() -> float:
 func focus_cell() -> Vector2i:
 	return spring if spring.x >= 0 else weep
 
+func marker_text() -> String:
+	if spring.x >= 0:
+		return "SPRING! %ds" % ceili(maxf(0.0, _spring_t + SPRING_T - t))
+	if weep.x >= 0:
+		return "BULKHEAD HOLDING" if _held_by.x >= 0 else "BURSTS IN %ds" % ceili(maxf(0.0, _weep_t + WARN - t))
+	return ""
+
 func status() -> String:
+	if weep.x >= 0 and _held_by.x >= 0:
+		return "Wall weeping: your bulkhead braces it"
 	if spring.x >= 0:
 		return "Spring pouring %ds" % ceili(maxf(0.0, _spring_t + SPRING_T - t)) + (" (Diver on it)" if _diver != null else "")
 	if weep.x >= 0:
@@ -90,6 +103,16 @@ func tick(delta: float) -> void:
 			_drips.append({"p": WorldData.cell_to_pos(weep) + Vector2(_rng.randf_range(-5, 5), 4), "v": Vector2(_side(weep) * 10.0, 0), "t": 0.0})
 		if fmod(t, 1.3) < delta:
 			sfx("puff", 0.6 + 0.3 * (t - _weep_t) / WARN, -12.0)
+		if _held_by.x < 0:
+			_held_by = _brace_for(weep)   # (a bulkhead built while it weeps braces it too)
+		if _held_by.x >= 0 and t - _weep_t >= HOLD_T:
+			var hb := _held_by
+			_held_by = Vector2i(-1, -1)
+			fx("burst", WorldData.cell_to_pos(hb), Color("9be07e"), 1.0, "", 34.0)
+			fx("text", WorldData.cell_to_pos(weep) + Vector2(0, -14), Color("9be07e"), 1.6, "HELD!")
+			shake(0.3)
+			_cap("Your bulkhead held the sea back", weep)
+			return
 		if world.is_open(weep) and t - _weep_t < WARN:   # the player dug the weeping wall: it bursts now
 			_burst()
 		elif t - _weep_t >= WARN:
@@ -139,8 +162,12 @@ func _start_weep() -> void:
 		return
 	weep = best
 	_weep_t = t
+	_held_by = _brace_for(best)
 	announce()
-	say("The wall weeps: sea pressure! Bulkhead it before it bursts", MsgLine.ALARM, 3.6, accent(), "storm")
+	if _held_by.x >= 0:
+		say("A wall weeps: sea pressure. Your bulkhead braces it", MsgLine.HIGH, 3.0, accent(), "storm")
+	else:
+		say("The wall weeps: sea pressure! Bulkhead it before it bursts", MsgLine.ALARM, 3.6, accent(), "storm")
 
 func _burst() -> void:
 	var c := weep
@@ -197,7 +224,7 @@ func _tick_spring(delta: float) -> void:
 	_pour += RATE * delta
 	if _front_wet():
 		_wet_t += delta
-	for i in 2:
+	for i in 4:
 		_jets.append({"p": p, "v": Vector2(_side_open(spring) * _rng.randf_range(50, 110), _rng.randf_range(-40, 10)), "t": 0.0})
 
 func _side_open(c: Vector2i) -> float:
@@ -230,12 +257,29 @@ func _cap(msg: String, at: Vector2i) -> void:
 # ------------------------------------------------------------------ bulkhead (Build tool)
 
 func bulk_why(c: Vector2i) -> String:
-	if not in_band(c):
+	if c.y < top_row - 8 or c.y > bot_row:
 		return "Bulkheads hold Aquifer walls"
-	var tgt := _bulk_target(c)
-	if tgt.x < 0:
-		return "Tap the weeping wall or the spring"
+	if _bulk_target(c).x >= 0:
+		return ""
+	var tl := world.get_tile(c)
+	if tl == Tiles.AIR or tl == Tiles.BEDROCK or world.has_flag(c, WorldData.FLAG_STRUCTURE):
+		return "Tap a wall of the bore"
+	if not _wall_of_tunnel(c):
+		return "Tap a wall beside a tunnel"
+	for e: Dictionary in ThreatDirector.placed("bulkhead"):
+		var w: Vector2i = e.data.get("wall", e.cell)
+		if absi(w.x - c.x) <= 1 and absi(w.y - c.y) <= 2:
+			return "A bulkhead already braces this wall"
 	return ""
+
+## A solid cell with an open tunnel beside it (left/right/up/down).
+func _wall_of_tunnel(c: Vector2i) -> bool:
+	if not world.is_solid(c):
+		return false
+	for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		if world.is_open(c + d):
+			return true
+	return false
 
 func _bulk_target(c: Vector2i) -> Vector2i:
 	for k: Vector2i in [weep, spring]:
@@ -243,14 +287,26 @@ func _bulk_target(c: Vector2i) -> Vector2i:
 			return k
 	return Vector2i(-1, -1)
 
+## The bulkhead bracing wall cell w (BULK_DY rows, BULK_DX columns around it), or (-1, -1).
+func _brace_for(w: Vector2i) -> Vector2i:
+	for e: Dictionary in ThreatDirector.placed("bulkhead"):
+		var b: Vector2i = e.data.get("wall", e.cell)
+		if absi(b.x - w.x) <= BULK_DX and absi(b.y - w.y) <= BULK_DY:
+			return b
+	return Vector2i(-1, -1)
+
 func _place_bulk(c: Vector2i) -> Variant:
-	var tgt := _bulk_target(c)
-	if tgt.x < 0:
+	if bulk_why(c) != "":
 		return null
+	var tgt := _bulk_target(c)
+	if tgt.x < 0:   # built ahead of time on a plain bore wall: it braces the walls around it
+		fx("ring", WorldData.cell_to_pos(c), Color("9be07e"), 1.0, "", BULK_DY * TS)
+		return {"wall": c}
 	var was_spring := tgt == spring
 	if world.is_open(tgt):
 		main.sim.add_water(tgt, -main.sim.water_at(tgt))
 		world.set_tile(tgt, Tiles.BUILT_WALL)
+	_held_by = Vector2i(-1, -1)
 	_cap("Bulkhead holds: the spring is capped" if was_spring else "Bulkhead holds: the wall won't burst", tgt)
 	return {"wall": tgt}
 
@@ -261,6 +317,16 @@ func _draw_bulk(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 		tgt = g if g.x >= 0 else c
 	var p := WorldData.cell_to_pos(tgt)
 	var a := 0.55 if d.get("ghost", false) else 1.0
+	# the stretch of bore it braces: iron straps up and down the wall
+	var span := Rect2(Vector2(tgt.x - BULK_DX, tgt.y - BULK_DY) * TS, Vector2(BULK_DX * 2 + 1, BULK_DY * 2 + 1) * TS)
+	if d.get("ghost", false):
+		ci.draw_rect(span, Color(0.6, 1, 0.5, 0.1) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.1))
+		ci.draw_rect(span, Color(0.6, 1, 0.5, 0.6) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.6), false, 1.5)
+	else:
+		for dy in [-BULK_DY, BULK_DY]:
+			var q := p + Vector2(0, dy * TS)
+			ci.draw_line(p, q, Color(0.55, 0.62, 0.68, 0.45), 2.0)
+			ci.draw_circle(q, 2.5, Color(0.7, 0.76, 0.82, 0.7))
 	ci.draw_circle(p, 10.5, Color(0.05, 0.06, 0.08, 0.8 * a))
 	ci.draw_circle(p, 9.0, Color(0.23, 0.25, 0.28, a))
 	ci.draw_circle(p, 7.2, Color(0.55, 0.62, 0.68, a))
@@ -302,12 +368,24 @@ func _draw() -> void:
 			draw_line(p, p + Vector2(cos(a), sin(a)) * rng.randf_range(4, 9 + 6 * k), Color(0.6, 0.9, 1.0, 0.6), 1.0)
 		var bulge := Vector2(sd * (1.0 + 2.0 * k) * (0.7 + 0.3 * sin(t * 18.0)), 0)
 		draw_circle(p + Vector2(sd * TS * 0.5, 0) + bulge, 2.5 + 2.0 * k, Color(0.45, 0.8, 1.0, 0.8))
-		warn_pin(p + Vector2(sd * TS * 0.5, -2), accent(), "BULKHEAD IT %ds" % ceili(maxf(0.0, _weep_t + WARN - t)), k)
+		if _held_by.x >= 0:   # a bulkhead braces it: a green strap from the hatch to the weeping wall
+			var hp := WorldData.cell_to_pos(_held_by)
+			draw_line(hp, p, Color(0.6, 1.0, 0.5, 0.5 + 0.4 * sin(t * 8.0)), 3.0)
+			draw_arc(p, 14.0, 0, TAU, 24, Color(0.6, 1.0, 0.5, 0.9), 2.5)
+		else:
+			warn_pin(p + Vector2(sd * TS * 0.5, -2), accent(), "", k)
 	if spring.x >= 0:
 		var p2 := WorldData.cell_to_pos(spring)
-		draw_circle(p2, 6.0 + sin(t * 20.0), Color(0.6, 0.9, 1.0, 0.8))
-		var left := maxf(0.0, _spring_t + SPRING_T - t)
-		warn_pin(p2 + Vector2(0, -4), Color("ff8a6a"), "SPRING %ds" % ceili(left), 1.0)
+		# the gush: a thick white-blue jet out of the wall into the bore
+		var dir := _side_open(spring)
+		for i in 5:
+			var ph := t * 9.0 + i * 1.3
+			var a0 := p2 + Vector2(0, (i - 2) * 1.6)
+			var a1 := a0 + Vector2(dir * (22.0 + 6.0 * sin(ph)), 10.0 + i * 3.0)
+			var a2 := a1 + Vector2(dir * 8.0, 20.0)
+			draw_polyline(PackedVector2Array([a0, a1, a2]), Color(0.75, 0.93, 1.0, 0.8 - i * 0.1), 3.5 - i * 0.4)
+		draw_circle(p2, 7.5 + 1.5 * sin(t * 20.0), Color(0.85, 0.97, 1.0, 0.95))
+		draw_arc(p2, 11.0, 0, TAU, 24, Color(0.1, 0.2, 0.3, 0.8), 2.5)
 		if _diver != null and is_instance_valid(_diver):
 			var k2 := clampf(_diver_t / DIVER_PLUG, 0.0, 1.0)
 			var n := int(_diver.position.distance_to(p2) / 8.0)
@@ -317,7 +395,7 @@ func _draw() -> void:
 			draw_arc(p2, 11.0, -PI * 0.5, -PI * 0.5 + TAU * k2, 24, Color("72e2ff"), 2.5)
 			text_at("Diver plugging", p2 + Vector2(0, 20), Color("72e2ff"), 9)
 	for j: Dictionary in _jets:
-		draw_circle(j.p, 1.8, Color(0.55, 0.85, 1.0, 0.9 - float(j.t)))
+		draw_circle(j.p, 2.8, Color(0.75, 0.93, 1.0, 0.95 - float(j.t)))
 	for d: Dictionary in _drips:
 		draw_circle(d.p, 1.3, Color(0.55, 0.85, 1.0, 0.8))
 	draw_fx()
@@ -329,8 +407,8 @@ func bot_act(_bot: Node) -> String:
 	var tgt := weep if weep.x >= 0 else spring
 	if tgt.x < 0 or not Game.can_afford(BULK_COST):
 		return ""
-	if weep.x >= 0 and t - _weep_t < 3.0:
-		return ""   # a player needs a moment to notice
+	if weep.x >= 0 and (t - _weep_t < 3.0 or _held_by.x >= 0):
+		return ""   # a player needs a moment to notice (and a braced wall needs nothing)
 	if build_now("bulkhead", tgt) == "":
 		return "bulkheaded a %s" % ("weeping wall" if tgt != spring else "spring")
 	return ""
