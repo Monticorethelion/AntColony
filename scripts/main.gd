@@ -2037,7 +2037,7 @@ func _draw_need_far(c: Control) -> void:
 ## The "+stone this way" / "BITE: +stone" hint is help, not a fixture: it goes once the player has
 ## followed it (got some of what it points at) or after NEED_SHOW s on screen, then rests NEED_REST s.
 const NEED_SHOW := 12.0
-const NEED_REST := 50.0
+const NEED_REST := 100.0   ## (was 50: Monti found the bite prompts spammy; half as often)
 var _need_seen_t := 0.0
 var _need_for := ""
 var _need_have := 0
