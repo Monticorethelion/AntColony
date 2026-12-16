@@ -1,13 +1,13 @@
 class_name SliceGuide
 extends Control
-## Old Pinch, the colony's veteran digger: short tips that show up the first time a mechanic matters
+## The Queen: short tips, in her voice, that show up the first time a mechanic matters
 ## (scripts/tutor/guide_tips.gd lists them and when they fire). One card at a time, just above the job
 ## panel; the world holds almost still while it is up, and one tap anywhere puts it away. Each tip shows
 ## once (remembered across runs in GameSettings); "Tips off" on the card, or Menu > Settings, turns them
 ## off for returning players.
 
-const PERSONA := "Old Pinch"
-const ROLE := "veteran digger"
+const PERSONA := "The Queen"
+const ROLE := "mother of the colony"
 const ACCENT := Color("f2c544")
 const COOLDOWN := 12.0      ## game seconds between two calm tips (urgent ones skip the wait)
 const MIN_SHOW := 0.6       ## real seconds before a tap can put the card away (a tap already in flight can't)
@@ -146,7 +146,7 @@ func _draw() -> void:
 	if not showing():
 		return
 	var k := _a * _a * (3.0 - 2.0 * _a)
-	# the world dims a little: it is holding still while Pinch talks
+	# the world dims a little: it is holding still while the Queen speaks
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, size.y - bottom)), Color(0, 0, 0, 0.28 * k))
 	var r := card_rect()
 	draw_set_transform(Vector2(0, (1.0 - k) * 40.0))
@@ -191,46 +191,56 @@ func _pointer(k: float) -> void:
 		var tip2 := p + Vector2(0, 38 - bob)
 		draw_colored_polygon(PackedVector2Array([tip2, tip2 + Vector2(-16, 22), tip2 + Vector2(16, 22)]), col)
 
-## Old Pinch: a grizzled ant head with a chipped left mandible, grey brows and a miner's lamp.
+## The Queen: a broad, glossy head with a three-point crest, long swept antennae, amber eyes and the
+## stubs of her shed wings behind her; she breathes slowly and her crest glints.
 func _portrait(c: Vector2, s: float, k: float) -> void:
 	draw_circle(c, s + 6.0, Color(ACCENT, 0.25 * k))
-	draw_circle(c, s, Color(0.2, 0.13, 0.08, k))
-	var body := Color(0.55, 0.3, 0.16, k)
-	var dark := Color(0.3, 0.15, 0.07, k)
-	var hc := c + Vector2(0, 6)
-	var sway := sin(_t * 1.6) * 0.08
-	# antennae
+	draw_circle(c, s, Color(0.16, 0.08, 0.12, k))
+	var body := Color(0.5, 0.2, 0.18, k)
+	var dark := Color(0.2, 0.06, 0.1, k)
+	var gold := Color(1, 0.82, 0.35, k)
+	var breathe := 1.0 + sin(_t * 1.3) * 0.02
+	var hc := c + Vector2(0, 10)
+	# shed-wing stubs behind the head
 	for sd in [-1.0, 1.0]:
-		var base := hc + Vector2(sd * 12.0, -26.0)
-		var mid := base + Vector2(sd * 10.0, -14.0).rotated(sway * sd)
-		var end := mid + Vector2(sd * 16.0, 2.0).rotated(sway * sd * 2.0)
-		draw_line(base, mid, dark, 4.0)
-		draw_line(mid, end, dark, 3.0)
-		draw_circle(end, 3.0, dark)
+		var w := PackedVector2Array([hc + Vector2(sd * 18, 4), hc + Vector2(sd * 46, -10), hc + Vector2(sd * 44, 8), hc + Vector2(sd * 22, 16)])
+		draw_colored_polygon(w, Color(0.85, 0.8, 0.95, 0.28 * k))
+	# antennae, long and swept back
+	var sway := sin(_t * 1.1) * 0.06
+	for sd in [-1.0, 1.0]:
+		var base := hc + Vector2(sd * 13.0, -24.0)
+		var mid := base + Vector2(sd * 6.0, -20.0).rotated(sway * sd)
+		var end := mid + Vector2(sd * 20.0, -6.0).rotated(sway * sd * 2.0)
+		var ant_col := Color(0.66, 0.34, 0.36, k)
+		draw_line(base, mid, ant_col, 4.0)
+		draw_line(mid, end, ant_col, 3.0)
+		draw_circle(end, 3.5, gold)
 	# head
 	var pts := PackedVector2Array()
 	for i in 28:
 		var ang := TAU * i / 28.0
-		pts.append(hc + Vector2(cos(ang) * 30.0, sin(ang) * 27.0))
+		pts.append(hc + Vector2(cos(ang) * 31.0, sin(ang) * 26.0) * breathe)
 	draw_colored_polygon(pts, body)
-	draw_arc(hc, 28.0, PI * 1.1, PI * 1.6, 10, Color(1, 0.8, 0.6, 0.35 * k), 4.0)
-	# mandibles (the left one chipped short)
-	draw_line(hc + Vector2(-12, 22), hc + Vector2(-18, 32), dark, 6.0)
-	draw_line(hc + Vector2(12, 22), hc + Vector2(20, 36), dark, 6.0)
-	draw_line(hc + Vector2(20, 36), hc + Vector2(10, 40), dark, 5.0)
-	# eyes under heavy grey brows (a slow blink)
-	var blink := 1.0 if fmod(_t, 4.2) > 0.12 else 0.15
+	draw_arc(hc, 28.0, PI * 1.1, PI * 1.6, 10, Color(1, 0.75, 0.85, 0.4 * k), 4.0)
+	# small elegant mandibles
+	draw_line(hc + Vector2(-9, 22), hc + Vector2(-4, 31), dark, 5.0)
+	draw_line(hc + Vector2(9, 22), hc + Vector2(4, 31), dark, 5.0)
+	# calm amber eyes (a slow blink)
+	var blink := 1.0 if fmod(_t, 5.0) > 0.14 else 0.15
 	for sd in [-1.0, 1.0]:
-		var ec := hc + Vector2(sd * 12.0, -2.0)
-		draw_set_transform(ec, 0.0, Vector2(1.0, blink))
-		draw_circle(Vector2.ZERO, 6.5, Color(0.05, 0.03, 0.02, k))
-		draw_circle(Vector2(-1.5, -2.0), 2.0, Color(1, 1, 1, 0.8 * k))
+		var ec := hc + Vector2(sd * 17.0, -1.0)
+		draw_set_transform(ec, sd * 0.35, Vector2(0.75, 1.25 * blink))
+		draw_circle(Vector2.ZERO, 7.0, Color(0.08, 0.02, 0.03, k))
+		draw_circle(Vector2.ZERO, 4.0, Color(1, 0.62, 0.15, k))
+		draw_circle(Vector2(-1.5, -2.0), 1.8, Color(1, 1, 1, 0.85 * k))
 		draw_set_transform(Vector2.ZERO)
-		draw_line(ec + Vector2(-sd * 9.0, -10.0), ec + Vector2(sd * 8.0, -7.0), Color(0.82, 0.8, 0.76, k), 4.0)
-	# miner's lamp on the brow
-	var lc := hc + Vector2(0, -20)
-	draw_circle(lc, 7.0, Color(0.35, 0.3, 0.25, k))
-	draw_circle(lc, 4.5, Color(1, 0.92, 0.55, (0.8 + 0.2 * sin(_t * 3.0)) * k))
+	# the crest: three gold points on the brow, one gem that glints
+	var cy := hc.y - 22.0
+	var crest := PackedVector2Array([Vector2(hc.x - 16, cy + 6), Vector2(hc.x - 12, cy - 8), Vector2(hc.x - 5, cy + 1),
+		Vector2(hc.x, cy - 13), Vector2(hc.x + 5, cy + 1), Vector2(hc.x + 12, cy - 8), Vector2(hc.x + 16, cy + 6)])
+	draw_colored_polygon(crest, gold)
+	draw_circle(Vector2(hc.x, cy + 1), 3.5, Color(0.65, 0.3, 1.0, k))
+	draw_circle(Vector2(hc.x - 1, cy), 1.4, Color(1, 1, 1, (0.4 + 0.6 * maxf(sin(_t * 2.2), 0.0)) * k))
 
 func _wrap(text: String, max_w: float) -> Array[String]:
 	var out: Array[String] = []
