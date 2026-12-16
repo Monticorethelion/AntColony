@@ -225,3 +225,8 @@ Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labe
 - Build highlights focus on the threat: beetle gates only on the beetles' route; other builds within 12 tiles of the threat or dig front; the camera really glides to found spots.
 - Gas clouds are thick and animated with coughing ants; resin telegraphs 2–3× bigger; threat cards can't be wiped by a finger already drilling.
 - Iron Smelter build turns spare iron into the stone/clay the next gate needs; left-behind loads far up the old route are credited so the backlog stays at 24–53 (was 50–92).
+
+## Slower pace + Old Pinch's tips (Monti, 2026-12-16)
+- **Game speed:** the whole game now runs at 75% of the old speed by default ("Relaxed"), through `Engine.time_scale`. Menu > Settings offers Slow (55%), Relaxed (75%) and Fast (the old 100%). Autoplay and the pacing bot keep full speed so their timings hold. (`scripts/core/game_settings.gd`)
+- **Old Pinch, veteran digger:** an in-game guide character with short first-time tips (`scripts/tutor/guide.gd`, list in `guide_tips.gd`). Each tip shows once, the first time its mechanic matters: biting, the crew following, idle ants and job cards, hard rock, buying Mandibles, looking around / DIG FRONT / NEST, ore veins, evolving, the depth gauge and minimap, band threats, and the urgent ones (storm coming, raider beetle, flood). The world nearly freezes while a tip is up; one tap puts it away. Calm tips are at least 12 s apart and wait while any menu, card or gesture is on screen. The first storm's tip comes before the one-tap seal card.
+- **Settings:** new Menu > Settings sheet: tips on/off, replay all tips, game speed. Saved in `user://settings.cfg`, so returning players keep tips off. The tip card also has a "Tips off" button.

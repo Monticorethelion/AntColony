@@ -1,15 +1,15 @@
 class_name SliceMenu
 extends Control
-## The one small menu behind the "Menu" button at the end of the tool row: Shop / Evolve / Brood /
+## The one small menu behind the "Menu" button at the end of the tool row: Shop / Evolve / Brood / Settings /
 ## Water. A 2x2 sheet of big buttons rises above the bottom bar; each says what it holds right now
 ## ("Mandibles I ready!", "Soldier: need 2 amber") and wears a badge when something can be done there.
 ## Tapping outside closes it.
 
 signal chosen(id: String)
 
-const IDS: Array[String] = ["shop", "evolve", "brood", "water", "build"]   # build: ThreatDirector's Build sheet
-const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools", "build": "Build"}
-const COLS := {"shop": Color("f2c544"), "evolve": Color("ff8a5a"), "brood": Color("f0dcb0"), "water": Color("6fc3ff"), "build": Color("86d46b")}
+const IDS: Array[String] = ["shop", "evolve", "brood", "water", "build", "settings"]   # build: ThreatDirector's Build sheet
+const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools", "build": "Build", "settings": "Settings"}
+const COLS := {"shop": Color("f2c544"), "evolve": Color("ff8a5a"), "brood": Color("f0dcb0"), "water": Color("6fc3ff"), "build": Color("86d46b"), "settings": Color("c9b8ff")}
 const BTN := Vector2(334, 112)
 const GAP := 12.0
 
@@ -152,6 +152,12 @@ func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
 		"water":   # drop
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -22), c + Vector2(13, 2), c + Vector2(0, 18), c + Vector2(-13, 2)]), col)
 			draw_circle(c + Vector2(0, 5), 13, col)
+		"settings":   # a cog
+			draw_circle(c, 15, col)
+			for i in 8:
+				var ang := TAU * i / 8.0
+				draw_line(c + Vector2.from_angle(ang) * 12.0, c + Vector2.from_angle(ang) * 22.0, col, 8.0)
+			draw_circle(c, 7, Color(0.08, 0.06, 0.05, a))
 		"build":   # a brick wall
 			for row in 3:
 				var y0 := -19.0 + row * 13.0

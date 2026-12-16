@@ -114,12 +114,19 @@ var _sump_t := 0.0
 var water: FluidWaterView            ## the water drawing (deep bands lift its palette: _tick_presence)
 var water_play: FluidWaterPlay       ## cisterns + gardens (rain is food), lakes you choose to break into
 var _rain_sugg := false              ## the rain-cistern ghost was offered for this pick of the Drain tool
+var guide: SliceGuide                ## Old Pinch: short first-time tips (scripts/tutor)
+var settings: SliceSettings          ## Menu > Settings: tips on/off, replay tips, game speed
 const DRIFT_AFTER := 7.0             ## hands-off seconds before the camera drifts to working ants
 const CREW_SIZE := 5
 
 func _ready() -> void:
 	Game.reset()
 	seed(4242)
+	# game speed (Menu > Settings, default Relaxed); scripted runs keep full speed so their timings hold
+	GameSettings.load_settings()
+	GameSettings.frozen = false
+	GameSettings.override_speed = 1.0 if (Game.autoplay or OS.get_cmdline_user_args().has("--pacing-bot")) else -1.0
+	GameSettings.apply_speed()
 	WorldLabels.setup(self)   # the one alert lane: every world text label asks it before drawing
 	JobsBar.use_compact()   # clean screen: slim bottom panel (sizes below read JobsBar.PANEL_H)
 	Strata.BANDS = SliceWorld.BANDS.duplicate(true)
@@ -486,6 +493,8 @@ func _ready() -> void:
 	storm_prompt.bottom = JobsBar.PANEL_H + 90.0
 	storm_prompt.storm_in = seal_status.storm_in
 	storm_prompt.wanted = func() -> bool:
+		if guide != null and (guide.showing() or guide.pending("storm")):
+			return false   # Old Pinch explains the storm first, then the one-tap card
 		if Game.autoplay or _neck_sealed() or menu.is_open() or Economy.is_staging() or econ.shop.is_open():
 			return false
 		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
@@ -541,6 +550,7 @@ func _ready() -> void:
 	MsgLine.add_hold(late.card_showing)   # one thing at a time: the line waits while a layer card is up
 	ThreatDirector.attach(self)   # every band's own threat, its card, the threat chip and Menu > Build (scripts/threats)
 	MsgLine.say("Rootweave Loam: sugar, fungus and root fiber", MsgLine.LOW, 2.6, Biomes.all()[0].accent, "fungus")
+	_setup_guide()
 	# any finger on the screen counts as the player at the controls (the idle camera drift waits)
 	get_window().window_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventScreenTouch or e is InputEventScreenDrag or e is InputEventMouseButton:
@@ -558,6 +568,35 @@ func _ready() -> void:
 		bot.name = "PacingBot"
 		add_child(bot)
 		bot.start(self)
+
+## Old Pinch's tips (scripts/tutor/guide_tips.gd) and the Settings sheet. Tips wait while anything
+## bigger owns the screen; scripted runs (autoplay, pacing bot) never see them.
+func _setup_guide() -> void:
+	var gl := CanvasLayer.new()
+	gl.layer = 18
+	add_child(gl)
+	guide = SliceGuide.new()
+	guide.bottom = JobsBar.PANEL_H
+	gl.add_child(guide)
+	var scripted := Game.autoplay or OS.get_cmdline_user_args().has("--pacing-bot")
+	guide.can_show = func() -> bool:
+		if scripted or menu.is_open() or tree.is_shown() or sheet.visible or econ.shop.is_open() or settings.is_open():
+			return false
+		if Economy.is_staging() or econ.reveal_card.showing() or banner.is_big() or late.card_showing():
+			return false
+		if _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0):
+			return false
+		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
+			return false
+		return input._touches.is_empty()   # never mid-gesture (a held bite or a drag)
+	guide.on_hide = func() -> void: quiet_taps(0.3)
+	GuideTips.install(guide, self)
+	MsgLine.add_hold(guide.showing)
+	var sl := CanvasLayer.new()
+	sl.layer = 21
+	add_child(sl)
+	settings = SliceSettings.new()
+	sl.add_child(settings)
 
 # ------------------------------------------------------------------ hooks between pieces
 
@@ -800,6 +839,8 @@ func _on_menu(id: String) -> void:
 			sheet.open()
 		"water":
 			bar.set_water_mode(true)
+		"settings":
+			settings.open()
 
 func _on_tool_changed() -> void:
 	match bar.tool:
@@ -882,6 +923,7 @@ func _refresh_menu_info() -> void:
 		else:
 			wsub = "Storm! Drain catches it, or Seal" if water_play.count() == 0 else "Cisterns full: Seal the mouth"
 	info["water"] = {"sub": wsub, "badge": weather.state != FluidWeather.State.CLEAR and not _neck_sealed() and not water_play.catching()}
+	info["settings"] = {"sub": "Tips %s, %s speed" % ["on" if GameSettings.tutorials else "off", GameSettings.SPEED_NAMES[GameSettings.speed_i].to_lower()], "badge": false}
 	menu.info = info
 	var any := false
 	for k in info:
@@ -907,7 +949,7 @@ func _process(delta: float) -> void:
 		WorldLabels.reserve(Rect2(minimap.position, minimap.size).grow(6))
 	cam.drag_enabled = false   # JobsInput owns one-finger panning (the economy/shop may re-enable it)
 	_tick_pin()
-	input.blocked = menu.is_open() or tree.is_shown() or sheet.visible or econ.shop.is_open()
+	input.blocked = menu.is_open() or tree.is_shown() or sheet.visible or econ.shop.is_open() or guide.showing() or settings.is_open()
 	_badge_t -= delta
 	if _badge_t <= 0.0:
 		_badge_t = 0.4

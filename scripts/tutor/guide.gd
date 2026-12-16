@@ -1,0 +1,247 @@
+class_name SliceGuide
+extends Control
+## Old Pinch, the colony's veteran digger: short tips that show up the first time a mechanic matters
+## (scripts/tutor/guide_tips.gd lists them and when they fire). One card at a time, just above the job
+## panel; the world holds almost still while it is up, and one tap anywhere puts it away. Each tip shows
+## once (remembered across runs in GameSettings); "Tips off" on the card, or Menu > Settings, turns them
+## off for returning players.
+
+const PERSONA := "Old Pinch"
+const ROLE := "veteran digger"
+const ACCENT := Color("f2c544")
+const COOLDOWN := 12.0      ## game seconds between two calm tips (urgent ones skip the wait)
+const MIN_SHOW := 0.6       ## real seconds before a tap can put the card away (a tap already in flight can't)
+const FS := 27
+const PAD := 22.0
+
+var bottom := 290.0         ## height of the job panel the card sits on
+var can_show: Callable      ## () -> bool: nothing bigger owns the screen right now
+var on_hide: Callable       ## () -> void: called when a card is put away
+
+var _tips: Array = []       ## {id, text, cond: Callable, urgent: bool, target: Callable}
+var _cur := {}
+var _lines: Array[String] = []
+var _a := 0.0               ## card fade-in (0..1)
+var _shown_t := 0.0         ## real seconds the current card has been up
+var _t := 0.0               ## real clock (animations)
+var _cool := 0.0            ## game seconds until a calm tip may show
+var _scan := 0.0
+var _swallow := {}          ## touch index -> true: that finger's gesture belongs to the card
+var _touch_seen := false    ## a real touchscreen: its emulated mouse twins are ignored
+var _mouse_down := false
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+## Register a tip. cond is polled a few times a second; target (optional) returns a screen point the
+## card points at, or Vector2(-1, -1).
+func add_tip(id: String, text: String, cond: Callable, urgent := false, target: Callable = Callable()) -> void:
+	_tips.append({"id": id, "text": text, "cond": cond, "urgent": urgent, "target": target})
+
+## This tip is still to come (tips on, not seen yet).
+func pending(id: String) -> bool:
+	return GameSettings.tutorials and not GameSettings.seen.has(id)
+
+func showing() -> bool:
+	return not _cur.is_empty()
+
+func card_rect() -> Rect2:
+	var h := PAD * 2.0 + 40.0 + _lines.size() * (FS + 8.0) + 78.0
+	return Rect2(16, size.y - bottom - h - 14.0, size.x - 32, h)
+
+func _got_rect() -> Rect2:
+	var r := card_rect()
+	return Rect2(r.end.x - PAD - 190, r.end.y - PAD - 64, 190, 64)
+
+func _off_rect() -> Rect2:
+	var r := card_rect()
+	return Rect2(r.end.x - PAD - 190 - 14 - 170, r.end.y - PAD - 64, 170, 64)
+
+func show_tip(tip: Dictionary) -> void:
+	_cur = tip
+	_lines = _wrap(tip.text, size.x - 32 - 150 - PAD)
+	_a = 0.0
+	_shown_t = 0.0
+	_mouse_down = false
+	GameSettings.mark_seen(tip.id)
+	GameSettings.frozen = true
+	GameSettings.apply_speed()
+	queue_redraw()
+
+func dismiss() -> void:
+	if _cur.is_empty():
+		return
+	_cur = {}
+	_cool = COOLDOWN
+	GameSettings.frozen = false
+	GameSettings.apply_speed()
+	if on_hide.is_valid():
+		on_hide.call()
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	var rdt := delta / maxf(Engine.time_scale, 0.001)   # the card runs on real time (the world is held)
+	_t += rdt
+	if showing():
+		_shown_t += rdt
+		_a = minf(_a + rdt * 5.0, 1.0)
+		if not GameSettings.tutorials:
+			dismiss()
+		queue_redraw()
+		return
+	_cool -= delta
+	_scan -= rdt
+	if _scan > 0.0 or not GameSettings.tutorials:
+		return
+	_scan = 0.25
+	if can_show.is_valid() and not can_show.call():
+		return
+	for tip: Dictionary in _tips:
+		if GameSettings.seen.has(tip.id):
+			continue
+		if not tip.urgent and _cool > 0.0:
+			continue
+		if tip.cond.call():
+			show_tip(tip)
+			return
+
+# ------------------------------------------------------------------ input (modal while a card is up)
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		_touch_seen = true
+		if e.pressed and showing():
+			_swallow[e.index] = true
+			get_viewport().set_input_as_handled()
+		elif not e.pressed and _swallow.has(e.index):
+			_swallow.erase(e.index)
+			get_viewport().set_input_as_handled()
+			_release(e.position)
+	elif e is InputEventScreenDrag and _swallow.has(e.index):
+		get_viewport().set_input_as_handled()
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		# desktop / emulated mouse: the same rules (a touch's emulated twin finds the card already gone)
+		if showing():
+			get_viewport().set_input_as_handled()
+			if _touch_seen:
+				return
+			if e.pressed:
+				_mouse_down = true
+			elif _mouse_down:
+				_mouse_down = false
+				_release(e.position)
+
+func _release(p: Vector2) -> void:
+	if not showing() or _shown_t < MIN_SHOW:
+		return
+	if _off_rect().grow(6).has_point(p):
+		GameSettings.set_tutorials(false)
+		MsgLine.say("Tips off. Turn them back on in Menu > Settings", MsgLine.HIGH, 3.0, ACCENT, "info")
+	dismiss()
+
+# ------------------------------------------------------------------ drawing
+
+func _draw() -> void:
+	if not showing():
+		return
+	var k := _a * _a * (3.0 - 2.0 * _a)
+	# the world dims a little: it is holding still while Pinch talks
+	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, size.y - bottom)), Color(0, 0, 0, 0.28 * k))
+	var r := card_rect()
+	draw_set_transform(Vector2(0, (1.0 - k) * 40.0))
+	EconDraw.panel(self, r, Color(0.09, 0.065, 0.045, 0.97 * k), 22, Color(ACCENT, 0.75 * k), 3, 10)
+	var pc := r.position + Vector2(PAD + 56, PAD + 62)
+	_portrait(pc, 52.0, k)
+	var tx := r.position.x + PAD + 130
+	EconDraw.text(self, Vector2(tx, r.position.y + PAD + 18), PERSONA.to_upper(), 26, Color(ACCENT, k), 4)
+	EconDraw.text(self, Vector2(tx + EconDraw.text_width(PERSONA.to_upper(), 26) + 14, r.position.y + PAD + 20), ROLE, 21, Color(1, 0.86, 0.6, 0.75 * k), 3)
+	var y := r.position.y + PAD + 40.0 + FS * 0.5 + 10.0
+	for l in _lines:
+		EconDraw.text(self, Vector2(tx, y), l, FS, Color(1, 0.96, 0.9, k), 4)
+		y += FS + 8.0
+	var ready := _shown_t >= MIN_SHOW
+	var g := _got_rect()
+	var pulse := 0.5 + 0.5 * sin(_t * 4.0)
+	EconDraw.panel(self, g, Color(ACCENT, (0.85 + 0.15 * pulse) * k if ready else 0.4 * k), 16)
+	EconDraw.text_c(self, g.get_center(), "Got it", 28, Color(0.16, 0.09, 0.02, k), 0)
+	var o := _off_rect()
+	EconDraw.panel(self, o, Color(1, 1, 1, 0.06 * k), 16, Color(1, 1, 1, 0.35 * k), 2)
+	EconDraw.text_c(self, o.get_center(), "Tips off", 24, Color(1, 0.92, 0.82, 0.85 * k), 2)
+	draw_set_transform(Vector2.ZERO)
+	_pointer(k)
+
+## A bobbing arrow at the thing the tip talks about (a job card's +, the Menu button, ...).
+func _pointer(k: float) -> void:
+	var tgt: Callable = _cur.get("target", Callable())
+	if not tgt.is_valid():
+		return
+	var p: Vector2 = tgt.call()
+	if p.x <= 0.0:   # (-1, -1) or a button that isn't drawn
+		return
+	var col := Color(ACCENT, 0.95 * k)
+	var bob := sin(_t * 6.0) * 7.0
+	var r := card_rect()
+	if p.y > r.end.y:   # below the card (the job panel): a pulsing ring on the button (no room for an arrow)
+		var ph := fmod(_t * 1.2, 1.0)
+		draw_arc(p, 34.0 + bob * 0.4, 0, TAU, 32, col, 5.0)
+		draw_arc(p, 34.0 + ph * 26.0, 0, TAU, 32, Color(col, col.a * (1.0 - ph)), 3.0)
+	elif p.y < r.position.y:
+		draw_arc(p, 30.0 + bob * 0.5, 0, TAU, 32, col, 4.0)
+		var tip2 := p + Vector2(0, 38 - bob)
+		draw_colored_polygon(PackedVector2Array([tip2, tip2 + Vector2(-16, 22), tip2 + Vector2(16, 22)]), col)
+
+## Old Pinch: a grizzled ant head with a chipped left mandible, grey brows and a miner's lamp.
+func _portrait(c: Vector2, s: float, k: float) -> void:
+	draw_circle(c, s + 6.0, Color(ACCENT, 0.25 * k))
+	draw_circle(c, s, Color(0.2, 0.13, 0.08, k))
+	var body := Color(0.55, 0.3, 0.16, k)
+	var dark := Color(0.3, 0.15, 0.07, k)
+	var hc := c + Vector2(0, 6)
+	var sway := sin(_t * 1.6) * 0.08
+	# antennae
+	for sd in [-1.0, 1.0]:
+		var base := hc + Vector2(sd * 12.0, -26.0)
+		var mid := base + Vector2(sd * 10.0, -14.0).rotated(sway * sd)
+		var end := mid + Vector2(sd * 16.0, 2.0).rotated(sway * sd * 2.0)
+		draw_line(base, mid, dark, 4.0)
+		draw_line(mid, end, dark, 3.0)
+		draw_circle(end, 3.0, dark)
+	# head
+	var pts := PackedVector2Array()
+	for i in 28:
+		var ang := TAU * i / 28.0
+		pts.append(hc + Vector2(cos(ang) * 30.0, sin(ang) * 27.0))
+	draw_colored_polygon(pts, body)
+	draw_arc(hc, 28.0, PI * 1.1, PI * 1.6, 10, Color(1, 0.8, 0.6, 0.35 * k), 4.0)
+	# mandibles (the left one chipped short)
+	draw_line(hc + Vector2(-12, 22), hc + Vector2(-18, 32), dark, 6.0)
+	draw_line(hc + Vector2(12, 22), hc + Vector2(20, 36), dark, 6.0)
+	draw_line(hc + Vector2(20, 36), hc + Vector2(10, 40), dark, 5.0)
+	# eyes under heavy grey brows (a slow blink)
+	var blink := 1.0 if fmod(_t, 4.2) > 0.12 else 0.15
+	for sd in [-1.0, 1.0]:
+		var ec := hc + Vector2(sd * 12.0, -2.0)
+		draw_set_transform(ec, 0.0, Vector2(1.0, blink))
+		draw_circle(Vector2.ZERO, 6.5, Color(0.05, 0.03, 0.02, k))
+		draw_circle(Vector2(-1.5, -2.0), 2.0, Color(1, 1, 1, 0.8 * k))
+		draw_set_transform(Vector2.ZERO)
+		draw_line(ec + Vector2(-sd * 9.0, -10.0), ec + Vector2(sd * 8.0, -7.0), Color(0.82, 0.8, 0.76, k), 4.0)
+	# miner's lamp on the brow
+	var lc := hc + Vector2(0, -20)
+	draw_circle(lc, 7.0, Color(0.35, 0.3, 0.25, k))
+	draw_circle(lc, 4.5, Color(1, 0.92, 0.55, (0.8 + 0.2 * sin(_t * 3.0)) * k))
+
+func _wrap(text: String, max_w: float) -> Array[String]:
+	var out: Array[String] = []
+	var line := ""
+	for w in text.split(" "):
+		var t := w if line == "" else line + " " + w
+		if line != "" and EconDraw.text_width(t, FS) > max_w:
+			out.append(line)
+			line = w
+		else:
+			line = t
+	if line != "":
+		out.append(line)
+	return out
