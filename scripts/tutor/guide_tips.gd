@@ -24,18 +24,9 @@ static func install(g: SliceGuide, m: Node) -> void:
 		"Water is drowning my colony. Tap the flood sign at the bottom left: my diggers will cut a sump and the earth will drink it.",
 		func() -> bool: return not m._harm.is_empty(),
 		true, func() -> Vector2: return m.water_tools.status_rect.get_center())
-	# the first PERFECT! pop: say what it was while it is fresh (waits until the finger lifts)
-	var perfect := {"seen": false}
-	m.strike.struck.connect(func(_c: Vector2i, _b: bool, p: bool) -> void:
-		if p:
-			perfect.seen = true)
-	g.add_tip("perfect",
-		"PERFECT! You struck on the beat. Wait for the ring to close, then tap: a bite on the beat hits twice as hard. Find my rhythm and we sink faster.",
-		func() -> bool: return perfect.seen,
-		true, none)
 	# ---- calm: the core loop, in the order a new player meets it
 	g.add_tip("bite",
-		"I am your Queen, and you are my jaws. Tap the earth to bite it. Hold your finger down to keep drilling. Down is where we grow.",
+		"I am your Queen, and you are my jaws. Tap the earth to bite, or hold to drill. Tap again as the ring closes: a PERFECT bite hits twice as hard.",
 		func() -> bool: return m.time > 1.5,
 		false, none)
 	g.add_tip("crew",

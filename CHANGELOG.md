@@ -234,4 +234,4 @@ Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labe
 ## The guide becomes the Queen (Monti, 2026-12-16)
 - Old Pinch is replaced by **the Queen, mother of the colony**: she runs the colony and drives it down, and the player is her jaws. Every tip is rewritten in her voice (few words, certain, "we adapt, then advance"). New portrait: a glossy crested head, amber eyes, shed-wing stubs. Settings now reads "The Queen's guidance". Tip ids are unchanged, so tips already seen stay seen.
 - "BITE: +resource" prompts (and the "this way" arrow) rest 100 s between showings instead of 50 s: half as often.
-- New Queen tip right after the first PERFECT! bite: tapping on the beat (as the ring closes) hits twice as hard.
+- The Queen's first tip (biting) now also explains PERFECT: tap again as the ring closes and the bite hits twice as hard. No separate tip, so tutorials stay few.
