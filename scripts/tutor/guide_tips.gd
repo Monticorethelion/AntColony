@@ -1,5 +1,7 @@
 class_name GuideTips
-## What Old Pinch explains and when. Each tip fires the first time its mechanic matters, once per player
+## What the Queen tells her colony, and when. She runs the colony and pushes it down; the player is her
+## jaws. Her voice: few words, certain, always forward; the colony adapts to whatever the deep throws at it.
+## What she explains and when. Each tip fires the first time its mechanic matters, once per player
 ## (GameSettings.seen). Urgent tips (danger right now) jump the queue; calm ones wait their turn.
 ## Kept short: one idea, what to tap, why it matters.
 
@@ -7,7 +9,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 	var none := func() -> Vector2: return Vector2(-1, -1)
 	# ---- urgent: something is about to hurt the colony
 	g.add_tip("storm",
-		"Smell that? Rain is coming, and water runs downhill into your nest. Seal the nest mouth to keep it out, or build a Drain cistern to turn rain into sugar.",
+		"Rain comes. Water seeks the low places, and we are the low places. Seal the nest mouth, or build a Drain cistern and the rain becomes our sugar.",
 		func() -> bool:
 			if m._storm_far():
 				return false
@@ -15,44 +17,44 @@ static func install(g: SliceGuide, m: Node) -> void:
 			return si > 0.0 or m.weather.state != FluidWeather.State.CLEAR,
 		true, none)
 	g.add_tip("raider",
-		"A beetle raider! It steals from your food stores. Tap + on the Guard card to send ants to fight it off.",
+		"A beetle dares to steal from my stores. Tap + on Guard and my children will show it what we are.",
 		func() -> bool: return m.raider != null and is_instance_valid(m.raider),
 		true, func() -> Vector2: return m.bar.button_center("plus", JobsDef.GUARD))
 	g.add_tip("flood",
-		"Water is hurting the colony. Tap the flood sign at the bottom left and your diggers cut a sump to drain it away.",
+		"Water is drowning my colony. Tap the flood sign at the bottom left: my diggers will cut a sump and the earth will drink it.",
 		func() -> bool: return not m._harm.is_empty(),
 		true, func() -> Vector2: return m.water_tools.status_rect.get_center())
 	# ---- calm: the core loop, in the order a new player meets it
 	g.add_tip("bite",
-		"I'm Old Pinch, and I've dug deeper than any ant alive. Tap the earth to bite it with your jaws. Hold your finger down to keep drilling.",
+		"I am your Queen, and you are my jaws. Tap the earth to bite, or hold to drill. Tap again as the ring closes: a PERFECT bite hits twice as hard.",
 		func() -> bool: return m.time > 1.5,
 		false, none)
 	g.add_tip("crew",
-		"See them coming? Your workers follow your tunnel. Diggers widen it, haulers carry the spoil home, and spoil is what you spend.",
+		"My workers follow your tunnel. Diggers widen it, haulers carry the spoil home. Every crumb you break feeds the colony.",
 		func() -> bool: return m.strike.broken >= 6,
 		false, none)
 	g.add_tip("jobs",
-		"Idle ants are wasted ants. The cards below are jobs: tap + on Dig or Haul to put more ants to work.",
+		"Idle children are wasted children. The cards below are their tasks: tap + on Dig or Haul and put them to work.",
 		func() -> bool: return m.time > 35.0 and m.js.count(JobsDef.IDLE) >= 2,
 		false, func() -> Vector2: return m.bar.button_center("plus", JobsDef.HAUL))
 	g.add_tip("hard",
-		"Clang! That rock is too hard for your jaws. Bite sideways through dirt and clay to gather what you need, then buy stronger Mandibles.",
+		"This rock refuses us. For now. Gather dirt and clay from the walls, and I will grow us stronger Mandibles.",
 		func() -> bool: return m._bounced,
 		false, none)
 	g.add_tip("shop",
-		"New Mandibles are ready! Tap Menu, then Shop. Stronger jaws bite harder rock, and that is the only way down.",
+		"We have enough. Tap Menu, then Shop: new Mandibles will bite the rock that stopped us. Only the strong go down.",
 		func() -> bool: return EconUpgrades.can_buy("mandibles"),
 		false, func() -> Vector2: return m.bar.button_center("extra", "menu"))
 	g.add_tip("look",
-		"Drag to look around, pinch to zoom. Lost? DIG FRONT flies you back to your tunnel and NEST takes you home.",
+		"Drag to survey my domain, pinch to zoom. DIG FRONT returns you to the tunnel, and NEST brings you home to me.",
 		func() -> bool: return m.hud._jump_shown or (m.nest_btn.visible and m.time > 20.0),
 		false, none)
 	g.add_tip("ore",
-		"Ore! Tap a glinting vein to mark the whole thing for your diggers. The deeper Mandibles need ore, not just dirt.",
+		"Ore. Tap a glinting vein to claim all of it. Deeper rock needs harder jaws, and harder jaws need metal.",
 		func() -> bool: return m._coach >= m.COACH_ORE,
 		false, none)
 	g.add_tip("evolve",
-		"Your colony is ready to evolve. Menu > Evolve unlocks new castes like soldiers, then Menu > Brood raises them.",
+		"The colony is ready to change. Menu > Evolve shapes new kinds of children, and in Menu > Brood I lay them. We become what the deep demands.",
 		func() -> bool:
 			for c in Castes.ORDER:
 				if Castes.ui_state(c) == "ready":
@@ -60,10 +62,10 @@ static func install(g: SliceGuide, m: Node) -> void:
 			return false,
 		false, func() -> Vector2: return m.bar.button_center("extra", "menu"))
 	g.add_tip("depth",
-		"The strip on the right edge is your depth gauge, and the corner map shows the whole colony. The core is a long way down. Keep going.",
+		"The strip on the right marks how deep we are, and the corner map shows all we hold. The heart of the world is far below. We will reach it.",
 		func() -> bool: return m.hud.dig_depth() > 28.0,
 		false, none)
 	g.add_tip("threat",
-		"Every band down here has its own danger. The chip up top tracks it, and Menu > Build holds the answers. Prepare before you dig in.",
+		"Every layer down here fights back in its own way. The chip above names the danger, and Menu > Build holds our answers. Adapt, then advance.",
 		func() -> bool: return ThreatDirector.inst != null and not ThreatDirector.inst.known.is_empty() and not ThreatDirector.inst.is_busy(),
 		false, none)
