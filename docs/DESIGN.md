@@ -91,9 +91,9 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
 - **Guide:** 13 first-time tips, each shown once, the first time its mechanic matters; the world nearly freezes while a
   tip is up and one tap closes it. Calm tips are 12 s apart and wait for menus; urgent ones (storm, raider, flood) jump
   the queue. "Tips off" on the card or in Settings; Settings also replays all tips.
-- On `main` the guide is **Old Pinch**, a veteran digger. [PR 7](https://github.com/Monticorethelion/AntColony/pull/7)
-  (held) makes it **the Queen**; her voice was settled on 2026-12-19 (see DECISIONS).
-- "BITE: +resource" prompts point at the face that pays for the next gate (every 50 s on `main`, 100 s in PR 7).
+- The guide is **the Queen**, mother of the colony, with her own portrait. She calls the player "Right Mandible" ("you
+  are my jaws"), her daughters call her "Mother", and she has no name yet. The opening bite tip also explains PERFECT.
+- "BITE: +resource" prompts point at the face that pays for the next gate, resting 100 s between showings.
 
 ## Code layout
 

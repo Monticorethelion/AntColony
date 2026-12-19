@@ -14,8 +14,6 @@ Ideas, open questions and unbuilt plans. Nothing here is approved unless [DECISI
   are dropped. Everything else in the pitch is still a proposal: the 3-card intro and Her Vastness ("Thimble"), the pulse
   (one sound plus a screen shudder), "Fed on ___. Born for ___." lines, the vault queens and Queen Seth, the 15 arrival
   lines, the threat warnings in her voice, and the Heart ending ("I heard you. I came.").
-- **Merge [PR 7](https://github.com/Monticorethelion/AntColony/pull/7)** (the Queen tutorials) once her tip lines carry
-  the 2026-12-19 voice. Needs Monti's OK on a merge card, then the APK sync.
 - **Switch the GitHub default branch to `main`** (repo Settings > General). It is still the first work branch.
   Claude couldn't change it from here.
 - **Score the latest build?** The threats round ended with a declutter pass that no critic has scored. Last score: 5/10

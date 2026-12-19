@@ -7,18 +7,16 @@ Heart of the Earth. Inspired by Motherload (digging), Lemmings (jobs), Oxygen No
 
 ## Status (2026-12-19)
 
-- **On `main` and on Monti's PC:** PR 6, the slower game (75% speed by default), first-time tips from Old Pinch, and
-  Menu > Settings. The world goes to the core, with a unique threat in every band (PR 5).
-- **Held:** [PR 7](https://github.com/Monticorethelion/AntColony/pull/7) makes the Queen the guide. Her voice was
-  settled on 2026-12-19, so it can be finished and merged.
+- **On `main` and on Monti's PC:** PR 7, the Queen as the tutorial guide in the settled voice ("Right Mandible",
+  "Mother"), on top of the slower game and Menu > Settings (PR 6). The world goes to the core, with a unique threat in
+  every band (PR 5).
 - **Story:** [The Undersong](https://claude.ai/artifact/EHzPVL3qGoJUJWAN9sMWJ9) is pitched but not approved; three
   choices are open.
 - **Quality:** last critic score 5/10 (clutter). A declutter pass since then hasn't been scored.
 
 ## Next 3 steps
 
-1. Update PR 7's tips to the settled voice ("Right Mandible", "Mother", "you are my jaws"), then merge and sync on
-   Monti's OK.
+1. Monti plays the Queen build on the phone and says what to change.
 2. Monti decides The Undersong's open choices (name, tone, final card) and whether to approve the story.
 3. Monti switches the GitHub default branch to `main` (repo Settings > General).
 

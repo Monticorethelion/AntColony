@@ -9,7 +9,7 @@ Dates are Monti's local time (US Eastern). Anything not clearly approved lives i
 | 2026-12-19 | **Keep the Queen's portrait** on the tip card. | It is already built in PR 7, so The Undersong's reason to cut it (art cost) no longer applies. Same "Ok". |
 | 2026-12-19 | **Drop The Undersong's "mark the dig" tutorial lines.** Tips teach "tap to bite, hold to drill". | The game no longer works the way those lines describe: the player is the drill. Same "Ok". |
 | 2026-12-19 | Project docs live in the repo: START HERE, DESIGN, DECISIONS, BACKLOG; old docs go to `docs/archive/`, nothing is deleted. Add a short README. | Monti's documentation cleanup request and "Ok". |
-| 2026-12-16 | **Hold PR 7 (the Queen tutorials)** until the story voice is approved, then merge once. | Picked "Wait for story voice" on the merge card. Now unblocked by the 2026-12-19 voice decision. |
+| 2026-12-16 | **Hold PR 7 (the Queen tutorials)** until the story voice is approved, then merge once. | Picked "Wait for story voice" on the merge card. |
 | 2026-12-16 | **Explain PERFECT inside the bite tip, no separate tip.** "Need to be intentional with tutorials before they become annoying. Don't want every click to result in a tutorial pop up." | Tutorials thread. |
 | 2026-12-16 | **"Bite here" markers half as often.** "The 'bite here' markers also feel spammy and overwhelming. can we slow those down by half?" | Tutorials thread. |
 | 2026-12-16 | **The tutorial guide is the Queen, not a veteran.** "She controls what's going on in the colony and should be driving the colony forward." Wanted feel: Zerg-like, the colony adapts to its surroundings (original IP only). | Story thread. |
