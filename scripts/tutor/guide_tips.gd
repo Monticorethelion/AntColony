@@ -1,6 +1,6 @@
 class_name GuideTips
 ## What the Queen tells her colony, and when. She runs the colony and pushes it down; the player is her
-## jaws. Her voice: few words, certain, always forward; the colony adapts to whatever the deep throws at it.
+## jaws, her "Right Mandible", and her daughters call her "Mother" (story: docs/DECISIONS.md; no name yet). Her voice: few words, certain, always forward; the colony adapts to whatever the deep throws at it.
 ## What she explains and when. Each tip fires the first time its mechanic matters, once per player
 ## (GameSettings.seen). Urgent tips (danger right now) jump the queue; calm ones wait their turn.
 ## Kept short: one idea, what to tap, why it matters.
@@ -17,7 +17,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 			return si > 0.0 or m.weather.state != FluidWeather.State.CLEAR,
 		true, none)
 	g.add_tip("raider",
-		"A beetle dares to steal from my stores. Tap + on Guard and my children will show it what we are.",
+		"A beetle dares to steal from my stores. Tap + on Guard and my daughters will show it what we are.",
 		func() -> bool: return m.raider != null and is_instance_valid(m.raider),
 		true, func() -> Vector2: return m.bar.button_center("plus", JobsDef.GUARD))
 	g.add_tip("flood",
@@ -26,19 +26,19 @@ static func install(g: SliceGuide, m: Node) -> void:
 		true, func() -> Vector2: return m.water_tools.status_rect.get_center())
 	# ---- calm: the core loop, in the order a new player meets it
 	g.add_tip("bite",
-		"I am your Queen, and you are my jaws. Tap the earth to bite, or hold to drill. Tap again as the ring closes: a PERFECT bite hits twice as hard.",
+		"You are my jaws now, Right Mandible. Tap the earth to bite, or hold to drill. Tap again as the ring closes: a PERFECT bite hits twice as hard.",
 		func() -> bool: return m.time > 1.5,
 		false, none)
 	g.add_tip("crew",
-		"My workers follow your tunnel. Diggers widen it, haulers carry the spoil home. Every crumb you break feeds the colony.",
+		"My daughters follow your tunnel. Diggers widen it, haulers carry the spoil home. Every crumb you break feeds the colony.",
 		func() -> bool: return m.strike.broken >= 6,
 		false, none)
 	g.add_tip("jobs",
-		"Idle children are wasted children. The cards below are their tasks: tap + on Dig or Haul and put them to work.",
+		"Idle daughters are wasted daughters. The cards below are their tasks: tap + on Dig or Haul and put them to work.",
 		func() -> bool: return m.time > 35.0 and m.js.count(JobsDef.IDLE) >= 2,
 		false, func() -> Vector2: return m.bar.button_center("plus", JobsDef.HAUL))
 	g.add_tip("hard",
-		"This rock refuses us. For now. Gather dirt and clay from the walls, and I will grow us stronger Mandibles.",
+		"This rock refuses us, Right Mandible. For now. Gather dirt and clay from the walls, and I will grow us stronger Mandibles.",
 		func() -> bool: return m._bounced,
 		false, none)
 	g.add_tip("shop",
@@ -46,7 +46,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return EconUpgrades.can_buy("mandibles"),
 		false, func() -> Vector2: return m.bar.button_center("extra", "menu"))
 	g.add_tip("look",
-		"Drag to survey my domain, pinch to zoom. DIG FRONT returns you to the tunnel, and NEST brings you home to me.",
+		"Drag to survey our domain, pinch to zoom. DIG FRONT returns you to the tunnel, and NEST brings you home to Mother.",
 		func() -> bool: return m.hud._jump_shown or (m.nest_btn.visible and m.time > 20.0),
 		false, none)
 	g.add_tip("ore",
@@ -54,7 +54,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return m._coach >= m.COACH_ORE,
 		false, none)
 	g.add_tip("evolve",
-		"The colony is ready to change. Menu > Evolve shapes new kinds of children, and in Menu > Brood I lay them. We become what the deep demands.",
+		"The colony is ready to change. Menu > Evolve shapes new kinds of daughters, and in Menu > Brood I lay them. We become what the deep demands.",
 		func() -> bool:
 			for c in Castes.ORDER:
 				if Castes.ui_state(c) == "ready":
