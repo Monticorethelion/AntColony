@@ -114,7 +114,7 @@ var _sump_t := 0.0
 var water: FluidWaterView            ## the water drawing (deep bands lift its palette: _tick_presence)
 var water_play: FluidWaterPlay       ## cisterns + gardens (rain is food), lakes you choose to break into
 var _rain_sugg := false              ## the rain-cistern ghost was offered for this pick of the Drain tool
-var guide: SliceGuide                ## Old Pinch: short first-time tips (scripts/tutor)
+var guide: SliceGuide                ## the Queen: short first-time tips (scripts/tutor)
 var settings: SliceSettings          ## Menu > Settings: tips on/off, replay tips, game speed
 const DRIFT_AFTER := 7.0             ## hands-off seconds before the camera drifts to working ants
 const CREW_SIZE := 5
@@ -494,7 +494,7 @@ func _ready() -> void:
 	storm_prompt.storm_in = seal_status.storm_in
 	storm_prompt.wanted = func() -> bool:
 		if guide != null and (guide.showing() or guide.pending("storm")):
-			return false   # Old Pinch explains the storm first, then the one-tap card
+			return false   # the Queen explains the storm first, then the one-tap card
 		if Game.autoplay or _neck_sealed() or menu.is_open() or Economy.is_staging() or econ.shop.is_open():
 			return false
 		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
@@ -569,7 +569,7 @@ func _ready() -> void:
 		add_child(bot)
 		bot.start(self)
 
-## Old Pinch's tips (scripts/tutor/guide_tips.gd) and the Settings sheet. Tips wait while anything
+## The Queen's tips (scripts/tutor/guide_tips.gd) and the Settings sheet. Tips wait while anything
 ## bigger owns the screen; scripted runs (autoplay, pacing bot) never see them.
 func _setup_guide() -> void:
 	var gl := CanvasLayer.new()
@@ -2037,7 +2037,7 @@ func _draw_need_far(c: Control) -> void:
 ## The "+stone this way" / "BITE: +stone" hint is help, not a fixture: it goes once the player has
 ## followed it (got some of what it points at) or after NEED_SHOW s on screen, then rests NEED_REST s.
 const NEED_SHOW := 12.0
-const NEED_REST := 50.0
+const NEED_REST := 100.0   ## (was 50: Monti found the bite prompts spammy; half as often)
 var _need_seen_t := 0.0
 var _need_for := ""
 var _need_have := 0

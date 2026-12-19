@@ -1,6 +1,6 @@
 class_name SliceSettings
 extends Control
-## Menu > Settings: Old Pinch's tips on/off, replay every tip, and the game speed. Everything is saved
+## Menu > Settings: the Queen's tips on/off, replay every tip, and the game speed. Everything is saved
 ## at once (GameSettings, user://settings.cfg), so a returning player's choice sticks.
 
 const ACCENT := Color("c9b8ff")
@@ -85,7 +85,7 @@ func _tap(p: Vector2) -> void:
 					GameSettings.set_tutorials(not GameSettings.tutorials)
 				"replay":
 					GameSettings.replay_tips()
-					MsgLine.say("Old Pinch will explain everything again", MsgLine.HIGH, 2.6, Color("f2c544"), "check")
+					MsgLine.say("Your Queen will guide you again", MsgLine.HIGH, 2.6, Color("f2c544"), "check")
 				"close":
 					close()
 				_:
@@ -110,7 +110,7 @@ func _draw() -> void:
 	var rs := _rects()
 	# tips toggle
 	var tr: Rect2 = rs.tips
-	EconDraw.text(self, Vector2(p.position.x + 28, tr.get_center().y - 14), "Old Pinch's tips", 28, Color(1, 0.94, 0.86), 4)
+	EconDraw.text(self, Vector2(p.position.x + 28, tr.get_center().y - 14), "The Queen's guidance", 28, Color(1, 0.94, 0.86), 4)
 	EconDraw.text(self, Vector2(p.position.x + 28, tr.get_center().y + 20), "Short tutorials, first time only", 21, Color(1, 0.86, 0.7, 0.7), 3)
 	var on := GameSettings.tutorials
 	EconDraw.panel(self, tr, _fl("tips", Color("86d46b") if on else Color(0.3, 0.27, 0.25)), 38)

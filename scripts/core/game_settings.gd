@@ -1,6 +1,6 @@
 class_name GameSettings
 ## Player settings that outlive a run, kept in user://settings.cfg:
-##   tutorials  Old Pinch's tips on or off (returning players switch them off in Menu > Settings)
+##   tutorials  the Queen's tips on or off (returning players switch them off in Menu > Settings)
 ##   seen       tip ids already shown (a tip never repeats unless the player asks to replay them)
 ##   speed      game speed preset (index into SPEEDS)
 ## The game speed is applied through Engine.time_scale; the guide freezes the world through it too, so
