@@ -1,7 +1,7 @@
 class_name SlicePause
 extends Control
 ## The pause card: everything stops, one card says so. Opened by Android's Back gesture when nothing else
-## is open to close, by Menu > Settings > Pause game, and when the app goes to the background.
+## is open to close, by Menu > Pause, and when the app goes to the background.
 ## It pauses the whole scene tree, so it is the only thing that still runs and takes touches.
 
 signal opened
@@ -94,6 +94,7 @@ func _input(e: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				if id == "quit":
 					if _sure:
+						get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)   # (as if the app was closed)
 						get_tree().quit()
 					_sure = true   # the first tap only asks: a run cannot be brought back
 				elif id == "resume":
@@ -115,22 +116,22 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.62 * k))
 	var c := _card()
 	EconDraw.panel(self, c, Color(UiColors.SHEET, 0.98 * k), 24, Color(ACCENT, 0.7 * k), 3, 12)
-	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 62), "Paused", 44, Color(UiColors.TEXT, k), 6)
-	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 128), "Your colony is holding still.", 25, Color(UiColors.TEXT, 0.95 * k), 3)
-	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 166), "Quitting ends this run: runs are not saved.", EconDraw.fit("Quitting ends this run: runs are not saved.", 23, c.size.x - 48.0), Color(1, 0.78, 0.6, k), 3)
+	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 62), "Paused", UiType.TITLE, Color(UiColors.TEXT, k), 6)
+	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 128), "Your colony is holding still.", UiType.LEAD, Color(UiColors.TEXT, 0.95 * k), 3)
+	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 166), "Quitting ends this run: runs are not saved.", EconDraw.fit("Quitting ends this run: runs are not saved.", UiType.BODY, c.size.x - 48.0), Color(UiColors.PEACH, k), 3)
 	var rs := _rects()
 	for id: String in ["help", "settings"]:
 		var hr: Rect2 = rs[id]
 		EconDraw.panel(self, hr, Color(1, 1, 1, (0.2 if _down == id else 0.07) * k), 18, Color(ACCENT if id == "help" else UiColors.LILAC, 0.75 * k), 2)
-		EconDraw.text_c(self, hr.get_center(), id.capitalize(), 28, Color(UiColors.TEXT, k), 3)
+		EconDraw.text_c(self, hr.get_center(), id.capitalize(), UiType.LABEL, Color(UiColors.TEXT, k), 3)
 	var q: Rect2 = rs.quit
 	if _sure:
-		EconDraw.panel(self, q, Color(0.62, 0.16, 0.1, (1.0 if _down == "quit" else 0.85) * k), 18, Color(UiColors.BAD, k), 3)
-		EconDraw.text_c(self, q.get_center() + Vector2(0, -15), "End this run?", 25, Color(UiColors.TEXT, k), 3)
-		EconDraw.text_c(self, q.get_center() + Vector2(0, 17), "Tap again to quit", 21, Color(UiColors.TEXT, k), 3)
+		EconDraw.panel(self, q, Color(UiColors.HOT, (1.0 if _down == "quit" else 0.85) * k), 18, Color(UiColors.BAD, k), 3)
+		EconDraw.text_c(self, q.get_center() + Vector2(0, -15), "End this run?", UiType.LEAD, Color(UiColors.TEXT, k), 3)
+		EconDraw.text_c(self, q.get_center() + Vector2(0, 17), "Tap again to quit", UiType.BODY, Color(UiColors.TEXT, k), 3)
 	else:
 		EconDraw.panel(self, q, Color(1, 1, 1, (0.2 if _down == "quit" else 0.07) * k), 18, Color(1, 1, 1, 0.45 * k), 2)
-		EconDraw.text_c(self, q.get_center(), "Quit game", 28, Color(UiColors.TEXT, k), 3)
+		EconDraw.text_c(self, q.get_center(), "Quit game", UiType.LABEL, Color(UiColors.TEXT, k), 3)
 	var r: Rect2 = rs.resume
 	EconDraw.panel(self, r, Color(ACCENT.lightened(0.3 if _down == "resume" else 0.0), k), 18)
-	EconDraw.text_c(self, r.get_center(), "Resume", 30, Color(UiColors.INK, k), 0)
+	EconDraw.text_c(self, r.get_center(), "Resume", UiType.HEAD, Color(UiColors.INK, k), 0)

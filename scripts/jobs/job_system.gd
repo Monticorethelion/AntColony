@@ -514,6 +514,13 @@ func water_at(c: Vector2i) -> float:
 func is_dangerous(c: Vector2i) -> bool:
 	return water_at(c) >= DANGER_WATER
 
+## Beetles are after the stores right now.
+func raid_on() -> bool:
+	for r in raiders:
+		if is_instance_valid(r) and (r as JobsRaider).is_threat():
+			return true
+	return false
+
 ## The closest active raider within r tiles of a cell, or null.
 func raider_near(c: Vector2i, r: float) -> JobsRaider:
 	var best: JobsRaider = null

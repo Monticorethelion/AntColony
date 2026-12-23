@@ -471,12 +471,12 @@ func _draw_ui() -> void:
 			var acc: Color = _card.accent
 			EconDraw.panel(c, r, Color(UiColors.SHEET, 0.93 * a), 16, Color(acc, 0.9 * a), 3, 6)
 			c.draw_rect(Rect2(r.position + Vector2(10, 12), Vector2(6, r.size.y - 24)), Color(acc, a))
-			var fs := 27
+			var fs := UiType.LABEL
 			while fs > 20 and EconDraw.text_width(str(_card.title), fs) > r.size.x - 44.0:
 				fs -= 1
 			EconDraw.text(c, r.position + Vector2(28, 28), str(_card.title), fs, Color(acc.lightened(0.35), a), 5, Color(0, 0, 0, a))
-			var fs2 := 21
-			while fs2 > 17 and EconDraw.text_width(str(_card.line), fs2) > r.size.x - 44.0:
+			var fs2 := UiType.BODY
+			while GameSettings.fs(fs2) > EconDraw.least() and EconDraw.text_width(str(_card.line), fs2) > r.size.x - 44.0:
 				fs2 -= 1
 			EconDraw.text(c, r.position + Vector2(28, 62), str(_card.line), fs2, Color(UiColors.TEXT, a), 3, Color(0, 0, 0, a))
 	if _end_a > 0.0:
@@ -490,17 +490,17 @@ func _draw_ui() -> void:
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 44.0 + 6.0 * pulse, Color(UiColors.AMBER, 0.25 * a2))
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 30.0, Color(UiColors.GOLD, a2))
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 18.0, Color(UiColors.TEXT, a2))
-		EconDraw.text_c(c, Vector2(cx, r2.position.y + 178), "THE HEART OF THE EARTH", 36, Color(UiColors.HONEY, a2), 6, Color(0, 0, 0, a2))
-		EconDraw.text_c(c, Vector2(cx, r2.position.y + 222), "Your colony dug to the centre of the world", 24, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
+		EconDraw.text_c(c, Vector2(cx, r2.position.y + 178), "THE HEART OF THE EARTH", UiType.TITLE, Color(UiColors.HONEY, a2), 6, Color(0, 0, 0, a2))
+		EconDraw.text_c(c, Vector2(cx, r2.position.y + 222), "Your colony dug to the centre of the world", UiType.LEAD, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
 		var tm := float(_stats.get("time", 0.0))
 		var lines := ["Depth  %.1f m" % float(_stats.get("depth", 0.0)),
 			"Time  %d:%02d" % [int(tm) / 60, int(tm) % 60],
 			"Ants  %d      Upgrades  %d" % [int(_stats.get("ants", 0)), int(_stats.get("ups", 0))],
 			"Vaults opened  %d / %d" % [int(_stats.get("vaults", 0)), int(_stats.get("vault_n", 0))]]
 		for i in lines.size():
-			EconDraw.text_c(c, Vector2(cx, r2.position.y + 282 + i * 40), lines[i], 26, Color(UiColors.MINT, a2), 4, Color(0, 0, 0, a2))
+			EconDraw.text_c(c, Vector2(cx, r2.position.y + 282 + i * 40), lines[i], UiType.LABEL, Color(UiColors.MINT, a2), 4, Color(0, 0, 0, a2))
 		if _heart_t > 4.2:
-			EconDraw.text_c(c, Vector2(cx, r2.end.y - 34), "Tap to keep digging", 24, Color(UiColors.HONEY, a2 * (0.6 + 0.4 * pulse)), 4, Color(0, 0, 0, a2))
+			EconDraw.text_c(c, Vector2(cx, r2.end.y - 34), "Tap to keep digging", UiType.LEAD, Color(UiColors.HONEY, a2 * (0.6 + 0.4 * pulse)), 4, Color(0, 0, 0, a2))
 
 # ------------------------------------------------------------------ world drawing (lamps, pump, beacons, heart)
 
@@ -528,7 +528,7 @@ func _draw() -> void:
 			var tip := p + Vector2(-side * 1.0, -4.0)
 			draw_line(wall, tip, UiColors.RAISED, 1.6)
 			draw_line(tip, tip + Vector2(0, 2.0 * s), UiColors.RAISED, 1.0)
-			draw_circle(p, 2.9 * s, Color(0.12, 0.08, 0.05))
+			draw_circle(p, 2.9 * s, UiColors.INK)
 			draw_circle(p, 2.1 * s, col.lightened(0.45))
 			continue
 		var foot := p + Vector2(0, 7)
@@ -536,7 +536,7 @@ func _draw() -> void:
 		if hv % 3 == 0:
 			# a squat lantern set straight on the floor
 			var lb := foot + Vector2(0, -3.0 * s)
-			draw_rect(Rect2(lb - Vector2(2.6, 2.8) * s, Vector2(5.2, 5.6) * s), Color(0.12, 0.08, 0.05))
+			draw_rect(Rect2(lb - Vector2(2.6, 2.8) * s, Vector2(5.2, 5.6) * s), UiColors.INK)
 			draw_rect(Rect2(lb - Vector2(1.6, 1.8) * s, Vector2(3.2, 3.6) * s), col.lightened(0.45))
 			draw_line(lb + Vector2(-1.4, -3.4) * s, lb + Vector2(1.4, -3.4) * s, UiColors.RAISED, 1.2)
 			continue
@@ -544,7 +544,7 @@ func _draw() -> void:
 		draw_line(foot, foot + Vector2(0, -(tall - 2.0) * s), UiColors.RAISED, 1.6)
 		draw_line(foot + Vector2(-2.2, 0), foot + Vector2(2.2, 0), UiColors.RAISED, 1.4)
 		var b := foot + Vector2(0, -tall * s)
-		draw_circle(b, 2.9 * s, Color(0.12, 0.08, 0.05))
+		draw_circle(b, 2.9 * s, UiColors.INK)
 		draw_circle(b, 2.1 * s, col.lightened(0.45))
 		draw_line(b + Vector2(0, -2.9 * s), b + Vector2(0, -4.0 * s), UiColors.RAISED, 1.2)
 	# the pump on the bore wall: an iron box, a hose to the front, spray while it works

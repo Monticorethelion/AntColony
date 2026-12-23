@@ -11,7 +11,7 @@ const ROLE := "mother of the colony"
 const ACCENT := UiColors.GOLD
 const COOLDOWN := 12.0      ## game seconds between two calm tips (urgent ones skip the wait)
 const MIN_SHOW := 0.6       ## real seconds before a tap can put the card away (a tap already in flight can't)
-const FS := 27
+const FS := UiType.LABEL
 const PAD := 22.0
 
 var bottom := 290.0         ## height of the job panel the card sits on
@@ -168,13 +168,15 @@ func _draw() -> void:
 	# the world dims a little: it is holding still while the Queen speaks
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, size.y - bottom)), Color(0, 0, 0, 0.28 * k))
 	var r := card_rect()
-	draw_set_transform(Vector2(0, (1.0 - k) * 40.0))
+	draw_set_transform(Vector2(0, (1.0 - k) * 40.0 if GameSettings.motion else 0.0))
 	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.97 * k), 22, Color(ACCENT, 0.75 * k), 3, 10)
 	var pc := r.position + Vector2(PAD + 56, PAD + 62)
 	_portrait(pc, 52.0, k)
 	var tx := r.position.x + PAD + 130
-	EconDraw.text(self, Vector2(tx, r.position.y + PAD + 18), PERSONA.to_upper(), 26, Color(ACCENT, k), 4)
-	EconDraw.text(self, Vector2(tx + EconDraw.text_width(PERSONA.to_upper(), 26) + 14, r.position.y + PAD + 20), ROLE, 21, Color(UiColors.SHINE, 0.75 * k), 3)
+	EconDraw.text(self, Vector2(tx, r.position.y + PAD + 18), PERSONA.to_upper(), UiType.LABEL, Color(ACCENT, k), 4)
+	var rx := tx + EconDraw.text_width(PERSONA.to_upper(), UiType.LABEL) + 14.0
+	if rx + EconDraw.text_width(ROLE, UiType.BODY) < r.end.x - 12.0:
+		EconDraw.text(self, Vector2(rx, r.position.y + PAD + 20), ROLE, UiType.BODY, Color(UiColors.SHINE, 0.75 * k), 3)
 	var y := r.position.y + PAD + 40.0 + _fs() * 0.5 + 10.0
 	for l in _lines:
 		EconDraw.text(self, Vector2(tx, y), l, _fs(), Color(UiColors.TEXT, k), 4)
@@ -183,10 +185,10 @@ func _draw() -> void:
 	var g := _got_rect()
 	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 4.0)
 	EconDraw.panel(self, g, Color(ACCENT, (0.85 + 0.15 * pulse) * k if ready else 0.4 * k), 16)
-	EconDraw.text_c(self, g.get_center(), "Got it", 28, Color(UiColors.INK, k), 0)
+	EconDraw.text_c(self, g.get_center(), "Got it", UiType.LABEL, Color(UiColors.INK, k), 0)
 	var o := _off_rect()
 	EconDraw.panel(self, o, Color(1, 1, 1, 0.06 * k), 16, Color(1, 1, 1, 0.35 * k), 2)
-	EconDraw.text_c(self, o.get_center(), "Tips off", 24, Color(UiColors.TEXT, 0.85 * k), 2)
+	EconDraw.text_c(self, o.get_center(), "Tips off", UiType.LEAD, Color(UiColors.TEXT, 0.85 * k), 2)
 	draw_set_transform(Vector2.ZERO)
 	_pointer(k)
 

@@ -243,7 +243,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 				return
 			lock_fx.hit(c)
 			_last_reject = c
-			var layer := str(EconGoal.LAYER.get(tier, "rock band"))
+			var layer := str(EconGoal.LAYER.get(tier, "hard rock"))
 			_toast_once("%s%s: needs %s" % [layer.left(1).to_upper(), layer.substr(1), EconUpgrades.tier_name(tier)], "lock", EconLockOverlay.tier_color(tier), 8.0)
 
 func _toast_once(text: String, kind: String, col: Color, gap: float) -> void:

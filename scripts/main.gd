@@ -326,7 +326,7 @@ func _ready() -> void:
 	strike.screen_ok = func(p: Vector2) -> bool:
 		if bar.tool == JobsDef.TOOL_LOOK and _creature_at(p):
 			return false   # Look is for looking: a tap on an ant or a raider inspects it instead of biting past it
-		return p.y > TOP_H and p.y < view_size.y - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not hud.lock_hit(p) and not undo.hit(p) and not hud.jump_hit(p) and not hud.panel_rect.has_point(p) and not nest_btn.hit(p) and not (minimap != null and minimap.get_global_rect().grow(6).has_point(p)) and not water_tools.icon_rect().grow(6).has_point(p)
+		return p.y > TOP_H and not top_taps.more.has_point(p) and p.y < view_size.y - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not hud.lock_hit(p) and not undo.hit(p) and not hud.jump_hit(p) and not hud.panel_rect.has_point(p) and not nest_btn.hit(p) and not (minimap != null and minimap.get_global_rect().grow(6).has_point(p)) and not water_tools.icon_rect().grow(6).has_point(p)
 	strike.sealed = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or (water_play != null and water_play.lake_wall(c))
 	strike.on_strike = func(c: Vector2i) -> void:
 		if not world.has_flag(c, WorldData.FLAG_DESIGNATED):
@@ -540,6 +540,7 @@ func _ready() -> void:
 	sheets.add_child(sheet)
 	sheet.brood = brood   # (it says "niches full" itself and counts the eggs already laid)
 	sheet.caste_chosen.connect(_on_caste_chosen)
+	sheet.evolve_asked.connect(func(id: String) -> void: tree.open(id))
 	tree.closed.connect(func() -> void:
 		if tree.last_unlocked != "":
 			var id := tree.last_unlocked
@@ -587,8 +588,35 @@ func _ready() -> void:
 		add_child(bot)
 		bot.start(self)
 
+const MIN_VIEW_H := 900.0   ## the least height, in UI units, that every sheet still fits in
+
+const DP := 0.571           ## dp in one UI unit on a 411 dp phone: 84 units are 48 dp, 21 units 12 sp
+const MIN_VIEW_W := 576.0   ## ... and the least width
+
+## The UI is drawn for 720 x 1280. In a short window (split screen, a pop-up window) fitting all of that
+## would halve the buttons, and on a narrow phone it makes them a little small, so there it is drawn larger
+## and shows less of the world instead.
+static func screen_scale(win: Vector2, dpi: float) -> float:
+	var px := minf(win.x / 720.0, win.y / 1280.0)   # screen pixels in one UI unit
+	if px <= 0.0 or dpi <= 0.0:
+		return GameSettings.zoom()
+	var dp := px * 160.0 / dpi
+	var most := win.x / (px * MIN_VIEW_W)
+	var grow := clampf(DP / dp, 1.0, maxf(1.0, minf(most, win.y / (px * MIN_VIEW_H))))
+	# (the largest text is drawn bigger still, as long as a page of the least width fits)
+	return maxf(grow, minf(grow * GameSettings.zoom(), maxf(GameSettings.zoom(), most)))
+
+func _dpi() -> float:
+	for arg in OS.get_cmdline_user_args():   # dev aid: --dpi=420 pretends the window is on such a phone
+		if arg.begins_with("--dpi="):
+			return float(arg.trim_prefix("--dpi="))
+	return float(DisplayServer.screen_get_dpi()) if OS.has_feature("mobile") else 96.0
+
 ## The real screen: how big it is in UI units and how much of its top the camera cutout takes.
 func _measure() -> void:
+	var grow := screen_scale(DisplayServer.window_get_size(), _dpi())
+	if not is_equal_approx(get_window().content_scale_factor, grow):
+		get_window().content_scale_factor = grow
 	view_size = get_viewport().get_visible_rect().size
 	safe_top = 0.0
 	var safe_bottom := 0.0
@@ -608,6 +636,9 @@ func _measure() -> void:
 	JobsBar.inset = clampf(safe_bottom, 0.0, 100.0)
 	JobsBar.use_compact()   # clean screen: slim bottom panel (the layout reads JobsBar.PANEL_H)
 
+static func minimap_left(w: float) -> float:
+	return w - SliceMinimap.SIZE.x - 14.0
+
 ## Every fixed piece of UI takes its place from the real screen here: at the start, and again whenever
 ## the screen changes shape.
 func _layout() -> void:
@@ -623,11 +654,12 @@ func _layout() -> void:
 	econ.reveal_card.y = TOP_H + 8.0
 	top_taps.position = Vector2.ZERO
 	top_taps.size = Vector2(w, TOP_H)
+	top_taps.more = Rect2(0, TOP_H, minimap_left(w) - 8.0, 32.0)
 	top_taps.split_y = row_y
 	undo.position = Vector2(12.0, floor_y - SliceUndo.H - 12.0)
 	hud.panel_rect = Rect2(w - 174.0, row_y, 170, BAR_H - RES_H)
 	# the corner minimap owns the top-right: the message line centres left of it, the depth gauge starts under it
-	minimap.position = Vector2(w - SliceMinimap.SIZE.x - 14.0, TOP_H + 12.0)
+	minimap.position = Vector2(minimap_left(w), TOP_H + 12.0)
 	_msg_line.right_reserve = w - minimap.position.x + 6.0
 	_msg_line.y = TOP_H + 34.0
 	seal_status.strip_rect = Rect2(0, TOP_H, w - SliceMinimap.SIZE.x - 22.0, 34)   # a slim line under the top bar: the goal row stays readable
@@ -654,6 +686,7 @@ func _layout() -> void:
 	strike.hint_bottom = floor_y - 72.0
 	tree.top = safe_top
 	settings.top = TOP_H
+	econ.shop.top = TOP_H
 	strike.hold_rect = Rect2(24, TOP_H + 40.0, w - 70.0, floor_y - TOP_H - 100.0)   # the held view never moves (_tick_pin)
 
 ## The part of the view where something is comfortably in sight (no need to fly the camera to it).
@@ -683,6 +716,8 @@ func _setup_guide() -> void:
 	guide.on_hide = func() -> void: quiet_taps(0.3)
 	GuideTips.install(guide, self)
 	MsgLine.add_hold(guide.showing)
+	WorldLabels.modal_checks.append(guide.showing)
+	MsgLine.hush_while(js.raid_on)
 	var sl := CanvasLayer.new()
 	sl.layer = 21
 	add_child(sl)
@@ -703,9 +738,7 @@ func _setup_guide() -> void:
 	pause = SlicePause.new()
 	pl.add_child(pause)
 	pause.opened.connect(_let_go)
-	settings.pause_asked.connect(func() -> void:
-		if not pause.aside:   # (from the pause card, closing Settings leads back there anyway)
-			pause.open())
+	settings.text_resized.connect(_layout)
 	settings.closed.connect(pause.come_back)
 	settings.process_mode = Node.PROCESS_MODE_ALWAYS
 	settings.help.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -714,7 +747,9 @@ func _setup_guide() -> void:
 		settings.open()
 		if id == "help":
 			settings.help.top = settings.top
-			settings.help.open())
+			settings.help.open()
+			settings.help.alone = true)
+	settings.help.left.connect(settings.close)
 	bar.busy = func() -> bool: return input.blocked or pause.is_open() or pause.aside or ThreatDirector.inst.card_showing() or ThreatDirector.inst._sheet
 
 ## Every finger lifts, as far as the game knows: the pause card swallows the real releases.
@@ -785,6 +820,7 @@ func _hatch(caste: String, cell: Vector2i) -> Ant:
 
 func _on_caste_chosen(id: String) -> void:
 	if brood.queue(id):
+		undo.offer("%s egg" % Castes.display_name(id), brood.take_back.bind(brood.items.back()))
 		sheet.close()
 		MsgLine.clear(Castes.display_name(id) + " can now be raised")   # done: that news is stale
 		econ.toast.show_toast("The queen lays a %s egg" % Castes.display_name(id).to_lower(), "up", Castes.info(id)["accent"], 2.2, true)
@@ -823,7 +859,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 		"storm_end":
 			var caught := water_play.storm_caught()
 			if caught >= 2.0:   # rain is income: say what this storm brought in
-				MsgLine.say("The storm filled your cisterns: +%d water (about %d sugar)" % [roundi(caught), roundi(caught / FluidWaterPlay.PER_SUGAR)], MsgLine.HIGH, 3.5, Color("b8f07a"), "sugar")
+				MsgLine.say("The storm filled your cisterns: +%d water (about %d sugar)" % [roundi(caught), roundi(caught / FluidWaterPlay.PER_SUGAR)], MsgLine.HIGH, 3.5, UiColors.GAIN, "sugar")
 			_storm_report(caught)
 		"fluid_build":
 			fx.sfx.play("clink", 1.2, -6.0)
@@ -863,7 +899,7 @@ func _storm_report(caught: float) -> void:
 		fx.sfx.play("fanfare", 1.15, -4.0)
 		var bonus := 2 + int(r.n)   # a dry store draws foragers' finds in: a small reward for being ready
 		Game.add_res("sugar", bonus)
-		js.floater.emit("+%d sugar: dry stores" % bonus, WorldData.cell_to_pos(econ.storage.drop_cell("sugar")) + Vector2(0, -14), Color("b8f07a"), null)
+		js.floater.emit("+%d sugar: dry stores" % bonus, WorldData.cell_to_pos(econ.storage.drop_cell("sugar")) + Vector2(0, -14), UiColors.GAIN, null)
 	elif int(r.food) > 0 or int(r.ants) > 0:
 		var parts: Array[String] = []
 		if int(r.food) > 0:
@@ -1023,6 +1059,13 @@ func _on_menu(id: String) -> void:
 			bar.set_water_mode(true)
 		"settings":
 			settings.open()
+		"help":
+			settings.open()
+			settings.help.top = settings.top
+			settings.help.open()
+			settings.help.alone = true
+		"pause":
+			pause.open()
 
 func _on_tool_changed() -> void:
 	match bar.tool:
@@ -1096,7 +1139,7 @@ func _refresh_menu_info() -> void:
 		if c != "worker" and Castes.is_unlocked(c) and Game.can_afford(Castes.brood_cost(c)) and brood.free_slot() >= 0 and it.is_empty():
 			raisable = true
 	info["brood"] = {"sub": bsub, "badge": raisable}
-	var wsub := "Seal tunnels, catch rain for sugar" if water_play.count() == 0 else "Cisterns %s water" % water_play.fill_text()
+	var wsub := "Seal tunnels, catch rain" if water_play.count() == 0 else "Cisterns %s water" % water_play.fill_text()
 	if weather.state != FluidWeather.State.CLEAR or (storm_clock > 0 and storm_clock < _warn_time()):
 		if _neck_sealed():
 			wsub = "Nest mouth sealed"
@@ -1348,7 +1391,7 @@ func spawn_raider(burrow := SliceWorld.BURROW) -> void:
 	move_child(raider, colony.get_index() + 1)
 	raider.setup(js, burrow, js.depot)
 	raider.emerge()
-	MsgLine.say("Raider beetle! Put ants on Guard", MsgLine.ALARM, 3.0, Color("ff8a8a"), "info")
+	MsgLine.say("Raider beetle! Put ants on Guard", MsgLine.ALARM, 3.0, UiColors.ALARM, "info")
 
 ## Short scripted camera moves (brood close-up, breakthrough). Any finger on the world cancels them.
 func _tick_camera(delta: float) -> void:
@@ -1454,8 +1497,8 @@ func _bottleneck_hint() -> String:
 			return "%d loose: Bigger Loads is ready in Menu > Shop" % loose
 		return "%d loose: add haulers (+ on Haul) or buy Bigger Loads" % loose
 	var s := js.dig_summary()
-	if s.stranded > 0 and s.face == 0:
-		return "Marks out of reach: mark from a tunnel's end"
+	if s.stranded > 0:
+		return "%d mark%s can't be reached: start next to a tunnel" % [s.stranded, "" if s.stranded == 1 else "s"]
 	var dig := js.count(JobsDef.DIG)
 	if s.face > 0 and dig > s.face * JobsSystem.DIGGERS_PER_TILE + 2 and not _colony_sinking():
 		return "Diggers wait: tap EXTEND SHAFT under the bore" if not _ghost.is_empty() else ""
@@ -1471,11 +1514,11 @@ func _coach_step() -> Array:
 			return ["Your ants follow: they haul the spoil and widen your tunnel", Vector2(-1, -1)]
 		COACH_JOBS:
 			if js.count(JobsDef.IDLE) > 0:
-				return ["Idle ants? Tap + on Dig or Haul to give them work", bar.button_center("plus", JobsDef.HAUL)]
+				return ["Spare ants? Tap + on Dig or Haul to give them work", bar.button_center("plus", JobsDef.HAUL)]
 			return ["", Vector2(-1, -1)]
 		COACH_MANDIBLES:
 			if EconUpgrades.can_buy("mandibles"):
-				return ["Mandibles I is ready: tap Menu, then Shop", bar.button_center("extra", "menu")]
+				return ["", Vector2(-1, -1)]   # (the goal line and the Menu's badge say it)
 			if (_bounced or js.rejected.size() > 0) and _coach_t > 2.0:
 				return ["Rock is too hard. Bite sideways for dirt & clay: Mandibles I", Vector2(-1, -1)]
 			return ["", Vector2(-1, -1)]
@@ -1650,8 +1693,12 @@ func _tick_hint(coach: String, hidden: bool) -> void:
 	if mode != _last_mode:
 		_first_mode = mode if _last_mode == "" else "-"
 		_last_mode = mode
-		_mode_hint_t = 4.0
-		MsgLine.new_front()
+		if input.put_back:   # the Rally tool put itself away after its flag: nobody picked this tool, so it says nothing
+			_mode_hint_t = 0.0
+		else:
+			_mode_hint_t = 4.0
+			MsgLine.new_front()
+		input.put_back = false
 	_mode_hint_t -= get_process_delta_time()
 	var text := coach
 	var col := UiColors.HONEY
@@ -1705,22 +1752,21 @@ func _draw_overlay() -> void:
 		var sc := 1.0 + 0.6 * exp(-t * 9.0) * cos(t * 26.0)
 		var y2 := 420.0
 		c.draw_rect(Rect2(0, y2 - 70, w, 150), Color(UiColors.EDGE, 0.45 * a))
-		EconDraw.text_c(c, Vector2(w * 0.5, y2 - 6), _caption[0], int(72 * sc), Color(UiColors.HONEY, a), 12, Color(UiColors.INK, a))
-		EconDraw.text_c(c, Vector2(w * 0.5, y2 + 50), _caption[1], 30, Color(UiColors.TEXT, a), 6, Color(0, 0, 0, a))
+		EconDraw.text_c(c, Vector2(w * 0.5, y2 - 6), _caption[0], int(EconDraw.fit(_caption[0], int(UiType.HERO * 1.2), (w - 24.0) / sc) * sc), Color(UiColors.HONEY, a), 12, Color(UiColors.INK, a))
+		EconDraw.text_c(c, Vector2(w * 0.5, y2 + 50), _caption[1], EconDraw.fit(_caption[1], UiType.HEAD, w - 24.0), Color(UiColors.TEXT, a), 6, Color(0, 0, 0, a))
 	if _end_t >= 0.0 and _end_t < 7.0:
 		var a2 := clampf(_end_t * 3.0, 0.0, 1.0) * clampf((7.0 - _end_t) / 0.6, 0.0, 1.0)
 		var r2 := Rect2(40, 400, w - 80, 220)
 		EconDraw.panel(c, r2, Color(UiColors.SHEET, 0.95 * a2), 24, Color(_end_card[2], a2), 4, 10)
-		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 66), _end_card[0], 36, Color(UiColors.HONEY, a2), 6, Color(0, 0, 0, a2))
-		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 116), _end_card[1], 26, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
-		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 160), "Dug %.1f m in %d:%02d" % [Strata.meters(hud.dig_depth()), int(time) / 60, int(time) % 60], 26, Color(UiColors.MINT, a2), 4, Color(0, 0, 0, a2))
+		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 66), _end_card[0], UiType.TITLE, Color(UiColors.HONEY, a2), 6, Color(0, 0, 0, a2))
+		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 116), _end_card[1], UiType.LABEL, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
+		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 160), "Dug %.1f m in %d:%02d" % [Strata.meters(hud.dig_depth()), int(time) / 60, int(time) % 60], UiType.LABEL, Color(UiColors.MINT, a2), 4, Color(0, 0, 0, a2))
 
 # ------------------------------------------------------------------ the deep world (map builder)
 
 ## Corner minimap (top-right, under the top bar; _layout places it) and the deep gates'
 ## goal names.
 func _setup_deep_ui() -> void:
-	EconGoal.LAYER[3] = "gneiss wall"
 	EconGoal.LAYER[4] = "basalt sill"
 	EconGoal.LAYER[5] = "obsidian crust"
 	var layer := CanvasLayer.new()
@@ -2171,7 +2217,7 @@ func _draw_ghost(c: Control) -> void:
 	var cx := top.x + ts
 	var bob := GameSettings.wave(time * 6.0) * 4.0
 	var lbl := "TAP: EXTEND SHAFT"
-	var fs := 24
+	var fs := UiType.LEAD
 	var tw := EconDraw.text_width(lbl, fs)
 	var lp := Vector2(clampf(cx - tw * 0.5, 14.0, view_size.x - 80.0 - tw), low + 40.0 + bob)
 	var under := WorldLabels.fit(Rect2(lp.x - 12, low + 12.0, tw + 24, 48))
@@ -2240,7 +2286,7 @@ func _draw_need_far(c: Control) -> void:
 		c.draw_colored_polygon(PackedVector2Array([tip, at - side * 22.0 + dn * bob, at + side * 22.0 + dn * bob]), col)
 		sp = at - dn * 40.0
 		lbl = "+%s this way" % _need_res
-	var fs := 24
+	var fs := UiType.LEAD
 	var tw := EconDraw.text_width(lbl, fs)
 	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, view_size.x - 80.0 - tw), sp.y - 40.0)
 	var box := WorldLabels.fit(Rect2(lp.x - 12, lp.y - 27, tw + 24, 40))
@@ -2337,7 +2383,7 @@ func _draw_need_spot(c: Control) -> void:
 	c.draw_arc(sp, 18.0 + 22.0 * k, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), 3.0)
 	c.draw_arc(sp, 18.0, 0, TAU, 32, Color(col, 0.95), 3.0)
 	var lbl := "BITE: +" + _need_res
-	var fs := 22
+	var fs := UiType.BODY
 	var tw := EconDraw.text_width(lbl, fs)
 	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, view_size.x - 80.0 - tw), sp.y - 34.0 + GameSettings.wave(time * 6.0) * 3.0)
 	var box := WorldLabels.fit(Rect2(lp.x - 10, lp.y - 25, tw + 20, 34))

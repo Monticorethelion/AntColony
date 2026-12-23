@@ -7,7 +7,7 @@ signal mode_changed(mode: int)
 
 enum { MARK, ERASE, PAN }
 const LABELS := ["MARK", "ERASE", "PAN"]
-const COLORS := [Color(1.0, 0.8, 0.28), Color(1.0, 0.42, 0.32), Color(0.6, 0.82, 1.0)]
+const COLORS := [UiColors.GOLD, UiColors.ALARM, UiColors.WATER]
 
 var mode := MARK
 var _down := -1
@@ -47,7 +47,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(0.11, 0.08, 0.06, 0.94), 22, Color(0.5, 0.42, 0.34, 0.7), 3, 8)
+	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(UiColors.SHEET, 0.94), 22, Color(UiColors.STONE, 0.7), 3, 8)
 	for i in 3:
 		var r := seg_rect(i).grow(-7)
 		var on := i == mode
@@ -62,7 +62,7 @@ func _draw() -> void:
 		var ic := r.get_center() + Vector2(0, -16)
 		var a := 1.0 if on else 0.55
 		_icon(i, ic, Color(col, a))
-		EconDraw.text_c(self, r.get_center() + Vector2(0, 26), LABELS[i], 22, Color(1, 0.95, 0.85, a), 3)
+		EconDraw.text_c(self, r.get_center() + Vector2(0, 26), LABELS[i], UiType.BODY, Color(UiColors.TEXT, a), 3)
 
 func _icon(i: int, c: Vector2, col: Color) -> void:
 	match i:

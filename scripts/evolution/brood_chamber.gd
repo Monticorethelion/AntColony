@@ -129,6 +129,16 @@ func queue(caste: String, player := true, pay := true) -> bool:
 	Game.emit_event("brood_queued", {"caste": caste})
 	return true
 
+## The player thought better of the egg just laid: it goes, and its food comes back.
+func take_back(it: Dictionary) -> void:
+	var i := items.find(it)
+	if i < 0 or float(it["t"]) >= HATCH_AT:
+		return
+	items.remove_at(i)
+	var cost := Castes.brood_cost(it["caste"])
+	for res: String in cost:
+		Game.add_res(res, int(cost[res]))
+
 ## Seed brood already growing (no cost, no laying animation). slot < 0 picks a free one.
 func add_existing(caste: String, t: float, slot := -1) -> void:
 	var s := slot if slot >= 0 else free_slot()
@@ -677,17 +687,19 @@ func _draw_label(it: Dictionary) -> void:
 	var g: Vector2 = slots[it["slot"]]
 	var z := _zoom()
 	var s := 1.0 / z
-	var top := Vector2(g.x + 10.0, floor_y - 14.0 - 92.0 * s)
-	draw_set_transform(top, 0.0, Vector2(s, s))
 	var name: String = Castes.display_name(it["caste"])
 	var label := "%s %s" % [name, BroodChamber.stage_name(it).to_lower()]
 	if it["t"] >= HATCH_AT:
 		# the cocoon first stirs; "hatching!" only once the shell actually starts to split
 		label = "%s hatching!" % name if float(it["h"]) >= H_TREMBLE * 0.85 else "%s stirring..." % name
-	var w := UiKit.text_width(label, 22, true) + 64.0
+	var w := UiKit.text_width(label, UiType.BODY, true) + 64.0
+	# (left of the depth strip and its padlocks)
+	var edge := (get_canvas_transform().affine_inverse() * Vector2(get_viewport_rect().size.x - 72.0 - w * 0.5, 0.0)).x - global_position.x
+	var top := Vector2(maxf(minf(g.x + 10.0, edge), g.x - w * 0.5 * s), floor_y - 14.0 - 92.0 * s)
+	draw_set_transform(top, 0.0, Vector2(s, s))
 	UiKit.panel(self, Rect2(-w * 0.5, -26, w, 46), Color(0.1, 0.07, 0.05, 0.88), 23, Castes.info(it["caste"])["accent"], 2)
 	AntArt.draw_badge(self, Vector2(-w * 0.5 + 24, -3), it["caste"], 14)
-	UiKit.text(self, Vector2(-w * 0.5 + 44, 5), label, 22, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, Vector2(-w * 0.5 + 44, 5), label, UiType.BODY, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var p: float = it["t"] if it["lay"] >= 1.0 else 0.0
 	UiKit.panel(self, Rect2(-w * 0.5 + 10, 24, w - 20, 8), Color(0, 0, 0, 0.6), 4)
 	UiKit.panel(self, Rect2(-w * 0.5 + 10, 24, (w - 20) * p, 8), Castes.info(it["caste"])["accent"], 4)

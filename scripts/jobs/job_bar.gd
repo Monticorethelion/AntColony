@@ -25,7 +25,7 @@ const C_PM_H := 84.0              ## the - / + under it
 const C_CARD_H := C_BAND_H + C_PM_H
 const C_IDLE_K := 0.6             ## the Idle card has no buttons: this share of a job card's width
 const C_PM_GAP := 16.0            ## bare card between the faces of - and + (a tap there still counts for its side)
-const C_FS := 20                  ## smallest text on the panel
+const C_FS := UiType.SMALL                  ## smallest text on the panel
 
 ## Switch every JobsBar to the compact layout (call before building the HUD).
 static func use_compact(on := true) -> void:
@@ -162,7 +162,7 @@ func _borrow_for(job: String) -> void:
 			most = js.count(j)
 			from = j
 	if from == "":
-		js.toast.emit("No idle ants: tap a job's − first", 1)
+		js.toast.emit("No spare ants: tap a job's − first", 1)
 		return
 	if js.unassign_one(from) != null and js.assign_nearest(job) != null:
 		js.toast.emit("Moved an ant from %s to %s" % [JobsDef.NAME[from], JobsDef.NAME[job]], 0)
@@ -183,7 +183,7 @@ func _draw() -> void:
 	var w := size.x
 	# panel
 	JobsDef.draw_round_rect(self, Rect2(0, 0, w, PANEL_H + 30), 22, Color(UiColors.SHEET, 0.96))
-	draw_line(Vector2(22, 1), Vector2(w - 22, 1), Color(1, 0.85, 0.6, 0.18), 2.0)
+	draw_line(Vector2(22, 1), Vector2(w - 22, 1), Color(UiColors.HONEY, 0.18), 2.0)
 	var n := JobsDef.TOOLS.size()
 	var mg := C_MARGIN if compact else MARGIN
 	var bw := (w - mg * (n + 1)) / n
@@ -209,11 +209,12 @@ func _draw() -> void:
 			_draw_tool(r, id)
 	y += th + mg
 	var cx := mg
-	var unit := (w - mg * (n + 1)) / (n - 1 + C_IDLE_K)
+	var idle_k := C_IDLE_K if w > 640.0 else 0.7
+	var unit := (w - mg * (n + 1)) / (n - 1 + idle_k)
 	for i in n:
 		var job: String = JobsDef.ORDER[i]
 		if compact:
-			var cw := unit * (C_IDLE_K if job == JobsDef.IDLE else 1.0)
+			var cw := unit * (idle_k if job == JobsDef.IDLE else 1.0)
 			_draw_card_compact(Rect2(cx, y, cw, C_CARD_H), job)
 			cx += cw + mg
 		else:
@@ -239,7 +240,7 @@ func _draw_tool(r: Rect2, id: String) -> void:
 	# so "Mark" and the Dig card never read as the same thing twice
 	var icon: String = {JobsDef.TOOL_DIG: "mark", JobsDef.TOOL_BUILD: "wall_mark"}.get(id, id)
 	JobsDef.draw_icon(self, icon, r.position + Vector2(r.size.x * 0.5, 31 if compact else 30), 28 if compact else 32, icon_col)
-	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), 22, Color(1, 1, 1, 0.95 if on else 0.75))
+	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), UiType.BODY, Color(1, 1, 1, 0.95 if on else 0.75))
 
 func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	var col: Color = e.get("color", UiColors.GOLD)
@@ -250,12 +251,12 @@ func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	var c := r.position + Vector2(r.size.x * 0.5, 31 if compact else 30)
 	for k in 3:   # "menu" glyph: three bars
 		draw_line(c + Vector2(-15, -10 + k * 10), c + Vector2(15, -10 + k * 10), col, 4.0)
-	_text_c(str(e.get("name", e.id)), Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), 22, Color(1, 1, 1, 0.95))
+	_text_c(str(e.get("name", e.id)), Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), UiType.BODY, Color(1, 1, 1, 0.95))
 	var badge: String = e.get("badge", "")
 	if badge != "":
 		var bc := Vector2(r.end.x - 14, r.position.y + 14)
 		draw_circle(bc, 14 + 2 * GameSettings.wave(_t * 5.0), UiColors.GOLD)
-		_text_c(badge, bc + Vector2(0, 8), 22, UiColors.INK)
+		_text_c(badge, bc + Vector2(0, 8), UiType.BODY, UiColors.INK)
 
 func _draw_water_tool(r: Rect2, id: String) -> void:
 	var on := tool == id
@@ -285,7 +286,7 @@ func _draw_water_tool(r: Rect2, id: String) -> void:
 	var name: String = WATER_NAME[id]
 	if id == "w_slope":
 		name += " " + ("→" if slope_dir > 0 else "←")
-	_text_c(name, Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), 22, Color(1, 1, 1, 0.95 if on else 0.75))
+	_text_c(name, Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), UiType.BODY, Color(1, 1, 1, 0.95 if on else 0.75))
 
 func _draw_card(r: Rect2, job: String) -> void:
 	var col: Color = JobsDef.COLOR[job]
@@ -296,19 +297,19 @@ func _draw_card(r: Rect2, job: String) -> void:
 	fill = fill.lerp(Color(1, 1, 1, 0.3), fl)
 	var border := Color(col, 1.0 if on else 0.4)
 	var info := _card_info(job, cnt)
-	if info[1] and not on:   # needs attention: pulse the border
-		border = Color(info[2], 0.55 + 0.45 * GameSettings.wave(_t * 6.0))
 	var top := Rect2(r.position, Vector2(r.size.x, 118))
 	_hits.append({"rect": top, "kind": "card", "id": job})
-	JobsDef.draw_round_frame(self, r, 16, fill, border, 4 if on or info[1] else 2)
+	JobsDef.draw_round_frame(self, r, 16, fill, border, 4 if on else 2)
 	JobsDef.draw_icon(self, job, r.position + Vector2(30, 30), 34, col)
 	var num := str(cnt)
-	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(42)).x
-	draw_string(font, Vector2(r.end.x - 14 - nw, r.position.y + 47), num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(42), Color.WHITE)
-	_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 80), 24, col.lightened(0.25))
-	var ifs := 22
-	while ifs > 15 and font.get_string_size(info[0], HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(ifs)).x > r.size.x - 10:
+	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.TITLE)).x
+	EconDraw.line(self, Vector2(r.end.x - 14 - nw, r.position.y + 47), num, UiType.TITLE, Color.WHITE, -1, font)
+	_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 80), UiType.LEAD, col.lightened(0.25))
+	var ifs := UiType.BODY
+	while GameSettings.fs(ifs - 1) >= C_FS and font.get_string_size(info[0], HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(ifs)).x > r.size.x - 10:
 		ifs -= 1
+	if info[1]:
+		_attention(info[0], Vector2(r.get_center().x, r.position.y + 108), ifs, info[2], r)
 	_text_c(info[0], Vector2(r.get_center().x, r.position.y + 108), ifs, info[2] if info[1] else (col.lightened(0.45) if info[2] == LIVE else Color(1, 1, 1, 0.55)))
 	# − / + buttons
 	var bh := 52.0
@@ -322,7 +323,7 @@ func _draw_card(r: Rect2, job: String) -> void:
 		_pm_button(mr, "−", Color(1, 1, 1, 0.08).lerp(Color(1, 1, 1, 0.4), _flash_k("minus" + job)), Color(1, 1, 1, 0.8))
 		_pm_button(pr, "+", Color(col, 0.35).lerp(Color(1, 1, 1, 0.5), _flash_k("plus" + job)), Color.WHITE)
 	else:
-		_text_c("tap ant", Vector2(r.get_center().x, by + 35), 22, Color(1, 1, 1, 0.35))
+		_text_c("tap ant", Vector2(r.get_center().x, by + 35), UiType.BODY, Color(1, 1, 1, 0.35))
 
 ## Compact card: [icon name  count] / status line / big − + buttons. Tapping the top band arms the job.
 func _draw_card_compact(r: Rect2, job: String) -> void:
@@ -333,25 +334,32 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 	var fill := (Color(col, 0.28) if on else Color(1, 1, 1, 0.05)).lerp(Color(1, 1, 1, 0.3), fl)
 	var border := Color(col, 1.0 if on else 0.4)
 	var info := _card_info(job, cnt)
-	if info[1] and not on:
-		border = Color(info[2], 0.55 + 0.45 * GameSettings.wave(_t * 6.0))
-	JobsDef.draw_round_frame(self, r, 14, fill, border, 4 if on or info[1] else 2)
-	JobsDef.draw_icon(self, job, r.position + Vector2(20, 22), 24, col)
+	JobsDef.draw_round_frame(self, r, 14, fill, border, 4 if on else 2)
 	var num := str(cnt)
-	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(30)).x
-	draw_string(font, Vector2(r.end.x - 10 - nw, r.position.y + 32), num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(30), Color.WHITE)
+	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.HEAD)).x
+	# the name keeps clear of the count: on a narrow card (the largest text) the picture makes way
+	var nx := 37.0
+	if job != JobsDef.IDLE and nx + EconDraw.text_width(JobsDef.NAME[job], UiType.BODY, font) + nw + 14.0 > r.size.x:
+		nx = 9.0
+	else:
+		JobsDef.draw_icon(self, job, r.position + Vector2(20, 22), 24, col)
+	EconDraw.line(self, Vector2(r.end.x - 10 - nw, r.position.y + 32), num, UiType.HEAD, Color.WHITE, -1, font)
 	var ic: Color = info[2] if info[1] else (col.lightened(0.45) if info[2] == LIVE else Color(1, 1, 1, 0.75))
 	if job == JobsDef.IDLE:
 		# no buttons: the whole narrow card arms the job; its name and status stand under the count
 		_hits.append({"rect": r, "kind": "card", "id": job})
-		_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 66), _fit_fs(JobsDef.NAME[job], r.size.x - 12.0, 22), col.lightened(0.25))
+		_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 66), _fit_fs(JobsDef.NAME[job], r.size.x - 12.0, UiType.BODY), col.lightened(0.25))
 		var y := r.position.y + 98.0
 		for word: String in str(info[0]).split(" "):
+			if info[1]:
+				_attention(word, Vector2(r.get_center().x, y), _fit_fs(word, r.size.x - 14.0), info[2], r)
 			_text_c(word, Vector2(r.get_center().x, y), _fit_fs(word, r.size.x - 14.0), ic)
 			y += 29.0
 		return
-	draw_string(font, Vector2(r.position.x + 37, r.position.y + 30), JobsDef.NAME[job], HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22), col.lightened(0.25))
+	EconDraw.line(self, Vector2(r.position.x + nx, r.position.y + 30), JobsDef.NAME[job], _fit_fs(JobsDef.NAME[job], r.size.x - nx - nw - 14.0, UiType.BODY), col.lightened(0.25), -1, font)
 	_hits.append({"rect": Rect2(r.position - Vector2(C_MARGIN * 0.5, C_MARGIN), Vector2(r.size.x + C_MARGIN, C_BAND_H + C_MARGIN)), "kind": "card", "id": job})
+	if info[1]:
+		_attention(info[0], Vector2(r.get_center().x, r.position.y + C_BAND_H - 7), _fit_fs(info[0], r.size.x - 8.0), info[2], r)
 	_text_c(info[0], Vector2(r.get_center().x, r.position.y + C_BAND_H - 7), _fit_fs(info[0], r.size.x - 8.0), ic)
 	# each half of the lower part is one button, out to the middle of the gap beside the card; the drawn
 	# faces keep apart so a thumb aiming at one does not land on the other
@@ -365,15 +373,20 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 	_pm_button(Rect2(Vector2(r.position.x + 6.0, by + 4.0), face), "−", Color(1, 1, 1, 0.08).lerp(Color(1, 1, 1, 0.4), _flash_k("minus" + job)), Color(1, 1, 1, 0.85 if cnt > 0 else 0.3))
 	_pm_button(Rect2(Vector2(r.end.x - 6.0 - face.x, by + 4.0), face), "+", Color(col, 0.35).lerp(Color(1, 1, 1, 0.5), _flash_k("plus" + job)), Color.WHITE)
 
+## Behind a status that needs the player: a pulsing patch in its colour. (A bright frame means "selected".)
+func _attention(s: String, p: Vector2, fs: int, col: Color, card: Rect2) -> void:
+	var w := minf(font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x + 14.0, card.size.x - 8.0)
+	JobsDef.draw_round_rect(self, Rect2(p.x - w * 0.5, p.y - 21.0, w, 27.0), 9, Color(col, 0.2 + 0.1 * GameSettings.wave(_t * 5.0)))
+
 ## Status text size: C_FS, a little smaller only when a rare long word would leave its card.
 func _fit_fs(s: String, w: float, fs := C_FS) -> int:
-	while fs > 16 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x > w:
+	while GameSettings.fs(fs - 1) >= C_FS and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x > w:
 		fs -= 1
 	return fs
 
 func _pm_button(r: Rect2, s: String, fill: Color, tc: Color) -> void:
 	JobsDef.draw_round_rect(self, r, 11, fill)
-	_text_c(s, Vector2(r.get_center().x, r.get_center().y + 12), 36, tc)
+	_text_c(s, Vector2(r.get_center().x, r.get_center().y + 12), UiType.HEAD, tc)
 
 ## What the ants on a job are doing right now: {state name -> count} (see _activity).
 func _activity(job: String) -> Dictionary:
@@ -409,6 +422,11 @@ func _activity_of(a: Ant) -> String:
 		return "post" if b.on_post() else "go"
 	return "wait"
 
+## The threat sign speaks of beetle nests: the Guard card says so too.
+func _nests_open() -> bool:
+	var t: BandThreat = ThreatDirector.inst.threats.get(2) if ThreatDirector.inst != null else null
+	return t != null and t.active and t.urgency() >= 0.5
+
 const LIVE := Color(1, 1, 1, 1)   ## card-text colour marker: "the ants are doing this" (drawn in the job colour)
 
 ## [text, needs_attention, colour]: always what the ants on the card are DOING, never "all clear"
@@ -431,7 +449,7 @@ func _card_info(job: String, cnt: int) -> Array:
 					return ["mark earth!", true, warn]
 				return ["%d too hard" % s.hard, true, UiColors.ALARM]
 			if s.stranded > 0 and (s.face == 0 or fmod(_t, 4.0) < 2.0):
-				return ["%d cut off" % s.stranded, true, UiColors.ALARM]
+				return ["%d no way in" % s.stranded, true, UiColors.ALARM]
 			if s.live > 0 and s.face == 0 and s.no_path > 0:
 				return ["%d no path" % s.no_path, true, UiColors.ALARM]
 			if s.live == 0:
@@ -488,6 +506,8 @@ func _card_info(job: String, cnt: int) -> Array:
 				return ["%d fighting" % n.call("fight"), true, UiColors.ALARM]
 			if n.call("charge") > 0:
 				return ["%d charging" % n.call("charge"), true, warn]
+			if cnt == 0 and not js.alerts_off and _nests_open():
+				return ["beetles!", true, warn]
 			if cnt == 0:
 				return ["flag set" if js.guard_flag != JobsSystem.NO_CELL else "no flag", false, calm]
 			if n.call("flee") > 0 or js.is_dangerous(js.rally_cell()):
@@ -506,4 +526,4 @@ func _card_info(job: String, cnt: int) -> Array:
 
 func _text_c(s: String, p: Vector2, fs: int, col: Color) -> void:
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x
-	draw_string(font, Vector2(p.x - w * 0.5, p.y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs), col)
+	EconDraw.line(self, Vector2(p.x - w * 0.5, p.y), s, fs, col, -1, font)

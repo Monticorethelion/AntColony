@@ -34,7 +34,7 @@ var fast := false ## screen px at the top owned by other HUD pieces (labels stay
 const SHOWN_RES: Array[String] = ["dirt", "clay", "sugar", "stone", "fiber", "iron", "amber", "fungus"]
 const INSPECT_H := 96.0
 const COL_STORM := UiColors.WATER
-const COL_RAID := Color("ff8a8a")
+const COL_RAID := UiColors.BAD
 const COL_OK := UiColors.GOOD
 const COL_ALARM := UiColors.ALARM
 
@@ -185,8 +185,8 @@ func _draw_top(w: float) -> void:
 		draw_circle(Vector2(x + 10, 37), rad, JobsDef.res_color(r))
 		draw_arc(Vector2(x + 10, 37), rad, 0, TAU, 20, Color(0, 0, 0, 0.5), 1.5)
 		var s := "%s %d" % [r, v]
-		draw_string(font, Vector2(x + 26, 45), s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(24), Color(1, 1, 1, 0.92).lerp(UiColors.SHINE, k))
-		x += 38 + font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(24)).x
+		EconDraw.line(self, Vector2(x + 26, 45), s, UiType.LEAD, Color(1, 1, 1, 0.92).lerp(UiColors.SHINE, k), -1, font)
+		x += 38 + font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.LEAD)).x
 	var right_x := w - 22.0
 	if ff_available():
 		_draw_ff()
@@ -197,21 +197,21 @@ func _draw_top(w: float) -> void:
 		var par := JobsScenario.PAR_CREW
 		var b := "brood %d" % scen.brood_alive()
 		var bc := UiColors.BAD if scen.brood_alive() < scen.brood.size() else Color(1, 1, 1, 0.7)
-		var bw := font.get_string_size(b, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22)).x
-		draw_string(font, Vector2(right_x - bw, 45), b, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22), bc)
+		var bw := font.get_string_size(b, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.BODY)).x
+		EconDraw.line(self, Vector2(right_x - bw, 45), b, UiType.BODY, bc, -1, font)
 		var c := "crew %d/%d · " % [crew, par]
-		var cw := font.get_string_size(c, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22)).x
+		var cw := font.get_string_size(c, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.BODY)).x
 		var cc := UiColors.HONEY if crew <= par else UiColors.AMBER
 		if scen.peak_crew > par:
 			cc = UiColors.BAD
-		draw_string(font, Vector2(right_x - bw - cw, 45), c, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22), cc)
+		EconDraw.line(self, Vector2(right_x - bw - cw, 45), c, UiType.BODY, cc, -1, font)
 		return
 	var right := "%d ants" % js.ants.size()
-	var aw := font.get_string_size(right, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22)).x
+	var aw := font.get_string_size(right, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.BODY)).x
 	var col := Color(1, 1, 1, 0.7)
 	if js.lost > 0:
 		col = UiColors.BAD
-	draw_string(font, Vector2(right_x - aw, 45), right, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22), col)
+	EconDraw.line(self, Vector2(right_x - aw, 45), right, UiType.BODY, col, -1, font)
 
 # ---------------------------------------------------------------- fast forward (demo levels)
 
@@ -233,7 +233,7 @@ func _draw_ff() -> void:
 	var r := ff_rect().grow(-4)
 	var on := fast
 	var col := UiColors.HONEY if on else Color(1, 1, 1, 0.8)
-	JobsDef.draw_round_frame(self, r, 12, Color(0.25, 0.2, 0.08, 0.95) if on else Color(UiColors.RAISED, 0.95), Color(col, 0.9), 2)
+	JobsDef.draw_round_frame(self, r, 12, Color(UiColors.RAISED, 0.95) if on else Color(UiColors.RAISED, 0.95), Color(col, 0.9), 2)
 	var c := r.get_center() + Vector2(-2, 0)
 	for k in 2:
 		var x := c.x - 14 + k * 15
@@ -301,18 +301,18 @@ func _draw_banner(w: float, y: float) -> float:
 		var r2 := Rect2(8, y, w - 16, 44)
 		var col: Color = l[2]
 		var urgent: bool = col != COL_OK
-		var a := 0.85 + (0.15 * sin(_t * 6.0) if urgent else 0.0)
+		var a := 0.85 + (0.15 * GameSettings.wave(_t * 6.0) if urgent else 0.0)
 		var alarm: bool = l[0] == "brood" and col == COL_ALARM
 		if alarm:
 			var f := 0.5 + 0.5 * GameSettings.wave(_t * 10.0)
-			JobsDef.draw_round_frame(self, r2.grow(2), 12, Color(0.35, 0.04, 0.03, 0.75 + 0.2 * f), Color(UiColors.PEACH, 0.6 + 0.4 * f), 3)
+			JobsDef.draw_round_frame(self, r2.grow(2), 12, Color(UiColors.NO_BG, 0.75 + 0.2 * f), Color(UiColors.PEACH, 0.6 + 0.4 * f), 3)
 		else:
 			JobsDef.draw_round_frame(self, r2, 12, Color(UiColors.SHEET, 0.9), Color(col, 0.6 * a), 2)
 		if float(l[3]) >= 0.0:
 			draw_rect(Rect2(r2.position.x + 12, r2.end.y - 6, (r2.size.x - 24) * clampf(l[3], 0.0, 1.0), 3), Color(col, 0.8))
 		_threat_icon(l[0], r2.position + Vector2(28, 22), col if not alarm else UiColors.TEXT)
 		var tc := col.lightened(0.15) if not alarm else UiColors.TEXT
-		draw_string(font, r2.position + Vector2(54, 30), l[1], HORIZONTAL_ALIGNMENT_LEFT, w - 90, GameSettings.fs(22), tc)
+		EconDraw.line(self, r2.position + Vector2(54, 30), l[1], UiType.BODY, tc, w - 90, font)
 		y += 50.0
 	return y
 
@@ -361,7 +361,7 @@ func _draw_inspect(r: Rect2, o: Object) -> void:
 		job = a.job
 		col = JobsDef.COLOR[job]
 		title = "%s #%d" % [{JobsDef.DIG: "Digger", JobsDef.HAUL: "Hauler", JobsDef.BUILD: "Builder",
-			JobsDef.GUARD: "Guard", JobsDef.IDLE: "Idle ant"}[job], js.ant_number(a)]
+			JobsDef.GUARD: "Guard", JobsDef.IDLE: "Spare ant"}[job], js.ant_number(a)]
 		line = b.describe()
 		sub = _job_queue(job)
 	JobsDef.draw_round_frame(self, r, 16, Color(UiColors.SHEET, 0.95), Color(col, 0.9), 3)
@@ -372,9 +372,10 @@ func _draw_inspect(r: Rect2, o: Object) -> void:
 	else:
 		_threat_icon("raider", ic - Vector2(2, 0), col)
 	var k := r.size.y / INSPECT_H
-	draw_string(font, r.position + Vector2(86, 32 * k), title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(24), col.lightened(0.25))
-	draw_string(font, r.position + Vector2(86, 60 * k), line, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 100, GameSettings.fs(22), Color(1, 1, 1, 0.95))
-	draw_string(font, r.position + Vector2(86, 86 * k), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 100, GameSettings.fs(22), UiColors.MUTED)
+	var lw := r.size.x - 100.0
+	EconDraw.line(self, r.position + Vector2(86, 32 * k), title, UiType.LEAD, col.lightened(0.25), -1, font)
+	EconDraw.line(self, r.position + Vector2(86, 60 * k), line, EconDraw.fit(line, UiType.BODY, lw, EconDraw.least(), font), Color(1, 1, 1, 0.95), lw, font)
+	EconDraw.line(self, r.position + Vector2(86, 86 * k), sub, EconDraw.fit(sub, UiType.BODY, lw, EconDraw.least(), font), UiColors.MUTED, lw, font)
 
 ## What's queued for a job, in words.
 func _job_queue(job: String) -> String:
@@ -409,22 +410,22 @@ func _draw_hint(w: float, hy: float) -> void:
 	if hint_override != "":
 		hint = hint_override
 		hc = UiColors.HONEY.lerp(Color.WHITE, 0.25 + 0.25 * GameSettings.wave(_t * 4.0))
-	var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22)).x
+	var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.BODY)).x
 	var hr := Rect2((w - hw) * 0.5 - 18, hy, hw + 36, 42)
 	JobsDef.draw_round_frame(self, hr, 21, Color(UiColors.SHEET, 0.9), Color(hc, 0.8), 2)
-	draw_string(font, hr.position + Vector2(18, 29), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22), hc.lightened(0.2))
+	EconDraw.line(self, hr.position + Vector2(18, 29), hint, UiType.BODY, hc.lightened(0.2), -1, font)
 
 func _draw_toast(w: float, hy: float) -> void:
 	var a := clampf(minf(_toast_t / 0.15, (3.0 - _toast_t) / 0.4), 0.0, 1.0)
 	var col: Color = [UiColors.CREAM, UiColors.BAD, COL_OK][_toast_kind]
-	var fs := 22
+	var fs := UiType.BODY
 	var tw := font.get_string_size(_toast, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x
 	if tw > w - 60:
-		fs = 20
+		fs = UiType.SMALL
 		tw = font.get_string_size(_toast, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x
 	var r := Rect2((w - tw) * 0.5 - 18, hy - 4 * (1.0 - a), tw + 36, 42)
 	JobsDef.draw_round_frame(self, r, 21, Color(UiColors.SHEET, 0.95 * a), Color(col, a), 3)
-	draw_string(font, r.position + Vector2(18, 29), _toast, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs), Color(col.lightened(0.15), a))
+	EconDraw.line(self, r.position + Vector2(18, 29), _toast, fs, Color(col.lightened(0.15), a), -1, font)
 
 ## Greedy word wrap of one sentence into lines no wider than max_w at font size fs.
 func _wrap(text: String, max_w: float, fs: int) -> Array[String]:
@@ -462,25 +463,25 @@ func _draw_result(w: float) -> void:
 	var r := Rect2(36, clampf(640 - h * 0.5, top_reserved + 90.0, 400.0) - 30 * (1.0 - a), card_w, h)
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45 * a))
 	JobsDef.draw_round_frame(self, r, 22, Color(UiColors.SHEET, 0.97 * a), Color(col, a), 4)
-	var tw := font.get_string_size(res.title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(44)).x
-	draw_string(font, Vector2(r.get_center().x - tw * 0.5, r.position.y + 62), res.title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(44), Color(col, a))
+	var tw := font.get_string_size(res.title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.TITLE)).x
+	EconDraw.line(self, Vector2(r.get_center().x - tw * 0.5, r.position.y + 62), res.title, UiType.TITLE, Color(col, a), -1, font)
 	# three stars: brood safe / nobody lost / a lean crew (par)
 	for i in 3:
 		var c := Vector2(r.get_center().x + (i - 1) * 50, r.position.y + 100)
 		var on: bool = i < int(res.stars)
 		var pop := clampf((_result_t - 0.3 - i * 0.15) / 0.15, 0.0, 1.0) if on else 1.0
-		_star(c, 18.0 * (1.0 + 0.4 * (1.0 - pop) * (1.0 if on else 0.0)), Color("ffd45a", a * pop) if on else Color(1, 1, 1, 0.15 * a))
+		_star(c, 18.0 * (1.0 + 0.4 * (1.0 - pop) * (1.0 if on else 0.0)), Color(UiColors.HONEY, a * pop) if on else Color(1, 1, 1, 0.15 * a))
 	var y0 := r.position.y + 156
 	for i in rows.size():
 		var y: float = y0 + i * 40
 		var ok: bool = rows[i][2]
-		draw_string(font, Vector2(r.position.x + 36, y), rows[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(26), Color(1, 1, 1, 0.6 * a))
+		EconDraw.line(self, Vector2(r.position.x + 36, y), rows[i][0], UiType.LABEL, Color(1, 1, 1, 0.6 * a), -1, font)
 		var v: String = rows[i][1]
-		var vw := font.get_string_size(v, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(26)).x
+		var vw := font.get_string_size(v, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.LABEL)).x
 		var vc := Color(1, 1, 1, 0.95 * a) if ok else Color(UiColors.BAD, a)
 		if (rows[i][0] == "Crew" or rows[i][0] == "Fights") and ok:
 			vc = Color(UiColors.HONEY, a)
-		draw_string(font, Vector2(r.end.x - 36 - vw, y), v, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(26), vc)
+		EconDraw.line(self, Vector2(r.end.x - 36 - vw, y), v, UiType.LABEL, vc, -1, font)
 	var sy: float = y0 + rows.size() * 40 + 4
 	draw_line(Vector2(r.position.x + 30, sy - 22), Vector2(r.end.x - 30, sy - 22), Color(1, 1, 1, 0.12 * a), 2.0)
 	var ly := sy + 8.0
@@ -490,11 +491,11 @@ func _draw_result(w: float) -> void:
 		var lc := Color(col.lightened(0.35), 0.9 * a)
 		if i >= lines.size() - _last_sentence_lines(res) and res.has("lean"):
 			lc = Color(UiColors.HONEY if res.lean and good else UiColors.HONEY, 0.95 * a)
-		draw_string(font, Vector2(r.position.x + 36, ly), lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22), lc)
+		EconDraw.line(self, Vector2(r.position.x + 36, ly), lines[i], UiType.BODY, lc, -1, font)
 		ly += 28.0
 	var tip := retry_tip
-	var pw := font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22)).x
-	draw_string(font, Vector2(r.get_center().x - pw * 0.5, r.end.y - 18), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22), Color(1, 1, 1, 0.45 * a))
+	var pw := font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.BODY)).x
+	EconDraw.line(self, Vector2(r.get_center().x - pw * 0.5, r.end.y - 18), tip, UiType.BODY, Color(1, 1, 1, 0.45 * a), -1, font)
 
 ## How many wrapped lines the last story sentence takes (the par verdict, drawn in gold).
 func _last_sentence_lines(res: Dictionary) -> int:
@@ -508,8 +509,8 @@ func _draw_briefing(w: float) -> void:
 	var r := Rect2(36, 230, w - 72, 490)
 	JobsDef.draw_round_frame(self, r, 22, Color(UiColors.SHEET, 0.94), Color(COL_STORM, 0.9), 4)
 	var title := "STORM NIGHT"
-	var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(42)).x
-	draw_string(font, Vector2(r.get_center().x - tw * 0.5, r.position.y + 60), title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(42), COL_STORM)
+	var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.TITLE)).x
+	EconDraw.line(self, Vector2(r.get_center().x - tw * 0.5, r.position.y + 60), title, UiType.TITLE, COL_STORM, -1, font)
 	var lines := ["A storm breaks in %ds, and something" % ceili(scen.storm_at), "is digging toward the sugar store.",
 		"", "Save every brood: 1 star.", "Lose no ant, no sugar: 2 stars.", "3 stars: %d or fewer ants on jobs, no fights." % JobsScenario.PAR_CREW,
 		"The store holds no dirt.", "Haul / Guard: tap the card, then a spot."]
@@ -517,11 +518,10 @@ func _draw_briefing(w: float) -> void:
 		draw_string(font, Vector2(r.position.x + 34, r.position.y + 112 + i * 34), lines[i], HORIZONTAL_ALIGNMENT_LEFT,
 			r.size.x - 60, 24, Color(1, 1, 1, 0.9) if i < 5 else (UiColors.HONEY if i < 7 else UiColors.WATER))
 	for i in 3:
-		_star(Vector2(r.get_center().x + (i - 1) * 46, r.end.y - 78), 15.0, Color("ffd45a", 0.85))
+		_star(Vector2(r.get_center().x + (i - 1) * 46, r.end.y - 78), 15.0, Color(UiColors.HONEY, 0.85))
 	var tip := "tap to begin"
-	var pw := font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(24)).x
-	draw_string(font, Vector2(r.get_center().x - pw * 0.5, r.end.y - 26), tip, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(24),
-		Color(1, 1, 1, 0.5 + 0.3 * GameSettings.wave(_t * 4.0)))
+	var pw := font.get_string_size(tip, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.LEAD)).x
+	EconDraw.line(self, Vector2(r.get_center().x - pw * 0.5, r.end.y - 26), tip, UiType.LEAD, Color(1, 1, 1, 0.5 + 0.3 * GameSettings.wave(_t * 4.0)), -1, font)
 
 func _star(c: Vector2, r: float, col: Color) -> void:
 	var pts := PackedVector2Array()
@@ -541,7 +541,7 @@ func _hint() -> String:
 		return "Tap ants: guards  ·  tap ground: guards hold there"
 	if bar.armed_job != "":
 		return "Tap ants to make them %s  ·  tap card to stop" % {
-			JobsDef.DIG: "diggers", JobsDef.HAUL: "haulers", JobsDef.BUILD: "builders",
+			JobsDef.DIG: "diggers", JobsDef.HAUL: "haulers", JobsDef.BUILD: "wall builders",
 			JobsDef.GUARD: "guards", JobsDef.IDLE: "rest"}[bar.armed_job]
 	match bar.tool:
 		"w_seal":
@@ -560,7 +560,7 @@ func _hint() -> String:
 			return "Drag to erase marks and flags"
 	var idle := js.count(JobsDef.IDLE)
 	if idle > 0:
-		return "%d idle  ·  tap an ant to inspect  ·  drag to look" % idle
+		return "%d spare  ·  tap an ant to inspect  ·  drag to look" % idle
 	return "Tap an ant to inspect  ·  drag to look"
 
 func _hint_color() -> Color:

@@ -471,9 +471,10 @@ func _draw_pit(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 
 func text_at_ci(ci: CanvasItem, s: String, p: Vector2, col: Color) -> void:
 	var f := ThemeDB.fallback_font
-	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-	ci.draw_string_outline(f, p - Vector2(w * 0.5, -3), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, 3, Color(0, 0, 0, 0.8))
-	ci.draw_string(f, p - Vector2(w * 0.5, -3), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, col)
+	var fs := GameSettings.fs(UiType.WORLD)
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	ci.draw_string_outline(f, p - Vector2(w * 0.5, -3), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, Color(0, 0, 0, 0.8))
+	ci.draw_string(f, p - Vector2(w * 0.5, -3), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 # ------------------------------------------------------------------ drawing
 

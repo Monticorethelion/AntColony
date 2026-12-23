@@ -383,18 +383,20 @@ func _apply_shake(delta: float) -> void:
 # ------------------------------------------------------------------ drawing
 
 func _draw() -> void:
+	var b := ShapeBatch.new(self)   # (all plain shapes in one draw call; the textured chunks lie on top)
+	var chunks: Array[Dictionary] = []
 	for q in _parts:
 		var f: float = q.t / q.life
 		var col: Color = q.c
 		match q.k:
 			DUST:
 				col.a = 0.22 * (1.0 - f) * minf(f * 6.0, 1.0)
-				draw_circle(q.p, q.s * (0.8 + f * 1.4), col)
+				b.draw_circle(q.p, q.s * (0.8 + f * 1.4), col)
 			CRUMB:
 				col.a = 1.0 - maxf(f - 0.7, 0.0) / 0.3
 				var s: float = q.s
-				draw_rect(Rect2(q.p + Vector2(-s * 0.5, -s * 0.5 + 0.5), Vector2(s, s)), Color(0, 0, 0, col.a * 0.5))
-				draw_rect(Rect2(q.p - Vector2(s, s) * 0.5, Vector2(s, s)), col)
+				b.draw_rect(Rect2(q.p + Vector2(-s * 0.5, -s * 0.5 + 0.5), Vector2(s, s)), Color(0, 0, 0, col.a * 0.5))
+				b.draw_rect(Rect2(q.p - Vector2(s, s) * 0.5, Vector2(s, s)), col)
 			SHARD:
 				col.a = 1.0 - maxf(f - 0.75, 0.0) / 0.25
 				var hs: float = q.s * 0.5
@@ -403,33 +405,46 @@ func _draw() -> void:
 				var sh := PackedVector2Array()
 				for pt in pts:
 					sh.append(pt + Vector2(0.4, 0.6))
-				draw_colored_polygon(sh, Color(0, 0, 0, col.a * 0.55))
-				draw_colored_polygon(pts, col)
-				draw_line(pts[0], pts[1], Color(col.lightened(0.35), col.a), 0.6)
+				b.draw_colored_polygon(sh, Color(0, 0, 0, col.a * 0.55))
+				b.draw_colored_polygon(pts, col)
+				b.draw_line(pts[0], pts[1], Color(col.lightened(0.35), col.a), 0.6)
 			CHUNK:
-				var fade := 1.0 - maxf(f - 0.72, 0.0) / 0.28
-				var hs3: float = q.s * 0.5 * (0.55 + 0.45 * fade)   # crumbles away as it fades
-				draw_set_transform(q.p, q.r, Vector2.ONE)
-				var rr := Rect2(-hs3, -hs3, hs3 * 2.0, hs3 * 2.0)
-				draw_rect(Rect2(rr.position + Vector2(0.7, 1.0), rr.size), Color(0, 0, 0, 0.5 * fade))
-				var tl: int = q.tile
-				if TerrainTex.PER_TILE.has(tl):
-					draw_texture_rect_region(_tex_for(TerrainTex.default_host(tl)), rr, q.src, Color(col, fade))
-				draw_texture_rect_region(_tex_for(tl), rr, q.src, Color(col, fade))
-				draw_line(rr.position, rr.position + Vector2(rr.size.x, 0), Color(1, 0.95, 0.85, 0.45 * fade), 0.8)
-				draw_rect(rr, Color(0.05, 0.03, 0.02, 0.55 * fade), false, 0.6)
-				draw_set_transform(Vector2.ZERO)
+				chunks.append(q)
 			FLASH:
 				var hs2: float = q.s * 0.5 * (1.0 + f * 0.5)
-				draw_rect(Rect2(q.p - Vector2(hs2, hs2), Vector2(hs2, hs2) * 2.0), Color(col, 0.75 * (1.0 - f)))
+				b.draw_rect(Rect2(q.p - Vector2(hs2, hs2), Vector2(hs2, hs2) * 2.0), Color(col, 0.75 * (1.0 - f)))
 			GEM:
 				col.a = 1.0 - maxf(f - 0.75, 0.0) / 0.25
 				var s2: float = q.s * (1.0 - maxf(f - 0.75, 0.0) * 2.0)
 				var p: Vector2 = q.p
 				if s2 < 0.3:
 					continue
-				draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s2), p + Vector2(s2 * 0.8, 0), p + Vector2(0, s2), p + Vector2(-s2 * 0.8, 0)]), col)
-				draw_line(p + Vector2(-s2 * 0.3, -s2 * 0.3), p + Vector2(0, -s2 * 0.7), Color(1, 1, 1, col.a), 0.7)
+				b.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s2), p + Vector2(s2 * 0.8, 0), p + Vector2(0, s2), p + Vector2(-s2 * 0.8, 0)]), col)
+				b.draw_line(p + Vector2(-s2 * 0.3, -s2 * 0.3), p + Vector2(0, -s2 * 0.7), Color(1, 1, 1, col.a), 0.7)
+	for pass_i in 3 if not chunks.is_empty() else 0:   # shadows, faces, edges
+		for q in chunks:
+			var fade := 1.0 - maxf(q.t / q.life - 0.72, 0.0) / 0.28
+			var hs3: float = q.s * 0.5 * (0.55 + 0.45 * fade)   # crumbles away as it fades
+			var rr := Rect2(-hs3, -hs3, hs3 * 2.0, hs3 * 2.0)
+			match pass_i:
+				0:
+					b.draw_set_transform(q.p, q.r)
+					b.draw_rect(Rect2(rr.position + Vector2(0.7, 1.0), rr.size), Color(0, 0, 0, 0.5 * fade))
+				1:
+					draw_set_transform(q.p, q.r, Vector2.ONE)
+					var tl: int = q.tile
+					if TerrainTex.PER_TILE.has(tl):
+						draw_texture_rect_region(_tex_for(TerrainTex.default_host(tl)), rr, q.src, Color(q.c, fade))
+					draw_texture_rect_region(_tex_for(tl), rr, q.src, Color(q.c, fade))
+				2:
+					b.draw_set_transform(q.p, q.r)
+					b.draw_line(rr.position, rr.position + Vector2(rr.size.x, 0), Color(1, 0.95, 0.85, 0.45 * fade), 0.8)
+					b.draw_rect(rr, Color(0.05, 0.03, 0.02, 0.55 * fade), false, 0.6)
+		if pass_i == 0:
+			b.flush()
+		elif pass_i == 1:
+			draw_set_transform(Vector2.ZERO)
+	b.flush()
 	for l in _labels:
 		var f: float = l.t / l.life
 		var a := 1.0 - maxf(f - 0.6, 0.0) / 0.4
@@ -446,24 +461,26 @@ func _draw() -> void:
 		draw_rect(r, Color(1, 0.25, 0.15, 0.8 * (1.0 - f)), false, 1.0)
 
 func _draw_add() -> void:
+	var b := ShapeBatch.new(_add)
 	for q in _parts:
 		var f: float = q.t / q.life
 		match q.k:
 			SPARK:
 				var col: Color = q.c
 				col.a = 1.0 - f
-				_add.draw_line(q.p, q.p - (q.v as Vector2) * 0.03, col, 1.0)
+				b.draw_line(q.p, q.p - (q.v as Vector2) * 0.03, col, 1.0)
 			RING:
 				var col2: Color = q.c
 				col2.a *= 1.0 - f
-				_add.draw_arc(q.p, q.s * (0.4 + f * 1.4), 0, TAU, 16, col2, 1.0)
+				b.draw_arc(q.p, q.s * (0.4 + f * 1.4), 0, TAU, 16, col2, 1.0)
 			GEM:
 				if sin(q.t * 30.0 + q.s * 10.0) > 0.6:
 					var c3: Color = q.c
 					c3.a = 0.8 * (1.0 - f)
 					var p: Vector2 = q.p
-					_add.draw_line(p + Vector2(-3, 0), p + Vector2(3, 0), c3, 0.6)
-					_add.draw_line(p + Vector2(0, -3), p + Vector2(0, 3), c3, 0.6)
+					b.draw_line(p + Vector2(-3, 0), p + Vector2(3, 0), c3, 0.6)
+					b.draw_line(p + Vector2(0, -3), p + Vector2(0, 3), c3, 0.6)
+	b.flush()
 
 func _padlock(p: Vector2, s: float, a: float) -> void:
 	var col := Color(1.0, 0.35, 0.25, a)

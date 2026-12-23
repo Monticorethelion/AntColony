@@ -16,7 +16,7 @@ const COLOR := {
 	GUARD: Color("ec5f5f"),
 	IDLE: Color("b3aca3"),
 }
-const NAME := {DIG: "Dig", HAUL: "Haul", BUILD: "Wall", GUARD: "Guard", IDLE: "Idle"}
+const NAME := {DIG: "Dig", HAUL: "Haul", BUILD: "Wall", GUARD: "Guard", IDLE: "Spare"}
 
 ## Designation tools (bottom tool row). "look" = pan the camera with one finger.
 const TOOL_LOOK := "look"

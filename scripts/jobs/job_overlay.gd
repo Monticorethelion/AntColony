@@ -70,6 +70,7 @@ func _pop(c: Vector2i) -> float:
 	return clampf(1.0 - age / 0.3, 0.0, 1.0)
 
 func _draw_dig_marks(vis: Rect2) -> void:
+	var b := ShapeBatch.new(self)
 	var hatch_live := PackedVector2Array()
 	var hatch_wait := PackedVector2Array()
 	var xs := PackedVector2Array()
@@ -82,16 +83,16 @@ func _draw_dig_marks(vis: Rect2) -> void:
 			continue
 		var p := _pop(c)
 		if p > 0.0:
-			draw_rect(r.grow(p * 3.0), Color(1, 0.9, 0.6, 0.6 * p))
+			b.draw_rect(r.grow(p * 3.0), Color(1, 0.9, 0.6, 0.6 * p))
 		if js.rejected.has(c):
-			draw_rect(r, Color(COL_BLOCK, 0.28))
-			draw_rect(r.grow(-0.5), Color(COL_BLOCK, 0.95), false, 1.2)
+			b.draw_rect(r, Color(COL_BLOCK, 0.28))
+			b.draw_rect(r.grow(-0.5), Color(COL_BLOCK, 0.95), false, 1.2)
 			xs.append_array([r.position + Vector2(3, 3), r.end - Vector2(3, 3),
 				Vector2(r.end.x - 3, r.position.y + 3), Vector2(r.position.x + 3, r.end.y - 3)])
 			continue
 		if cut.has(c):
 			# unreachable: no tunnel leads here - a cold grey-violet wash, dashed outline, small slashes
-			draw_rect(r, Color(0.45, 0.4, 0.62, 0.42))
+			b.draw_rect(r, Color(0.45, 0.4, 0.62, 0.42))
 			_dashed_rect(r.grow(-0.5), Color(1.0, 0.45, 0.55, 0.75 + 0.25 * pulse), 1.2)
 			cut_x.append_array([r.position + Vector2(3, r.size.y * 0.5), r.position + Vector2(r.size.x - 3, r.size.y * 0.5)])
 			continue
@@ -105,13 +106,14 @@ func _draw_dig_marks(vis: Rect2) -> void:
 		if claimed:
 			var hp := Tiles.hp(js.world.get_tile(c))
 			var frac := clampf(js.world.damage[js.world.idx(c)] / hp, 0.0, 1.0) if hp > 0.0 else 0.0
-			draw_rect(r, Color(COL_DIG, 0.25))
-			draw_rect(Rect2(r.position.x + 1, r.end.y - 3, (TS - 2) * frac, 2), Color("fff1c4"))
-			draw_rect(r.grow(-0.5), Color(UiColors.TEXT, 1.0), false, 1.4)
+			b.draw_rect(r, Color(COL_DIG, 0.25))
+			b.draw_rect(Rect2(r.position.x + 1, r.end.y - 3, (TS - 2) * frac, 2), Color("fff1c4"))
+			b.draw_rect(r.grow(-0.5), Color(UiColors.TEXT, 1.0), false, 1.4)
 		elif frontier:
-			draw_rect(r.grow(-0.5), Color(COL_DIG, 0.9 * pulse), false, 1.0)
+			b.draw_rect(r.grow(-0.5), Color(COL_DIG, 0.9 * pulse), false, 1.0)
 		else:
-			draw_rect(r.grow(-0.5), Color(COL_DIG, 0.35), false, 1.0)
+			b.draw_rect(r.grow(-0.5), Color(COL_DIG, 0.35), false, 1.0)
+	b.flush()
 	if hatch_wait.size() > 0:
 		draw_multiline(hatch_wait, Color(COL_DIG, 0.28), 1.0)
 	if hatch_live.size() > 0:

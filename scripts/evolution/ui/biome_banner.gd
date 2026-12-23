@@ -39,7 +39,7 @@ func _draw() -> void:
 	var r := Rect2(banner_rect.position.lerp(legend_rect.position, m), banner_rect.size.lerp(legend_rect.size, m))
 	r.position.y -= (1.0 - UiKit.ease_out_back(appear)) * 40.0
 	var a := appear
-	UiKit.panel(self, r, Color(0.07, 0.05, 0.04, 0.88 * a), 20, Color(biome.accent, 0.85 * a), 3, 8)
+	UiKit.panel(self, r, Color(UiColors.SHEET, 0.88 * a), 20, Color(biome.accent, 0.85 * a), 3, 8)
 	if m < 1.0:
 		_banner(r, a * (1.0 - m * 1.8))
 	if m > 0.0:
@@ -58,11 +58,11 @@ func _banner(r: Rect2, a: float) -> void:
 	var p := r.position
 	var acc := Color(biome.accent, a)
 	_swatch(p + Vector2(18, 18), 22, a)
-	UiKit.text(self, p + Vector2(76, 34), "ENTERING BIOME", 22, acc, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-	UiKit.text(self, p + Vector2(76, 66), biome.name, 32, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
+	UiKit.text(self, p + Vector2(76, 34), "ENTERING BIOME", UiType.BODY, acc, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, p + Vector2(76, 66), biome.name, UiType.HEAD, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
 	# chips: shrink until they fit the banner width
 	var ids := biome.specialties()
-	var fs := 24
+	var fs := UiType.LEAD
 	var total := INF
 	while fs > 22 and total > r.size.x - 36:
 		total = 0.0
@@ -76,12 +76,12 @@ func _banner(r: Rect2, a: float) -> void:
 		if x + w > r.end.x - 12:
 			break
 		var cr := Rect2(x, p.y + 80, w, 40)
-		UiKit.panel(self, cr, Color(0.18, 0.13, 0.1, a), 20, Color(EconIcons.color(id), 0.6 * a), 2)
+		UiKit.panel(self, cr, Color(UiColors.RAISED, a), 20, Color(EconIcons.color(id), 0.6 * a), 2)
 		UiKit.res_icon(self, id, cr.position + Vector2(22, 20), 28, a)
 		UiKit.text(self, cr.position + Vector2(42, 28), ResIcons.label(id), fs, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		if biome.index > 0 and int(biome.weights[id]) >= 3:
 			# deep-biome specialty: every tile of it dug here yields double (BiomeYield)
-			UiKit.text(self, cr.position + Vector2(w - 54, 29), "x2", fs, Color(1, 0.85, 0.4, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+			UiKit.text(self, cr.position + Vector2(w - 54, 29), "x2", fs, Color(UiColors.HONEY, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		else:
 			_pips(cr.position + Vector2(w - 50, 12), biome.weights[id], a)
 		x += w + 10
@@ -98,7 +98,7 @@ func _legend(r: Rect2, a: float) -> void:
 		return
 	var p := r.position
 	_swatch(p + Vector2(12, 12), 13, a)
-	UiKit.text(self, p + Vector2(48, 34), biome.name, 24, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 56, true)
+	UiKit.text(self, p + Vector2(48, 34), biome.name, UiType.LEAD, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 56, true)
 	var x := p.x + 14
 	for id in biome.specialties():
 		UiKit.res_icon(self, id, Vector2(x + 16, p.y + 68), 32, a)
@@ -109,6 +109,6 @@ func _pips(p: Vector2, n: int, a: float) -> void:
 	for i in 3:
 		var c := p + Vector2(i * 14, 8)
 		if i < n:
-			draw_circle(c, 5, Color(1, 0.85, 0.4, a))
+			draw_circle(c, 5, Color(UiColors.HONEY, a))
 		else:
-			draw_arc(c, 4, 0, TAU, 12, Color(1, 0.85, 0.4, 0.4 * a), 1.5, true)
+			draw_arc(c, 4, 0, TAU, 12, Color(UiColors.HONEY, 0.4 * a), 1.5, true)

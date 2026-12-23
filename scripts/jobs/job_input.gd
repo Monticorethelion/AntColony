@@ -60,9 +60,12 @@ func _process(delta: float) -> void:
 	else:
 		_flag_t = 0.0
 
+var put_back := false   ## the last tool change was the Rally tool putting itself away
+
 func _put_rally_away(why: String) -> void:
 	_flag_t = 0.0
 	if bar.tool == JobsDef.TOOL_FLAG:
+		put_back = true
 		bar.set_tool(rally_back)
 		if why != "":
 			js.toast.emit(why, 0)
@@ -171,10 +174,6 @@ func _offer_wiped() -> void:
 			js.set_haul_flag(was.haul))
 
 func _end_stroke() -> void:
-	if _painting and bar.tool == JobsDef.TOOL_DIG and _stroke_moved and not _stroke_cells.is_empty():
-		var cells: Array[Vector2i] = []
-		cells.assign(_stroke_cells)
-		stroke_marked.emit(cells)
 	if _painting and bar.tool == JobsDef.TOOL_CANCEL and not _wiped.is_empty():
 		_offer_wiped()
 	elif _painting and not _stroke_cells.is_empty() and (_stroke_moved or bar.tool == JobsDef.TOOL_BUILD):
@@ -188,6 +187,10 @@ func _end_stroke() -> void:
 				n += 1
 		if n > 0:
 			js.toast.emit("%d mark%s can't be reached: start next to a tunnel" % [n, "" if n == 1 else "s"], 1)
+		if _stroke_moved and n == 0:
+			var cells: Array[Vector2i] = []
+			cells.assign(_stroke_cells)
+			stroke_marked.emit(cells)
 	_painting = false
 
 func _paint_to(p: Vector2) -> void:
@@ -295,6 +298,12 @@ func _plant(guard: bool, spot: Vector2i) -> void:
 			js.set_guard_flag(was)
 		else:
 			js.set_haul_flag(was))
+	# say what the flag did
+	var n := js.count(JobsDef.GUARD if guard else JobsDef.HAUL)
+	if n == 0:
+		js.toast.emit("Rally flag set: + on Guard to post guards" if guard else "Haul flag set: + on Haul to send haulers", 0)
+	else:
+		js.toast.emit("%d %s will hold here" % [n, "guard" if n == 1 else "guards"] if guard else "%d %s will work here" % [n, "hauler" if n == 1 else "haulers"], 0)
 
 ## Armed Haul / Guard + a tap on the ground: plant that job's flag (snapped to a reachable floor).
 func _place_job_flag(job: String, fc: Vector2i) -> void:
@@ -304,12 +313,8 @@ func _place_job_flag(job: String, fc: Vector2i) -> void:
 		return
 	if job == JobsDef.HAUL:
 		_plant(false, spot)
-		if js.count(JobsDef.HAUL) == 0:
-			js.toast.emit("Haul flag set: + on Haul to send haulers", 0)
 	else:
 		_plant(true, spot)
-		if js.count(JobsDef.GUARD) == 0:
-			js.toast.emit("Rally flag set: + on Guard to post guards", 0)
 	cursor_cell = spot
 	cursor_alpha = 1.0
 

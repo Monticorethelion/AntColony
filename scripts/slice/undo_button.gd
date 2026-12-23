@@ -21,7 +21,7 @@ func offer(what: String, back: Callable) -> void:
 	_what = what
 	_back = back
 	_left = SHOW
-	size = Vector2(EconDraw.text_width(_label(), 24) + 84.0, H)
+	size = Vector2(EconDraw.text_width(_label(), UiType.LEAD) + 84.0, H)
 	visible = true
 	queue_redraw()
 
@@ -56,9 +56,9 @@ func _gui_input(e: InputEvent) -> void:
 		accept_event()
 
 func _draw() -> void:
-	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(UiColors.RAISED, 0.95) if not _down else Color(0.28, 0.2, 0.12, 0.95), 18, Color("f2a33a"), 3)
+	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(UiColors.RAISED, 0.95) if not _down else Color(UiColors.RAISED, 0.95), 18, UiColors.TRIM, 3)
 	# an arrow turning back
 	var c := Vector2(38, H * 0.5 + 2)
-	draw_arc(c, 12.0, -PI * 0.75, PI * 0.6, 20, Color("f2a33a"), 4.0, true)
-	draw_colored_polygon(PackedVector2Array([c + Vector2(-19, -8), c + Vector2(-3, -17), c + Vector2(-4, -1)]), Color("f2a33a"))
-	EconDraw.text(self, Vector2(64, H * 0.5), _label(), 24, UiColors.TEXT, 3)
+	draw_arc(c, 12.0, -PI * 0.75, PI * 0.6, 20, UiColors.TRIM, 4.0, true)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-19, -8), c + Vector2(-3, -17), c + Vector2(-4, -1)]), UiColors.TRIM)
+	EconDraw.text(self, Vector2(64, H * 0.5), _label(), UiType.LEAD, UiColors.TEXT, 3)

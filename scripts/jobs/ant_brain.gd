@@ -1018,9 +1018,9 @@ func describe() -> String:
 	if helping == "forage":
 		return "Foraging: bringing food home from the surface" if carrying != "" else "Foraging: off to fetch food on the surface"
 	if helping == JobsDef.DIG:
-		return "Idle, so lending a hand at the dig"
+		return "Spare, so lending a hand at the dig"
 	if helping == JobsDef.HAUL:
-		return "Idle, so helping haul: %s" % ("carrying %s to the store" % carrying if carrying != "" else "fetching spoil")
+		return "Spare, so helping haul: %s" % ("carrying %s to the store" % carrying if carrying != "" else "fetching spoil")
 	if js.planner != null:
 		return "Looking round the nest" if ant.moving else "Taking a breather"
-	return "Idle: pick a job card, then tap me"
+	return "Spare: pick a job card, then tap me"

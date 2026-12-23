@@ -18,7 +18,7 @@ const PANEL := Rect2(16, 772, 688, 496)
 const DESIGN := Vector2(720, 1280)   ## the layout below is drawn for this size: _fit places it on the real screen
 const SPREAD := [0.12, 0.4, 0.7, 0.9]   ## share of a tall screen's spare height above each row of nodes
 const STATE_TAG := {"unlocked": "EVOLVED", "ready": "READY TO EVOLVE", "short": "NEEDS RESOURCES", "locked": "LOCKED", "excluded": "PATH CLOSED"}
-const STATE_COL := {"unlocked": UiColors.GOOD, "ready": UiColors.GOLD, "short": UiColors.BAD, "locked": Color(0.62, 0.57, 0.52), "excluded": UiColors.DIM}
+const STATE_COL := {"unlocked": UiColors.GOOD, "ready": UiColors.GOLD, "short": UiColors.BAD, "locked": UiColors.ASH, "excluded": UiColors.DIM}
 
 var selected := "soldier"
 var last_unlocked := ""     ## most recent unlock since the tree was opened (for a toast on close)
@@ -46,8 +46,12 @@ var _branch_t := 1.0
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+	_head = Control.new()
+	_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_head.draw.connect(_draw_head)
+	add_child(_head)
 	res_bar = ResBar.new()
-	res_bar.ids = ["amber", "sugar", "fungus", "fiber", "iron", "clay"]
+	res_bar.ids = ["clay", "fiber", "sugar", "iron", "amber", "fungus"]   # in the order of the top bar
 	res_bar.size = Vector2(DESIGN.x, 76)
 	add_child(res_bar)
 	close_button = TouchButton.new()
@@ -62,25 +66,54 @@ func _ready() -> void:
 	add_child(_back)
 	evolve_button = TouchButton.new()
 	evolve_button.size = Vector2(640, 92)
-	evolve_button.fill = Color("6a3a16")
+	evolve_button.fill = UiColors.BUY
 	evolve_button.icon = "evolve"
 	evolve_button.pressed.connect(_on_evolve)
 	add_child(evolve_button)
 	_fit()
 	get_viewport().size_changed.connect(_fit)
 
-## Place the 720-wide layout on the real screen: centred on a wide one; on a tall one the rows of nodes
-## spread out and the details stand on the bottom edge, near the thumb.
+const WIDE := Vector2(1440, 800)  ## on a wide screen the details stand beside the nodes, not under them
+const HEAD_H := 216.0             ## title and resources: they stay put while the page scrolls
+var _dx := 0.0            ## how far the details panel sits right of its place in DESIGN
+var _head: Control        ## title strip and the ground under the Evolve button
+var _scroll := 0.0        ## a short window shows part of the page; drag it, or pick a node to see its details
+var _scroll_to := 0.0
+var _scroll_max := 0.0
+var _dragged := 0.0
+
+## Place the layout on the real screen. Wide: nodes left, details right. Tall: the rows of nodes spread
+## out and the details stand on the bottom edge, near the thumb. Short: full size, and the page scrolls.
 func _fit() -> void:
 	var vs := get_viewport_rect().size
-	position = Vector2((vs.x - DESIGN.x) * 0.5, 0)
-	size = Vector2(DESIGN.x, vs.y)
+	var wide := vs.x >= 1080.0 and vs.x > vs.y * 1.2
+	if wide:
+		scale = Vector2.ONE * minf(minf(vs.x / WIDE.x, vs.y / (WIDE.y + top)), 1.0)
+	else:
+		scale = Vector2.ONE * minf(clampf(vs.y / DESIGN.y, 0.94, 1.0), vs.x / DESIGN.x)
+	var w := WIDE.x if wide else DESIGN.x
+	position = Vector2((vs.x - w * scale.x) * 0.5, 0)
+	vs /= scale
+	size = Vector2(w, vs.y)
+	_scroll_max = 0.0 if wide else maxf(DESIGN.y - vs.y, 0.0)
+	_scroll_to = clampf(_scroll_to, 0.0, _scroll_max)
+	_scroll = clampf(_scroll, 0.0, _scroll_max)
+	res_bar.position = Vector2((w - DESIGN.x) * 0.5, 132 + top)
+	close_button.position = Vector2(w - 104.0, 26 + top)
+	_head.size = size
+	_place()
+
+func _place() -> void:
 	_back.queue_redraw()
-	var spare := vs.y - DESIGN.y
-	_py = maxf(spare, 0.0)
-	var room := spare - top          # (negative: a cutout on a short screen squeezes the rows a little)
+	_head.queue_redraw()
+	var wide := size.x > DESIGN.x
+	var spare := maxf(size.y - (WIDE.y if wide else DESIGN.y), 0.0)
+	var room := minf(spare, 360.0) if wide else spare
+	_dx = DESIGN.x if wide else 0.0
+	_py = HEAD_H + 24.0 + top - PANEL.position.y + room * 0.4 if wide else spare - _scroll
+	room -= top          # (negative: a cutout on a short screen squeezes the rows a little)
 	for i in 4:
-		_rows[i] = ROW_Y[i] + top + room * SPREAD[i]
+		_rows[i] = ROW_Y[i] + top + room * SPREAD[i] - _scroll
 	_pos["worker"] = Vector2(360, _rows[0])
 	var castes := Castes.children_of("worker")
 	for i in castes.size():
@@ -88,19 +121,49 @@ func _fit() -> void:
 		for t in Castes.traits_of(castes[i]):
 			var tier: int = Castes.TRAITS[t]["tier"]
 			_pos[t] = Vector2(360.0 + FORK_X * float(Castes.TRAITS[t].get("side", 0)), _rows[tier])
-	res_bar.position = Vector2(0, 132 + top)
-	close_button.position = Vector2(616, 26 + top)
-	evolve_button.position = Vector2(40, 1160 + _py)
+	evolve_button.position = Vector2(40 + _dx, 1160 + _py if _scroll_max <= 0.0 else size.y - 120.0)
+
+## The title, and on a page that scrolls the ground the title and the Evolve button stand on.
+func _draw_head() -> void:
+	if _scroll_max > 0.0:
+		_head.draw_rect(Rect2(0, 0, size.x, HEAD_H + top), UiColors.EDGE)
+		_head.draw_line(Vector2(0, HEAD_H + top), Vector2(size.x, HEAD_H + top), Color(UiColors.TRIM, 0.4), 2)
+		if _scroll < _scroll_max - 4.0:
+			var y := size.y - 132.0
+			_head.draw_rect(Rect2(0, y, size.x, 140.0), UiColors.EDGE)
+			_head.draw_line(Vector2(0, y), Vector2(size.x, y), Color(UiColors.TRIM, 0.4), 2)
+			_head.draw_colored_polygon(PackedVector2Array([Vector2(size.x - 74, y - 24), Vector2(size.x - 38, y - 24), Vector2(size.x - 56, y - 8)]), UiColors.HONEY)
+	# the unlock banner takes over the title strip while it shows
+	var ta := 1.0
+	if _unlock_id != "" and _unlock_t < 2.2:
+		ta = 1.0 - clampf((_unlock_t - 0.4) * 8.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 4.0, 0.0, 1.0)
+	UiKit.text(_head, Vector2(40, 74 + top), "Evolve", UiType.TITLE, Color(UiColors.TEXT, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
+	var sub := EconDraw.fit_list(_subtitle(), UiType.BODY, close_button.position.x - 54.0)
+	UiKit.text(_head, Vector2(42, 112 + top), sub, EconDraw.fit(sub, UiType.BODY, close_button.position.x - 54.0), Color(UiColors.MUTED, ta))
+	if _unlock_t < 2.2 and _unlock_id != "":
+		var a := clampf((_unlock_t - 0.45) * 4.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 2.0, 0.0, 1.0)
+		var s := 1.0 + 0.12 * maxf(0.0, 1.0 - (_unlock_t - 0.45) * 3.0)
+		var acc: Color = Castes.info(Castes.caste_of(_unlock_id))["accent"]
+		var msg := ("%s GAINED!" if Castes.is_trait(_unlock_id) else "%s EVOLVED!") % Castes.display_name(_unlock_id).to_upper()
+		# over the title strip (never over the tree rows or the detail panel), solid as soon as it shows
+		a = 1.0 if a > 0.15 else a / 0.15
+		_head.draw_set_transform(Vector2(size.x * 0.5 - 30.0, 80 + top), 0.0, Vector2(s, s))
+		var mw := UiKit.text_width(msg, UiType.HEAD, true) + 56
+		UiKit.panel(_head, Rect2(-mw * 0.5, -30, mw, 58), Color(UiColors.SHEET, a), 29, Color(acc, a), 3, 10)
+		UiKit.text(_head, Vector2(-340, 10), msg, UiType.HEAD, Color(acc.lightened(0.3), a), HORIZONTAL_ALIGNMENT_CENTER, 680, true, 8)
+		_head.draw_set_transform(Vector2.ZERO)
 
 ## The whole screen, in this control's own coordinates.
 func _full() -> Rect2:
-	return Rect2(-position, get_viewport_rect().size)
+	return Rect2(-position / scale, get_viewport_rect().size / scale)
 
 ## The sheet owns every tap on the screen, also beside its column on a wide one.
 func _has_point(_p: Vector2) -> bool:
 	return true
 
 func open(focus := "") -> void:
+	_scroll = 0.0
+	_scroll_to = 0.0
 	_fit()
 	visible = true
 	_opening = true
@@ -132,7 +195,7 @@ func is_shown() -> bool:
 	return _opening
 
 func node_center(id: String) -> Vector2:
-	return global_position + _pos[id]
+	return get_global_transform() * (_pos[id] as Vector2)
 
 func _radius(id: String) -> float:
 	return TRAIT_R if Castes.is_trait(id) else CASTE_R
@@ -148,6 +211,8 @@ func _visible_ids() -> Array[String]:
 func _hit(p: Vector2) -> String:
 	var best := ""
 	var bd := INF
+	if _scroll_max > 0.0 and p.y < HEAD_H + top:
+		return ""
 	for id in _visible_ids():
 		var d := p.distance_to(_pos[id])
 		if d < _radius(id) + 40.0 and d < bd:
@@ -159,10 +224,24 @@ func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		if e.pressed:
 			_down_pos = e.position
+			_dragged = 0.0
 		else:
+			var res := res_bar.at(e.position - res_bar.position)
+			if res != "" and res == res_bar.at(_down_pos - res_bar.position):
+				_res_said = res
+				_res_t = 4.0
+				_head.queue_redraw()
 			var id := _hit(e.position)
-			if id != "" and _hit(_down_pos) == id:
+			if id != "" and _dragged < 14.0 and _hit(_down_pos) == id:
 				_select(id)
+				_scroll_to = _scroll_max   # its details
+		accept_event()
+	elif e is InputEventMouseMotion and (e.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0 and _scroll_max > 0.0:
+		_dragged += absf(e.relative.y)
+		_scroll_to = clampf(_scroll - e.relative.y, 0.0, _scroll_max)
+		_scroll = _scroll_to
+		_place()
+		queue_redraw()
 		accept_event()
 
 func _select(id: String) -> void:
@@ -231,12 +310,19 @@ func _on_evolve() -> void:
 func _process(dt: float) -> void:
 	_t += dt
 	_pin_t -= dt
+	if _res_t > 0.0:
+		_res_t -= dt
+		if _res_t <= 0.0:
+			_head.queue_redraw()
 	if _pin_t <= 0.0:
 		_pin_t = 0.5
 		_pin_next_costs()
 	_deny_t += dt
 	_sure_t = maxf(_sure_t - dt, 0.0)
 	_sel_t = minf(1.0, _sel_t + dt * 4.0)
+	if absf(_scroll - _scroll_to) > 0.5:
+		_scroll = lerpf(_scroll, _scroll_to, GameSettings.slide(minf(dt * 10.0, 1.0)))
+		_place()
 	_branch_t = minf(1.0, _branch_t + dt * 3.5)
 	_open = move_toward(_open, 1.0 if _opening else 0.0, GameSettings.slide(dt / 0.28))
 	if _open <= 0.0 and not _opening:
@@ -262,6 +348,7 @@ func _process(dt: float) -> void:
 		_refresh_button()
 	if visible and _pace.due(_open < 1.0 or _sel_t < 1.0 or _branch_t < 1.0 or _unlock_t < 2.4 or _deny_t < 1.0 or not _parts.is_empty()):
 		queue_redraw()
+		_head.queue_redraw()
 
 func _burst(c: Vector2, col: Color) -> void:
 	for k in 36:
@@ -287,12 +374,6 @@ func covers() -> bool:
 func _draw() -> void:
 	var o := UiKit.ease_out_back(_open)
 	draw_set_transform(Vector2(0, (1.0 - o) * 40.0))
-	# the unlock banner takes over the title strip while it shows
-	var ta := 1.0
-	if _unlock_id != "" and _unlock_t < 2.2:
-		ta = 1.0 - clampf((_unlock_t - 0.4) * 8.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 4.0, 0.0, 1.0)
-	UiKit.text(self, Vector2(40, 74 + top), "Evolution", 44, Color(UiColors.TEXT, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
-	UiKit.text(self, Vector2(42, 112 + top), _subtitle(), EconDraw.fit(_subtitle(), 22, close_button.position.x - 54.0), Color(UiColors.MUTED, ta))
 	var ids := _visible_ids()
 	_path_backdrop()
 	for id in ids:
@@ -307,23 +388,14 @@ func _draw() -> void:
 			_caste_node(id)
 	_unlock_wave()
 	_detail()
-	if _unlock_t < 2.2 and _unlock_id != "":
-		var a := clampf((_unlock_t - 0.45) * 4.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 2.0, 0.0, 1.0)
-		var s := 1.0 + 0.12 * maxf(0.0, 1.0 - (_unlock_t - 0.45) * 3.0)
-		var acc: Color = Castes.info(Castes.caste_of(_unlock_id))["accent"]
-		var msg := ("%s GAINED!" if Castes.is_trait(_unlock_id) else "%s EVOLVED!") % Castes.display_name(_unlock_id).to_upper()
-		# over the title strip (never over the tree rows or the detail panel), solid as soon as it shows
-		a = 1.0 if a > 0.15 else a / 0.15
-		draw_set_transform(Vector2(330, 80 + top), 0.0, Vector2(s, s))
-		var mw := UiKit.text_width(msg, 30, true) + 56
-		UiKit.panel(self, Rect2(-mw * 0.5, -30, mw, 58), Color(UiColors.SHEET, a), 29, Color(acc, a), 3, 10)
-		UiKit.text(self, Vector2(-340, 10), msg, 30, Color(acc.lightened(0.3), a), HORIZONTAL_ALIGNMENT_CENTER, 680, true, 8)
-		draw_set_transform(Vector2.ZERO)
 	for p in _parts:
 		draw_circle(p["p"], p["s"] * clampf(p["life"] * 2.0, 0.0, 1.0), Color(p["c"], clampf(p["life"] * 2.5, 0.0, 1.0)))
 	draw_set_transform(Vector2.ZERO)
 
 ## The first thing the picked caste still lacks ("" when nothing).
+var _res_said := ""       ## the resource just tapped on the strip: the line under the title names it
+var _res_t := 0.0
+
 func _hint_res() -> String:
 	if Castes.ui_state(selected) != "short":
 		return ""
@@ -331,6 +403,8 @@ func _hint_res() -> String:
 	return "" if miss.is_empty() else str(miss.keys()[0])
 
 func _subtitle() -> String:
+	if _res_t > 0.0:
+		return TopBarTaps.where(_res_said)
 	return "Breed castes, then deepen them with traits" if _hint_res() == "" else TopBarTaps.where(_hint_res())
 
 func _bez(a: Vector2, b: Vector2, u: float) -> Vector2:
@@ -348,7 +422,7 @@ func _path_backdrop() -> void:
 	UiKit.panel(self, r, Color(acc.darkened(0.75), 0.45 * k), 26, Color(acc, 0.25 * k), 2)
 	var cx: float = _pos[_focus_caste].x
 	draw_colored_polygon(PackedVector2Array([Vector2(cx - 16, r.position.y + 1), Vector2(cx, r.position.y - 14), Vector2(cx + 16, r.position.y + 1)]), Color(acc, 0.3 * k))
-	UiKit.text(self, r.position + Vector2(20, 36), "%s PATH" % Castes.display_name(_focus_caste).to_upper(), 22, Color(acc, 0.85 * k), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, r.position + Vector2(20, 36), "%s PATH" % Castes.display_name(_focus_caste).to_upper(), UiType.BODY, Color(acc, 0.85 * k), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 
 ## "Choose one" between the two branches of the fork, and an OR badge between its nodes.
 func _fork_caption() -> void:
@@ -360,9 +434,12 @@ func _fork_caption() -> void:
 	var y: float = _rows[3]
 	draw_circle(Vector2(360, y), 26, Color(UiColors.SHEET, k))
 	draw_arc(Vector2(360, y), 26, 0, TAU, 32, Color(UiColors.HONEY, 0.6 * k), 2, true)
-	UiKit.text(self, Vector2(330, y + 8), "OR", 22, Color(UiColors.SHINE, k), HORIZONTAL_ALIGNMENT_CENTER, 60, true)
+	UiKit.text(self, Vector2(330, y + 8), "OR", UiType.BODY, Color(UiColors.SHINE, k), HORIZONTAL_ALIGNMENT_CENTER, 60, true)
 	var cap := "PATH CHOSEN" if taken else "CHOOSE ONE, FOR GOOD"
-	UiKit.text(self, Vector2(200, y - 58), cap, 22, Color(UiColors.HONEY, 0.8 * k), HORIZONTAL_ALIGNMENT_CENTER, 320, true)
+	# (on its own ground: the line down from the node above runs behind it)
+	var cw := UiKit.text_width(cap, UiType.BODY, true) + 24.0
+	UiKit.panel(self, Rect2(360 - cw * 0.5, y - 84, cw, 38), Color(UiColors.SHEET, 0.9 * k), 12)
+	UiKit.text(self, Vector2(360 - cw * 0.5, y - 57), cap, UiType.BODY, Color(UiColors.HONEY, k), HORIZONTAL_ALIGNMENT_CENTER, cw, true)
 
 ## Big shockwave + flash when a caste evolves (traits get the smaller burst).
 func _unlock_wave() -> void:
@@ -400,9 +477,9 @@ func _branch(par: String, id: String) -> void:
 			var u := fmod(_t * 0.5 + k / 2.0, 1.0)
 			draw_circle(_bez(a, b, u), 4, Color(UiColors.TEXT, 0.9))
 		return
-	var col := Color(acc, 0.8) if st == "ready" else (Color(acc, 0.4) if st == "short" else Color(0.42, 0.38, 0.34, 0.45))
+	var col := Color(acc, 0.8) if st == "ready" else (Color(acc, 0.4) if st == "short" else Color(UiColors.STONE, 0.45))
 	if st == "excluded":
-		col = Color(0.3, 0.27, 0.25, 0.4)
+		col = Color(UiColors.STONE, 0.4)
 	var w := 4.0 if st != "locked" else 3.0
 	for i in 10:
 		var u0 := i / 10.0
@@ -444,8 +521,8 @@ func _ring(id: String, c: Vector2, r: float, acc: Color) -> void:
 			draw_arc(c, r, 0, TAU, 48, Color(UiColors.GOLD, 0.55 + 0.45 * pulse), 5, true)
 			var bc := c + Vector2(r * 0.72, -r * 0.72)
 			draw_circle(bc, 15, UiColors.GOLD)
-			draw_line(bc - Vector2(7, 0), bc + Vector2(7, 0), Color(0.25, 0.12, 0.02), 4)
-			draw_line(bc - Vector2(0, 7), bc + Vector2(0, 7), Color(0.25, 0.12, 0.02), 4)
+			draw_line(bc - Vector2(7, 0), bc + Vector2(7, 0), UiColors.INK, 4)
+			draw_line(bc - Vector2(0, 7), bc + Vector2(0, 7), UiColors.INK, 4)
 		"short":
 			# dashed ring: reachable, not affordable yet
 			for k in 16:
@@ -453,11 +530,11 @@ func _ring(id: String, c: Vector2, r: float, acc: Color) -> void:
 				draw_arc(c, r, a0, a0 + TAU / 32.0, 4, Color(acc, 0.7), 3, true)
 		"excluded":
 			# path not taken: dim ring struck through
-			draw_arc(c, r, 0, TAU, 48, Color(0.3, 0.27, 0.25), 3, true)
+			draw_arc(c, r, 0, TAU, 48, UiColors.STONE, 3, true)
 			draw_line(c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(r * 0.6, r * 0.6), Color(UiColors.DIM, 0.8), 4, true)
 		_:
-			draw_arc(c, r, 0, TAU, 48, Color(0.36, 0.33, 0.3), 3, true)
-			UiKit.lock_icon(self, c + Vector2(r * 0.68, -r * 0.62), 24, Color(0.68, 0.63, 0.56))
+			draw_arc(c, r, 0, TAU, 48, UiColors.STONE, 3, true)
+			UiKit.lock_icon(self, c + Vector2(r * 0.68, -r * 0.62), 24, UiColors.ASH)
 
 func _caste_node(id: String) -> void:
 	var c: Vector2 = _pos[id]
@@ -485,12 +562,12 @@ func _caste_node(id: String) -> void:
 	if reveal < 0.7:
 		draw_circle(c, r - 2, Color(UiColors.EDGE, (0.7 - reveal) * 0.9))
 	_ring(id, c, r, acc)
-	var name_col := UiColors.TEXT if st != "locked" else Color(0.62, 0.57, 0.52)
+	var name_col := UiColors.TEXT if st != "locked" else UiColors.ASH
 	if id == "worker":
 		# the root's label sits beside it so the branches fanning out below never cross it
-		UiKit.text(self, c + Vector2(r + 18, 10), d["name"], 26, name_col, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
+		UiKit.text(self, c + Vector2(r + 18, 10), d["name"], UiType.LABEL, name_col, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
 	else:
-		UiKit.text(self, c + Vector2(-90, r + 30), d["name"], 24, name_col, HORIZONTAL_ALIGNMENT_CENTER, 180, true, 4)
+		UiKit.text(self, c + Vector2(-90, r + 30), d["name"], UiType.LEAD, name_col, HORIZONTAL_ALIGNMENT_CENTER, 180, true, 4)
 		# pips: traits gained on this caste's path (tier II, tier III)
 		var tr := Castes.traits_of(id)
 		var n := 0
@@ -522,7 +599,7 @@ func _trait_node(id: String) -> void:
 	var gcol := UiColors.DIM.lerp(acc.lightened(0.25), reveal)
 	EvoGlyphs.draw(self, Castes.TRAITS[id]["glyph"], c, r * 1.15, gcol)
 	_ring(id, c, r, acc)
-	var name_col := UiColors.TEXT if st != "locked" and st != "excluded" else Color(0.62, 0.57, 0.52)
+	var name_col := UiColors.TEXT if st != "locked" and st != "excluded" else UiColors.ASH
 	# labels sit beside the node (left of the left fork, right otherwise) so rows stay compact
 	# a name too long for the space beside its node wraps onto two lines (never runs off screen)
 	var side := int(Castes.TRAITS[id].get("side", 0))
@@ -530,13 +607,13 @@ func _trait_node(id: String) -> void:
 	var x0 := 22.0 if side < 0 else c.x + TRAIT_R + 14.0
 	var x1 := c.x - TRAIT_R - 12.0 if side < 0 else 698.0
 	var lines: Array = [nm]
-	if UiKit.text_width(nm, 24, true) > x1 - x0 and nm.contains(" "):
+	if UiKit.text_width(nm, UiType.LEAD, true) > x1 - x0 and nm.contains(" "):
 		var cut := nm.find(" ")
 		lines = [nm.substr(0, cut), nm.substr(cut + 1)]
 	var al := HORIZONTAL_ALIGNMENT_RIGHT if side < 0 else HORIZONTAL_ALIGNMENT_LEFT
 	for i in lines.size():
 		var yy := c.y + 8.0 + (i - (lines.size() - 1) * 0.5) * 28.0
-		UiKit.text(self, Vector2(x0, yy), lines[i], 24, name_col, al, x1 - x0, true, 4)
+		UiKit.text(self, Vector2(x0, yy), lines[i], UiType.LEAD, name_col, al, x1 - x0, true, 4)
 
 func _detail() -> void:
 	var id := selected
@@ -545,9 +622,9 @@ func _detail() -> void:
 	var st := Castes.ui_state(id)
 	var acc: Color = d["accent"]
 	var slide := (1.0 - UiKit.ease_out_back(_sel_t)) * 30.0
-	UiKit.panel(self, Rect2(PANEL.position + Vector2(0, _py), PANEL.size), Color(UiColors.SHEET, 0.98), 26, Color(acc, 0.7), 3, 12)
+	UiKit.panel(self, Rect2(PANEL.position + Vector2(_dx, _py), PANEL.size), Color(UiColors.SHEET, 0.98), 26, Color(acc, 0.7), 3, 12)
 	# portrait box
-	var pb := Rect2(34, 794 + _py, 244, 176)
+	var pb := Rect2(34 + _dx, 794 + _py, 244, 176)
 	UiKit.panel(self, pb, UiColors.EDGE, 18, Color(acc, 0.35), 2)
 	for k in 5:
 		draw_circle(pb.get_center() + Vector2(0, 20), 100.0 - k * 16.0, Color(acc, 0.04))
@@ -565,19 +642,19 @@ func _detail() -> void:
 		draw_arc(pb.position + Vector2(36, 36), 26, 0, TAU, 32, acc, 3, true)
 		EvoGlyphs.draw(self, Castes.TRAITS[id]["glyph"], pb.position + Vector2(36, 36), 30, acc.lightened(0.25))
 	if st == "locked":
-		UiKit.lock_icon(self, pb.get_center() + Vector2(0, -10), 50, Color(0.75, 0.7, 0.62, 0.9))
+		UiKit.lock_icon(self, pb.get_center() + Vector2(0, -10), 50, Color(UiColors.ASH, 0.9))
 	# name, state tag, role
 	var tier_txt := ("%s trait %s" % [d["name"], ["", "", "II", "III"][Castes.TRAITS[id]["tier"]]]) if Castes.is_trait(id) else ("Caste" if caste != "worker" else "Founding caste")
 	if Castes.rival_of(id) != "" and st != "excluded" and st != "unlocked":
 		tier_txt = "or %s" % Castes.display_name(Castes.rival_of(id))
-	UiKit.text(self, Vector2(298 + slide, 826 + _py), Castes.display_name(id), 36, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
+	UiKit.text(self, Vector2(298 + slide + _dx, 826 + _py), Castes.display_name(id), UiType.TITLE, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
 	var tag: String = "ACTIVE" if st == "unlocked" and Castes.is_trait(id) else STATE_TAG[st]
 	var tag_col: Color = STATE_COL[st]
-	var tw := UiKit.text_width(tag, 22, true) + 28
-	UiKit.panel(self, Rect2(298, 842 + _py, tw, 36), Color(tag_col, 0.18), 18, tag_col, 2)
-	UiKit.text(self, Vector2(312, 868 + _py), tag, 22, tag_col, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-	UiKit.text(self, Vector2(312 + tw, 868 + _py), tier_txt, 22, Color(0.75, 0.68, 0.6), HORIZONTAL_ALIGNMENT_LEFT, 380 - tw, false)
-	UiKit.para(self, Vector2(298, 906 + _py), Castes.role(id), 22, UiColors.CREAM, 396, 3)
+	var tw := UiKit.text_width(tag, UiType.BODY, true) + 28
+	UiKit.panel(self, Rect2(298 + _dx, 842 + _py, tw, 36), Color(tag_col, 0.18), 18, tag_col, 2)
+	UiKit.text(self, Vector2(312 + _dx, 868 + _py), tag, UiType.BODY, tag_col, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, Vector2(312 + tw + _dx, 868 + _py), tier_txt, EconDraw.fit(tier_txt, UiType.BODY, 390 - tw, EconDraw.least(), UiKit.font(false)), UiColors.ASH, HORIZONTAL_ALIGNMENT_LEFT, 390 - tw, false)
+	UiKit.para(self, Vector2(298 + _dx, 906 + _py), Castes.role(id), UiType.BODY, UiColors.CREAM, 396, 3)
 	# stat bars: caste stats with this node's gain previewed in bright green
 	var have := Castes.stats_of(caste)
 	var nxt := Castes.stats_of(caste, id if Castes.is_trait(id) else "")
@@ -585,14 +662,14 @@ func _detail() -> void:
 	for i in Castes.STAT_KEYS.size():
 		var k := Castes.STAT_KEYS[i]
 		var y := y0 + i * 27.0
-		UiKit.text(self, Vector2(38, y + 8), Castes.STAT_LABEL[k], 22, UiColors.MUTED)
-		var bar := Rect2(118, y - 6, 200, 16)
+		UiKit.text(self, Vector2(38 + _dx, y + 8), Castes.STAT_LABEL[k], UiType.BODY, UiColors.MUTED)
+		var bar := Rect2(118 + _dx, y - 6, 200, 16)
 		UiKit.panel(self, bar, Color(0, 0, 0, 0.55), 8)
 		var grow := clampf(_sel_t * 1.4, 0.0, 1.0)
 		var f0 := clampf(float(have[k]) / Castes.STAT_MAX[k], 0.0, 1.0) * grow
 		var f1 := clampf(float(nxt[k]) / Castes.STAT_MAX[k], 0.0, 1.0) * grow
 		if f1 > f0 + 0.001:
-			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f1), bar.size.y)), Color(0.55, 1.0, 0.45, 0.6 + 0.3 * GameSettings.wave(_t * 5.0)), 8)
+			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f1), bar.size.y)), Color(UiColors.GAIN, 0.6 + 0.3 * GameSettings.wave(_t * 5.0)), 8)
 		if f0 > 0.0:
 			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f0), bar.size.y)), acc if Castes.is_unlocked(caste) else acc.darkened(0.25), 8)
 		var base := clampf(float(Castes.info("worker")["stats"][k]) / Castes.STAT_MAX[k], 0.0, 1.0)
@@ -605,22 +682,24 @@ func _detail() -> void:
 			txt = "can't"
 		if float(nxt[k]) > float(have[k]) + 0.001:
 			txt += " +"
-		UiKit.text(self, Vector2(326, y + 8), txt, 22, vcol, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		UiKit.text(self, Vector2(326 + _dx, y + 8), txt, UiType.BODY, vcol, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	# cost
 	var unlocked := Castes.is_unlocked(id)
 	var heading := "COST" if not unlocked else ("BROOD COST" if not Castes.is_trait(id) else "ACTIVE")
 	var cost: Dictionary = Castes.cost(id) if not unlocked else (Castes.brood_cost(id) if not Castes.is_trait(id) else {})
-	UiKit.text(self, Vector2(430, (1010 if GameSettings.large else 1004) + _py), heading, 22, Color(acc, 0.95), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-	var x := 430.0
+	UiKit.text(self, Vector2(430 + _dx, (1010 if GameSettings.large else 1004) + _py), heading, UiType.BODY, Color(acc, 0.95), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	var x := 430.0 + _dx
 	var y := (1022.0 if GameSettings.large else 1018.0) + _py
 	if cost.is_empty():
-		UiKit.para(self, Vector2(430, 1046 + _py), "Every %s has it" % d["name"].to_lower() if Castes.is_trait(id) else "Free", 22, UiColors.MUTED, 250, 2)
+		UiKit.para(self, Vector2(430 + _dx, 1046 + _py), "Every %s has it" % d["name"].to_lower() if Castes.is_trait(id) else "Free", UiType.BODY, UiColors.MUTED, 250, 2)
+	var pfs := UiType.LEAD   # two prices share a line, whatever the text size
+	while GameSettings.fs(pfs) > EconDraw.least() and cost.size() > 1 and EconIcons.price_w(cost.keys()[0], cost.values()[0], pfs) + EconIcons.price_w(cost.keys()[1], cost.values()[1], pfs) + 8.0 > 262.0:
+		pfs -= 1
 	for res in cost:
-		var w := 52.0 + UiKit.text_width("%d/%d" % [mini(Game.get_res(res), 999), cost[res]], 24, true)
-		if x + w > 690:
-			x = 430
-			y += 52
-		x += UiKit.cost_chip(self, Vector2(x, y), res, cost[res], Game.get_res(res)) + 8
+		if x > 430.0 + _dx and x + EconIcons.price_w(res, cost[res], pfs) > 694.0 + _dx:
+			x = 430.0 + _dx
+			y += 48
+		x += EconIcons.price(self, Vector2(x, y + 22), res, cost[res], pfs) + 8
 
 var _pin_t := 0.0
 

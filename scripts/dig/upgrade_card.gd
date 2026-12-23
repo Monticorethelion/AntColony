@@ -120,17 +120,17 @@ func _draw() -> void:
 	# "what's missing" bubble right above the card after a tap that couldn't buy
 	if st < 1.8 and _need_msg != "":
 		var a := clampf((1.8 - st) / 0.4, 0.0, 1.0) * minf(st * 10.0, 1.0)
-		var tw := EconDraw.text_width(_need_msg, 24)
+		var tw := EconDraw.text_width(_need_msg, UiType.LEAD)
 		var br := Rect2(clampf(size.x * 0.5 - tw * 0.5 - 18, 0.0, 700.0 - tw - 36), -64 - 6.0 * (1.0 - minf(st * 8.0, 1.0)), tw + 36, 48)
-		EconDraw.panel(self, br, Color(0.2, 0.05, 0.03, 0.95 * a), 14, Color(UiColors.ALARM, a), 3, 6)
-		EconDraw.text(self, Vector2(br.position.x + 18, br.get_center().y), _need_msg, 24, Color(UiColors.TEXT, a), 4, Color(0, 0, 0, a))
+		EconDraw.panel(self, br, Color(UiColors.NO_BG, 0.95 * a), 14, Color(UiColors.ALARM, a), 3, 6)
+		EconDraw.text(self, Vector2(br.position.x + 18, br.get_center().y), _need_msg, UiType.LEAD, Color(UiColors.TEXT, a), 4, Color(0, 0, 0, a))
 	var bg := Color(UiColors.SHEET, 0.94)
 	var border := Color(UiColors.BRASS, 0.7)
 	if ready:
 		var g := 0.5 + 0.5 * GameSettings.wave(_time * 6.0)
 		for k in 3:
 			EconDraw.panel(self, r.grow(4 + k * 5 + g * 3), Color(UiColors.GOLD, 0.10 - k * 0.025), 26 + k * 5)
-		bg = Color(0.26, 0.17, 0.05, 0.97)
+		bg = Color(UiColors.BUTTON, 0.97)
 		border = UiColors.GOLD.lerp(Color.WHITE, g * 0.4)
 	EconDraw.panel(self, r, bg, 22, border, 3, 8)
 	var x0 := r.position.x
@@ -145,23 +145,23 @@ func _draw() -> void:
 	EconUpgradeIcons.draw(self, id, Vector2(x0 + (34 if compact else 50), size.y * 0.5), icon_sz, nxt, 1.0 if (ready or maxed) else 0.5)
 	var tx := x0 + (66 if compact else 96)
 	if maxed:
-		EconDraw.text(self, Vector2(tx, 26 if compact else 44), "%s %s" % [title, EconDraw.roman(top)], 22 if compact else 30, UiColors.SHINE, 4)
-		EconDraw.text(self, Vector2(tx, 56 if compact else 86), "Fully upgraded", 22, UiColors.MUTED, 3)
+		EconDraw.text(self, Vector2(tx, 26 if compact else 44), "%s %s" % [title, EconDraw.roman(top)], UiType.BODY if compact else UiType.HEAD, UiColors.SHINE, 4)
+		EconDraw.text(self, Vector2(tx, 56 if compact else 86), "Fully upgraded", UiType.BODY, UiColors.MUTED, 3)
 		return
 	var ty := 20 if compact else 30
-	EconDraw.text(self, Vector2(tx, ty), "%s %s" % [title, EconDraw.roman(nxt)], 22 if compact else 28, UiColors.SHINE if ready else UiColors.MUTED, 4)
+	EconDraw.text(self, Vector2(tx, ty), "%s %s" % [title, EconDraw.roman(nxt)], UiType.BODY if compact else UiType.LABEL, UiColors.SHINE if ready else UiColors.MUTED, 4)
 	# status pill, top right: BUY when affordable, else a padlock
 	var pr := Rect2(r.end.x - (78 if compact else 104), 6 if compact else 10, 70 if compact else 92, 30 if compact else 40)
 	if ready:
 		var g2 := 0.5 + 0.5 * GameSettings.wave(_time * 6.0)
-		EconDraw.panel(self, pr, Color("5cc23e").lerp(UiColors.GOOD, g2 * 0.5), 14, Color(1, 1, 1, 0.6), 2, 4)
-		EconDraw.text_c(self, pr.get_center(), "BUY", 22 if compact else 26, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
+		EconDraw.panel(self, pr, UiColors.BUY.lerp(UiColors.GOOD, g2 * 0.5), 14, Color(1, 1, 1, 0.6), 2, 4)
+		EconDraw.text_c(self, pr.get_center(), "BUY", UiType.BODY if compact else UiType.LABEL, Color.WHITE, 5, Color(UiColors.BUY_EDGE, 0.9))
 	else:
-		EconDraw.lock(self, Vector2(pr.end.x - 22, pr.get_center().y), 22.0 if compact else 26.0, Color(0.62, 0.55, 0.48))
+		EconDraw.lock(self, Vector2(pr.end.x - 22, pr.get_center().y), 22.0 if compact else 26.0, UiColors.ASH)
 	# paid for, but the colony hasn't reached the wall it opens yet: say where to dig instead
 	var why := gate_reason()
 	if why != "" and EconUpgrades.can_buy(id) and not compact:
-		EconDraw.text(self, Vector2(tx, CHIP_Y + 18), "Paid! " + why, 22, UiColors.HONEY, 3)
+		EconDraw.text(self, Vector2(tx, CHIP_Y + 18), "Paid! " + why, UiType.BODY, UiColors.HONEY, 3)
 		return
 	# cost chips: equal widths across the card, icon + have/need + fill bar
 	var cost := EconUpgrades.next_cost(id)
@@ -179,28 +179,28 @@ func _draw() -> void:
 		var g: Array = _gain.get(k, [-10.0, 0])
 		var gt := _time - float(g[0])
 		var pulse := exp(-gt * 5.0) if gt < 1.5 else 0.0
-		var bgc := Color(0.18, 0.3, 0.1, 0.92) if ok else Color(UiColors.EDGE, 0.88)
+		var bgc := Color(UiColors.YES_BG, 0.92) if ok else Color(UiColors.EDGE, 0.88)
 		if flash and not ok:
-			bgc = bgc.lerp(Color(0.6, 0.1, 0.05, 0.95), 0.5 + 0.5 * GameSettings.wave(st * 25.0))
-		bgc = bgc.lerp(Color(0.45, 0.38, 0.12, 0.95), pulse * 0.7)
+			bgc = bgc.lerp(Color(UiColors.HOT, 0.95), 0.5 + 0.5 * GameSettings.wave(st * 25.0))
+		bgc = bgc.lerp(Color(UiColors.BRASS, 0.95), pulse * 0.7)
 		EconDraw.panel(self, cr.grow(pulse * 3.0), bgc, 10, Color(UiColors.HONEY, pulse), 2)
 		var isz := 24.0 * (1.0 + 0.3 * pulse)
 		EconIcons.draw(self, k, Vector2(cr.position.x + 18, cr.position.y + cr.size.y * 0.42), isz, 0.0, 1.0)
 		var s := "%d/%d" % [have, need]
-		var fs := 22 if EconDraw.text_width(s, 22) < cw - 42 else 19
-		var tc := UiColors.GAIN if ok else Color(1, 0.88, 0.78)
+		var fs := UiType.BODY if EconDraw.text_width(s, UiType.BODY) < cw - 42 else 19
+		var tc := UiColors.GAIN if ok else UiColors.TEXT
 		EconDraw.text(self, Vector2(cr.position.x + 34, cr.position.y + cr.size.y * 0.42), s, fs, tc.lerp(Color(1, 1, 0.7), pulse), 3)
 		var bar := Rect2(cr.position.x + 6, cr.end.y - 10, cw - 12, 5)
 		draw_rect(bar, Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(have) / need, bar.size.y)), UiColors.GOOD if ok else Color("e0a44a"))
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * float(have) / need, bar.size.y)), UiColors.GOOD if ok else UiColors.TRIM)
 
 func _unlocked(r: Rect2, bt: float) -> void:
 	var a := clampf((1.25 - bt) / 0.25, 0.0, 1.0)
 	var x0 := r.position.x
-	EconDraw.panel(self, r, Color(0.3, 0.22, 0.05, 0.97), 22, Color(UiColors.HONEY, a), 4)
+	EconDraw.panel(self, r, Color(UiColors.BUTTON, 0.97), 22, Color(UiColors.HONEY, a), 4)
 	var isz := 48.0 if compact else 80.0
 	EconUpgradeIcons.draw(self, id, Vector2(x0 + (34 if compact else 52), size.y * 0.5), isz * (1.0 + 0.2 * exp(-bt * 6.0)), _bought_lvl, a)
 	var tx := x0 + (66 if compact else 100)
 	var head := "%s %s %s" % [EconUpgrades.title(id).to_upper(), EconDraw.roman(_bought_lvl), "!" if compact else "UNLOCKED"]
-	EconDraw.text(self, Vector2(tx, 24 if compact else 40), head, 22 if compact else 25, Color(UiColors.SHINE, a), 5, Color(0, 0, 0, a))
-	EconDraw.text(self, Vector2(tx, 56 if compact else 88), EconUpgrades.desc(id, _bought_lvl), 22, Color(UiColors.TEXT, a), 4, Color(0, 0, 0, a))
+	EconDraw.text(self, Vector2(tx, 24 if compact else 40), head, UiType.BODY if compact else UiType.LEAD, Color(UiColors.SHINE, a), 5, Color(0, 0, 0, a))
+	EconDraw.text(self, Vector2(tx, 56 if compact else 88), EconUpgrades.desc(id, _bought_lvl), UiType.BODY, Color(UiColors.TEXT, a), 4, Color(0, 0, 0, a))

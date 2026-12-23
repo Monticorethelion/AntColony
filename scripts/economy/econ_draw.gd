@@ -21,11 +21,28 @@ static func text_width(s: String, size: int, f: Font = null) -> float:
 		f = bold()
 	return f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(size)).x
 
-## The largest size, from `size` down to `lo`, at which the text is no wider than w.
-static func fit(s: String, size: int, w: float, lo := 15, f: Font = null) -> int:
-	while size > lo and text_width(s, size, f) > w:
+## The largest size, from `size` down to where it is drawn at `lo`, at which the text is no wider than w.
+static func fit(s: String, size: int, w: float, lo := least(), f: Font = null) -> int:
+	while GameSettings.fs(size - 1) >= lo and text_width(s, size, f) > w:
 		size -= 1
 	return size
+
+## The smallest print there may be: 12 sp on a phone. With the largest text size the whole interface is
+## drawn bigger, so fewer units are the same print.
+static func least() -> int:
+	return ceili(UiType.SMALL / GameSettings.zoom())
+
+const SEP := "  ·  "
+
+## A line of several things ("a  ·  b, and c") that has to end before `w`: drops the last ones when even
+## the smallest print is too long.
+static func fit_list(s: String, size: int, w: float) -> String:
+	while text_width(s, fit(s, size, w)) > w:
+		var cut := maxi(s.rfind(SEP), s.rfind(", "))
+		if cut < 0:
+			break
+		s = s.left(cut)
+	return s
 
 ## Draw text whose left edge is at pos.x and whose visual middle is at pos.y.
 static func text(ci: CanvasItem, pos: Vector2, s: String, size: int, col: Color, outline := 0,
@@ -37,6 +54,16 @@ static func text(ci: CanvasItem, pos: Vector2, s: String, size: int, col: Color,
 	if outline > 0:
 		ci.draw_string_outline(f, base, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, outline, ocol)
 	ci.draw_string(f, base, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+## Draw text from its baseline, cut off at `width` if one is given.
+static func line(ci: CanvasItem, pos: Vector2, s: String, size: int, col: Color, width := -1.0, f: Font = null,
+		align := HORIZONTAL_ALIGNMENT_LEFT, outline := 0, ocol := UiColors.EDGE) -> void:
+	if f == null:
+		f = bold()
+	size = GameSettings.fs(size)
+	if outline > 0:
+		ci.draw_string_outline(f, pos, s, align, width, size, outline, ocol)
+	ci.draw_string(f, pos, s, align, width, size, col)
 
 ## Text centred on a point.
 static func text_c(ci: CanvasItem, center: Vector2, s: String, size: int, col: Color, outline := 0,
@@ -61,7 +88,7 @@ static func panel(ci: CanvasItem, r: Rect2, col: Color, radius := 12.0, border :
 
 ## The close button in a sheet's top right corner, the same on every sheet.
 static func close_x(ci: CanvasItem, r: Rect2, k := 1.0, down := false) -> void:
-	panel(ci, r, Color(UiColors.RAISED if down else Color("3a2a1e"), k), 20, Color(Color("e8b04a"), 0.9 * k), 3)
+	panel(ci, r, Color(UiColors.RAISED if down else UiColors.BUTTON, k), 20, Color(UiColors.TRIM, 0.9 * k), 3)
 	var c := r.get_center()
 	var a := r.size.x * 0.27
 	ci.draw_line(c + Vector2(-a, -a), c + Vector2(a, a), Color(UiColors.TEXT, k), 6.0, true)

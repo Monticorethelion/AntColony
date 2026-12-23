@@ -30,7 +30,7 @@ func _process(dt: float) -> void:
 
 func _draw() -> void:
 	UiKit.panel(self, Rect2(Vector2.ZERO, size), Color(UiColors.SHEET, 0.86), 0)
-	draw_line(Vector2(0, size.y), Vector2(size.x, size.y), Color(0.85, 0.6, 0.3, 0.5), 2)
+	draw_line(Vector2(0, size.y), Vector2(size.x, size.y), Color(UiColors.TRIM, 0.5), 2)
 	var w := (size.x - 16) / ids.size()
 	for i in ids.size():
 		var id := ids[i]
@@ -39,7 +39,12 @@ func _draw() -> void:
 		var r := Rect2(x + 4, 12, w - 8, size.y - 24)
 		UiKit.panel(self, r, UiColors.RAISED.lerp(UiColors.BRASS, fl * 0.6), r.size.y * 0.5, Color(EconIcons.color(id), 0.35 + fl * 0.6), 2)
 		UiKit.res_icon(self, id, Vector2(r.position.x + r.size.y * 0.5 + 2, r.get_center().y), r.size.y * (0.66 + fl * 0.2))
-		UiKit.text(self, Vector2(r.position.x + r.size.y + 4, r.get_center().y + 10), str(roundi(_shown[id])), 28, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		UiKit.text(self, Vector2(r.position.x + r.size.y + 4, r.get_center().y + 10), str(roundi(_shown[id])), EconDraw.fit(str(roundi(_shown[id])), UiType.LABEL, r.size.x - r.size.y - 12.0), UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+
+## The resource drawn at a point of this bar ("" for none).
+func at(p: Vector2) -> String:
+	var w := (size.x - 16) / ids.size()
+	return ids[clampi(int((p.x - 8.0) / w), 0, ids.size() - 1)] if Rect2(Vector2.ZERO, size).has_point(p) else ""
 
 ## Screen position of a resource's icon on this bar (where flying chunks land).
 func chip_center(id: String) -> Vector2:

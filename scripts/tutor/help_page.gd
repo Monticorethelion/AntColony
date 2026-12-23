@@ -25,7 +25,7 @@ const MORE := {
 	"cistern": "Menu > Water tools > Cistern digs a tank in a low tunnel floor for 6 dirt. The rain it catches feeds the gardens, and the gardens give sugar. When it is full, seal the mouth.",
 	"slope": "Menu > Water tools > Slope turns running water left or right along a tunnel. Tap Slope again to change its side.",
 	"res": "Tap a resource at the top to hear where it lies. Dirt, clay and stone pay for jaws. Sugar and fungus raise daughters. Iron and amber pay for the deep.",
-	"plus": "+ sends the nearest idle ant to a job, - calls one back. Hold either to move many. Tap the card itself, then an ant, to choose that very ant.",
+	"plus": "+ sends the nearest spare ant to a job, - calls one back. Hold either to move many. Tap the card itself, then an ant, to choose that very ant.",
 	"back": "Back closes what is open. With nothing open it pauses the game, and so does leaving the app.",
 	"wall": "Pick Wall and drag over open tunnel, then put ants on the Wall job. Each tile costs 1 dirt. Water and beetles stop at a wall, and so do you.",
 }
@@ -41,11 +41,21 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 
+signal left            ## closed, when it was opened on its own (from the pause card) and not over Settings
+var alone := false
+
 func open() -> void:
+	alone = false
 	visible = true
 	_tab = 0
 	_pick = "bite"
 	queue_redraw()
+
+func leave() -> void:
+	visible = false
+	if alone:
+		alone = false
+		left.emit()
 
 func _met() -> Array:
 	var out := []
@@ -106,7 +116,7 @@ func _gui_input(e: InputEvent) -> void:
 func _tap(a: Vector2, p: Vector2) -> void:
 	var on := func(r: Rect2) -> bool: return r.has_point(a) and r.has_point(p)
 	if on.call(_done_rect()) or on.call(_x_rect().grow(6)) or (not _panel().has_point(a) and not _panel().has_point(p)):
-		visible = false
+		leave()
 		return
 	for i in TABS.size():
 		if on.call(_tab_rect(i)):
@@ -131,13 +141,13 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
 	var p := _panel()
 	EconDraw.panel(self, p, Color(UiColors.SHEET, 1.0), 24, Color(ACCENT, 0.7), 3, 10)
-	EconDraw.text(self, p.position + Vector2(28, 50), "Help", 36, UiColors.TEXT, 5)
+	EconDraw.text(self, p.position + Vector2(28, 50), "Help", UiType.TITLE, UiColors.TEXT, 5)
 	EconDraw.close_x(self, _x_rect())
 	for i in TABS.size():
 		var r := _tab_rect(i)
 		var sel := i == _tab
 		EconDraw.panel(self, r, Color(ACCENT, 0.95) if sel else Color(1, 1, 1, 0.07), 18, Color(ACCENT, 0.5), 0 if sel else 2)
-		EconDraw.text_c(self, r.get_center(), TABS[i], 25, UiColors.INK if sel else UiColors.TEXT, 0 if sel else 3)
+		EconDraw.text_c(self, r.get_center(), TABS[i], UiType.LEAD, UiColors.INK if sel else UiColors.TEXT, 0 if sel else 3)
 	if _tab < 3:
 		var b := Rect2(p.position.x + 28.0, _tab_rect(0).end.y + 18.0, p.size.x - 56.0, _box_h(p.size.x))
 		EconDraw.panel(self, b, Color(1, 1, 1, 0.05), 18)
@@ -150,13 +160,13 @@ func _draw() -> void:
 	else:
 		var met := _met()
 		if met.is_empty():
-			EconDraw.text_c(self, Vector2(p.get_center().x, _tile_rect(0).end.y), "None met yet. Each layer has its own.", 24, UiColors.SHINE, 3)
+			EconDraw.text_c(self, Vector2(p.get_center().x, _tile_rect(0).end.y), "None met yet. Each layer has its own.", UiType.LEAD, UiColors.SHINE, 3)
 		for i in met.size():
 			var t: BandThreat = ThreatDirector.inst.threats[met[i]]
 			_tile(_tile_rect(i), t.title, false, t)
 	var d := _done_rect()
 	EconDraw.panel(self, d, UiColors.GOLD, 18)
-	EconDraw.text_c(self, d.get_center(), "Back", 28, UiColors.INK, 0)
+	EconDraw.text_c(self, d.get_center(), "Back", UiType.LABEL, UiColors.INK, 0)
 
 func _tile(r: Rect2, title: String, sel: bool, t: BandThreat) -> void:
 	EconDraw.panel(self, r, Color(1, 1, 1, 0.16 if sel else 0.06), 16, Color(ACCENT, 0.9) if sel else Color(1, 1, 1, 0.25), 3 if sel else 2)
@@ -164,4 +174,4 @@ func _tile(r: Rect2, title: String, sel: bool, t: BandThreat) -> void:
 	if t != null:
 		t.draw_icon(self, Vector2(r.position.x + 42.0, r.get_center().y), 36)
 		x += 60.0
-	EconDraw.text(self, Vector2(x, r.get_center().y), title, 25, UiColors.TEXT, 3)
+	EconDraw.text(self, Vector2(x, r.get_center().y), title, EconDraw.fit(title, UiType.LEAD, r.end.x - x - 8.0), UiColors.TEXT, 3)

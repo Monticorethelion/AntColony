@@ -372,9 +372,9 @@ func _draw() -> void:
 		var pos: Vector2 = f["p"] + Vector2(0, -18.0 * u)
 		draw_set_transform(pos, 0.0, Vector2.ONE / z)
 		var txt: String = f["text"]
-		var w := UiKit.text_width(txt, 24, true) + 26.0
+		var w := UiKit.text_width(txt, UiType.LEAD, true) + 26.0
 		UiKit.panel(self, Rect2(-w * 0.5, -22, w, 36), Color(0.08, 0.05, 0.04, 0.85 * a2), 18, Color(f["col"], a2), 2)
-		UiKit.text(self, Vector2(-w * 0.5, 4), txt, 24, Color(f["col"], a2).lightened(0.25), HORIZONTAL_ALIGNMENT_CENTER, w, true)
+		UiKit.text(self, Vector2(-w * 0.5, 4), txt, UiType.LEAD, Color(f["col"], a2).lightened(0.25), HORIZONTAL_ALIGNMENT_CENTER, w, true)
 		draw_set_transform(Vector2.ZERO)
 
 ## A carried chunk: the resource icon on a dark backing disc, bigger for a double load.

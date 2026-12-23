@@ -5,9 +5,11 @@ class_name GameSettings
 ##   speed      game speed preset (index into SPEEDS)
 ##   sound      sound effects on or off
 ##   vibration  short buzzes on a PERFECT bite and on breakthroughs
-##   large      larger text everywhere: small sizes grow most, headings hardly (see fs())
+##   text_size  0 normal, 1 large (everywhere; small sizes grow most, headings hardly, see fs()), 2 largest
+##              (the same, and the whole interface a quarter bigger: small print is half as big again)
 ##   motion     shake, flashes, pulsing marks, sliding sheets and camera glides (off for players they
 ##              make uncomfortable: marks hold still, sheets and the camera are there at once)
+## At the very first start text_size and motion follow the phone's own font size and "Remove animations".
 ## The game speed is applied through Engine.time_scale; the guide freezes the world through it too, so
 ## both go through apply_speed().
 
@@ -22,7 +24,10 @@ static var speed_i := DEFAULT_SPEED
 static var sound := true
 static var vibration := true
 static var motion := true
-static var large := false
+static var text_size := 0
+static var large: bool:                  ## larger text, either step
+	get: return text_size > 0
+	set(on): text_size = 1 if on else 0
 static var seen := {}                    ## tip id -> true
 static var frozen := false               ## a tip card holds the world still
 static var override_speed := -1.0        ## scripted runs (autoplay, pacing bot) keep their own speed
@@ -34,17 +39,38 @@ static func load_settings() -> void:
 	_loaded = true
 	var cf := ConfigFile.new()
 	if cf.load(PATH) != OK:
+		_ask_phone()
 		return
 	sound = bool(cf.get_value("feel", "sound", true))
 	vibration = bool(cf.get_value("feel", "vibration", true))
 	motion = bool(cf.get_value("feel", "motion", true))
-	large = bool(cf.get_value("read", "large", false))
+	text_size = clampi(int(cf.get_value("read", "text", 0)), 0, 2)
 	tutorials = bool(cf.get_value("tutorials", "on", true))
 	speed_i = clampi(int(cf.get_value("game", "speed", DEFAULT_SPEED)), 0, SPEEDS.size() - 1)
 	var ids: Array = cf.get_value("tutorials", "seen", [])
 	seen = {}
 	for id in ids:
 		seen[str(id)] = true
+
+## No settings yet: start the way this phone is set up (Android's font size and "Remove animations").
+## Anything unexpected leaves the defaults.
+static func _ask_phone() -> void:
+	if not OS.has_feature("android") or not Engine.has_singleton("AndroidRuntime"):
+		return
+	var app: Object = Engine.get_singleton("AndroidRuntime").getApplicationContext()
+	if app == null:
+		return
+	var resolver: Object = app.getContentResolver()
+	var system: Object = JavaClassWrapper.wrap("android.provider.Settings$System")
+	var global: Object = JavaClassWrapper.wrap("android.provider.Settings$Global")
+	if resolver == null or system == null or global == null:
+		return
+	var font: Variant = system.getFloat(resolver, "font_scale", 1.0)
+	var anim: Variant = global.getFloat(resolver, "animator_duration_scale", 1.0)
+	if font is float:
+		text_size = 2 if font > 1.35 else (1 if font > 1.1 else 0)
+	if anim is float:
+		motion = anim > 0.0
 
 static func save() -> void:
 	var cf := ConfigFile.new()
@@ -54,7 +80,7 @@ static func save() -> void:
 	cf.set_value("feel", "sound", sound)
 	cf.set_value("feel", "vibration", vibration)
 	cf.set_value("feel", "motion", motion)
-	cf.set_value("read", "large", large)
+	cf.set_value("read", "text", text_size)
 	cf.save(PATH)
 
 static func speed() -> float:
@@ -83,9 +109,17 @@ static func toggle(id: String) -> void:
 			buzz(40)
 		"motion":
 			motion = not motion
-		"large":
-			large = not large
 	save()
+
+static func set_text(i: int) -> void:
+	text_size = clampi(i, 0, 2)
+	save()
+
+const TEXT_NAMES: Array[String] = ["Normal", "Large", "Largest"]
+
+## How much bigger the whole interface is drawn (main sets the window's scale by it).
+static func zoom() -> float:
+	return 1.25 if text_size == 2 else 1.0
 
 ## What text meant for reading (messages, tips, cards) gains on top of fs().
 static func text_k() -> float:

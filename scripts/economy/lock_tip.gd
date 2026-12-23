@@ -33,17 +33,7 @@ func just_closed() -> bool:
 	return _time - hidden_at < 0.3
 
 static func tile_name(t: int) -> String:
-	if Strata.EXTRA_NAMES.has(t):
-		return str(Strata.EXTRA_NAMES[t])
-	match t:
-		Tiles.ROCK: return "Rock band"
-		Tiles.GRANITE: return "Granite shelf"
-		Tiles.ORE_AMBER: return "Amber seam"
-		Tiles.ROOT: return "Root snarl"
-		Tiles.ORE_IRON: return "Iron seam"
-		Tiles.BASALT: return "Basalt sill"
-		Tiles.OBSIDIAN: return "Obsidian crust"
-	return "Hard layer"
+	return Strata.material_name(t)
 
 ## Show for world position `at`. title "" = uncharted ground (veiled).
 func show_at(at: Vector2, title: String, tier: int) -> void:
@@ -129,14 +119,14 @@ func _need_line() -> Array:
 	if Game.dig_tier >= _tier:
 		return ["Opened by %s" % nm, UiColors.GOOD]
 	if Game.level("mandibles") + 1 < _tier:
-		return ["Needs %s (after %s)" % [nm, EconUpgrades.tier_name(Game.level("mandibles") + 1)], Color(1, 0.85, 0.7)]
+		return ["Needs %s (after %s)" % [nm, EconUpgrades.tier_name(Game.level("mandibles") + 1)], UiColors.TEXT]
 	var miss := EconUpgrades.missing(EconUpgrades.cost("mandibles", _tier))
 	if miss.is_empty():
 		return ["%s is ready to buy!" % nm, UiColors.MINT]
 	var parts: Array[String] = []
 	for k: String in miss:
 		parts.append("%d %s" % [miss[k], str(EconIcons.LABEL.get(k, k)).to_lower()])
-	return ["Needs %s - %s to go" % [nm, " & ".join(parts)], Color(1, 0.85, 0.7)]
+	return ["Needs %s - %s to go" % [nm, " & ".join(parts)], UiColors.TEXT]
 
 func _draw() -> void:
 	var age := _time - _t0
@@ -155,7 +145,7 @@ func _draw() -> void:
 	draw_circle(ic, 24, Color(col.darkened(0.6), a))
 	EconDraw.lock(self, ic, 28.0, Color(col, a))
 	var title := _title if _title != "" else "Uncharted ground"
-	EconDraw.text(self, Vector2(76, 30), title, 28, Color(UiColors.TEXT, a), 4)
+	EconDraw.text(self, Vector2(76, 30), title, UiType.LABEL, Color(UiColors.TEXT, a), 4)
 	var nl := _need_line()
 	var sub: String = nl[0]
 	if _title == "":
@@ -164,9 +154,9 @@ func _draw() -> void:
 		if lead in ["Needs", "Opened"]:
 			sub = sub.substr(0, 1).to_lower() + sub.substr(1)
 		sub = "Sealed off - " + sub
-	EconDraw.text(self, Vector2(76, 64), sub, 21, Color(nl[1], a), 3, Color(0, 0, 0, 0.7), EconDraw.font())
+	EconDraw.text(self, Vector2(76, 64), sub, UiType.BODY, Color(nl[1], a), 3, Color(0, 0, 0, 0.7), EconDraw.font())
 	var br := _btn_rect()
 	var off := Vector2(0, 3) if _down else Vector2.ZERO
-	EconDraw.panel(self, Rect2(br.position + Vector2(0, 5), br.size), Color(0.35, 0.22, 0.05, a), 16)
+	EconDraw.panel(self, Rect2(br.position + Vector2(0, 5), br.size), Color(UiColors.EMBER, a), 16)
 	EconDraw.panel(self, Rect2(br.position + off, br.size), Color(col.darkened(0.15), a), 16, Color(col.lightened(0.4), a), 2)
-	EconDraw.text_c(self, br.get_center() + off, "OPEN UPGRADES", 28, Color(0.12, 0.07, 0.03, a), 0)
+	EconDraw.text_c(self, br.get_center() + off, "OPEN UPGRADES", UiType.LABEL, Color(UiColors.INK, a), 0)

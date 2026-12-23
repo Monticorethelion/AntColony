@@ -370,7 +370,7 @@ func _draw() -> void:
 		draw_arc(fp, 24.0, 0, TAU, 40, Color(0, 0, 0, 0.4), 5.0)
 		draw_arc(fp, 24.0, -PI / 2, -PI / 2 + TAU * k, 40, Color(1.0, 0.35, 0.15, 0.9), 3.5)
 		if stage == 2 and WorldLabels.ask("quake_hold", WorldLabels.TUTOR, WorldLabels.world_rect(self, fp + Vector2(0, -34), 32, 14)):
-			draw_string(ThemeDB.fallback_font, fp + Vector2(-14, -30), "HOLD", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiColors.BAD)
+			draw_string(ThemeDB.fallback_font, fp + Vector2(-14, -30), "HOLD", HORIZONTAL_ALIGNMENT_LEFT, -1, UiType.WORLD, UiColors.BAD)
 	for d in _dust:
 		var k := float(d.t) / 1.2
 		draw_circle(d.p, 1.5 + 2.0 * k, Color(0.85, 0.7, 0.45, 0.6 * (1.0 - k)))
@@ -383,12 +383,13 @@ func _draw() -> void:
 	var age := _t - report_t
 	if age < 4.5 and not report.is_empty():
 		var a := clampf(1.0 - (age - 3.5), 0.0, 1.0)
-		var w := report.size() * 30.0
+		var col_w := 38.0 if GameSettings.large else 32.0
+		var w := report.size() * col_w
 		var o := fp + Vector2(-w * 0.5, -58)
-		draw_rect(Rect2(o + Vector2(-4, -12), Vector2(w + 8, 30)), Color(UiColors.EDGE, 0.75 * a))
+		draw_rect(Rect2(o + Vector2(-4, -12), Vector2(w + 8, 32)), Color(UiColors.EDGE, 0.75 * a))
 		for i in report.size():
 			var r: Dictionary = report[i]
-			var p := o + Vector2(i * 30.0 + 15.0, 0)
+			var p := o + Vector2((i + 0.5) * col_w, 0)
 			var ok := bool(r.ok)
 			draw_circle(p, 6.0, Color(0.45, 0.85, 0.35, a) if ok else Color(0.95, 0.35, 0.25, a))
 			if ok:
@@ -396,7 +397,7 @@ func _draw() -> void:
 			else:
 				draw_line(p + Vector2(-2.5, -2.5), p + Vector2(2.5, 2.5), Color(1, 1, 1, a), 1.5)
 				draw_line(p + Vector2(2.5, -2.5), p + Vector2(-2.5, 2.5), Color(1, 1, 1, a), 1.5)
-			draw_string(ThemeDB.fallback_font, p + Vector2(-13, 15), str(r.name), HORIZONTAL_ALIGNMENT_CENTER, 26, 8, Color(UiColors.TEXT, a))
+			draw_string(ThemeDB.fallback_font, p + Vector2(-col_w * 0.5, 17), str(r.name), HORIZONTAL_ALIGNMENT_CENTER, col_w, GameSettings.fs(UiType.WORLD), Color(UiColors.TEXT, a))
 
 ## Pacing bot: Quake Sense, a Quake Prop by the front; it lifts its finger while the beat races
 ## (hold_drill: the timing tactic).

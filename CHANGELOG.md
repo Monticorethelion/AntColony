@@ -255,3 +255,24 @@ Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labe
 - **Lighter:** plants, brood room, ant marks and padlocks go out in one draw call each (`ShapeBatch`; about 1,100 draw calls a frame to 460 in normal play), empty parts don't redraw, standing ants don't search their ground again, 60 fps cap, 20 while paused.
 - **One set of colours** (`UiColors`) and one panel and text helper (`EconDraw`) for the interface.
 - **Boot splash** with the game's own icon and dark ground; the bottom panel keeps clear of the phone's lower edge.
+- **Undo** also for walls, clear strokes, flags and tapped veins.
+- **Answers lead somewhere:** each row on a threat card goes to the place it is done (job, tool, sheet) and rings it.
+- **Loading screen** with a progress bar: the first picture comes up after 2 to 3 seconds instead of 8 (PC, cold).
+- **Faster frames:** ants off screen are not drawn or spaced out, and strips, water and threat marks redraw only when needed.
+- **First start** takes over the phone's font size and "Remove animations".
+- **Split screen:** the interface is drawn at a size a finger can hit; tall sheets shrink to fit.
+- **Text sizes** have names (`UiType`), and the small labels in the world are larger.
+- **Text size** in Settings has three steps (Normal, Large, Largest) in place of the Larger text switch; nothing is drawn under 12 sp.
+- **Threat cards** always fit on the screen, at every text size; long lines wrap or shorten instead of running off a card.
+- **Prices** look the same on every sheet, and shop cards say each thing once.
+- **Pause** moved from Settings to the Menu header; Settings scrolls when the window is short.
+- **Clearer names:** Idle is now Spare; flags say how many ants will work or hold there; padlocks show the Mandibles they need; a new resource names itself; a threat has one marker.
+- **Evolution** scrolls in short windows and shows tree and details side by side in wide ones.
+- **Brood:** the green button on a card lays the egg, Undo takes it back, and a locked caste leads to Evolve.
+- **One name each:** sheets are titled like the buttons that open them, and every hard layer is called the same in the goal line, tips and locks.
+- **Attention:** a bright frame on a job card means "selected"; what needs you is marked on the card's status line.
+- **Danger first:** small talk waits while beetles are after the stores, and Guard speaks of beetle nests when the threat sign does.
+- **Narrow phones** (360 dp) draw the interface larger, so buttons and text keep their size.
+- **Help** is in the Menu header; the goal line is easier to hit; a resource on Evolve says where it lies.
+- **Fewer draw calls** for ore, dig marks and digging debris.
+- **App icon** in layers (`icons/`), so Android can cut it to the shape of the home screen and tint it.

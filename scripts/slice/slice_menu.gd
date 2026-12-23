@@ -10,7 +10,7 @@ signal chosen(id: String)
 
 const IDS: Array[String] = ["shop", "evolve", "brood", "water", "build", "settings"]   # build: ThreatDirector's Build sheet
 const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools", "build": "Build", "settings": "Settings"}
-const COLS := {"shop": UiColors.GOLD, "evolve": UiColors.BAD, "brood": UiColors.CREAM, "water": UiColors.STREAM, "build": Color("86d46b"), "settings": UiColors.LILAC}
+const COLS := {"shop": UiColors.GOLD, "evolve": UiColors.BAD, "brood": UiColors.CREAM, "water": UiColors.STREAM, "build": UiColors.LEAF, "settings": UiColors.LILAC}
 const BTN_H := 112.0
 const MAX_W := 960.0             ## on a very wide screen the sheet stops growing and sits in the middle
 const GAP := 12.0
@@ -60,6 +60,15 @@ func _x_rect() -> Rect2:
 	var r := sheet_rect()
 	return Rect2(r.end.x - 84, r.position.y + 10, 72, 72)
 
+## Pause stands beside the X, and Help beside Pause: two taps from anywhere in the game.
+func pause_rect() -> Rect2:
+	var x := _x_rect()
+	return Rect2(x.position.x - 162.0, x.position.y, 154.0, 72.0)
+
+func help_rect() -> Rect2:
+	var p := pause_rect()
+	return Rect2(p.position.x - 144.0, p.position.y, 136.0, 72.0)
+
 func button_rect(id: String) -> Rect2:
 	var r := sheet_rect()
 	var i := IDS.find(id)
@@ -93,6 +102,14 @@ func _gui_input(e: InputEvent) -> void:
 	if not (e is InputEventMouseButton) or e.button_index != MOUSE_BUTTON_LEFT or not e.pressed:
 		return
 	accept_event()
+	if pause_rect().grow(4).has_point(e.position):
+		close()
+		chosen.emit("pause")
+		return
+	if help_rect().grow(4).has_point(e.position):
+		close()
+		chosen.emit("help")
+		return
 	for id in IDS:
 		if button_rect(id).grow(4).has_point(e.position):
 			_flash[id] = _t
@@ -116,8 +133,17 @@ func _draw() -> void:
 	var off := (1.0 - k) * 60.0
 	draw_set_transform(Vector2(0, off))
 	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.96 * k), 22, Color(UiColors.HONEY, 0.6 * k), 3, 8)
-	EconDraw.text(self, Vector2(r.position.x + 22, r.position.y + 46), "Colony", 30, Color(UiColors.TEXT, k), 4)
+	EconDraw.text(self, Vector2(r.position.x + 22, r.position.y + 46), "Menu", UiType.HEAD, Color(UiColors.TEXT, k), 4)
 	EconDraw.close_x(self, _x_rect(), k)
+	var pr := pause_rect()
+	EconDraw.panel(self, pr, Color(UiColors.BUTTON, k), 20, Color(UiColors.TRIM, 0.9 * k), 3)
+	for i in 2:
+		draw_rect(Rect2(pr.position + Vector2(20.0 + i * 13.0, 23.0), Vector2(8, 26)), Color(UiColors.TEXT, k))
+	EconDraw.text(self, pr.position + Vector2(52, 37), "Pause", UiType.LABEL, Color(UiColors.TEXT, k), 3)
+	var hr := help_rect()
+	EconDraw.panel(self, hr, Color(UiColors.BUTTON, k), 20, Color(UiColors.TRIM, 0.9 * k), 3)
+	EconDraw.text_c(self, hr.position + Vector2(30, 36), "?", UiType.HEAD, Color(UiColors.TEXT, k), 0)
+	EconDraw.text(self, hr.position + Vector2(50, 37), "Help", UiType.LABEL, Color(UiColors.TEXT, k), 3)
 	for id in IDS:
 		var b := button_rect(id)
 		var col: Color = COLS[id]
@@ -127,19 +153,20 @@ func _draw() -> void:
 		var fill := Color(col, 0.14 + (0.1 * (0.5 + 0.5 * GameSettings.wave(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.3), fl)
 		fill.a *= k
 		EconDraw.panel(self, b, fill, 18, Color(col, (0.95 if hot else 0.5) * k), 3 if hot else 2)
-		_icon(id, b.position + Vector2(44, b.size.y * 0.5), col, k)
+		var ix := 86.0 if b.size.x > 300.0 else 62.0   # where the words start
+		_icon(id, b.position + Vector2(44.0 if ix > 80.0 else 33.0, b.size.y * 0.5), col, k)
 		var sub: String = d.get("sub", "")
-		var lines := _fit_sub(sub, b.size.x - 86 - 16)
+		var lines := _fit_sub(sub, b.size.x - ix - 10.0)
 		var ny := b.position.y + (46.0 if lines[0].size() <= 1 else 36.0)
-		EconDraw.text(self, Vector2(b.position.x + 86, ny), NAMES[id], 30, Color(UiColors.TEXT, k), 4)
+		EconDraw.text(self, Vector2(b.position.x + ix, ny), NAMES[id], EconDraw.fit(NAMES[id], UiType.HEAD, b.size.x - ix - 10.0), Color(UiColors.TEXT, k), 4)
 		var sy := ny + 36.0
 		for l: String in lines[0]:
-			EconDraw.text(self, Vector2(b.position.x + 86, sy), l, lines[1], Color(col.lightened(0.3), 0.95 * k), 3)
+			EconDraw.text(self, Vector2(b.position.x + ix, sy), l, lines[1], Color(col.lightened(0.3), 0.95 * k), 3)
 			sy += lines[1] + 3.0
 		if hot:
 			var bc := Vector2(b.end.x - 18, b.position.y + 18)
 			draw_circle(bc, 14 + 2 * GameSettings.wave(_t * 5.0), Color(col, k))
-			EconDraw.text_c(self, bc, "!", 22, Color(UiColors.INK, k), 0)
+			EconDraw.text_c(self, bc, "!", UiType.BODY, Color(UiColors.INK, k), 0)
 	draw_set_transform(Vector2.ZERO)
 
 func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
@@ -179,9 +206,8 @@ func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
 func _fit_sub(sub: String, max_w: float) -> Array:
 	if sub == "":
 		return [[], 22]
-	var fs := 22
-	while fs > 19 and EconDraw.text_width(sub, fs) > max_w:
-		fs -= 1
+	var fs := UiType.BODY
+	fs = EconDraw.fit(sub, fs, max_w)
 	if EconDraw.text_width(sub, fs) <= max_w:
 		return [[sub], fs]
 	var words := sub.split(" ")
@@ -194,6 +220,5 @@ func _fit_sub(sub: String, max_w: float) -> Array:
 		first = t
 		i += 1
 	var rest := " ".join(words.slice(i))
-	while fs > 19 and EconDraw.text_width(rest, fs) > max_w:
-		fs -= 1
+	fs = EconDraw.fit(rest, fs, max_w)
 	return [[first, rest], fs]

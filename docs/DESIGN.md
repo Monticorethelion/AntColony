@@ -18,24 +18,28 @@ above yields, and each band below the surface has its own threat with several wa
 - **Camera:** drag with two fingers to pan, pinch to zoom. One finger pans only while the Look tool is on; with Mark on
   it paints dig marks. The camera follows the dig front, stays pinned while a finger holds a bite,
   and glides back to the front after menus. Dig front and Nest buttons jump there; the corner minimap jumps on tap.
-- **Job cards** (bottom panel): Dig, Haul, Wall, Guard, Idle with + / − counts (hold to repeat). Jobs show as body tint,
-  not badges. Haul and Guard can be planted on a spot as flags.
-- **Undo:** after a mark, wall or clear stroke, an Undo button stands above the panel for a few seconds (`SliceUndo`).
+- **Job cards** (bottom panel): Dig, Haul, Wall, Guard, Spare with + / − counts (hold to repeat). Jobs show as body tint,
+  not badges. Haul and Guard can be planted on a spot as flags; planting
+  one says how many ants will work or hold there.
+- **Undo:** after a mark, wall or clear stroke, a flag or a tapped vein, an Undo button stands above the panel for a few
+  seconds (`SliceUndo`).
 - **Top bar:** a tap on a resource says what it is and where to find it; a tap on the goal line opens the Shop (`TopBarTaps`).
-  A tap on a padlock on the depth strip names the layer and the Mandibles it needs (`StripTaps`).
+  A resource shows its name for a moment when it first appears. A tap on a padlock on the depth strip names the layer and the Mandibles it needs (`StripTaps`).
 - **Look:** a tap on an ant picks it and shows what it is doing; a tap on bare rock still bites.
 - **Menu:** Shop, Evolve, Brood, Water tools, Build, Settings.
 - **Back and pause:** Android Back closes the open sheet, then puts an armed job or tool away, then opens the pause card.
-  Settings has a Pause button, and leaving the app pauses. The pause card opens Help and Settings and comes back
+  Pause sits in the Menu header, and leaving the app pauses. The pause card opens Help and Settings and comes back
   after them. It says that quitting ends the run, and Quit asks twice. So does an either-or trait in Evolve, which can't be undone.
 - **Screen shapes:** the page is 720x1280 and grows taller or wider to fill the screen, so UI is placed from the real
   edges (`main.gd` `_layout()`, run again on every resize or fold), below the camera cutout; the bottom panel stays clear
   of what the phone keeps at the lower edge. Sheets sit on the bottom edge and all close with the same X, top right.
-- **Prices:** every sheet shows them as have/need, and a refusal says where the missing resource comes from
+- **Prices:** every sheet shows them as have/need pills (`EconIcons.price()`), and a refusal says where the missing resource comes from
   (`TopBarTaps.where()`). Brood shows growth and the seconds left to the hatch.
 - **Touch and text sizes:** 84 units is 48 dp on a normal phone; buttons are at least that with their hit margin.
-  Text the player needs is 20 units or more, and grows with Settings > Larger text (`GameSettings.fs()`). Lines that must
-  stay on one line shrink to their room (`EconDraw.fit()`).
+  Text is never drawn below 21 units (12 sp). Settings > Text size has Normal, Large and Largest (`GameSettings.fs()`);
+  text that must fit a box shrinks no further than `EconDraw.least()`, then wraps or loses its last part;
+  Largest also draws the whole interface a quarter bigger (`zoom()`), so a page is 576 units wide there. Sizes have names
+  (`UiType`). Lines that must stay on one line shrink to their room (`EconDraw.fit()`), but not below that floor.
 - **Colours and drawing:** interface colours come from `UiColors`, one name per meaning; panels, buttons and text are drawn
   by `EconDraw` (`UiKit` adds chips and baseline text). Many small plain shapes go out as one draw call with `ShapeBatch`;
   parts that show nothing, or change slowly, redraw through `RedrawPace`.
@@ -115,7 +119,8 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
   Relaxed 75%, Fast 100%. Saved in `user://settings.cfg`.
 - **Other switches in Settings:** sound, vibration (a buzz on a PERFECT bite and on a breakthrough), and Motion: off, it
   stops shake, lightning flashes, pulsing marks, sliding sheets and camera glides (`GameSettings.wave()`, `slide()`).
-  "Larger text" makes small print a fifth bigger on every screen, larger text less.
+  Text size has three steps. At the very first start Motion and the text size follow the phone's own "Remove animations"
+  and font size.
 - **Frame rate:** capped at 60; 20 while the pause card is up.
 - **Help** (Settings or the pause card, `SliceHelp`): every tip can be read again, a Tools tab explains building, water
   tools, slopes, resources and moving ants, and every threat met so far has its card.
@@ -128,7 +133,8 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
 
 ## Code layout
 
-Godot 4.6.2, GDScript, portrait 720x1280, GL Compatibility renderer. The real game is `scenes/main.tscn`
+Godot 4.6.2, GDScript, portrait 720x1280, GL Compatibility renderer. The game starts in `scenes/boot.tscn`, a loading screen (`boot.gd`)
+that loads the scripts one per frame and then opens the real game, `scenes/main.tscn`
 (`scripts/main.gd`).
 
 | Folder | What's in it |
@@ -154,7 +160,8 @@ Systems talk through `Game`, `WorldData` and their signals.
 - **Smoke test:** `godot --headless --path . -- --quit=120`.
 - **Screenshots:** `tools/shoot.sh <scene> <out dir> <frames> [--autoplay]` (xvfb + opengl3; the headless viewport is
   1280 wide, so input needs xvfb). Dev aids: `--cam-cell=x,y`, `--cam-zoom=z`, `--storm-at=s`, `--dev-bore`,
-  `--safe-top=units`, `--safe-bottom=units` (pretend there are cutouts).
+  `--safe-top=units`, `--safe-bottom=units` (pretend there are cutouts), `--dpi=420` (pretend it is a phone screen that
+  dense, for split-screen sizes).
 - **Pacing bot:** `godot --headless --fixed-fps 60 --path . -- --pacing-bot --quit=60000` (no cheats;
   `--pacing-lazy` for a lazy player). Autoplay and the bot run at full speed and skip tips.
 - **Between test runs** clear `user://settings.cfg`, since seen tips persist.

@@ -337,7 +337,7 @@ func _draw() -> void:
 				draw_arc(mid, 18 + 3 * pul, 0, TAU, 28, Color(UiColors.AMBER, 0.6 + 0.4 * pul), 2.4)
 				draw_arc(mid, 26 + 6 * pul, 0, TAU, 28, Color(UiColors.LAVA, 0.35 * (1.0 - pul)), 2.0)
 			"ooze":
-				draw_circle(mid, 14 + 3 * sin(_t * 4.0), Color(UiColors.LAVA, 0.25))
+				draw_circle(mid, 14 + 3 * GameSettings.wave(_t * 4.0), Color(UiColors.LAVA, 0.25))
 				draw_line(wp, op, Color(UiColors.AMBER, 0.95), 5.0)
 				draw_circle(mid, 6.0, Color(1, 0.7, 0.15, 0.95))
 				draw_circle(mid + Vector2(-1.5, -1.5), 2.0, Color(UiColors.SHINE, 0.9))

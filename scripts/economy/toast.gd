@@ -70,7 +70,7 @@ func _draw() -> void:
 	var col: Color = _cur[2]
 	var a := clampf(minf(_t / 0.15, (_hold + 0.3 - _t) / 0.3), 0.0, 1.0)
 	var pop := 1.0 + 0.12 * exp(-_t * 10.0)
-	var fs := 24
+	var fs := UiType.LEAD
 	var tw := EconDraw.text_width(text, fs)
 	var w := (tw + 92.0) * pop
 	var h := 58.0 * pop
@@ -92,7 +92,7 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([ic + Vector2(0, -10), ic + Vector2(9, 2), ic + Vector2(3, 2), ic + Vector2(3, 9), ic + Vector2(-3, 9), ic + Vector2(-3, 2), ic + Vector2(-9, 2)]), Color(UiColors.SHEET, a))
 		"info":
 			draw_circle(ic, 15, bc)
-			EconDraw.text_c(self, ic, "!", 24, Color(UiColors.SHEET, a))
+			EconDraw.text_c(self, ic, "!", UiType.LEAD, Color(UiColors.SHEET, a))
 		_:
 			EconIcons.draw(self, kind, ic, 30.0, 0.0, a)
 	var tc := Color(UiColors.TEXT, a)

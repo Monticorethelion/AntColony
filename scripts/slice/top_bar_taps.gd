@@ -13,14 +13,24 @@ const WHERE := {
 
 var bar: EconHud
 var split_y := 0.0      ## resources above this line, the goal below it
+var more := Rect2()     ## the goal line answers a little below itself, too: it is only a slim row
 var _down := Vector2(-1, -1)
 
 ## "Clay: red clay patches, ..."
 static func where(res: String) -> String:
 	return "%s: %s" % [EconIcons.LABEL.get(res, res), WHERE.get(res, "")]
 
+## The same for several at once, in short: "Dirt: loose soil  ·  Clay: red clay patches"
+static func where_all(list: Array) -> String:
+	if list.size() == 1:
+		return where(list[0])
+	return EconDraw.SEP.join(list.map(func(r: String) -> String: return where(r).get_slice(",", 0)))
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+
+func _has_point(p: Vector2) -> bool:
+	return Rect2(Vector2.ZERO, size).has_point(p) or more.has_point(p)
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:

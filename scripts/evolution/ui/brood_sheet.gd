@@ -5,10 +5,11 @@ extends Control
 signal caste_chosen(id: String)
 signal denied(msg: String, col: Color)   ## tapped a caste that can't be raised yet (feedback toast)
 signal closed
+signal evolve_asked(id: String)     ## tapped the refusal of a caste that has to be evolved first
 
-const H := 488.0                  ## the sheet stands on the bottom edge of the screen
-const CARD_H := 262.0
-const CARD_W := Vector2(128, 190)  ## narrowest .. widest card (they share the screen's width)
+const H := 524.0                  ## the sheet stands on the bottom edge of the screen
+const CARD_H := 298.0
+const CARD_W := Vector2(92, 190)  ## narrowest .. widest card (they share the screen's width)
 const NOTE_T := 4.0
 
 var _open := 0.0
@@ -39,7 +40,14 @@ func _ready() -> void:
 func _top() -> float:
 	return size.y - H
 
+var _note_leads := ""             ## the caste whose refusal is a button to Evolve
+
+## The refusal at the top, as the button it is when it names a caste to evolve.
+func _note_rect() -> Rect2:
+	return Rect2(20.0, _top() + 16.0, close_button.position.x - 32.0, 84.0)
+
 func _deny(msg: String, col: Color, at := "") -> void:
+	_note_leads = ""
 	_note = msg
 	_note_at = at
 	_note_col = col
@@ -68,7 +76,7 @@ func close() -> void:
 
 func card_rect(i: int) -> Rect2:
 	var n := Castes.ORDER.size()
-	var cw := clampf((size.x - 40.0 - 10.0 * (n - 1)) / n, CARD_W.x, CARD_W.y)
+	var cw := clampf((size.x - (40.0 if size.x > 640.0 else 20.0) - 10.0 * (n - 1)) / n, CARD_W.x, CARD_W.y)
 	var x0 := (size.x - cw * n - 10.0 * (n - 1)) * 0.5
 	return Rect2(x0 + i * (cw + 10.0), _top() + 118, cw, CARD_H)
 
@@ -82,6 +90,10 @@ func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed:
 		if e.position.y < _top():
 			close()
+		elif _note_leads != "" and _note_t < NOTE_T and _note_rect().has_point(e.position - Vector2(0, _offset())):
+			_note_t = 99.0
+			close()
+			evolve_asked.emit(_note_leads)
 		for i in Castes.ORDER.size():
 			var r := card_rect(i)
 			r.position.y += _offset()
@@ -99,14 +111,15 @@ func _gui_input(e: InputEvent) -> void:
 					_since_choice = 99.0
 				elif not Castes.is_unlocked(id):
 					_shake[id] = 1.0
-					_deny("Evolve the %s first: Menu > Evolve" % Castes.display_name(id), UiColors.BAD)
+					_deny("Evolve the %s first" % Castes.display_name(id), UiColors.TEXT)
+					_note_leads = id
 				else:
 					_shake[id] = 1.0
 					var miss := Castes.shortfall(Castes.brood_cost(id))
 					var parts: Array[String] = []
 					for k in miss:
 						parts.append("%d more %s" % [miss[k], ResIcons.label(k).to_lower()])
-					_deny("%s needs %s" % [Castes.display_name(id), ", ".join(parts)], UiColors.BAD, TopBarTaps.where(miss.keys()[0]))
+					_deny("%s needs %s" % [Castes.display_name(id), ", ".join(parts)], UiColors.BAD, TopBarTaps.where_all(miss.keys()))
 		accept_event()
 
 var _pace := RedrawPace.new()
@@ -148,29 +161,38 @@ func _draw() -> void:
 	var oy := _offset()
 	var TOP := _top()
 	draw_set_transform(Vector2(0, oy))
-	UiKit.panel(self, Rect2(0, TOP, size.x, H + 40), Color(UiColors.SHEET, 0.98), 30, Color(0.9, 0.65, 0.35, 0.7), 3, 14)
-	if _note_t < NOTE_T:
+	UiKit.panel(self, Rect2(0, TOP, size.x, H + 40), Color(UiColors.SHEET, 0.98), 30, Color(UiColors.TRIM, 0.7), 3, 14)
+	if _note_t < NOTE_T and _note_leads != "":
+		var la := clampf((NOTE_T - _note_t) / 0.3, 0.0, 1.0)
+		var nr := _note_rect()
+		UiKit.panel(self, nr, Color(UiColors.BUTTON, la), 20, Color(UiColors.TRIM, la), 3)
+		EconDraw.text(self, Vector2(nr.position.x + 22.0, nr.get_center().y), _note, EconDraw.fit(_note, UiType.LEAD, nr.size.x - 72.0), Color(_note_col, la), 4)
+		var ac := Vector2(nr.end.x - 30.0, nr.get_center().y)
+		draw_polyline(PackedVector2Array([ac + Vector2(-6, -11), ac + Vector2(5, 0), ac + Vector2(-6, 11)]), Color(UiColors.TRIM, la), 5, true)
+	elif _note_t < NOTE_T:
 		var na := clampf((NOTE_T - _note_t) / 0.3, 0.0, 1.0)
-		UiKit.text(self, Vector2(32, TOP + 62), _note, 25, Color(_note_col, na), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
-		UiKit.text(self, Vector2(32, TOP + 98), _note_at, EconDraw.fit(_note_at, 21, close_button.position.x - 44.0), Color(UiColors.TEXT, na))
+		UiKit.text(self, Vector2(32, TOP + 62), _note, EconDraw.fit(_note, UiType.LEAD, close_button.position.x - 44.0), Color(_note_col, na), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
+		var at_text := EconDraw.fit_list(_note_at, UiType.BODY, close_button.position.x - 44.0)
+		UiKit.text(self, Vector2(32, TOP + 98), at_text, EconDraw.fit(at_text, UiType.BODY, close_button.position.x - 44.0), Color(UiColors.TEXT, na))
 	else:
-		UiKit.text(self, Vector2(32, TOP + 62), "Brood chamber", 34, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
-		UiKit.text(self, Vector2(32, TOP + 98), _status(), EconDraw.fit(_status(), 22, close_button.position.x - 44.0), UiColors.MUTED)
+		UiKit.text(self, Vector2(32, TOP + 62), "Brood", UiType.HEAD, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
+		UiKit.text(self, Vector2(32, TOP + 98), _status(), EconDraw.fit(_status(), UiType.BODY, close_button.position.x - 44.0), UiColors.MUTED)
 	for i in Castes.ORDER.size():
 		_card(Castes.ORDER[i], card_rect(i))
 	# life-cycle strip: egg, larva, pupa, adult with drawn chevrons between
-	var y := TOP + 432.0
+	var y := TOP + 468.0
 	var labels := ["Egg", "Larva", "Pupa", "Adult"]
 	for i in 4:
-		var x := (size.x - 720.0) * 0.5 + 44.0 + i * 170.0
+		var step := minf((size.x - 40.0) / 4.0, 170.0)
+		var x := (size.x - step * 4.0) * 0.5 + 4.0 + i * step
 		_stage_icon(i, Vector2(x + 18, y - 8))
-		UiKit.text(self, Vector2(x + 42, y), labels[i], 22, UiColors.MUTED, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		UiKit.text(self, Vector2(x + 42, y), labels[i], EconDraw.fit(labels[i], UiType.BODY, step - 70.0), UiColors.MUTED, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		if i < 3:
-			var cx := x + 140.0
-			draw_polyline(PackedVector2Array([Vector2(cx - 6, y - 18), Vector2(cx + 4, y - 8), Vector2(cx - 6, y + 2)]), Color(0.9, 0.65, 0.35), 4, true)
+			var cx := x + step - 18.0
+			draw_polyline(PackedVector2Array([Vector2(cx - 6, y - 18), Vector2(cx + 4, y - 8), Vector2(cx - 6, y + 2)]), UiColors.TRIM, 4, true)
 	for p in _pops:
 		var k: float = p["t"] / 0.8
-		UiKit.text(self, p["p"] + Vector2(-54, -100.0 - 16.0 * k), "+1 egg", 22, Color(p["c"], 1.0 - k * k), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
+		UiKit.text(self, p["p"] + Vector2(-54, -64.0 - 16.0 * k), "+1 egg", UiType.BODY, Color(p["c"], 1.0 - k * k), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
 	draw_set_transform(Vector2.ZERO)
 
 ## The line under the title: what is growing and how long it still takes.
@@ -205,31 +227,30 @@ func _stage_icon(i: int, c: Vector2) -> void:
 
 func _card(id: String, r: Rect2) -> void:
 	var sh: float = _shake.get(id, 0.0)
-	r.position.x += sin(sh * 40.0) * 10.0 * sh
+	r.position.x += sin(sh * 40.0) * 10.0 * sh * float(GameSettings.motion)
 	var d := Castes.info(id)
 	var acc: Color = d["accent"]
 	var unlocked := Castes.is_unlocked(id)
 	var afford := Game.can_afford(Castes.brood_cost(id))
 	var fl: float = _flash.get(id, 0.0)
 	var fill := UiColors.RAISED if unlocked else UiColors.SHEET
-	UiKit.panel(self, r, fill.lerp(Color(acc, 1), fl * 0.4), 18, Color(acc, 0.85) if unlocked else Color(0.35, 0.32, 0.3), 3 if unlocked else 2)
+	UiKit.panel(self, r, fill.lerp(Color(acc, 1), fl * 0.4), 18, Color(acc, 0.85) if unlocked else UiColors.STONE, 3 if unlocked else 2)
 	var art: Dictionary = d["art"]
 	var span := AntArt.span_x(art)
 	var ps := 24.0
 	var ground := Vector2(r.get_center().x - ps * (span.x + span.y) * 0.5, r.position.y + 100)
 	AntArt.draw_caste(self, ground, ps, id, _t + r.position.x, 1.0 if unlocked else 0.4, (d["color"] as Color).darkened(0.65))
-	UiKit.text(self, Vector2(r.position.x, r.position.y + 140), d["name"], 24, UiColors.TEXT if unlocked else UiColors.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, true)
+	UiKit.text(self, Vector2(r.position.x, r.position.y + 140), d["name"], EconDraw.fit(d["name"], UiType.LEAD, r.size.x - 8.0), UiColors.TEXT if unlocked else UiColors.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, true)
 	if not unlocked:
 		UiKit.lock_icon(self, Vector2(r.get_center().x, r.position.y + 190), 40, UiColors.DIM)
-		UiKit.text(self, Vector2(r.position.x, r.position.y + 244), "Locked", 22, UiColors.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		UiKit.text(self, Vector2(r.position.x, r.position.y + 244), "Locked", UiType.BODY, UiColors.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		return
 	var y := r.position.y + 158
 	var cost := Castes.brood_cost(id)
 	for res in cost:
-		var have := Game.get_res(res)
-		UiKit.res_icon(self, res, Vector2(r.get_center().x - 34, y + 18), 30)
-		UiKit.text(self, Vector2(r.get_center().x - 14, y + 28), "%d/%d" % [mini(have, 999), cost[res]], 24, UiColors.TEXT if have >= cost[res] else UiColors.BAD, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-		y += 36
+		var brief := EconIcons.price_w(res, cost[res]) > r.size.x - 6.0
+		EconIcons.price(self, Vector2(r.get_center().x - EconIcons.price_w(res, cost[res], UiType.BODY, brief) * 0.5, y + 18), res, cost[res], UiType.BODY, 1.0, 0.0, brief)
+		y += 44
 	var n := 0
 	if brood != null:
 		for it in brood.items:
@@ -240,10 +261,13 @@ func _card(id: String, r: Rect2) -> void:
 		for it in brood.items:
 			if it["caste"] == id and it["player"]:
 				best = maxf(best, float(it["t"]))
-		var gb := Rect2(r.position.x + 12, r.end.y - 40 if not afford else r.end.y - 22, r.size.x - 24, 10)
+		var gb := Rect2(r.position.x + 12, r.end.y - 56, r.size.x - 24, 8)
 		UiKit.panel(self, gb, Color(0, 0, 0, 0.6), 5)
-		UiKit.panel(self, Rect2(gb.position, Vector2(maxf(gb.size.x * clampf(best, 0.0, 1.0), 10.0), 10)), acc, 5)
+		UiKit.panel(self, Rect2(gb.position, Vector2(maxf(gb.size.x * clampf(best, 0.0, 1.0), 8.0), 8)), acc, 4)
 		UiKit.panel(self, Rect2(r.end.x - 52, r.position.y + 8, 44, 32), Color(acc, 0.9), 16)
-		UiKit.text(self, Vector2(r.end.x - 52, r.position.y + 32), "x%d" % n, 22, Color(0.12, 0.06, 0.02), HORIZONTAL_ALIGNMENT_CENTER, 44, true)
-	if not afford:
-		UiKit.text(self, Vector2(r.position.x, r.end.y - 12), "Need more", EconDraw.fit("Need more", 22, r.size.x - 8.0), UiColors.BAD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		UiKit.text(self, Vector2(r.end.x - 52, r.position.y + 32), "x%d" % n, UiType.BODY, UiColors.INK, HORIZONTAL_ALIGNMENT_CENTER, 44, true)
+	# what a tap does: the same green as the Shop's Buy
+	var act := Rect2(r.position.x + 7, r.end.y - 45, r.size.x - 14, 38)
+	UiKit.panel(self, act, UiColors.BUY if afford else UiColors.BUTTON, 11, UiColors.MINT if afford else UiColors.STONE, 2)
+	var say := "Lay egg" if afford else "Not yet"
+	EconDraw.text_c(self, act.get_center(), say, EconDraw.fit(say, UiType.BODY, act.size.x - 6.0), Color.WHITE if afford else UiColors.PEACH, 3)

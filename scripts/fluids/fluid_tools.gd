@@ -113,9 +113,9 @@ func setup(wd: WorldData, s: FluidSim, wx: FluidWeather) -> void:
 		_layer = CanvasLayer.new()
 		_layer.layer = 10
 		add_child(_layer)
-		_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), UiColors.BAD)
+		_toast = _bubble(Color(UiColors.NO_BG, 0.92), UiColors.BAD)
 		_toast_label = _toast.get_child(0)
-		_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
+		_tip = _bubble(Color(UiColors.WATER_BG, 0.92), UiColors.WATER)
 		_tip_label = _tip.get_child(0)
 
 ## Screen bands (px) the world taps ignore (top HUD, bottom toolbar). For games with their own UI.
@@ -152,7 +152,7 @@ func _build_ui() -> void:
 	var hud := Panel.new()
 	hud.position = Vector2(12, 12)
 	hud.size = Vector2(vp.x - 24, _hud_h - 12)
-	hud.add_theme_stylebox_override("panel", _style(Color(0.06, 0.08, 0.11, 0.78), Color(0.3, 0.5, 0.7, 0.6)))
+	hud.add_theme_stylebox_override("panel", _style(Color(UiColors.WATER_BG, 0.78), Color(0.3, 0.5, 0.7, 0.6)))
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layer.add_child(hud)
 	_status = _label(Vector2(28, 18), 30)
@@ -180,9 +180,9 @@ func _build_ui() -> void:
 		bar.add_child(b)
 		_buttons[id] = b
 	_refresh_buttons()
-	_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), UiColors.BAD)
+	_toast = _bubble(Color(UiColors.NO_BG, 0.92), UiColors.BAD)
 	_toast_label = _toast.get_child(0)
-	_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
+	_tip = _bubble(Color(UiColors.WATER_BG, 0.92), UiColors.WATER)
 	_tip_label = _tip.get_child(0)
 
 ## A rounded speech bubble on the UI layer (hidden until used).
@@ -205,15 +205,15 @@ func _bubble(bg: Color, border: Color) -> PanelContainer:
 
 ## Show a bubble just above a world cell, kept on screen.
 func _place_bubble(p: PanelContainer, l: Label, text: String, c: Vector2i) -> void:
-	l.text = text
+	var vp := get_viewport_rect().size
+	l.text = "\n".join(GameSettings.wrap(text, 24, vp.x - 60.0))
 	p.visible = true
 	p.reset_size()
-	var vp := get_viewport_rect().size
 	var sp: Vector2 = get_viewport().get_canvas_transform() * WorldData.cell_to_pos(c)
 	var sz := p.get_combined_minimum_size()
 	var pos := sp - Vector2(sz.x * 0.5, sz.y + 40)
 	pos.x = clampf(pos.x, 10, vp.x - sz.x - 10)
-	pos.y = clampf(pos.y, _hud_h + 6, vp.y - _bar_h - sz.y - 50)
+	pos.y = clampf(pos.y, maxf(_hud_h, MsgLine.bottom()) + 6, vp.y - _bar_h - sz.y - 50)
 	p.position = pos
 
 func _fail(c: Vector2i, why: String) -> bool:
@@ -272,7 +272,7 @@ func _refresh_buttons() -> void:
 			b.text = "Stop rain" if raining else "Storm"
 		else:
 			b.text = TOOL_TEXT[id]
-		var sb := _style(Color(0.15, 0.38, 0.6, 0.95), Color(0.65, 0.9, 1.0)) if on else _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55))
+		var sb := _style(Color(0.15, 0.38, 0.6, 0.95), UiColors.WATER) if on else _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55))
 		b.add_theme_stylebox_override("normal", sb)
 		b.add_theme_stylebox_override("hover", sb)
 	if _hint:
@@ -718,7 +718,7 @@ func _update_status(delta: float) -> void:
 	if status_rect.size.x <= 0.0 or _layer == null:
 		return
 	if _chip == null:
-		_chip = _bubble(Color(0.05, 0.14, 0.22, 0.9), UiColors.STREAM)
+		_chip = _bubble(Color(UiColors.WATER_BG, 0.9), UiColors.STREAM)
 		_chip_label = _chip.get_child(0)
 		_chip_label.add_theme_font_size_override("font_size", 22)
 	if harm.is_valid():
@@ -742,7 +742,7 @@ func _update_icon(delta: float) -> void:
 				_icon.accept_event())
 		_layer.add_child(_icon)
 	_chip.visible = false
-	_chip_t -= delta
+	_chip_t -= delta / maxf(Engine.time_scale, 0.001)   # real time: the Queen holds the world still to point at this very sign
 	if _chip_t <= 0.0:
 		_chip_t = 0.5
 		_harm = harm.call() if sim.mass_underground() >= 3.0 else {}
@@ -751,7 +751,7 @@ func _update_icon(delta: float) -> void:
 	if _icon.visible:
 		var tag: String = _harm.get("tag", "")
 		_icon.position = status_rect.position
-		_icon.size = Vector2(72.0 + (EconDraw.text_width(tag, 22) + 16.0 if tag != "" else 0.0), 64.0)
+		_icon.size = Vector2(72.0 + (EconDraw.text_width(tag, UiType.BODY) + 16.0 if tag != "" else 0.0), 64.0)
 		_icon.queue_redraw()
 
 ## Screen rect of the flood icon while it shows (callers keep their own taps off it).
@@ -763,9 +763,9 @@ func _draw_icon() -> void:
 	var pulse := 0.5 + 0.5 * GameSettings.wave(_icon_t * 5.0)
 	var tag: String = _harm.get("tag", "")
 	if tag != "":
-		EconDraw.panel(_icon, Rect2(24, 12, _icon.size.x - 24, 40), Color(0.05, 0.12, 0.2, 0.88), 20, Color(UiColors.STREAM, 0.7), 2)
-		EconDraw.text(_icon, Vector2(66, 32), tag, 22, UiColors.ICE, 4)
-	_icon.draw_circle(c, 29, Color(0.04, 0.12, 0.2, 0.95))
+		EconDraw.panel(_icon, Rect2(24, 12, _icon.size.x - 24, 40), Color(UiColors.WATER_BG, 0.88), 20, Color(UiColors.STREAM, 0.7), 2)
+		EconDraw.text(_icon, Vector2(66, 32), tag, UiType.BODY, UiColors.ICE, 4)
+	_icon.draw_circle(c, 29, Color(UiColors.WATER_BG, 0.95))
 	_icon.draw_arc(c, 29, 0, TAU, 32, UiColors.STREAM.lerp(UiColors.BAD, pulse * 0.6), 3.0)
 	# a water drop
 	var pts := PackedVector2Array()
@@ -777,7 +777,7 @@ func _draw_icon() -> void:
 	_icon.draw_circle(c + Vector2(-4, 6), 3.0, Color(0.9, 0.97, 1.0, 0.9))
 	# alarm badge
 	_icon.draw_circle(c + Vector2(19, -19), 10, Color(UiColors.ALARM, 0.75 + 0.25 * pulse))
-	EconDraw.text_c(_icon, c + Vector2(19, -19), "!", 18, Color(0.15, 0.05, 0.02))
+	EconDraw.text_c(_icon, c + Vector2(19, -19), "!", UiType.SMALL, UiColors.INK)
 
 func _update_chip() -> void:
 	var under := sim.mass_underground()
@@ -940,13 +940,13 @@ func _draw() -> void:
 			_draw_drain_preview()
 	if not _remove_prev.is_empty():
 		var pulse2 := 0.5 + 0.5 * GameSettings.wave(_preview_t * 8.0)
-		var red := Color(1.0, 0.3, 0.25)
+		var red := UiColors.ALARM
 		for p in _remove_prev:
 			var r := Rect2(Vector2(p) * ts, Vector2(ts, ts))
 			draw_rect(r, Color(red, 0.25 + 0.2 * pulse2))
 			draw_rect(r.grow(0.5), Color(red, 0.7 + 0.3 * pulse2), false, 1.5)
-			draw_line(r.position + Vector2(3, 3), r.end - Vector2(3, 3), Color(1, 0.85, 0.8, 0.9), 1.6)
-			draw_line(Vector2(r.end.x - 3, r.position.y + 3), Vector2(r.position.x + 3, r.end.y - 3), Color(1, 0.85, 0.8, 0.9), 1.6)
+			draw_line(r.position + Vector2(3, 3), r.end - Vector2(3, 3), Color(UiColors.TEXT, 0.9), 1.6)
+			draw_line(Vector2(r.end.x - 3, r.position.y + 3), Vector2(r.position.x + 3, r.end.y - 3), Color(UiColors.TEXT, 0.9), 1.6)
 	if _hold_t > 0.08 and _press_index >= 0:
 		var hp := WorldData.cell_to_pos(_hold_cell)
 		var k0 := clampf(_hold_t / HOLD_REMOVE, 0.0, 1.0)

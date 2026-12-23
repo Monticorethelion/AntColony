@@ -12,6 +12,7 @@ const MAX_SHEET_H := 1170.0   ## the sheet grows with the cards on sale, up to t
 const LIST_TOP := 104.0
 const CARD_GAP := 172.0
 
+var top := 0.0   ## the top bar's lower edge: the sheet never covers it
 var cards := {}  ## id -> EconShopCard
 var _clip: Control            ## the card list (clipped under the sheet's header)
 var _scroll := 0.0
@@ -23,6 +24,7 @@ var _target := 0.0
 var _time := 0.0
 var _close_at := -1.0
 var _x_down := false
+var _pace := RedrawPace.new()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -94,7 +96,7 @@ func listed() -> Array[String]:
 const MAX_W := 960.0   ## on a very wide screen the sheet stops growing (price and button stay together)
 
 func sheet_h() -> float:
-	return clampf(LIST_TOP + 8.0 + _shown.size() * CARD_GAP + 12.0, SHEET_H, MAX_SHEET_H)
+	return minf(clampf(LIST_TOP + 8.0 + _shown.size() * CARD_GAP + 12.0, SHEET_H, MAX_SHEET_H), size.y - top - 8.0)
 
 func sheet_rect() -> Rect2:
 	var e := _ease_back(_open) if _target > 0.5 else _open * _open
@@ -144,8 +146,12 @@ func _process(delta: float) -> void:
 		c.size = Vector2(sr.size.x - 32, EconShopCard.H)
 		c.base_pos = Vector2(16, 8 + i * CARD_GAP - _scroll)
 		i += 1
-	queue_redraw()
-	_hints.queue_redraw()
+	var moving := _open != _target or _x_down
+	for c: EconShopCard in cards.values():
+		moving = moving or (c.visible and c.denied_text() != "")
+	if _pace.due(moving):
+		queue_redraw()
+		_hints.queue_redraw()
 
 func _gui_input(e: InputEvent) -> void:
 	if _target < 0.5:
@@ -163,9 +169,9 @@ func _gui_input(e: InputEvent) -> void:
 		accept_event()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.01, 0.0, 0.55 * clampf(_open, 0.0, 1.0)))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(UiColors.SHEET, 0.55 * clampf(_open, 0.0, 1.0)))
 	var sr := sheet_rect()
-	EconDraw.panel(self, sr, Color("1d150f"), 28, Color("c08a4a"), 3, 16)
+	EconDraw.panel(self, sr, UiColors.SHEET, 28, UiColors.TRIM, 3, 16)
 	var no := ""
 	var no_at := ""
 	var no_t := INF
@@ -175,20 +181,25 @@ func _draw() -> void:
 			no_at = c.denied_where()
 			no_t = c.denied_age()
 	if no == "" or no_at == "":
-		EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "Colony upgrades", 34, UiColors.TEXT, 5)
+		EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "Shop", UiType.HEAD, UiColors.TEXT, 5)
 	if no != "":   # the refusal takes the title's place, so the card it is about stays readable
 		var da := clampf((EconShopCard.DENY_T - no_t) / 0.3, 0.0, 1.0)
-		var fs := EconDraw.fit(no, 23, sr.size.x - 176.0)
+		var nw := _x_rect().position.x - sr.position.x - 82.0
+		if EconDraw.text_width(no, EconDraw.fit(no, UiType.BODY, nw)) > nw:
+			no = no.replace("needs", "Needs").substr(maxi(no.find("needs"), 0))   # (the card it is about shakes and glows)
+		var fs := EconDraw.fit(no, UiType.BODY, nw)
 		var ny := sr.position.y + (44.0 if no_at != "" else 92.0)
 		if no_at != "":   # and where to find it
-			var ws := EconDraw.fit(no_at, 22, sr.size.x - 140.0)
+			var wr := _x_rect().position.x - sr.position.x - 40.0
+			no_at = EconDraw.fit_list(no_at, UiType.BODY, wr)
+			var ws := EconDraw.fit(no_at, UiType.BODY, wr)
 			EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 86), no_at, ws, Color(UiColors.TEXT, da), 3)
-		EconDraw.panel(self, Rect2(sr.position.x + 20, ny - 19, EconDraw.text_width(no, fs) + 54.0, 38), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(UiColors.BAD, da), 2)
+		EconDraw.panel(self, Rect2(sr.position.x + 20, ny - 19, EconDraw.text_width(no, fs) + 54.0, 38), Color(UiColors.NO_BG, 0.96 * da), 12, Color(UiColors.BAD, da), 2)
 		EconDraw.lock(self, Vector2(sr.position.x + 42, ny), 20.0, Color(UiColors.PEACH, da))
 		EconDraw.text(self, Vector2(sr.position.x + 62, ny), no, fs, Color(UiColors.TEXT, da), 4, Color(0, 0, 0, 0.7 * da))
 	else:
-		EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", 22,
-		Color(0.8, 0.72, 0.6), 3, Color(0, 0, 0, 0.6), EconDraw.font())
+		EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", UiType.BODY,
+		UiColors.MUTED, 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	var xr := _x_rect()
 	EconDraw.close_x(self, xr, 1.0, _x_down)
 

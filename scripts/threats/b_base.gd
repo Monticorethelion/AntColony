@@ -6,7 +6,7 @@ extends BandThreat
 ## text / icons / rings, a phase for the chip, and a tiny world-space tap target ("world buttons").
 
 const TS := float(Tiles.TILE_SIZE)
-const FONT_PX := 11            ## world-space text size (x ~2.2 zoom = ~24 screen px)
+const FONT_PX := UiType.WORLD            ## world-space text size (x ~2.2 zoom = ~24 screen px)
 
 var t := 0.0                   ## seconds since setup
 var band: Dictionary
@@ -247,6 +247,7 @@ func draw_fx() -> void:
 ## Centred world-space text with a dark outline (readable on any rock).
 func text_at(s: String, p: Vector2, col: Color, size := FONT_PX) -> void:
 	var f := ThemeDB.fallback_font
+	size = GameSettings.fs(size)
 	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := p - Vector2(w * 0.5, -size * 0.35)
 	# words (not glyphs like "!" or "z") go through the one alert lane (budget, priority, modal sheets)

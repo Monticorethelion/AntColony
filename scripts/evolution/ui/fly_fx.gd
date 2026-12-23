@@ -73,6 +73,6 @@ func _draw() -> void:
 		var a2 := clampf((1.0 - k) * 3.0, 0.0, 1.0)
 		var pos: Vector2 = pp["p"] + Vector2(18, 58 + 22.0 * UiKit.ease_out_back(minf(1.0, k * 3.0)))
 		var txt: String = pp["text"]
-		UiKit.text(self, pos, txt, 36, Color(EconIcons.color(pp["res"]).lightened(0.35), a2), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
+		UiKit.text(self, pos, txt, UiType.TITLE, Color(EconIcons.color(pp["res"]).lightened(0.35), a2), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
 		if k < 0.3:
 			draw_arc(pp["p"], 20.0 + k * 120.0, 0, TAU, 32, Color(UiColors.TEXT, 1.0 - k / 0.3), 4, true)

@@ -6,8 +6,8 @@ signal pressed
 
 @export var text := ""
 @export var icon := ""          ## "evolve", "brood", "close" or ""
-@export var fill := Color("3a2a1e")
-@export var accent := Color("e8b04a")
+@export var fill := UiColors.BUTTON
+@export var accent := UiColors.TRIM
 var enabled := true
 var badge := ""                 ## small corner text (e.g. "!" when something is available)
 var _down := false
@@ -49,7 +49,7 @@ func _draw() -> void:
 	var icon_w := 0.0
 	if icon != "":
 		icon_w = size.y * 0.62
-	var fs := 30
+	var fs := UiType.HEAD
 	while fs > 20 and UiKit.text_width(text, fs, true) > size.x - icon_w - 48.0:
 		fs -= 1
 	var tw := UiKit.text_width(text, fs, true)
@@ -62,7 +62,7 @@ func _draw() -> void:
 	if badge != "" and enabled:
 		var bc := Vector2(size.x - 16, 14)
 		draw_circle(bc, 15 + 2 * GameSettings.wave(_t * 5.0), accent)
-		UiKit.text(self, bc + Vector2(-20, 9), badge, 24, UiColors.INK, HORIZONTAL_ALIGNMENT_CENTER, 40, true)
+		UiKit.text(self, bc + Vector2(-20, 9), badge, UiType.LEAD, UiColors.INK, HORIZONTAL_ALIGNMENT_CENTER, 40, true)
 
 func _icon(c: Vector2, s: float) -> void:
 	var col := UiColors.TEXT

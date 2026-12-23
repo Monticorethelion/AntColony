@@ -203,3 +203,22 @@ static func _build(res: String) -> Array:
 				[_poly([Vector2(-0.1, 0.1), Vector2(-0.04, 0.1), Vector2(-0.05, 0.38), Vector2(-0.12, 0.38)]), Color("c9bfa3")],
 			]
 	return [[_circle(Vector2.ZERO, 0.35), c, true]]
+
+## One price, written the same way everywhere: a pill with the icon and have/need, green when there is enough.
+## `at` is the middle of its left edge; `deny` (0..1) lights it up after a refused tap; `brief` leaves out what the bank holds. Returns its width.
+static func price(ci: CanvasItem, at: Vector2, res: String, need: int, fs := UiType.BODY, a := 1.0, deny := 0.0, brief := false) -> float:
+	var have := Game.get_res(res)
+	var ok := have >= need
+	var w := price_w(res, need, fs, brief)
+	var bg := Color(UiColors.YES_BG if ok else UiColors.NO_BG, 0.75 * a)
+	if deny > 0.0 and not ok:
+		bg = bg.lerp(Color(UiColors.ALARM, 0.9), deny)
+	EconDraw.panel(ci, Rect2(at.x, at.y - 21.0, w, 42.0), bg, 12, Color(color(res), 0.5 * a), 1)
+	var ic := at + Vector2(18, 0)
+	ci.draw_circle(ic, 16.0, Color(color(res).darkened(0.55), a))
+	draw(ci, res, ic, 30.0, 0.0, a)
+	EconDraw.text(ci, at + Vector2(37, 0), str(need) if brief else "%d/%d" % [mini(have, 9999), need], fs, Color(UiColors.MINT if ok else UiColors.PEACH, a), 3)
+	return w
+
+static func price_w(res: String, need: int, fs := UiType.BODY, brief := false) -> float:
+	return 47.0 + EconDraw.text_width(str(need) if brief else "%d/%d" % [mini(Game.get_res(res), 9999), need], fs)

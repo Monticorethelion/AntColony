@@ -441,7 +441,7 @@ func _draw_over() -> void:
 		o.draw_rect(Rect2(bar.position, Vector2(bar.size.x * h, bar.size.y)), Color(1.0, 0.85, 0.2).lerp(Color(1.0, 0.25, 0.1), h))
 		if faint.has(a):
 			o.draw_circle(p + Vector2(0, -22), 5.0, Color(0.35, 0.08, 0.04, 0.85))
-			o.draw_string(ThemeDB.fallback_font, p + Vector2(-2.5, -18), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.7, 0.4))
+			o.draw_string(ThemeDB.fallback_font, p + Vector2(-2.5, -18), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, UiType.WORLD, UiColors.PEACH)
 	for pf in _puffs:
 		var k := float(pf.t) / 1.4
 		var col := Color(UiColors.ICE, 0.55 * (1.0 - k)) if bool(pf.cool) else Color(UiColors.CREAM, 0.5 * (1.0 - k))

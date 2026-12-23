@@ -21,6 +21,7 @@ var _x := {}        ## res -> animated slot x
 var _bounce := {}   ## res -> time of last landing
 var _drop := {}     ## res -> time of last decrease (spend)
 var _last := {}     ## res -> last seen count
+const NAME_T := 4.0   ## seconds a new resource wears its name
 var _appear := {}   ## res -> time the slot appeared
 var _time := 0.0
 var _pace := RedrawPace.new()
@@ -89,12 +90,14 @@ func _process(delta: float) -> void:
 		_last[res] = v
 	var lively := false
 	for res: String in list:
-		if absf(float(_x[res]) - _target_x(res, list)) > 0.5 or _time - maxf(float(_appear.get(res, -10.0)), maxf(float(_bounce[res]), float(_drop[res]))) < 1.2:
+		if absf(float(_x[res]) - _target_x(res, list)) > 0.5 or _time - maxf(float(_appear.get(res, -10.0)), maxf(float(_bounce[res]), float(_drop[res]))) < 1.2 or _time - float(_appear.get(res, -10.0)) < NAME_T + 0.2:
 			lively = true
 	if _pace.due(lively):
 		queue_redraw()
 
-static func fmt(n: int) -> String:
+static func fmt(n: int, tight := false) -> String:
+	if tight and n >= 1000:
+		return "%dk" % (n / 1000)
 	if n >= 10000:
 		return "%dk" % (n / 1000)
 	if n >= 1000:
@@ -104,9 +107,9 @@ static func fmt(n: int) -> String:
 func _draw() -> void:
 	var w := size.x
 	EconDraw.panel(self, Rect2(-20, -24, w + 40, top + bar_h + under_h + 24), Color(UiColors.SHEET, 0.92), 22,
-		Color(0.85, 0.65, 0.35, 0.35), 2, 8)
+		Color(UiColors.TRIM, 0.35), 2, 8)
 	if under_h > 0.0:
-		draw_line(Vector2(14, top + bar_h), Vector2(w - 14, top + bar_h), Color(1, 0.85, 0.6, 0.12), 2.0)
+		draw_line(Vector2(14, top + bar_h), Vector2(w - 14, top + bar_h), Color(UiColors.HONEY, 0.12), 2.0)
 	var list := visible_res()
 	var sw := _slot_w(list.size())
 	var cp := sw < 128.0
@@ -114,7 +117,14 @@ func _draw() -> void:
 	var rad := 16.0 if mini else (20.0 if cp else 25.0)
 	var icx := 19.0 if mini else (24.0 if cp else 30.0)
 	var tx := 38.0 if mini else (48.0 if cp else 62.0)
-	var fs := 22 if mini else (25 if cp else 28)
+	var fs := UiType.BODY if mini else (UiType.LEAD if cp else UiType.LABEL)
+	var tight := sw < 82.0   # a full bank with the largest text: every slot down to the least that reads
+	if tight:
+		rad = 13.0
+		icx = 14.0
+		tx = 30.0
+		while GameSettings.fs(fs) > EconDraw.least():
+			fs -= 1
 	for res: String in list:
 		if not _x.has(res):
 			continue
@@ -140,7 +150,13 @@ func _draw() -> void:
 		if da < 0.5:
 			col = col.lerp(UiColors.ALARM, 1.0 - da / 0.5)
 		var ts := int(fs + pop * (6.0 if mini else 10.0))
-		EconDraw.text(self, Vector2(x + tx, top + bar_h * 0.5 - pop * 3.0), fmt(have), ts, col, 4)
+		# a resource new to the bar shows its name for a moment before its count
+		var nm := str(EconIcons.LABEL[res])
+		var nfs := EconDraw.fit(nm, UiType.LEAD, sw - tx - 6.0)
+		if _time - float(_appear.get(res, -10.0)) < NAME_T and EconDraw.text_width(nm, nfs) <= sw - tx - 6.0:
+			EconDraw.text(self, Vector2(x + tx, top + bar_h * 0.5), nm, nfs, EconIcons.color(res).lightened(0.4), 4)
+		else:
+			EconDraw.text(self, Vector2(x + tx, top + bar_h * 0.5 - pop * 3.0), fmt(have, tight), ts, col, 4)
 		if list.find(res) > 0:
 			draw_line(Vector2(x - 6, top + 16), Vector2(x - 6, top + bar_h - 16), Color(UiColors.SHINE, 0.08), 2.0)
 	if sw <= 0.0:

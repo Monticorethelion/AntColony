@@ -34,7 +34,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return m.strike.broken >= 6,
 		false, none)
 	g.add_tip("jobs",
-		"Idle daughters are wasted daughters. The cards below are their tasks: tap + on Dig or Haul and put them to work.",
+		"The cards below are my daughters' tasks. The spare ones lend a hand on their own; tap + on Dig or Haul to put more of them where you need them.",
 		func() -> bool: return m.time > 35.0 and m.js.count(JobsDef.IDLE) >= 2,
 		false, func() -> Vector2: return m.bar.button_center("plus", JobsDef.HAUL))
 	g.add_tip("hard",

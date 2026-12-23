@@ -11,8 +11,8 @@ extends Control
 
 enum { LOW, NORMAL, HIGH, ALARM }
 
-const FS := 24
-const MIN_FS := 20
+const FS := UiType.LEAD
+const MIN_FS := UiType.SMALL
 const H := 50.0
 const MAX_QUEUE := 4
 const STALE := 5.0        ## LOW messages older than this when their turn comes are dropped
@@ -35,9 +35,11 @@ var _hint_urgent := false
 var _hint_front := false  ## the hint answers something the player just did: older messages wait behind it
 var _front_at := 0.0      ## clock time it stepped in front
 var _hold_until := -1.0
+var _danger := Callable()
 var _holds: Array[Callable] = []
 var _recent := {}         ## text -> clock time it last left the screen
 var _held_prev := false
+var _low := 0.0           ## lower edge of the pill as last drawn
 
 # ------------------------------------------------------------------ static API
 
@@ -85,6 +87,11 @@ static func add_hold(c: Callable) -> void:
 	if active():
 		_inst._holds.append(c)
 
+## While `c` returns true a danger needs the line: small talk waits (NORMAL) or is dropped (LOW).
+static func hush_while(c: Callable) -> void:
+	if active():
+		_inst._danger = c
+
 static func is_held() -> bool:
 	return active() and _inst._held()
 
@@ -95,6 +102,10 @@ static func clear(prefix := "") -> void:
 	_inst._queue = _inst._queue.filter(func(q: Dictionary) -> bool: return not (q.text as String).begins_with(prefix))
 	if not _inst._cur.is_empty() and (_inst._cur.text as String).begins_with(prefix):
 		_inst._cur.secs = minf(_inst._cur.secs, _inst._t)
+
+## Where the message on screen ends (0 while there is none), so what points at the world stays below it.
+static func bottom() -> float:
+	return _inst._low if showing() != "" else 0.0
 
 ## Text on screen now ("" if none; the standing hint counts when it is the one showing).
 static func showing() -> String:
@@ -168,6 +179,8 @@ func _waits(q: Dictionary) -> bool:
 func _process(delta: float) -> void:
 	_clock += delta
 	var held := _held()
+	if held:   # (a tip holds the world almost still; what it interrupts still fades at its usual pace)
+		delta /= maxf(Engine.time_scale, 0.001)
 	if held and not _held_prev and not _cur.is_empty():
 		# a big moment starts: an important message it interrupts comes back afterwards
 		if int(_cur.pri) >= NORMAL and _t < float(_cur.secs) * 0.6:
@@ -182,11 +195,14 @@ func _process(delta: float) -> void:
 			_recent[_cur.text] = _clock
 			_cur = {}
 	if (_cur.is_empty() or _waits(_cur)) and not held:
+		var danger: bool = not _queue.is_empty() and _danger.is_valid() and bool(_danger.call())
 		while not _queue.is_empty():
 			if _waits(_queue[0]):
 				break
+			if int(_queue[0].pri) == NORMAL and danger:
+				break
 			var q: Dictionary = _queue.pop_front()
-			if int(q.pri) == LOW and (_clock - float(q.at) > STALE or _hint_urgent):
+			if int(q.pri) == LOW and (danger or _clock - float(q.at) > STALE or _hint_urgent):
 				continue
 			if not _cur.is_empty():   # (it was waiting behind the hint: it comes back after this one)
 				_queue.push_back(_cur)
@@ -242,6 +258,7 @@ func _pill(text: String, col: Color, icon: String, a: float, pop: float, loud: b
 	var w := minf((tw + 84.0) * pop, span - 16.0)
 	var cy := y + (h - H) * 0.5 - (1.0 - a) * 12.0
 	var r := Rect2(span * 0.5 - w * 0.5, cy - h * 0.5, w, h)
+	_low = r.end.y
 	var bc := Color(col, a * (1.0 if loud else 0.55))
 	if a > 0.05:
 		WorldLabels.reserve(r.grow(4))   # (no world label / hint ever covers the message line)
@@ -261,7 +278,7 @@ func _icon(kind: String, ic: Vector2, bc: Color, a: float) -> void:
 			EconDraw.lock(self, ic, 26.0, bc)
 		"alert":   # danger: a warning triangle, not a padlock
 			draw_colored_polygon(PackedVector2Array([ic + Vector2(0, -15), ic + Vector2(16, 13), ic + Vector2(-16, 13)]), bc)
-			EconDraw.text_c(self, ic + Vector2(0, 3), "!", 22, ink, 0)
+			EconDraw.text_c(self, ic + Vector2(0, 3), "!", UiType.BODY, ink, 0)
 		"check":
 			draw_circle(ic, 14, bc)
 			draw_polyline(PackedVector2Array([ic + Vector2(-7, 0), ic + Vector2(-2, 6), ic + Vector2(8, -6)]), ink, 4.0)
@@ -270,7 +287,7 @@ func _icon(kind: String, ic: Vector2, bc: Color, a: float) -> void:
 			draw_colored_polygon(PackedVector2Array([ic + Vector2(0, -9), ic + Vector2(8, 2), ic + Vector2(3, 2), ic + Vector2(3, 8), ic + Vector2(-3, 8), ic + Vector2(-3, 2), ic + Vector2(-8, 2)]), ink)
 		"info":
 			draw_circle(ic, 14, bc)
-			EconDraw.text_c(self, ic, "!", 22, ink)
+			EconDraw.text_c(self, ic, "!", UiType.BODY, ink)
 		"storm":
 			draw_circle(ic + Vector2(-5, -3), 8, bc)
 			draw_circle(ic + Vector2(4, -5), 9, bc)

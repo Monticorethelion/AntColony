@@ -15,8 +15,8 @@ var font: Font
 var _t := 0.0
 var show_bubbles := true   ## per-ant problem bubbles ("mark earth to dig ×4"); a game with one message line turns them off
 
-const BUBBLE_FS := 22
-const FLOAT_FS := 24
+const BUBBLE_FS := UiType.BODY
+const FLOAT_FS := UiType.LEAD
 const FLOAT_LIFE := 1.4
 const TOP_SAFE := 80.0
 
@@ -129,12 +129,12 @@ func _draw() -> void:
 			var t := "%d" % c.n
 			var q: Vector2 = pp + Vector2(BADGE_R * 0.95, BADGE_R * 0.55)
 			draw_circle(q, 9.0, Color(UiColors.EDGE, 0.95))
-			draw_string(font, q + Vector2(-5.5, 6.5), t, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(18), Color(1, 1, 1, 0.95))
+			EconDraw.line(self, q + Vector2(-5.5, 6.5), t, UiType.SMALL, Color(1, 1, 1, 0.95), -1, font)
 	for g in groups:
 		var txt: String = g.text + ("  ×%d" % g.n if g.n > 1 else "")
 		var col := UiColors.AMBER
 		if g.text.begins_with("flood") or g.text.begins_with("raider"):
-			col = UiColors.WATER if g.text.begins_with("flood") else Color("ff8a8a")
+			col = UiColors.WATER if g.text.begins_with("flood") else UiColors.BAD
 		elif g.text.begins_with("too hard") or g.text.begins_with("can't") or g.text.begins_with("no path"):
 			col = UiColors.ALARM
 		elif g.text.begins_with("mark earth"):
@@ -152,7 +152,7 @@ func _draw() -> void:
 		var bw := 14.0 * zoom
 		var bp := sp + Vector2(-bw * 0.5, -10.0 * zoom)
 		draw_rect(Rect2(bp, Vector2(bw, 4)), Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(bp, Vector2(bw * rd.hp_frac(), 4)), Color("ff5050").lerp(UiColors.HONEY, 1.0 - rd.hp_frac()))
+		draw_rect(Rect2(bp, Vector2(bw * rd.hp_frac(), 4)), UiColors.BAD.lerp(UiColors.HONEY, 1.0 - rd.hp_frac()))
 		var joined := false
 		for pk in packs:
 			if (pk.sp as Vector2).distance_to(sp) < 160.0:
@@ -163,9 +163,12 @@ func _draw() -> void:
 				break
 		if not joined:
 			packs.append({"sp": sp, "n": 1, "rd": rd})
+	var arrow := ThreatDirector.inst != null and ThreatDirector.inst.points_off_screen()
 	for pk in packs:
+		if arrow and not get_viewport_rect().has_point(pk.sp):
+			continue   # out of view, and the threat's own arrow points the way already
 		var txt := "RAIDER" if pk.n == 1 else "RAIDER ×%d" % pk.n
-		items.append({"prio": 0, "text": txt, "anchor": (pk.sp as Vector2) + Vector2(0, -16.0 * zoom), "col": Color("ff8a8a"), "fs": 22, "kind": "raider", "alpha": 1.0, "raider": pk.rd})
+		items.append({"prio": 0, "text": txt, "anchor": (pk.sp as Vector2) + Vector2(0, -16.0 * zoom), "col": UiColors.BAD, "fs": UiType.BODY, "kind": "raider", "alpha": 1.0, "raider": pk.rd})
 	# --- floaters (ride their ant)
 	for f in _floats:
 		var k: float = f.t / FLOAT_LIFE
@@ -255,20 +258,20 @@ func _layout_and_draw(items: Array, top: float, bottom: float) -> void:
 		match it.kind:
 			"bubble":
 				JobsDef.draw_round_frame(self, r, 9, Color(UiColors.SHEET, 0.92 * a), Color(it.col, a), 2)
-				draw_string(font, Vector2(r.position.x + pad.x, r.end.y - pad.y - 5), it.text, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(it.fs), Color(it.col.lightened(0.3), a))
+				EconDraw.line(self, Vector2(r.position.x + pad.x, r.end.y - pad.y - 5), it.text, it.fs, Color(it.col.lightened(0.3), a), -1, font)
 			"raider":
 				var rd: JobsRaider = it.raider
-				JobsDef.draw_round_frame(self, r, 9, Color(0.12, 0.04, 0.04, 0.9), UiColors.ALARM, 2)
-				draw_string(font, Vector2(r.position.x + pad.x, r.position.y + pad.y + sz.y - 6), it.text, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(it.fs), Color("ffc0c0"))
+				JobsDef.draw_round_frame(self, r, 9, Color(UiColors.NO_BG, 0.9), UiColors.ALARM, 2)
+				EconDraw.line(self, Vector2(r.position.x + pad.x, r.position.y + pad.y + sz.y - 6), it.text, it.fs, UiColors.PEACH, -1, font)
 				var bar := Rect2(r.position.x + pad.x, r.end.y - pad.y - 7, size.x - pad.x * 2.0, 6)
 				draw_rect(bar, Color(0, 0, 0, 0.6))
-				draw_rect(Rect2(bar.position, Vector2(bar.size.x * rd.hp_frac(), bar.size.y)), Color("ff5050").lerp(UiColors.HONEY, 1.0 - rd.hp_frac()))
+				draw_rect(Rect2(bar.position, Vector2(bar.size.x * rd.hp_frac(), bar.size.y)), UiColors.BAD.lerp(UiColors.HONEY, 1.0 - rd.hp_frac()))
 			_:
 				var col: Color = it.col
 				col.a = a
 				var tp := Vector2(r.position.x + pad.x, r.end.y - pad.y - 5)
 				draw_string_outline(font, tp, it.text, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(it.fs), 6, Color(0, 0, 0, a * 0.85))
-				draw_string(font, tp, it.text, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(it.fs), col)
+				EconDraw.line(self, tp, it.text, it.fs, col, -1, font)
 
 func _clamp_y(r: Rect2, top: float, bottom: float) -> Rect2:
 	r.position.y = clampf(r.position.y, top, maxf(top, bottom - r.size.y))

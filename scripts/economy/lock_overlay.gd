@@ -23,14 +23,14 @@ var hold_tier := -1 ## while >= 0, draw as if the colony were still at this tier
 
 static func tier_color(t: int) -> Color:
 	match t:
-		1: return Color("f0a050")
+		1: return UiColors.COPPER
 		2: return UiColors.GOLD
-		3: return Color("b9a2f5")
-		4: return Color("7fd8c0")   # main world's basalt sill
+		3: return UiColors.VIOLET
+		4: return UiColors.JADE   # main world's basalt sill
 		5: return UiColors.ALARM   # main world's obsidian crust
 	if t >= 6:   # the deep world's gates (VI ..): a hue wheel, bright enough to read on dark rock
 		return Color.from_hsv(fposmod(0.55 + (t - 6) * 0.13, 1.0), 0.55, 1.0)
-	return Color("e05050")
+	return UiColors.ALARM
 
 func setup(wd: WorldData) -> void:
 	world = wd
@@ -171,13 +171,13 @@ static func draw_badge(ci: CanvasItem, c: Vector2i, tier: int, a: float, open_t 
 	var cp := Vector2(c) * ts + Vector2(ts * 0.5, 2.0 - lift)
 	var b := ShapeBatch.new(ci)
 	b.draw_circle(cp + Vector2(0, 1), 8.5, Color(0, 0, 0, 0.5 * a))
-	b.draw_circle(cp, 8.0, Color(0.12, 0.08, 0.06, 0.95 * a))
+	b.draw_circle(cp, 8.0, Color(UiColors.SHEET, 0.95 * a))
 	b.draw_arc(cp, 8.0, 0, TAU, 20, Color(col, a), 1.5)
 	EconDraw.lock(b, cp + Vector2(-2.2, 0.3), 9.0, Color(col, a), open_t, false)
 	b.flush()
 	# text drawn at 4x and scaled down so it stays crisp when the camera zooms in
 	ci.draw_set_transform(cp + Vector2(2.0, 0.4), 0.0, Vector2(0.25, 0.25))
-	EconDraw.text(ci, Vector2.ZERO, EconDraw.roman(tier), 30, Color(col.lightened(0.3), a), 6, Color(0, 0, 0, 0.8 * a))
+	EconDraw.text(ci, Vector2.ZERO, EconDraw.roman(tier), UiType.HEAD, Color(col.lightened(0.3), a), 6, Color(0, 0, 0, 0.8 * a))
 	ci.draw_set_transform(Vector2.ZERO)
 
 ## Exposed locked tile padlock (used for hit feedback).

@@ -30,7 +30,7 @@ func _ready() -> void:
 	evolve_button = TouchButton.new()
 	evolve_button.text = "Evolve"
 	evolve_button.icon = "evolve"
-	evolve_button.fill = Color("4a2a14")
+	evolve_button.fill = UiColors.BUTTON
 	evolve_button.position = Vector2(20, 1164)
 	evolve_button.size = Vector2(334, 100)
 	if with_crews:
@@ -39,7 +39,7 @@ func _ready() -> void:
 	brood_button = TouchButton.new()
 	brood_button.text = "Brood"
 	brood_button.icon = "brood"
-	brood_button.fill = Color("3a2c1c")
+	brood_button.fill = UiColors.BUTTON
 	brood_button.accent = UiColors.CREAM
 	brood_button.position = Vector2(366, 1164)
 	brood_button.size = Vector2(334, 100)
@@ -50,7 +50,7 @@ func _ready() -> void:
 		crews_button = TouchButton.new()
 		crews_button.text = "Crews"
 		crews_button.icon = "crew"
-		crews_button.fill = Color("3a2418")
+		crews_button.fill = UiColors.BUTTON
 		crews_button.accent = Color("e0734a")
 		crews_button.position = Vector2(478, 1164)
 		crews_button.size = Vector2(222, 100)
@@ -102,7 +102,7 @@ func _process(dt: float) -> void:
 func _draw() -> void:
 	# bottom bar backing
 	UiKit.panel(self, Rect2(0, 1146, 720, 140), Color(UiColors.SHEET, 0.82), 0)
-	draw_line(Vector2(0, 1146), Vector2(720, 1146), Color(0.85, 0.6, 0.3, 0.4), 2)
+	draw_line(Vector2(0, 1146), Vector2(720, 1146), Color(UiColors.TRIM, 0.4), 2)
 	if goal != "" and not goal_hidden and not Castes.is_unlocked(goal):
 		_draw_goal()
 	if brood != null:
@@ -116,8 +116,8 @@ func _draw() -> void:
 			var stage: String = "Egg being laid" if it["lay"] < 1.0 else BroodChamber.STAGES[BroodChamber.stage_of(it["t"])][0]
 			if it["t"] >= BroodChamber.HATCH_AT:
 				stage = BroodChamber.stage_name(it)
-			UiKit.text(self, r.position + Vector2(68, 32), "Raising %s" % d["name"], 24, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-			UiKit.text(self, r.position + Vector2(68, 58), stage, 22, acc, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+			UiKit.text(self, r.position + Vector2(68, 32), "Raising %s" % d["name"], UiType.LEAD, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+			UiKit.text(self, r.position + Vector2(68, 58), stage, UiType.BODY, acc, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 			var bar := Rect2(r.position.x + 300, r.position.y + 25, 350, 20)
 			UiKit.panel(self, bar, Color(0, 0, 0, 0.6), 10)
 			var p: float = it["t"] if it["lay"] >= 1.0 else 0.0
@@ -130,7 +130,7 @@ func _draw_toast(ci: CanvasItem) -> void:
 		var a := clampf(_toast_t * 5.0, 0.0, 1.0) * clampf((_toast_dur - _toast_t) * 3.0, 0.0, 1.0)
 		var y := 236.0 - (1.0 - UiKit.ease_out_back(clampf(_toast_t * 3.0, 0.0, 1.0))) * 30.0
 		# shrink the type until the line fits the screen (never clipped at the edges)
-		var fs := 28
+		var fs := UiType.LABEL
 		while fs > 20 and UiKit.text_width(_toast, fs, true) + 60 > 696.0:
 			fs -= 1
 		var w := minf(UiKit.text_width(_toast, fs, true) + 60, 700.0)
@@ -150,24 +150,24 @@ func _draw_goal() -> void:
 		EvoGlyphs.draw(self, str(Castes.TRAITS[goal]["glyph"]), rr.position + Vector2(34, rr.size.y * 0.5), 34, acc)
 	else:
 		AntArt.draw_badge(self, rr.position + Vector2(34, rr.size.y * 0.5), goal, 20)
-	UiKit.text(self, rr.position + Vector2(62, 28), "SAVING FOR" if not ready else "READY!", 18, acc if not ready else UiColors.HONEY, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-	UiKit.text(self, rr.position + Vector2(62, 54), Castes.display_name(goal), 24, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, rr.position + Vector2(62, 28), "SAVING FOR" if not ready else "READY!", UiType.SMALL, acc if not ready else UiColors.HONEY, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, rr.position + Vector2(62, 54), Castes.display_name(goal), UiType.LEAD, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var x := rr.position.x + 250
 	var cost := Castes.cost(goal)
 	for res in cost:
 		x += _goal_chip(Vector2(x, rr.position.y + 12), res, int(cost[res])) + 10
 	if ready:
-		UiKit.text(self, Vector2(rr.end.x - 150, rr.position.y + 44), "Evolve!", 26, Color(UiColors.HONEY, 0.7 + 0.3 * pulse), HORIZONTAL_ALIGNMENT_CENTER, 140, true, 5)
+		UiKit.text(self, Vector2(rr.end.x - 150, rr.position.y + 44), "Evolve!", UiType.LABEL, Color(UiColors.HONEY, 0.7 + 0.3 * pulse), HORIZONTAL_ALIGNMENT_CENTER, 140, true, 5)
 	else:
 		# where to get what is missing: the biome that pays double for it (Crews sends workers there)
 		for res in Castes.shortfall(cost):
 			var b := BiomeYield.best_biome_for(res)
 			if b != null:
-				UiKit.text(self, Vector2(x + 4, rr.position.y + 28), "x2 in", 18, UiColors.MUTED, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+				UiKit.text(self, Vector2(x + 4, rr.position.y + 28), "x2 in", UiType.SMALL, UiColors.MUTED, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 				var bn := b.name.get_slice(" ", 0)
 				var room := rr.end.x - x - 12.0
-				var bfs := 22
-				while bfs > 16 and UiKit.text_width(bn, bfs, true) > room:
+				var bfs := UiType.BODY
+				while GameSettings.fs(bfs) > EconDraw.least() and UiKit.text_width(bn, bfs, true) > room:
 					bfs -= 1
 				UiKit.text(self, Vector2(x + 4, rr.position.y + 52), bn, bfs, b.accent.lightened(0.2), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 				break
@@ -176,8 +176,8 @@ func _goal_chip(p: Vector2, res: String, need: int) -> float:
 	var have := mini(Game.get_res(res), need)
 	var ok := have >= need
 	var label := "%d/%d" % [have, need]
-	var w := 50.0 + UiKit.text_width(label, 22, true)
-	UiKit.panel(self, Rect2(p, Vector2(w, 42)), Color(UiColors.RAISED, 0.95) if ok else Color(0.3, 0.1, 0.07, 0.95), 21, Color(UiColors.GAIN, 0.8) if ok else Color(UiColors.ALARM, 0.8), 2)
+	var w := 50.0 + UiKit.text_width(label, UiType.BODY, true)
+	UiKit.panel(self, Rect2(p, Vector2(w, 42)), Color(UiColors.RAISED, 0.95) if ok else Color(UiColors.NO_BG, 0.95), 21, Color(UiColors.GAIN, 0.8) if ok else Color(UiColors.ALARM, 0.8), 2)
 	UiKit.res_icon(self, res, p + Vector2(21, 21), 28)
-	UiKit.text(self, p + Vector2(40, 29), label, 22, Color(0.8, 1, 0.75) if ok else UiColors.PEACH, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, p + Vector2(40, 29), label, UiType.BODY, UiColors.MINT if ok else UiColors.PEACH, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	return w

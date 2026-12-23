@@ -286,7 +286,7 @@ func _tick_gardens(delta: float) -> void:
 				Game.add_res("fungus", 1)
 			if floater.is_valid():
 				var c := Vector2i(i % world.width, i / world.width)
-				floater.call("+1 sugar" + (" +1 fungus" if fungus else ""), _tank_rect(c).get_center() + Vector2(0, -8), Color("b8f07a"))
+				floater.call("+1 sugar" + (" +1 fungus" if fungus else ""), _tank_rect(c).get_center() + Vector2(0, -8), UiColors.GAIN)
 		_acc[i] = a
 	for k in _acc.keys():   # cisterns that were removed
 		if not sim.drains.has(k):
@@ -466,12 +466,12 @@ func _draw_card() -> void:
 	pos.x = clampf(pos.x, 10.0, _card.size.x - size.x - 10.0)
 	pos.y = clampf(pos.y, top_y + 60.0, bottom_y - size.y)
 	var k := 0.5 + 0.5 * GameSettings.wave(_t * 6.0)
-	EconDraw.panel(_card, Rect2(pos, size), Color(0.04, 0.12, 0.22, 0.94), 16, Color(UiColors.WATER, 0.7 + 0.3 * k), 3)
+	EconDraw.panel(_card, Rect2(pos, size), Color(UiColors.WATER_BG, 0.94), 16, Color(UiColors.WATER, 0.7 + 0.3 * k), 3)
 	var y := pos.y + 26.0
 	for l in lines:
 		EconDraw.text_c(_card, Vector2(pos.x + size.x * 0.5, y), l[0], l[1], l[2])
 		y += 32.0
 	# the countdown ring for the confirm, and a pointer to the wall
 	var tip := Vector2(clampf(sp.x, pos.x + 20.0, pos.x + size.x - 20.0), pos.y + size.y if pos.y < sp.y else pos.y)
-	_card.draw_line(tip, sp, Color(0.6, 0.9, 1.0, 0.8), 2.0)
+	_card.draw_line(tip, sp, Color(UiColors.ICE, 0.8), 2.0)
 	_card.draw_arc(sp, 22.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - _armed_t / CONFIRM_T), 28, Color(UiColors.HONEY, 0.9), 3.0)
