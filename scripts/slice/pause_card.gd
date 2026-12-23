@@ -15,6 +15,7 @@ const YOUNG := 10.0      ## s: a colony younger than this is not saved (SaveRun.
 var m: Node              ## main.gd
 var _down := ""          ## the button the finger went down on
 var _finger := -1
+var _open_frame := -100   ## frame the card opened: the Menu tap that opened it is still in flight
 var _sure := false       ## Quit was tapped once: the next tap quits
 var _t := 0.0
 var aside := false       ## Help or Settings is open over the pause
@@ -32,6 +33,7 @@ func open() -> void:
 	if visible:
 		return
 	visible = true
+	_open_frame = Engine.get_process_frames()
 	_finger = -1
 	_down = ""
 	_sure = false
@@ -96,7 +98,7 @@ func _input(e: InputEvent) -> void:
 	if not visible:
 		return
 	if e is InputEventScreenTouch:   # (a desktop mouse arrives as touch too: project setting)
-		if e.pressed and _finger < 0:
+		if e.pressed and _finger < 0 and Engine.get_process_frames() - _open_frame > 1:
 			_finger = e.index
 			_down = _hit(e.position)
 		elif not e.pressed and e.index == _finger:
