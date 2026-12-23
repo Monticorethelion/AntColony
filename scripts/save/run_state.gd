@@ -177,6 +177,7 @@ static func unpack(m: Node, d: Dictionary) -> bool:
 	m.econ._known_tier = Game.dig_tier
 	SaveCodec.put(m.econ, {"_known_res": d.get("known_res", {})})
 	SaveCodec.put(m.econ.goal, d.get("goal", {}))
+	m.econ.goal._shown = float(m.econ.goal._broken.get(Game.dig_tier, 0))   # (counted up before: not again)
 	for k: String in Game.resources:
 		Game.resources_changed.emit(k, Game.resources[k])
 	SaveCodec.put(m.deep, d.get("deep", {}))

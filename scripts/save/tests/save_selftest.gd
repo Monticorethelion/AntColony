@@ -4,7 +4,7 @@ extends SceneTree
 ## Cases: files (cut-off, newer, empty and foreign files), young, water (seal, cistern, slope, storm,
 ## raider, gate), deep (as --dev-tier=8 --dev-bore=230, shield posts and
 ## threat builds), start (the save node and its card, as the player meets them), ending (closed while the
-## ending's card is up), or abyss (bore to row 3000, not in "all").
+## ending's card is up) and goal (closed after a layer was broken open), or abyss (bore to row 3000, not in "all").
 ## --secs=N plays N seconds before the save (20). Writes only user://selftest*. Prints one line per
 ## check, sizes and times; ends with "SAVE SELFTEST PASS" (exit 0) or FAIL (exit 1).
 
@@ -50,12 +50,14 @@ func _run() -> void:
 		_files()
 		_check("files: no script errors", errors.n == 0)
 	for c: String in ["young", "water", "deep"] if which == "all" else [which]:
-		if not c in ["files", "start", "ending"]:
+		if not c in ["files", "start", "ending", "goal"]:
 			await _round_trip(c)
 	if which in ["all", "start"]:
 		await _start()
 	if which in ["all", "ending"]:
 		await _ending()
+	if which in ["all", "goal"]:
+		await _goal()
 	_clean()
 	print("SAVE SELFTEST %s" % ("PASS" if failed == 0 else "FAIL (%d)" % failed))
 	quit(0 if failed == 0 else 1)
@@ -271,6 +273,40 @@ func _ending() -> void:
 	await _touch(root.get_visible_rect().size * 0.5)
 	_check("ending: a tap closes it", main.late._end_closing)
 	_check("ending: no script errors (%d)" % errors.n, errors.n == 0)
+	main.free()
+
+## Closed after a layer was broken open: the goal line does not send the colony there again.
+func _goal() -> void:
+	print("--- goal")
+	errors.n = 0
+	_clean()
+	await _scene()
+	await _with_save()
+	await _play(11.0)
+	var ups: GDScript = load("res://scripts/economy/upgrade_defs.gd")
+	for r: String in ups.next_cost("mandibles"):
+		game.add_res(r, 60)
+	ups.buy("mandibles")
+	while main.econ.goal._gate.is_empty():
+		await process_frame
+	await _play(2.0)
+	var old := ["reach1", "break1"]
+	_check("goal: the new layer is the goal", main.econ.goal._goal.key in old)
+	main.econ.goal.finish_break(1)
+	await _play(4.0)
+	_check("goal: then the next one", not main.econ.goal._goal.key in old)
+	main.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	var said := {}
+	var listen := func() -> void:
+		if is_instance_valid(main) and not main.econ.goal._goal.is_empty():
+			said[main.econ.goal._goal.key] = true
+	process_frame.connect(listen)   # (the goal line already runs behind the start card)
+	await _reopen()
+	await _tap("keep")
+	await _play(3.0)
+	process_frame.disconnect(listen)
+	_check("goal: and still after loading (%s)" % ", ".join(said.keys()), not said.has("reach1") and not said.has("break1"))
+	_check("goal: no script errors (%d)" % errors.n, errors.n == 0)
 	main.free()
 
 ## Let this scene's save node work, on the test's own file.
