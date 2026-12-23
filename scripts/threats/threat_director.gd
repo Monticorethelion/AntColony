@@ -322,7 +322,7 @@ func _apply_slow() -> void:
 
 func _tick_card(dt: float) -> void:
 	if _card == null and not _card_q.is_empty() and not Economy.is_staging() and not m.econ.shop.is_open() and not m.menu.is_open() \
-			and not (m.late != null and m.late.card_showing()) and not m.tree.is_shown() and not m.sheet.visible:
+			and not (m.late != null and m.late.card_showing()) and not m.tree.is_shown() and not m.sheet.visible and not m.settings.is_open():
 		_card = _card_q.pop_front()
 		_card_t = 0.0
 		m.fx.sfx.play("clink", 0.7, -4.0)
@@ -962,6 +962,8 @@ func _input(e: InputEvent) -> void:
 	if not (e is InputEventScreenTouch):
 		return
 	var p: Vector2 = e.position
+	if e.pressed and not is_busy() and WorldLabels.modal():
+		return   # a page or a card is over the sign and the arrow: they are not drawn, so they are not tapped
 	if e.pressed:
 		if _card != null:
 			_own(e)

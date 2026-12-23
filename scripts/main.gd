@@ -495,7 +495,7 @@ func _ready() -> void:
 	storm_prompt.wanted = func() -> bool:
 		if guide != null and (guide.showing() or guide.pending("storm")):
 			return false   # the Queen explains the storm first, then the one-tap card
-		if Game.autoplay or _neck_sealed() or menu.is_open() or Economy.is_staging() or econ.shop.is_open():
+		if Game.autoplay or _neck_sealed() or input.blocked or Economy.is_staging():   # (blocked: a page is open over it)
 			return false
 		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
 			return false
