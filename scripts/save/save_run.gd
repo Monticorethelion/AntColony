@@ -62,7 +62,9 @@ func _begin() -> void:
 		MsgLine.clear("Rootweave Loam")   # the greeting of a new colony
 		card = SliceContinueCard.new()
 		card.facts = "%d ants, %d m deep" % [m.js.ants.size(), roundi(Strata.meters(m.hud.dig_depth()))]
-		card.painting = func() -> bool: return not m.terrain.fog._queue.is_empty()
+		card.painting = func() -> bool:
+			var map: Control = m.minimap
+			return not m.terrain.fog._queue.is_empty() or (map != null and map.is_visible_in_tree() and (map._full or map._row >= 0 or map._grow_row >= 0))
 		card.go_on.connect(func() -> void: card = null)
 		card.start_over.connect(_start_over)
 		add_child(card)

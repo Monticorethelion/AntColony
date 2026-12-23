@@ -236,9 +236,3 @@ Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labe
 - "BITE: +resource" prompts (and the "this way" arrow) rest 100 s between showings instead of 50 s: half as often.
 - The Queen's first tip (biting) now also explains PERFECT: tap again as the ring closes and the bite hits twice as hard. No separate tip, so tutorials stay few.
 - Her voice now matches the approved story picks (Monti, 2026-12-19): she calls the player "Right Mandible", her daughters call her "Mother", "you are my jaws" stays, and she has no name yet.
-
-## The colony is kept when the game closes (proposal, 2026-12-22)
-- **Automatic save:** every minute, after an upgrade, a new layer or an opened hollow, and at once when the app goes to the background or closes. The next start goes on where the colony was: ground, water, stores, upgrades, ants, brood, marks, builds, threats and clocks.
-- **One small card at the start:** Continue, or Start a new colony (which asks a second time).
-- Storms, beetles and threats go on where they stopped, so closing the game neither costs anything nor gets rid of a danger.
-- A damaged save falls back to the one before it; a file the game can't use is set aside, not deleted. Dev flags, autoplay and tests never touch the player's save. (`scripts/save/`)
