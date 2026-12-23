@@ -248,8 +248,8 @@ func _process(delta: float) -> void:
 		_heart_t += delta
 		if _heart_t > 3.0 and not _end_shown:
 			_end_shown = true
-			_ui.mouse_filter = Control.MOUSE_FILTER_STOP
 	if _end_shown and not _end_closing:
+		_ui.mouse_filter = Control.MOUSE_FILTER_STOP   # (here: a loaded colony may start with the card up)
 		_end_a = minf(1.0, _end_a + delta * 3.0)
 		if _heart_t > 22.0:
 			_close_end()

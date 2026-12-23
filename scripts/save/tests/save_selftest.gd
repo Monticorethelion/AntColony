@@ -3,7 +3,8 @@ extends SceneTree
 ##   godot --headless --fixed-fps 30 --path . -s res://scripts/save/tests/save_selftest.gd -- --case=all
 ## Cases: files (cut-off, newer, empty and foreign files), young, water (seal, cistern, slope, storm,
 ## raider, gate), deep (as --dev-tier=8 --dev-bore=230, shield posts and
-## threat builds) and start (the save node and its card, as the player meets them), or abyss (bore to row 3000, not in "all").
+## threat builds), start (the save node and its card, as the player meets them), ending (closed while the
+## ending's card is up), or abyss (bore to row 3000, not in "all").
 ## --secs=N plays N seconds before the save (20). Writes only user://selftest*. Prints one line per
 ## check, sizes and times; ends with "SAVE SELFTEST PASS" (exit 0) or FAIL (exit 1).
 
@@ -49,10 +50,12 @@ func _run() -> void:
 		_files()
 		_check("files: no script errors", errors.n == 0)
 	for c: String in ["young", "water", "deep"] if which == "all" else [which]:
-		if not c in ["files", "start"]:
+		if not c in ["files", "start", "ending"]:
 			await _round_trip(c)
 	if which in ["all", "start"]:
 		await _start()
+	if which in ["all", "ending"]:
+		await _ending()
 	_clean()
 	print("SAVE SELFTEST %s" % ("PASS" if failed == 0 else "FAIL (%d)" % failed))
 	quit(0 if failed == 0 else 1)
@@ -248,6 +251,28 @@ func _deep_layers() -> bool:
 		tints[img.get_pixel(0, row)] = true
 	return ok and tints.size() > 5
 
+## Closed while the ending's card is up: it is up again, and a tap still puts it away.
+func _ending() -> void:
+	print("--- ending")
+	errors.n = 0
+	_clean()
+	await _scene()
+	await _with_save()
+	await _play(11.0)
+	main.late.heart_reached()
+	while main.late._end_a < 1.0:
+		await process_frame
+	main.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	await _reopen()
+	await _tap("keep")
+	while main.late._heart_t < 5.0:
+		await process_frame
+	_check("ending: the card is up again", main.late._end_a >= 1.0 and not main.late._end_closing)
+	await _touch(root.get_visible_rect().size * 0.5)
+	_check("ending: a tap closes it", main.late._end_closing)
+	_check("ending: no script errors (%d)" % errors.n, errors.n == 0)
+	main.free()
+
 ## Let this scene's save node work, on the test's own file.
 func _with_save() -> void:
 	var s: Node = main.get_node("SaveRun")
@@ -271,9 +296,12 @@ func _tap(id: String) -> void:
 	var card: Node = main.get_node("SaveRun").card
 	while card._t < 0.7:
 		await process_frame
+	await _touch((card._rects()[id] as Rect2).get_center())
+
+func _touch(at: Vector2) -> void:
 	for down: bool in [true, false]:
 		var e := InputEventScreenTouch.new()
-		e.position = (card._rects()[id] as Rect2).get_center()
+		e.position = at
 		e.pressed = down
 		root.push_input(e, true)
 		await process_frame
