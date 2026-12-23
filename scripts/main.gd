@@ -558,6 +558,9 @@ func _ready() -> void:
 	var guard := TapGuard.new()   # last child: its _unhandled_input runs before JobsInput / FluidTools see a touch
 	guard.m = self
 	add_child(guard)
+	var speech := Speech.new()   # after everything else: with Read aloud on it sees a tap first and names what is there
+	speech.m = self
+	add_child(speech)
 	if Game.autoplay:
 		var ap := SliceAutoplay.new()
 		ap.name = "Autoplay"

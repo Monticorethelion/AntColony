@@ -1,6 +1,6 @@
 class_name SliceSettings
 extends Control
-## Menu > Settings: the Queen's tips on/off, replay every tip, and the game speed. Everything is saved
+## Menu > Settings: the Queen's tips on/off, replay every tip, Read aloud, and the game speed. Everything is saved
 ## at once (GameSettings, user://settings.cfg), so a returning player's choice sticks.
 
 const ACCENT := Color("c9b8ff")
@@ -13,6 +13,7 @@ var _open_frame := -100   ## frame the sheet opened: the Menu tap that opened it
 var _mouse_down := false   ## the mouse press began while the sheet was open (the opening click's release isn't a tap)
 var _flash := {}        ## button id -> real time pressed
 var _t := 0.0
+var _no_voice := -9.0   ## when Read aloud was tapped on a phone without an English voice
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -35,7 +36,7 @@ func is_open() -> bool:
 	return _open
 
 func _panel() -> Rect2:
-	return Rect2(28, 300, size.x - 56, 600)
+	return Rect2(28, 247, size.x - 56, 706)
 
 func _rects() -> Dictionary:
 	var p := _panel()
@@ -44,7 +45,8 @@ func _rects() -> Dictionary:
 	var out := {}
 	out["tips"] = Rect2(x + w - 200, p.position.y + 110, 200, 76)
 	out["replay"] = Rect2(x, p.position.y + 110 + ROW_H + 10, w, 76)
-	var sy := p.position.y + 110 + (ROW_H + 10) * 2 + 54
+	out["aloud"] = Rect2(x + w - 200, p.position.y + 110 + (ROW_H + 10) * 2, 200, 76)
+	var sy := p.position.y + 110 + (ROW_H + 10) * 3 + 54
 	var n := GameSettings.SPEEDS.size()
 	var sw := (w - 12.0 * (n - 1)) / n
 	for i in n:
@@ -86,6 +88,13 @@ func _tap(p: Vector2) -> void:
 				"replay":
 					GameSettings.replay_tips()
 					MsgLine.say("Your Queen will guide you again", MsgLine.HIGH, 2.6, Color("f2c544"), "check")
+				"aloud":
+					if GameSettings.read_aloud or Speech.available():
+						GameSettings.set_read_aloud(not GameSettings.read_aloud)
+						Speech.hush()
+						Speech.say("Read aloud is on. Tap once to hear what something is, tap it again to use it.")
+					else:
+						_no_voice = _t
 				"close":
 					close()
 				_:
@@ -108,15 +117,8 @@ func _draw() -> void:
 	EconDraw.panel(self, p, Color(0.08, 0.06, 0.05, 0.97), 24, Color(ACCENT, 0.7), 3, 10)
 	EconDraw.text(self, p.position + Vector2(28, 50), "Settings", 36, Color(1, 0.94, 0.86), 5)
 	var rs := _rects()
-	# tips toggle
-	var tr: Rect2 = rs.tips
-	EconDraw.text(self, Vector2(p.position.x + 28, tr.get_center().y - 14), "The Queen's guidance", 28, Color(1, 0.94, 0.86), 4)
-	EconDraw.text(self, Vector2(p.position.x + 28, tr.get_center().y + 20), "Short tutorials, first time only", 21, Color(1, 0.86, 0.7, 0.7), 3)
-	var on := GameSettings.tutorials
-	EconDraw.panel(self, tr, _fl("tips", Color("86d46b") if on else Color(0.3, 0.27, 0.25)), 38)
-	var knob := Vector2(tr.end.x - 38 if on else tr.position.x + 38, tr.get_center().y)
-	draw_circle(knob, 28, Color(1, 0.98, 0.94))
-	EconDraw.text_c(self, Vector2(tr.position.x + 72 if on else tr.end.x - 72, tr.get_center().y), "ON" if on else "OFF", 24, Color(0.1, 0.07, 0.04) if on else Color(1, 1, 1, 0.8), 0)
+	_draw_toggle("tips", rs.tips, GameSettings.tutorials, "The Queen's guidance", "Short tutorials, first time only")
+	_draw_toggle("aloud", rs.aloud, GameSettings.read_aloud, "Read aloud", "No English voice on this phone" if _t - _no_voice < 4.0 else "One tap names it, two taps use it")
 	# replay
 	var rr: Rect2 = rs.replay
 	EconDraw.panel(self, rr, _fl("replay", Color(1, 1, 1, 0.07)), 18, Color(1, 1, 1, 0.3), 2)
@@ -133,6 +135,15 @@ func _draw() -> void:
 	var cr: Rect2 = rs.close
 	EconDraw.panel(self, cr, _fl("close", Color("f2c544")), 18)
 	EconDraw.text_c(self, cr.get_center(), "Done", 28, Color(0.16, 0.09, 0.02), 0)
+
+func _draw_toggle(id: String, tr: Rect2, on: bool, title: String, sub: String) -> void:
+	var x := _panel().position.x + 28
+	EconDraw.text(self, Vector2(x, tr.get_center().y - 14), title, 28, Color(1, 0.94, 0.86), 4)
+	EconDraw.text(self, Vector2(x, tr.get_center().y + 20), sub, 21, Color(1, 0.86, 0.7, 0.7), 3)
+	EconDraw.panel(self, tr, _fl(id, Color("86d46b") if on else Color(0.3, 0.27, 0.25)), 38)
+	var knob := Vector2(tr.end.x - 38 if on else tr.position.x + 38, tr.get_center().y)
+	draw_circle(knob, 28, Color(1, 0.98, 0.94))
+	EconDraw.text_c(self, Vector2(tr.position.x + 72 if on else tr.end.x - 72, tr.get_center().y), "ON" if on else "OFF", 24, Color(0.1, 0.07, 0.04) if on else Color(1, 1, 1, 0.8), 0)
 
 func _fl(id: String, c: Color) -> Color:
 	var k := clampf(1.0 - (_t - float(_flash.get(id, -9.0))) / 0.2, 0.0, 1.0)

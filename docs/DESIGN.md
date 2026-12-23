@@ -93,6 +93,9 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
   the queue. "Tips off" on the card or in Settings; Settings also replays all tips.
 - The guide is **the Queen**, mother of the colony, with her own portrait. She calls the player "Right Mandible" ("you
   are my jaws"), her daughters call her "Mother", and she has no name yet. The opening bite tip also explains PERFECT.
+- **Read aloud** (Settings, off by default; `Speech`): the phone's voice speaks messages, tips and sheet titles. A tap on a
+  control only names it and rings it; a second tap uses it. Taps on the world work as always. A new control needs a line in
+  `Speech._controls()`. Dev aid: `--voice-log` prints instead of speaking.
 - "BITE: +resource" prompts point at the face that pays for the next gate, resting 100 s between showings.
 
 ## Code layout

@@ -211,6 +211,10 @@ static func _names(cost: Dictionary) -> String:
 		return "".join(parts)
 	return ", ".join(parts.slice(0, parts.size() - 1)) + " & " + parts[-1]
 
+## The goal line in words (Speech).
+func spoken() -> String:
+	return str(_goal.get("text", "")) + (", %d percent" % int(float(_goal.get("prog", 0.0)) * 100.0) if _goal.get("kind", "") == "need" else "")
+
 func compute() -> Dictionary:
 	var m := Game.level("mandibles")
 	var tier := Game.dig_tier
