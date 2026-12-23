@@ -61,6 +61,7 @@ func _begin() -> void:
 			return
 		card = SliceContinueCard.new()
 		card.facts = "%d ants, %d m deep" % [m.js.ants.size(), roundi(Strata.meters(m.hud.dig_depth()))]
+		card.painting = func() -> bool: return not m.terrain.fog._queue.is_empty()
 		card.go_on.connect(func() -> void: card = null)
 		card.start_over.connect(_start_over)
 		add_child(card)

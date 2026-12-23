@@ -90,6 +90,9 @@ static func pack(m: Node) -> Dictionary:
 	d.ants = ants.map(func(a: Ant) -> Dictionary: return _ant(a, js))
 	d.beetles = beetles.map(func(b: JobsRaider) -> Dictionary: return _beetle(b, m, posts, refs))
 	d.posts = SaveCodec.grab(posts, POSTS, refs) if posts != null else {}
+	for p: Dictionary in d.posts.get("posts", []):
+		if p.state == "set":
+			p.deploy = 1.0   # (its shield may just be swinging down)
 	d.smelter_said = ThreatSmelter._said
 	if td != null:
 		d.threats = SaveCodec.grab(td, DIRECTOR, refs)
@@ -149,7 +152,8 @@ static func usable(d: Dictionary) -> bool:
 			return false
 	return not (d.ants as Array).is_empty()
 
-## True once everything is in place (a script error on the way ends it early: false).
+## True once everything is in place. A script error only ends the function it happens in, so every step
+## says that it came to its end.
 static func unpack(m: Node, d: Dictionary) -> bool:
 	var js: JobsSystem = m.js
 	var td: ThreatDirector = ThreatDirector.inst
@@ -158,14 +162,17 @@ static func unpack(m: Node, d: Dictionary) -> bool:
 	SaveCodec.put(Game, d.game)
 	EconUpgrades.dig_bonus = float(d.get("dig_bonus", 1.0))
 	SaveCodec.put(m, d.main)
-	m.deep._grow_to(int(d.world.height))
+	var fresh_h: int = m.world.height
+	if not _grow(m, int(d.world.height), d.world.tiles):
+		return false
 	m.hud.reach(int(d.get("dug", 0)))
 	m.hud._shown_depth = m.hud.dig_depth()
 	# threats dig their nests as they are made: make them now, the saved ground then replaces it
 	if td != null:
 		td._deepest = int(threats.get("_deepest", 0))
 		td._scan()
-	_ground(m, d)
+	if not _ground(m, d, fresh_h):
+		return false
 	# --- economy
 	m.econ._known_tier = Game.dig_tier
 	SaveCodec.put(m.econ, {"_known_res": d.get("known_res", {})})
@@ -174,11 +181,14 @@ static func unpack(m: Node, d: Dictionary) -> bool:
 		Game.resources_changed.emit(k, Game.resources[k])
 	SaveCodec.put(m.deep, d.get("deep", {}))
 	SaveCodec.put(m.late, d.get("late", {}))
-	_lanterns(m)
+	if not _lanterns(m):
+		return false
 	# --- ants, then what points at them
 	var objs := {}
-	_ants(m, d, objs)
-	_beetles_back(m, d, objs)
+	if not _ants(m, d, objs):
+		return false
+	if not _beetles_back(m, d, objs):
+		return false
 	SaveCodec.put(Game.pickups, {"items": d.get("pickups", [])}, objs)
 	SaveCodec.put(js, d.get("jobs", {}), objs)
 	EconStash.cell = js.stash
@@ -194,9 +204,15 @@ static func unpack(m: Node, d: Dictionary) -> bool:
 		SaveCodec.put(js.planner, d.get("planner", {}))
 	SaveCodec.put(m.brood, {"items": d.get("brood", [])})
 	if not (d.get("posts", {}) as Dictionary).is_empty():
-		SaveCodec.put(ShieldPosts.ensure(js), d.posts, objs)
+		var posts := ShieldPosts.ensure(js)
+		SaveCodec.put(posts, d.posts, objs)
+		for p: Dictionary in posts.posts:
+			var mk := posts._marker(p.ant)
+			if p.state == "set" and mk != null and (p.out as Vector2).y < -0.5:
+				mk.plug = 1.0
 	# --- water and weather
-	_water(m, d)
+	if not _water(m, d):
+		return false
 	SaveCodec.put(m.weather, d.get("weather", {}))
 	SaveCodec.put(m.storms, d.get("storms", {}), objs)
 	SaveCodec.put(m.water_play, d.get("water_play", {}))
@@ -225,9 +241,30 @@ static func unpack(m: Node, d: Dictionary) -> bool:
 	SaveCodec.put(Game, {"rng": d.game.rng})   # (making threats and ants drew from it)
 	return true
 
+## Rows down to the saved depth, as m.deep._grow_to() adds them, but made of the saved ground, and the
+## other systems hear of them once instead of once per chunk (each looks through the whole world).
+static func _grow(m: Node, rows: int, tiles: PackedByteArray) -> bool:
+	var world: WorldData = m.world
+	var gen: SliceDeepGen = m.deep.gen
+	var old_h := world.height
+	if rows <= old_h:
+		return true
+	world.set_block_signals(true)
+	while world.height < rows:
+		var y0: int = m.deep._next_chunk_y0()
+		var y1 := mini(y0 + SliceDeepGen.CHUNK, SliceDeepBands.CORE_BOTTOM)
+		if y1 <= rows:
+			gen.begin(y0, y1)
+			gen.stage = tiles.slice(y0 * world.width, y1 * world.width)
+			gen._stage_y = y1
+		m.deep._grow_chunk()   # (lakes, vaults and their rock are stamped by position, the same every time)
+	world.set_block_signals(false)
+	world.finish_grow(old_h)
+	return true
+
 ## The saved ground over the freshly generated one. Everything that draws or walks the ground hears of
 ## each tile that differs, as if it had just changed (but not as dug: no spoil, no events).
-static func _ground(m: Node, d: Dictionary) -> void:
+static func _ground(m: Node, d: Dictionary, fresh_h: int) -> bool:
 	var world: WorldData = m.world
 	var W := world.width
 	var tiles: PackedByteArray = d.world.tiles
@@ -244,11 +281,15 @@ static func _ground(m: Node, d: Dictionary) -> void:
 		world.tiles = tiles
 	else:   # (this game generates more rows than the save holds: they stay)
 		world.tiles = tiles + world.tiles.slice(n)
-	# the water sim rescans the whole sky on every change: it is told once, in _water()
-	world.tile_changed.disconnect(m.sim._on_tile_changed)
-	for i in changed:
-		world.tile_changed.emit(Vector2i(i % W, i / W))
-	world.tile_changed.connect(m.sim._on_tile_changed)
+	# Four systems redo their neighbourhood for every tile, which adds up to seconds: they get the whole
+	# world once instead (the water sim in _water()). The others hear of each tile.
+	var bulk := [m.sim, Game.nav, m.terrain.fog, m.minimap]
+	for link: Dictionary in world.tile_changed.get_connections():
+		var heard: Callable = link.callable
+		if not bulk.has(heard.get_object()):
+			for i in changed:
+				heard.call(Vector2i(i % W, i / W))
+	_fog(m.terrain.fog, fresh_h)
 	world.flags = d.world.flags + world.flags.slice(n)
 	world.damage = d.world.damage + world.damage.slice(n)
 	var cracks: Dictionary = m.terrain.cracks._damaged
@@ -266,12 +307,7 @@ static func _ground(m: Node, d: Dictionary) -> void:
 	for k in mini(all.size(), saved.size()):
 		if bool(saved[k][0]):
 			_open_quietly(all[k], saved[k])
-	# paths: the window follows the dig front at once, with the tunnels between it and the nest
-	if Game.nav.split > 0:
-		Game.nav.track(m.deep.deepest_row(), true)
-		Game.nav._tree_start()
-		while Game.nav._tree_building:
-			Game.nav._tree_step(1 << 30)
+	_paths(m)
 	# the veil over what the Mandibles cannot reach yet, and the map
 	var fr: EconFrontier = m.econ.frontier
 	fr._tier = Game.dig_tier
@@ -286,6 +322,26 @@ static func _ground(m: Node, d: Dictionary) -> void:
 	m.hud._scan()
 	if m.minimap != null:
 		m.minimap._full = true
+	return true
+
+## The haze over the rows a new world starts with, as FogLayer.setup() makes it, for the ground as it is
+## now. (The rows below were added with the saved ground: the fog does those itself, a strip per frame.)
+static func _fog(fog: FogLayer, rows: int) -> void:
+	fog._init_alpha(0, rows)
+	fog._reveal_initial(0, rows)
+	for k in mini(fog._strips.size(), rows / FogLayer.ROWS + 1):
+		fog._paint_strip(k)
+
+## Paths: the window follows the dig front at once, with the tunnels between it and the nest.
+static func _paths(m: Node) -> void:
+	var nav: ColonyNav = Game.nav
+	nav._mark_rows(nav.astar, 0, m.world.height)
+	if nav.split > 0:
+		nav._mark_rows(nav.win, 0, m.world.height)
+		nav.track(m.deep.deepest_row(), true)
+		nav._tree_start()
+		while nav._tree_building:
+			nav._tree_step(1 << 30)
 
 static func _open_quietly(b: DigCaveBreach, saved: Array) -> void:
 	b.set_block_signals(true)   # it was celebrated when it happened
@@ -296,7 +352,7 @@ static func _open_quietly(b: DigCaveBreach, saved: Array) -> void:
 	b._radius = -1.0
 	b._seal.visible = false
 
-static func _water(m: Node, d: Dictionary) -> void:
+static func _water(m: Node, d: Dictionary) -> bool:
 	var sim: FluidSim = m.sim
 	var world: WorldData = m.world
 	SaveCodec.put(sim, d.get("sim", {}))
@@ -320,8 +376,9 @@ static func _water(m: Node, d: Dictionary) -> void:
 	for i: int in d.get("_changed", []):
 		sim._wake_around(i)
 	sim.structures_changed.emit()
+	return true
 
-static func _lanterns(m: Node) -> void:
+static func _lanterns(m: Node) -> bool:
 	for k in range(1, Game.level("lanterns") + 1):   # as SliceLateGame._light_up, without the fanfare
 		var rows := SliceLateGame.band_rows(k)
 		m.terrain.fog.thin_rows(rows.x - 2, rows.y, 0.45)
@@ -330,8 +387,9 @@ static func _lanterns(m: Node) -> void:
 			m.deep_glow.lit_boost[lk] = 0.6
 		m.late._lit = k
 	m.deep_glow.refresh()
+	return true
 
-static func _ants(m: Node, d: Dictionary, objs: Dictionary) -> void:
+static func _ants(m: Node, d: Dictionary, objs: Dictionary) -> bool:
 	var js: JobsSystem = m.js
 	for a: Ant in js.ants.duplicate():   # the new colony's starters make room
 		js.ants.erase(a)
@@ -355,8 +413,9 @@ static func _ants(m: Node, d: Dictionary, objs: Dictionary) -> void:
 			continue
 		SaveCodec.put(js.brains[a], s.get("brain", {}))
 		js._tint(a)
+	return true
 
-static func _beetles_back(m: Node, d: Dictionary, objs: Dictionary) -> void:
+static func _beetles_back(m: Node, d: Dictionary, objs: Dictionary) -> bool:
 	for s: Dictionary in d.get("beetles", []):
 		var b := JobsRaider.new()
 		b.name = "Raider"
@@ -369,3 +428,5 @@ static func _beetles_back(m: Node, d: Dictionary, objs: Dictionary) -> void:
 		b.visible = b.state != JobsRaider.S.HIDDEN
 		if s.main:
 			m.raider = b
+	return true
+

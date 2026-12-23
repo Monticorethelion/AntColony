@@ -9,10 +9,11 @@ signal start_over
 
 const GOLD := Color("f2c544")
 const CREAM := Color(1, 0.94, 0.86)
-const DRAW_FRAMES := 30    ## the world runs this long before it holds still, so the ground is painted
+const DRAW_FRAMES := 30    ## the world runs at least this long before it holds still, so the ground is painted
 const QUIET := 0.6         ## s before a tap counts, after each question appears
 
 var facts := ""            ## "24 ants, 31 m deep"
+var painting := Callable()   ## () -> bool: parts of the ground are still to be painted
 var _view: Control
 var _sure := false         ## the second question
 var _t := 0.0
@@ -32,7 +33,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_t += delta / maxf(Engine.time_scale, 0.001)
 	_frames += 1
-	if _frames == DRAW_FRAMES:
+	if _frames >= DRAW_FRAMES and not get_tree().paused and not (painting.is_valid() and painting.call()):
 		get_tree().paused = true
 	_view.queue_redraw()
 
@@ -71,6 +72,7 @@ func _input(e: InputEvent) -> void:
 func _tap(id: String) -> void:
 	match id:
 		"keep":
+			set_process(false)   # (it would hold the world still once more)
 			get_tree().paused = false
 			go_on.emit()
 			queue_free()

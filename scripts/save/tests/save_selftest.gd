@@ -2,7 +2,8 @@ extends SceneTree
 ## Save check: plays a colony, saves it, puts it into a fresh scene and compares every stored part.
 ##   godot --headless --fixed-fps 30 --path . -s res://scripts/save/tests/save_selftest.gd -- --case=all
 ## Cases: files (cut-off, newer, empty and foreign files), young, water (seal, cistern, slope, storm,
-## raider, gate) and deep (as --dev-tier=8 --dev-bore=230), or abyss (bore to row 3000, not in "all").
+## raider, gate), deep (as --dev-tier=8 --dev-bore=230, shield posts and
+## threat builds) and start (the save node and its card, as the player meets them), or abyss (bore to row 3000, not in "all").
 ## --secs=N plays N seconds before the save (20). Writes only user://selftest*. Prints one line per
 ## check, sizes and times; ends with "SAVE SELFTEST PASS" (exit 0) or FAIL (exit 1).
 
@@ -48,8 +49,10 @@ func _run() -> void:
 		_files()
 		_check("files: no script errors", errors.n == 0)
 	for c: String in ["young", "water", "deep"] if which == "all" else [which]:
-		if c != "files":
+		if not c in ["files", "start"]:
 			await _round_trip(c)
+	if which in ["all", "start"]:
+		await _start()
 	_clean()
 	print("SAVE SELFTEST %s" % ("PASS" if failed == 0 else "FAIL (%d)" % failed))
 	quit(0 if failed == 0 else 1)
@@ -164,6 +167,97 @@ func _round_trip(c: String) -> void:
 	_check("%s: no script errors (%d)" % [c, errors.n], errors.n == 0)
 	main.free()
 
+# ------------------------------------------------------------------ the start of the game
+
+func _start() -> void:
+	print("--- start")
+	errors.n = 0
+	_clean()
+	await _scene()
+	_check("start: a test run has no save of its own", main.get_node("SaveRun").slot == "")
+	await _with_save()
+	_check("start: no save, no question", main.get_node("SaveRun").card == null)
+	# a new colony, and a save soon after an upgrade
+	await _play(11.0)
+	_check("start: nothing saved yet within the first minute", not FileAccess.file_exists(file.path_of(SLOT)))
+	game.upgrade_bought.emit("jaws")
+	var last: float = main.time + 30.0
+	while main.time < last and not FileAccess.file_exists(file.path_of(SLOT)):
+		await process_frame
+	_check("start: saved after a big moment", FileAccess.file_exists(file.path_of(SLOT)))
+	# into the background: at once
+	game.add_res("sugar", 77)
+	var sugar: int = game.get_res("sugar")
+	main.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	var d: Dictionary = file.read(SLOT).data
+	_check("start: saved at once when the app goes to the background", d.main.time == main.time and int(d.game.resources.sugar) == sugar)
+	_check("start: the save before it is kept", FileAccess.file_exists(file.prev_of(SLOT)))
+	# the game opens again: go on
+	for tap: Array in [["keep"], ["new", "keep"]]:
+		await _reopen()
+		_check("start: the colony waits behind the card", main.time == d.main.time or main.time - d.main.time < 5.0)
+		for id: String in tap:
+			await _tap(id)
+		_check("start: %s goes on with the colony" % " then ".join(tap), main.get_node("SaveRun").card == null and not paused and game.get_res("sugar") >= sugar)
+		var before: float = main.time
+		await _play(1.0)
+		_check("start: and time runs", main.time > before)
+	# the game opens again: start over, asked twice
+	await _reopen()
+	await _tap("new")
+	_check("start: the first tap throws nothing away", main.get_node("SaveRun").card != null and FileAccess.file_exists(file.path_of(SLOT)))
+	await _tap("over")
+	for i in 5:
+		await process_frame
+	main = current_scene
+	_check("start: a new colony", main.time < 2.0 and game.get_res("sugar") < sugar and main.js.ants.size() == 12 and not paused)
+	_check("start: the old one is gone", not FileAccess.file_exists(file.path_of(SLOT)) and not FileAccess.file_exists(file.prev_of(SLOT)))
+	# a file that passes every check but cannot be put into the game
+	d.main = {"_front": "nonsense"}
+	d.ants = [{"caste": 5}]
+	file.write(SLOT, d)
+	print("(a script error is expected here)")
+	var n := errors.n
+	main.free()
+	await _scene()
+	await _with_save()
+	for i in 5:
+		await process_frame
+	main = current_scene
+	_check("start: a save that breaks the load ends in a new colony", main.js.ants.size() == 12 and _bad_files().size() == 1)
+	_check("start: no other script errors (%d)" % n, n == 0)
+	main.free()
+
+## Let this scene's save node work, on the test's own file.
+func _with_save() -> void:
+	var s: Node = main.get_node("SaveRun")
+	s.slot = SLOT
+	s.set_process(true)
+	s._ready()
+	await process_frame
+	await process_frame
+
+func _reopen() -> void:
+	main.free()
+	await _scene()
+	await _with_save()
+	var n := 0
+	while not paused and n < 200:
+		n += 1
+		await process_frame
+	_check("start: the card is up and the world holds still", paused and main.get_node("SaveRun").card != null)
+
+func _tap(id: String) -> void:
+	var card: Node = main.get_node("SaveRun").card
+	while card._t < 0.7:
+		await process_frame
+	for down: bool in [true, false]:
+		var e := InputEventScreenTouch.new()
+		e.position = (card._rects()[id] as Rect2).get_center()
+		e.pressed = down
+		root.push_input(e, true)
+		await process_frame
+
 ## A pacing bot under main: plays by hand, no cheats.
 class SceneBot:
 	static func start(m: Node) -> Node:
@@ -245,6 +339,22 @@ func _water_events() -> void:
 	_check("water: a raider is under way", is_instance_valid(main.raider))
 
 func _deep_builds() -> void:
+	# a soldier plugs a tunnel, and a raid party runs into its shield
+	for id: String in ["caste_soldier", "trait_shield_head"]:
+		game.upgrades[id] = 1
+	var posts: Object = load("res://scripts/evolution/shield_posts.gd").ensure(main.js)
+	posts.burrow = main.sw.BURROW
+	var cut: Dictionary = posts.suggested_cut()
+	if cut.is_empty():
+		for c in _tunnels():
+			cut = posts._cut_at(c)
+			if cut.has("cells"):
+				break
+	var a: Object = main.colony.spawn("soldier", cut.stand)
+	main.js.adopt(a, false)
+	posts.post(a, cut)
+	_check("a shield soldier is posted", posts.is_posted(a) and not main.js.ants.has(a))
+	posts.start_raid(2, 0.5, 0.5)
 	_place(["beetle_gate", "drip_tray", "spore_vent", "spore_curtain", "ember_door", "quench_tank", "prop", "larder", "pit", "bulkhead"])
 
 ## Put each threat build at the first place that takes it.
