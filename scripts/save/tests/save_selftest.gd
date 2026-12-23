@@ -204,6 +204,10 @@ func _start() -> void:
 		_check("start: and time runs", main.time > before)
 	# the game opens again: start over, asked twice
 	await _reopen()
+	var bounced: Vector2i = main.sw.NEST + Vector2i(0, 6)   # an ant of the old colony cannot bite this one
+	while not main.world.is_solid(bounced):
+		bounced.y += 1
+	load("res://scripts/dig/dig_fx.gd").reject(bounced)
 	await _tap("new")
 	_check("start: the first tap throws nothing away", main.get_node("SaveRun").card != null and FileAccess.file_exists(file.path_of(SLOT)))
 	await _tap("over")
@@ -212,6 +216,10 @@ func _start() -> void:
 	main = current_scene
 	_check("start: a new colony", main.time < 2.0 and game.get_res("sugar") < sugar and main.js.ants.size() == 12 and not paused)
 	_check("start: the old one is gone", not FileAccess.file_exists(file.path_of(SLOT)) and not FileAccess.file_exists(file.prev_of(SLOT)))
+	_check("start: its deep layers have their own names and colours", _deep_layers())
+	main.world.apply_dig(bounced, 1e9, 99)
+	_check("start: and no breakthrough is cheered for what the old colony bounced off",
+		main.fx._labels.all(func(l: Dictionary) -> bool: return l.text != "BREAKTHROUGH!"))
 	# a file that passes every check but cannot be put into the game
 	d.main = {"_front": "nonsense"}
 	d.ants = [{"caste": 5}]
@@ -227,6 +235,18 @@ func _start() -> void:
 	_check("start: a save that breaks the load ends in a new colony", main.js.ants.size() == 12 and _bad_files().size() == 1)
 	_check("start: no other script errors (%d)" % n, n == 0)
 	main.free()
+
+## Every deep layer goes by its own name, and the ground is not painted as one and the same.
+func _deep_layers() -> bool:
+	var strata: GDScript = load("res://scripts/dig/strata.gd")
+	var img: Image = (main.terrain.material_terrain.get_shader_parameter("strata") as Texture2D).get_image()
+	var ok := true
+	var tints := {}
+	for b: Dictionary in load("res://scripts/slice/deep_bands.gd").BANDS:
+		var row := int(b.gate) + 60
+		ok = ok and strata.name_at(float(row - main.world.surface_y)) == b.name
+		tints[img.get_pixel(0, row)] = true
+	return ok and tints.size() > 5
 
 ## Let this scene's save node work, on the test's own file.
 func _with_save() -> void:

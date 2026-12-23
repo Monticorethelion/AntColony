@@ -50,9 +50,7 @@ func _setup(main: Node) -> void:
 	world = m.world
 	var surf := world.surface_y
 	# --- strata: the deep bands' tints / looks / names, textures sized for the whole way to the core
-	if not Strata.EXTRA_NAMES.has(int(SliceDeepBands.BANDS[0]["gate_tile"])):   # once per process (statics)
-		for row: Array in SliceDeepBands.strata_rows(surf):
-			Strata.BANDS.append(row)
+	Strata.BANDS.append_array(SliceDeepBands.strata_rows(surf))   # (main.gd starts the table afresh for every colony)
 	for b: Dictionary in SliceDeepBands.BANDS:
 		Strata.EXTRA_NAMES[int(b["gate_tile"])] = str(b["gate_name"]).capitalize()
 		EconGoal.LAYER[int(b["tier"])] = str(b["gate_name"])
