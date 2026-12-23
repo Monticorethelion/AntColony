@@ -135,9 +135,9 @@ func spoken(h: Dictionary) -> String:
 				return "Slope, to the %s%s" % ["right" if slope_dir > 0 else "left", on]
 			return str(WATER_NAME[h.id] if WATER_NAME.has(h.id) else JobsDef.TOOL_NAME[h.id] + " tool") + on
 		"plus":
-			return "One more ant on %s, %d now" % [JobsDef.NAME[h.id], js.count(h.id)]
+			return "Add an ant to %s, %d now" % [JobsDef.NAME[h.id], js.count(h.id)]
 		"minus":
-			return "One ant off %s, %d now" % [JobsDef.NAME[h.id], js.count(h.id)]
+			return "Take an ant off %s, %d now" % [JobsDef.NAME[h.id], js.count(h.id)]
 		"card":
 			return "%s, %d ants, %s" % [JobsDef.NAME[h.id], js.count(h.id), _card_info(h.id, js.count(h.id))[0]]
 	for e: Dictionary in extras:

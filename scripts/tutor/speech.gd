@@ -259,6 +259,11 @@ func _controls(p: Vector2) -> Array:
 			var threat := td._chip_threat()
 			out.append(["%s: show me" % threat.status(), td._chip_hit()])
 			out.append(["%s: show me" % threat.title, td._arrow_r])
+		var posts := m.js.get_parent().get_node_or_null("ShieldPosts") as ShieldPosts
+		if posts != null and posts.ui != null:   # (posting a Shield Head soldier)
+			var pb := posts.ui._buttons()
+			for id: String in pb:
+				out.append(["Cancel" if id == "cancel" else "Stand down", pb[id]])
 		if m.nest_btn.visible:
 			out.append(["Nest: back to the nest", m.nest_btn.get_global_rect()])
 		if m.hud._jump_shown:
