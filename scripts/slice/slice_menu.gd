@@ -10,7 +10,7 @@ signal chosen(id: String)
 
 const IDS: Array[String] = ["shop", "evolve", "brood", "water", "build", "settings"]   # build: ThreatDirector's Build sheet
 const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools", "build": "Build", "settings": "Settings"}
-const COLS := {"shop": Color("f2c544"), "evolve": Color("ff8a5a"), "brood": Color("f0dcb0"), "water": Color("6fc3ff"), "build": Color("86d46b"), "settings": Color("c9b8ff")}
+const COLS := {"shop": UiColors.GOLD, "evolve": UiColors.BAD, "brood": Color("f0dcb0"), "water": Color("6fc3ff"), "build": Color("86d46b"), "settings": UiColors.LILAC}
 const BTN_H := 112.0
 const MAX_W := 960.0             ## on a very wide screen the sheet stops growing and sits in the middle
 const GAP := 12.0
@@ -111,7 +111,7 @@ func _draw() -> void:
 	var off := (1.0 - k) * 60.0
 	draw_set_transform(Vector2(0, off))
 	EconDraw.panel(self, r, Color(0.08, 0.06, 0.05, 0.96 * k), 22, Color(1, 0.82, 0.5, 0.6 * k), 3, 8)
-	EconDraw.text(self, Vector2(r.position.x + 22, r.position.y + 34), "Colony", 26, Color(1, 0.92, 0.8, k), 4)
+	EconDraw.text(self, Vector2(r.position.x + 22, r.position.y + 34), "Colony", 26, Color(UiColors.TEXT, k), 4)
 	for id in IDS:
 		var b := button_rect(id)
 		var col: Color = COLS[id]
@@ -125,7 +125,7 @@ func _draw() -> void:
 		var sub: String = d.get("sub", "")
 		var lines := _fit_sub(sub, b.size.x - 86 - 16)
 		var ny := b.position.y + (46.0 if lines[0].size() <= 1 else 36.0)
-		EconDraw.text(self, Vector2(b.position.x + 86, ny), NAMES[id], 30, Color(1, 0.96, 0.88, k), 4)
+		EconDraw.text(self, Vector2(b.position.x + 86, ny), NAMES[id], 30, Color(UiColors.TEXT, k), 4)
 		var sy := ny + 36.0
 		for l: String in lines[0]:
 			EconDraw.text(self, Vector2(b.position.x + 86, sy), l, lines[1], Color(col.lightened(0.3), 0.95 * k), 3)

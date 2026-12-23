@@ -5,7 +5,7 @@ class_name EconIcons
 const ORDER: Array[String] = ["dirt", "clay", "stone", "fiber", "sugar", "iron", "amber", "fungus"]
 const COLOR := {
 	"dirt": Color("a0703f"), "clay": Color("d0764c"), "stone": Color("a9a9b0"), "fiber": Color("dcbc72"),
-	"sugar": Color("f6f2e4"), "iron": Color("c7684c"), "amber": Color("f7a928"), "fungus": Color("aac87c"),
+	"sugar": UiColors.TEXT, "iron": Color("c7684c"), "amber": Color("f7a928"), "fungus": Color("aac87c"),
 }
 const LABEL := {
 	"dirt": "Dirt", "clay": "Clay", "stone": "Stone", "fiber": "Fiber",
@@ -168,8 +168,8 @@ static func _build(res: String) -> Array:
 				[_blob(9, 0.19, 0.1, 1.0, Vector2(0.02, 0.13)), Color("d9780c")],
 				[_circle(Vector2(0.04, 0.15), 0.045, 6), Color("4a2a10")],
 				[_ribbon(_poly([Vector2(-0.02, 0.1), Vector2(0.04, 0.15), Vector2(0.1, 0.12)]), 0.02), Color("4a2a10")],
-				[_blob(8, 0.07, 0.0, 0.0, Vector2(-0.12, -0.02), 0.6), Color(1, 0.97, 0.85, 0.85)],
-				[_circle(Vector2(-0.04, -0.22), 0.03, 6), Color(1, 1, 0.9, 0.8)],
+				[_blob(8, 0.07, 0.0, 0.0, Vector2(-0.12, -0.02), 0.6), Color(UiColors.TEXT, 0.85)],
+				[_circle(Vector2(-0.04, -0.22), 0.03, 6), Color(UiColors.TEXT, 0.8)],
 			]
 		"fungus":
 			var cap := PackedVector2Array()

@@ -60,7 +60,7 @@ func _icon_prop(ci: CanvasItem, c: Vector2, sz: float) -> void:
 
 
 func accent() -> Color:
-	return Color("c8b8ff")
+	return UiColors.LILAC
 
 func urgency() -> float:
 	if creak.is_empty():
@@ -203,7 +203,7 @@ func _scan() -> void:
 	creak = {"y": best.y, "a": best.a, "b": best.b, "t0": t, "dur": dur}
 	announce()
 	var w2 := int(best.b) - int(best.a) + 1
-	say("The crystal roof creaks: %d wide, safe is %d. Prop it or it falls!" % [w2, limit], MsgLine.ALARM, 3.6, Color("c8b8ff"), "lock")
+	say("The crystal roof creaks: %d wide, safe is %d. Prop it or it falls!" % [w2, limit], MsgLine.ALARM, 3.6, UiColors.LILAC, "lock")
 	sfx("crunch", 0.55, -2.0)
 
 ## Columns that hold a prop (any row): a quick "no props here" test for the scan.
@@ -251,8 +251,8 @@ func _saved(msg: String) -> void:
 	var gem := 3
 	Game.add_res("amber", gem)
 	floater("+%d amber" % gem, mid + Vector2(0, -20), Color("ffc24a"))
-	fx("ring", mid, Color("9be07e"), 0.9, "", 26.0)
-	say("%s: crystals shake loose (+%d amber)" % [msg, gem], MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+	fx("ring", mid, UiColors.GOOD, 0.9, "", 26.0)
+	say("%s: crystals shake loose (+%d amber)" % [msg, gem], MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 	sfx("chime", 1.1, -4.0)
 
 # ------------------------------------------------------------------ geode halls
@@ -366,7 +366,7 @@ func _fall() -> void:
 	var at := WorldData.cell_to_pos(Vector2i(int(mid), y))
 	shake(0.9)
 	sfx("boom", 0.8, 0.0)
-	fx("burst", at, Color("c8b8ff"), 1.0, "", 40.0)
+	fx("burst", at, UiColors.LILAC, 1.0, "", 40.0)
 	for i in 18:
 		_dust.append({"p": at + Vector2(randf_range(-6, 6) * float(b - a) , randf_range(-12, 8)), "v": Vector2(randf_range(-20, 20), randf_range(-10, 20)), "t": 0.0, "life": randf_range(1.2, 2.4)})
 	# ants caught under it: knocked out; one buried deep is lost
@@ -532,13 +532,13 @@ func _draw() -> void:
 			var gb := Vector2((sc.x + 0.5) * TS, (r.y + 1) * TS)
 			draw_line(gt, gb, Color(0.95, 0.85, 0.5, 0.25 + 0.2 * sin(t * 6.0)), 5.0)
 			text_at("prop?", gb + Vector2(0, 8), Color(0.95, 0.85, 0.5, 0.8), 8)
-		warn_pin(Vector2((x0 + x1) * 0.5, y - 6), Color("ff8a6a"), "%ds" % ceili(float(creak.t0) + float(creak.dur) - t), k)
+		warn_pin(Vector2((x0 + x1) * 0.5, y - 6), UiColors.BAD, "%ds" % ceili(float(creak.t0) + float(creak.dur) - t), k)
 	if t - _beam_t < 1.2:   # the Digger's look at the rock
 		var a := 1.0 - (t - _beam_t) / 1.2
 		var n := int(_beam_from.distance_to(_beam_to) / 7.0)
 		for i in n:
-			draw_circle(_beam_from.lerp(_beam_to, float(i) / maxf(1.0, n)), 1.6, Color(1.0, 0.75, 0.3, a))
-		text_at("!", _beam_from + Vector2(0, -14), Color(1.0, 0.75, 0.3, a), 12)
+			draw_circle(_beam_from.lerp(_beam_to, float(i) / maxf(1.0, n)), 1.6, Color(UiColors.AMBER, a))
+		text_at("!", _beam_from + Vector2(0, -14), Color(UiColors.AMBER, a), 12)
 	for d: Dictionary in _dust:
 		draw_circle(d.p, 1.3, Color(0.85, 0.82, 0.95, 0.7 * (1.0 - float(d.t) / float(d.get("life", 1.2)))))
 	for d: Dictionary in _debris:
@@ -567,7 +567,7 @@ func _draw_prop(top: Vector2, bot: Vector2) -> void:
 	# head plate and foot plate, a crystal wedge in the head
 	draw_rect(Rect2(top + Vector2(-7, 0), Vector2(14, 3)), Color("8a6a3a"))
 	draw_rect(Rect2(bot + Vector2(-7, -3), Vector2(14, 3)), Color("8a6a3a"))
-	draw_colored_polygon(PackedVector2Array([top + Vector2(-3, 3), top + Vector2(3, 3), top + Vector2(0, 8)]), Color("c8b8ff"))
+	draw_colored_polygon(PackedVector2Array([top + Vector2(-3, 3), top + Vector2(3, 3), top + Vector2(0, 8)]), UiColors.LILAC)
 
 func _draw_shoring(vr: Rect2) -> void:
 	var f := front()

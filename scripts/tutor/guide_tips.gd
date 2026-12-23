@@ -9,7 +9,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 	var none := func() -> Vector2: return Vector2(-1, -1)
 	# ---- urgent: something is about to hurt the colony
 	g.add_tip("storm",
-		"Rain comes. Water seeks the low places, and we are the low places. Seal the nest mouth, or build a Drain cistern and the rain becomes our sugar.",
+		"Rain comes. Water seeks the low places, and we are the low places. Seal the nest mouth, or build a Cistern and the rain becomes our sugar.",
 		func() -> bool:
 			if m._storm_far():
 				return false
@@ -21,7 +21,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return m.raider != null and is_instance_valid(m.raider),
 		true, func() -> Vector2: return m.bar.button_center("plus", JobsDef.GUARD))
 	g.add_tip("flood",
-		"Water is drowning my colony. Tap the flood sign at the bottom left: my diggers will cut a sump and the earth will drink it.",
+		"Water is drowning my colony. Tap the flood sign at the bottom left: my diggers will cut a pit and the earth will drink it.",
 		func() -> bool: return not m._harm.is_empty(),
 		true, func() -> Vector2: return m.water_tools.status_rect.get_center())
 	# ---- calm: the core loop, in the order a new player meets it
@@ -42,7 +42,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return m._bounced,
 		false, none)
 	g.add_tip("shop",
-		"We have enough. Tap Menu, then Shop: new Mandibles will bite the rock that stopped us. Only the strong go down.",
+		"We have enough. Tap the goal line at the top, or Menu, then Shop: new Mandibles will bite the rock that stopped us. Only the strong go down.",
 		func() -> bool: return EconUpgrades.can_buy("mandibles"),
 		false, func() -> Vector2: return m.bar.button_center("extra", "menu"))
 	g.add_tip("look",

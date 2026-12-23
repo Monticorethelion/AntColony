@@ -24,7 +24,7 @@ var hold_tier := -1 ## while >= 0, draw as if the colony were still at this tier
 static func tier_color(t: int) -> Color:
 	match t:
 		1: return Color("f0a050")
-		2: return Color("f2c544")
+		2: return UiColors.GOLD
 		3: return Color("b9a2f5")
 		4: return Color("7fd8c0")   # main world's basalt sill
 		5: return Color("ff6a3c")   # main world's obsidian crust

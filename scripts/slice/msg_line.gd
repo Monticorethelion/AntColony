@@ -2,7 +2,7 @@ class_name MsgLine
 extends Control
 ## The game's ONE message line: a single pill just under the top bar. Every piece talks through it
 ## (EconToast forwards here while a MsgLine is in the tree), so only one thing speaks at a time.
-##   MsgLine.say("Storm! Rain pours into the nest", MsgLine.ALARM, 2.6, Color("8fd0ff"), "info")
+##   MsgLine.say("Storm! Rain pours into the nest", MsgLine.ALARM, 2.6, UiColors.WATER, "info")
 ##   MsgLine.hint("Drag down from the shaft's end")   # standing coach line, shown only when idle
 ##   MsgLine.hold(2.5)  /  MsgLine.add_hold(callable)  # big moments own the screen: the line waits
 ## Rules: a higher priority cuts the current message short (it still gets ~0.7 s); the same text is
@@ -45,7 +45,7 @@ static func active() -> bool:
 
 ## Queue a message. pri: MsgLine.LOW / NORMAL / HIGH / ALARM. icon: "info", "lock", "check", "up",
 ## "storm" or a resource id (draws its icon).
-static func say(text: String, pri := NORMAL, secs := 2.4, col := Color("f2c544"), icon := "info") -> void:
+static func say(text: String, pri := NORMAL, secs := 2.4, col := UiColors.GOLD, icon := "info") -> void:
 	if active() and text != "":
 		_inst._push(text, pri, secs, col, icon)
 
@@ -62,6 +62,11 @@ static func hint(text: String, col := Color(1, 0.84, 0.45), urgent := false, fro
 		_inst._hint = text
 		_inst._hint_col = col
 		_inst._hint_urgent = urgent and text != ""
+
+## The player picked another tool or job: the next front hint steps ahead of what is showing now, too.
+static func new_front() -> void:
+	if active():
+		_inst._hint_front = false
 
 ## A big moment owns the screen for `secs`: the line clears and the queue waits.
 static func hold(secs: float) -> void:
@@ -106,6 +111,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _push(text: String, pri: int, secs: float, col: Color, icon: String) -> void:
+	if icon == "lock" and pri >= ALARM:
+		icon = "alert"
 	if not _cur.is_empty() and _cur.text == text:
 		_cur.secs = maxf(_cur.secs, _t + minf(secs, 1.5))   # still news: keep it up a bit longer
 		return
@@ -172,8 +179,9 @@ func _process(delta: float) -> void:
 # ------------------------------------------------------------------ drawing
 
 func _fit(text: String, max_w: float) -> Array:   ## [lines, font size]
-	var fs := FS
-	while fs > MIN_FS and EconDraw.text_width(text, fs) > max_w:
+	var fs := int(FS * GameSettings.text_k())
+	var low := int(MIN_FS * GameSettings.text_k())
+	while fs > low and EconDraw.text_width(text, fs) > max_w:
 		fs -= 1
 	if EconDraw.text_width(text, fs) <= max_w:
 		return [[text], fs]
@@ -188,6 +196,8 @@ func _fit(text: String, max_w: float) -> Array:   ## [lines, font size]
 		if d < best_d:
 			best_d = d
 			best = i
+	while fs > MIN_FS and maxf(EconDraw.text_width(" ".join(words.slice(0, best)), fs), EconDraw.text_width(" ".join(words.slice(best)), fs)) > max_w:
+		fs -= 1
 	return [[" ".join(words.slice(0, best)), " ".join(words.slice(best))], fs]
 
 func _draw() -> void:
@@ -216,7 +226,7 @@ func _pill(text: String, col: Color, icon: String, a: float, pop: float, loud: b
 	EconDraw.panel(self, r, Color(0.08, 0.055, 0.04, (0.94 if loud else 0.82) * a), minf(h * 0.5, 25.0), bc, 3 if loud else 2, 8)
 	var ic := Vector2(r.position.x + 32 * pop, cy)
 	_icon(icon, ic, bc, a)
-	var tc := Color(1, 0.96, 0.88, a) if loud else Color(col.lightened(0.35), a)
+	var tc := Color(UiColors.TEXT, a) if loud else Color(col.lightened(0.35), a)
 	var ty := cy - (lines.size() - 1) * (fs + 4) * 0.5
 	for l: String in lines:
 		EconDraw.text(self, Vector2(r.position.x + 58 * pop, ty), l, fs, tc, 4, Color(0, 0, 0, 0.8 * a))
@@ -227,6 +237,9 @@ func _icon(kind: String, ic: Vector2, bc: Color, a: float) -> void:
 	match kind:
 		"lock":
 			EconDraw.lock(self, ic, 26.0, bc)
+		"alert":   # danger: a warning triangle, not a padlock
+			draw_colored_polygon(PackedVector2Array([ic + Vector2(0, -15), ic + Vector2(16, 13), ic + Vector2(-16, 13)]), bc)
+			EconDraw.text_c(self, ic + Vector2(0, 3), "!", 22, ink, 0)
 		"check":
 			draw_circle(ic, 14, bc)
 			draw_polyline(PackedVector2Array([ic + Vector2(-7, 0), ic + Vector2(-2, 6), ic + Vector2(8, -6)]), ink, 4.0)

@@ -182,7 +182,7 @@ func _draw_jaws(a: Ant, b: JobsBrain, head: Vector2, fwd: Vector2, side: Vector2
 func _draw_brood_held(p: Vector2, rot: float) -> void:
 	draw_set_transform(p, rot, Vector2(1.6, 1.0))
 	draw_circle(Vector2.ZERO, 2.6, Color(0.06, 0.04, 0.03, 0.9))
-	draw_circle(Vector2.ZERO, 2.0, Color("f3ead2"))
+	draw_circle(Vector2.ZERO, 2.0, UiColors.TEXT)
 	draw_circle(Vector2(-0.5, -0.6), 0.8, Color(1, 1, 1))
 	draw_set_transform(Vector2.ZERO)
 	draw_arc(p, 5.0, 0, TAU, 18, Color(JobsDef.COLOR[JobsDef.HAUL], 0.95), 0.9)

@@ -319,23 +319,23 @@ func _draw() -> void:
 	var hot: bool = kind == "ready" or kind == "break" or kind == "reach"
 	var border := Color(0.85, 0.65, 0.35, 0.45)
 	if hot:
-		border = Color("f2c544").lerp(Color.WHITE, 0.5 + 0.5 * sin(_time * 6.0))
+		border = UiColors.GOLD.lerp(Color.WHITE, 0.5 + 0.5 * sin(_time * 6.0))
 	if showing_done:
-		border = Color("8fe07a")
+		border = UiColors.GOOD
 	var bg := Color(0.07, 0.05, 0.035, 0.88)
 	if showing_done:
 		bg = bg.lerp(Color("2f5a22"), 0.6 * exp(-(_time - _done_t) * 2.0) + 0.25)
 	EconDraw.panel(self, r, bg, 18, border, 2, 6)
 	var ic := Vector2(r.position.x + 36, r.position.y + 32 + slide)
 	if showing_done:
-		draw_circle(ic, 18, Color("8fe07a"))
+		draw_circle(ic, 18, UiColors.GOOD)
 		draw_polyline(PackedVector2Array([ic + Vector2(-9, 0), ic + Vector2(-2, 8), ic + Vector2(10, -8)]), Color(0.08, 0.12, 0.05), 5.0)
 	elif kind == "break" or kind == "reach":
 		EconDraw.lock(self, ic, 30.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * sin(_time * 8.0))
 	else:
 		_draw_flag(ic, hot)
 	var text: String = g.get("done", "Done!") if showing_done else g.text
-	EconDraw.text(self, Vector2(r.position.x + 66, r.position.y + 30 + slide), text, 26, Color(1, 0.96, 0.88), 4)
+	EconDraw.text(self, Vector2(r.position.x + 66, r.position.y + 30 + slide), text, 26, UiColors.TEXT, 4)
 	var by := r.position.y + 70 + slide
 	var x := r.position.x + 66
 	if g.has("cost") and not showing_done:
@@ -353,7 +353,7 @@ func _draw() -> void:
 	var bar := Rect2(r.position.x + 16, r.end.y - 9, r.size.x - 32, 5)
 	draw_rect(bar, Color(0, 0, 0, 0.5))
 	var p: float = clampf(g.prog, 0.0, 1.0)
-	var fc := Color("8fe07a") if (showing_done or kind == "ready") else Color("e0a44a")
+	var fc := UiColors.GOOD if (showing_done or kind == "ready") else Color("e0a44a")
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * p, bar.size.y)), fc)
 
 ## Cost chip: icon on a coloured disc, resource name, have/need. Returns its width.
@@ -372,11 +372,11 @@ func _chip(at: Vector2, res: String, need: int) -> float:
 	var ic := Vector2(at.x + 20, at.y - pop * 3.0)
 	draw_circle(ic, 16, EconIcons.color(res).darkened(0.55))
 	EconIcons.draw(self, res, ic, 26.0 * (1.0 + 0.35 * pop))
-	EconDraw.text(self, Vector2(at.x + 42, at.y - pop * 3.0), s, 22, Color("b8f09a") if ok else Color(1, 0.92, 0.82), 3)
+	EconDraw.text(self, Vector2(at.x + 42, at.y - pop * 3.0), s, 22, Color("b8f09a") if ok else UiColors.TEXT, 3)
 	return w
 
 func _draw_flag(c: Vector2, ready: bool) -> void:
-	var col := Color("f2c544") if ready else Color("e0a44a")
+	var col := UiColors.GOLD if ready else Color("e0a44a")
 	draw_line(c + Vector2(-9, 16), c + Vector2(-9, -16), Color(0.9, 0.85, 0.75), 3.0)
 	var wave := sin(_time * 4.0) * 2.0
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -16), c + Vector2(12, -12 + wave), c + Vector2(-8, -3)]), col)
@@ -428,7 +428,7 @@ func _draw_compact() -> void:
 		draw_rect(Rect2(r.position + Vector2(8, 3), r.size - Vector2(16, 6)), Color(0.3, 0.6, 0.2, 0.25 + 0.35 * k))
 	var ic := Vector2(r.position.x + 30, cy + slide)
 	if showing_done:
-		draw_circle(ic, 15, Color("8fe07a"))
+		draw_circle(ic, 15, UiColors.GOOD)
 		draw_polyline(PackedVector2Array([ic + Vector2(-7, 0), ic + Vector2(-2, 6), ic + Vector2(8, -6)]), Color(0.08, 0.12, 0.05), 4.0)
 	elif kind == "break" or kind == "reach":
 		EconDraw.lock(self, ic, 26.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * sin(_time * 8.0))
@@ -466,7 +466,7 @@ func _draw_compact() -> void:
 			text = text.left(text.length() - 1)
 		text = text.strip_edges() + "…"
 	var hot := kind == "ready" or kind == "break" or kind == "reach"
-	var tc := Color(1, 0.96, 0.88)
+	var tc := UiColors.TEXT
 	if hot and not showing_done:
 		tc = Color(1, 0.86, 0.45).lerp(Color.WHITE, 0.35 + 0.35 * sin(_time * 5.0))
 	EconDraw.text(self, Vector2(x0, cy + slide), text, fs, tc, 4)
@@ -476,7 +476,7 @@ func _draw_compact() -> void:
 	var bar := Rect2(r.position.x + 14, r.end.y - 6, r.size.x - 28, 4)
 	draw_rect(bar, Color(0, 0, 0, 0.5))
 	var p: float = clampf(g.prog, 0.0, 1.0)
-	var fc := Color("8fe07a") if (showing_done or kind == "ready") else Color("e0a44a")
+	var fc := UiColors.GOOD if (showing_done or kind == "ready") else Color("e0a44a")
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * p, bar.size.y)), fc)
 
 func _mini_chip_w(res: String, need: int, tight := false) -> float:
@@ -506,5 +506,5 @@ func _mini_chip(at: Vector2, res: String, need: int, tight := false) -> float:
 	var ic := Vector2(at.x + ir + 3.0, at.y)
 	draw_circle(ic, ir, EconIcons.color(res).darkened(0.55))
 	EconIcons.draw(self, res, ic, (19.0 if tight else 22.0) * (1.0 + 0.35 * pop))
-	EconDraw.text(self, Vector2(at.x + (30.0 if tight else 36.0), at.y), s, 20 if tight else 22, Color("b8f09a") if ok else Color(1, 0.92, 0.82), 3)
+	EconDraw.text(self, Vector2(at.x + (30.0 if tight else 36.0), at.y), s, 20 if tight else 22, Color("b8f09a") if ok else UiColors.TEXT, 3)
 	return w

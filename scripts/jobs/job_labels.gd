@@ -132,9 +132,9 @@ func _draw() -> void:
 			draw_string(font, q + Vector2(-5.5, 6.5), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1, 0.95))
 	for g in groups:
 		var txt: String = g.text + ("  ×%d" % g.n if g.n > 1 else "")
-		var col := Color("ffb347")
+		var col := UiColors.AMBER
 		if g.text.begins_with("flood") or g.text.begins_with("raider"):
-			col = Color("8fd0ff") if g.text.begins_with("flood") else Color("ff8a8a")
+			col = UiColors.WATER if g.text.begins_with("flood") else Color("ff8a8a")
 		elif g.text.begins_with("too hard") or g.text.begins_with("can't") or g.text.begins_with("no path"):
 			col = Color("ff6b6b")
 		elif g.text.begins_with("mark earth"):
@@ -213,7 +213,7 @@ func _draw_badge(p: Vector2, icon: String, job: String, b: JobsBrain) -> void:
 	JobsDef.draw_icon(self, icon, p, BADGE_R * 1.35, Color(0.08, 0.06, 0.05, 0.95))
 	var air := 1.0 - b.submerged / JobsSystem.DROWN_TIME
 	if b.submerged > 0.05:
-		var ac := Color("8fd0ff") if air > 0.4 else Color("ff6b5b")
+		var ac := UiColors.WATER if air > 0.4 else Color("ff6b5b")
 		var pulse := 1.0 if air > 0.4 else 0.6 + 0.4 * sin(_t * 14.0)
 		draw_arc(p, BADGE_R + 5.0, 0, TAU, 32, Color(0, 0, 0, 0.7), 5.0)
 		draw_arc(p, BADGE_R + 5.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(air, 0.0, 1.0), 32, Color(ac, pulse), 3.5)

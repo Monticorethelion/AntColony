@@ -1,12 +1,12 @@
 class_name SliceSettings
 extends Control
-## Menu > Settings: switches for the Queen's tips, sound, vibration and screen shake, replay every tip, the
-## game speed, and Pause. Everything is saved
+## Menu > Settings: switches for the Queen's tips, sound, vibration, screen shake and larger text, the
+## game speed, Help, replay every tip, and Pause. Everything is saved
 ## at once (GameSettings, user://settings.cfg), so a returning player's choice sticks.
 
-const ACCENT := Color("c9b8ff")
-const ROW_H := 88.0
-const H := 860.0
+const ACCENT := UiColors.LILAC
+const ROW_H := 84.0
+const H := 924.0
 const MAX_W := 700.0
 ## id, name, what it does
 const TOGGLES := [
@@ -14,9 +14,12 @@ const TOGGLES := [
 	["sound", "Sound", "Bites, chimes and rumbles"],
 	["vibration", "Vibration", "A buzz on a PERFECT bite"],
 	["motion", "Screen shake", "Also lightning flashes"],
+	["large", "Larger text", "Messages, tips and threat cards"],
 ]
 
 signal pause_asked
+
+var help: SliceHelp        ## the Help page, over this sheet while it shows
 
 var top := 112.0           ## the top bar's lower edge: the sheet never starts above it
 
@@ -43,6 +46,9 @@ func open() -> void:
 	queue_redraw()
 
 func close() -> void:
+	if help != null and help.visible:   # Back leaves Help first
+		help.visible = false
+		return
 	_open = false
 	visible = false
 
@@ -64,7 +70,8 @@ func _rects() -> Dictionary:
 		out[t[0]] = Rect2(x - 12, y, w + 24, ROW_H)
 		y += ROW_H
 	y += 12
-	out["replay"] = Rect2(x, y, w, 80)
+	out["help"] = Rect2(x, y, (w - 16.0) * 0.5, 80)
+	out["replay"] = Rect2(x + (w + 16.0) * 0.5, y, (w - 16.0) * 0.5, 80)
 	y += 80 + 58
 	var n := GameSettings.SPEEDS.size()
 	var sw := (w - 12.0 * (n - 1)) / n
@@ -81,10 +88,11 @@ func _is_on(id: String) -> bool:
 		"tips": return GameSettings.tutorials
 		"sound": return GameSettings.sound
 		"vibration": return GameSettings.vibration
+		"large": return GameSettings.large
 	return GameSettings.motion
 
 func _input(e: InputEvent) -> void:
-	if not _open:
+	if not _open or help.visible:
 		return
 	if e is InputEventScreenTouch:
 		_touch_seen = true
@@ -114,11 +122,14 @@ func _tap(p: Vector2) -> void:
 			match id:
 				"tips":
 					GameSettings.set_tutorials(not GameSettings.tutorials)
-				"sound", "vibration", "motion":
+				"sound", "vibration", "motion", "large":
 					GameSettings.toggle(id)
 				"replay":
 					GameSettings.replay_tips()
 					_replayed = _t
+				"help":
+					help.top = top
+					help.open()
 				"pause":
 					close()
 					pause_asked.emit()
@@ -142,38 +153,41 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
 	var p := _panel()
 	EconDraw.panel(self, p, Color(0.08, 0.06, 0.05, 0.97), 24, Color(ACCENT, 0.7), 3, 10)
-	EconDraw.text(self, p.position + Vector2(28, 50), "Settings", 36, Color(1, 0.94, 0.86), 5)
+	EconDraw.text(self, p.position + Vector2(28, 50), "Settings", 36, UiColors.TEXT, 5)
 	var rs := _rects()
 	for t: Array in TOGGLES:
 		_draw_toggle(rs[t[0]], t[0], t[1], t[2])
+	var hr: Rect2 = rs.help
+	EconDraw.panel(self, hr, _fl("help", Color(1, 1, 1, 0.07)), 18, Color(UiColors.GOLD, 0.8), 2)
+	EconDraw.text_c(self, hr.get_center(), "Help", 26, UiColors.TEXT, 3)
 	# replay
 	var rr: Rect2 = rs.replay
 	EconDraw.panel(self, rr, _fl("replay", Color(1, 1, 1, 0.07)), 18, Color(1, 1, 1, 0.3), 2)
 	var done := _t - _replayed < 2.5
-	EconDraw.text_c(self, rr.get_center(), "Your Queen will guide you again" if done else "Replay all tips", 26, Color("f2c544") if done else Color(1, 0.94, 0.86), 3)
+	EconDraw.text_c(self, rr.get_center(), "Tips start over" if done else "Replay all tips", 26, UiColors.GOLD if done else UiColors.TEXT, 3)
 	# speed
 	var s0: Rect2 = rs.speed0
-	EconDraw.text(self, Vector2(p.position.x + 28, s0.position.y - 30), "Game speed", 28, Color(1, 0.94, 0.86), 4)
+	EconDraw.text(self, Vector2(p.position.x + 28, s0.position.y - 30), "Game speed", 28, UiColors.TEXT, 4)
 	for i in GameSettings.SPEEDS.size():
 		var r: Rect2 = rs["speed%d" % i]
 		var sel := i == GameSettings.speed_i
 		EconDraw.panel(self, r, _fl("speed%d" % i, Color(ACCENT, 0.9) if sel else Color(1, 1, 1, 0.07)), 18, Color(ACCENT, 0.6), 0 if sel else 2)
-		EconDraw.text_c(self, r.get_center(), GameSettings.SPEED_NAMES[i], 26, Color(0.1, 0.07, 0.12) if sel else Color(1, 0.94, 0.86), 0 if sel else 3)
+		EconDraw.text_c(self, r.get_center(), GameSettings.SPEED_NAMES[i], 26, Color(0.1, 0.07, 0.12) if sel else UiColors.TEXT, 0 if sel else 3)
 	# pause / close
 	var pr: Rect2 = rs.pause
 	EconDraw.panel(self, pr, _fl("pause", Color(1, 1, 1, 0.07)), 18, Color(1, 1, 1, 0.45), 2)
 	for k in 2:
-		draw_rect(Rect2(pr.get_center() + Vector2(-92 + k * 13, -12), Vector2(8, 24)), Color(1, 0.94, 0.86))
-	EconDraw.text_c(self, pr.get_center() + Vector2(16, 0), "Pause game", 26, Color(1, 0.94, 0.86), 3)
+		draw_rect(Rect2(pr.get_center() + Vector2(-92 + k * 13, -12), Vector2(8, 24)), UiColors.TEXT)
+	EconDraw.text_c(self, pr.get_center() + Vector2(16, 0), "Pause game", 26, UiColors.TEXT, 3)
 	var cr: Rect2 = rs.close
-	EconDraw.panel(self, cr, _fl("close", Color("f2c544")), 18)
+	EconDraw.panel(self, cr, _fl("close", UiColors.GOLD), 18)
 	EconDraw.text_c(self, cr.get_center(), "Done", 28, Color(0.16, 0.09, 0.02), 0)
 
 func _draw_toggle(row: Rect2, id: String, title: String, sub: String) -> void:
 	var x := row.position.x + 12.0
 	var cy := row.get_center().y
 	var on := _is_on(id)
-	EconDraw.text(self, Vector2(x, cy - 15), title, 28, Color(1, 0.94, 0.86), 4)
+	EconDraw.text(self, Vector2(x, cy - 15), title, 28, UiColors.TEXT, 4)
 	EconDraw.text(self, Vector2(x, cy + 18), sub, 21, Color(1, 0.88, 0.74, 0.8), 3)
 	var tr := Rect2(row.end.x - 12.0 - 150.0, cy - 32.0, 150.0, 64.0)
 	EconDraw.panel(self, tr, _fl(id, Color("86d46b") if on else Color(0.3, 0.27, 0.25)), 32)

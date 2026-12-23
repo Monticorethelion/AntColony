@@ -49,7 +49,7 @@ func _draw() -> void:
 	var top_y := base.y - TS * 7.0
 	# a warm lantern glow so the stash reads at a glance through the spoil around it
 	var pulse := 0.85 + 0.15 * sin(_time * 3.0)
-	draw_circle(base + Vector2(0, -8), 17.0, Color(1.0, 0.72, 0.25, 0.10 * a * pulse))
+	draw_circle(base + Vector2(0, -8), 17.0, Color(UiColors.AMBER, 0.10 * a * pulse))
 	draw_circle(base + Vector2(0, -8), 10.0, Color(1.0, 0.78, 0.3, 0.12 * a * pulse))
 	draw_line(Vector2(base.x + 8.0, base.y - 2.0), Vector2(base.x + 8.0, top_y), Color(0.95, 0.82, 0.55, 0.55 * a), 1.6)
 	draw_circle(Vector2(base.x + 8.0, top_y), 2.2, Color(0.85, 0.75, 0.55, 0.5 * a))

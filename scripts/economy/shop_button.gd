@@ -53,11 +53,11 @@ func _draw() -> void:
 		for k in 3:
 			draw_circle(c, r + 6 + k * 6 + g * 4, Color(1, 0.78, 0.25, 0.12 - k * 0.03))
 	draw_circle(c + Vector2(0, 6), r, Color(0, 0, 0, 0.45))
-	draw_circle(c, r, Color("f2c544") if hot else Color("6a4a2c"))
+	draw_circle(c, r, UiColors.GOLD if hot else Color("6a4a2c"))
 	draw_circle(c, r - 5, Color("3a2618") if not _down else Color("2a1a10"))
 	draw_circle(c + Vector2(0, -r * 0.1), r * 0.78, Color(1, 1, 1, 0.04))
 	EconUpgradeIcons.mandibles(self, c + Vector2(0, -r * 0.16), r * 1.0, clampi(Game.level("mandibles") + 1, 1, 3))
-	EconDraw.text_c(self, c + Vector2(0, r * 0.56), "UPGRADES", 22, Color(1, 0.95, 0.85), 4)
+	EconDraw.text_c(self, c + Vector2(0, r * 0.56), "UPGRADES", 22, UiColors.TEXT, 4)
 	if hot:
 		var bc := c + Vector2(r * 0.72, -r * 0.72)
 		draw_circle(bc, 22, Color(0.1, 0.05, 0.03))

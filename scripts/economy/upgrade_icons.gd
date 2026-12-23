@@ -37,7 +37,7 @@ static func mandibles(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) 
 	ci.draw_circle(c + Vector2(0, 0.5 * s), 0.13 * s, Color(0.25, 0.16, 0.1, a))
 	# tier pips on the head
 	for i in lvl:
-		ci.draw_circle(c + Vector2((i - (lvl - 1) * 0.5) * 0.09 * s, 0.47 * s), 0.03 * s, Color(1, 0.95, 0.8, a))
+		ci.draw_circle(c + Vector2((i - (lvl - 1) * 0.5) * 0.09 * s, 0.47 * s), 0.03 * s, Color(UiColors.TEXT, a))
 
 static func jaws(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
 	# impact star behind a pair of short thick jaws
@@ -73,7 +73,7 @@ static func loads(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> v
 	ci.draw_line(base + Vector2(0.32 * s, -0.04 * s), base + Vector2(0.44 * s, -0.16 * s), body, maxf(s * 0.025, 1.5))
 
 static func brood(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
-	var pale := Color(0.97, 0.94, 0.85, a)
+	var pale := Color(UiColors.TEXT, a)
 	var seg := Color(0.75, 0.68, 0.55, a)
 	var spots := [Vector2(-0.2, 0.12), Vector2(0.18, 0.16), Vector2(0.0, -0.14)]
 	for i in 3:
@@ -159,7 +159,7 @@ static func nursery(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) ->
 		var ep: Vector2 = c + eggs[k] * s
 		ci.draw_set_transform(ep, (k - 1) * 0.25, Vector2(0.72, 1.0))
 		ci.draw_circle(Vector2.ZERO, 0.16 * s + 2.5, ol)
-		ci.draw_circle(Vector2.ZERO, 0.16 * s, Color(0.98, 0.95, 0.86, a))
+		ci.draw_circle(Vector2.ZERO, 0.16 * s, Color(UiColors.TEXT, a))
 		ci.draw_circle(Vector2(-0.05, -0.06) * s, 0.04 * s, Color(1, 1, 1, a))
 		ci.draw_set_transform(Vector2.ZERO)
 	# the cradle: a bowl over the eggs' lower half, with weave lines

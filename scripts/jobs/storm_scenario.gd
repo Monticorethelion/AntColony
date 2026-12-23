@@ -225,7 +225,7 @@ func _physics_process(dt: float) -> void:
 			b.health -= dt / 6.0
 			if b.health <= 0.0:
 				b.lost = true
-				js.floater.emit("brood lost!", b.pos + Vector2(0, -6), Color("ff8a6b"), null)
+				js.floater.emit("brood lost!", b.pos + Vector2(0, -6), UiColors.BAD, null)
 		else:
 			b.health = minf(1.0, b.health + dt * 0.05)
 	if result.is_empty():

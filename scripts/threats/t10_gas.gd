@@ -160,7 +160,7 @@ func tick(delta: float) -> void:
 		Game.add_res("amber", 5)
 		var f := WorldData.cell_to_pos(front())
 		floater("+5 amber", f + Vector2(0, -20), Color("ffc24a"))
-		say("The gas is gone: the tunnels are clear (+5 peridot amber)", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+		say("The gas is gone: the tunnels are clear (+5 peridot amber)", MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 		sfx("chime", 1.0, -4.0)
 	elif _pocket_near >= 0:
 		phase = "telegraph"
@@ -185,7 +185,7 @@ func _tick_telegraph(delta: float) -> void:
 			phase = "resolved"
 			Game.add_res("amber", 5)
 			floater("+5 amber", WorldData.cell_to_pos(f) + Vector2(0, -20), Color("ffc24a"))
-			say("Skirted the gas pocket: the bore is past it, sealed (+5 peridot amber)", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+			say("Skirted the gas pocket: the bore is past it, sealed (+5 peridot amber)", MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 			sfx("chime", 1.0, -4.0)
 			continue
 		if c.y - f.y <= 12 and c.y - f.y >= -POCKET_R and absi(c.x - f.x) <= 12:
@@ -403,7 +403,7 @@ func _ignite(at: Vector2i, why: String) -> void:
 	sfx("boom", 0.7, 0.0)
 	if hurt == 0 and lost == 0:
 		burnoffs += 1
-		say("Clean burn-off: the gas is gone and nobody was in it", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+		say("Clean burn-off: the gas is gone and nobody was in it", MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 		_had_gas = true   # the resolve beat (reward) fires next tick
 	else:
 		blasts += 1
@@ -413,8 +413,8 @@ func _ignite(at: Vector2i, why: String) -> void:
 			parts.append("an ant was lost")
 		if hurt > 0:
 			parts.append("%d knocked out" % hurt)
-		say("%s: BOOM! %s. Vent the gas, or clear the ants before a burn-off" % [why, ", ".join(parts)], MsgLine.ALARM, 4.0, Color("ffb040"), "lock")
-	floater("BOOM!" if hurt + lost > 0 else "whoosh", p + Vector2(0, -16), Color("ffb040"))
+		say("%s: BOOM! %s. Vent the gas, or clear the ants before a burn-off" % [why, ", ".join(parts)], MsgLine.ALARM, 4.0, UiColors.AMBER, "lock")
+	floater("BOOM!" if hurt + lost > 0 else "whoosh", p + Vector2(0, -16), UiColors.AMBER)
 
 func _tick_burn(_delta: float) -> void:
 	_burn = _burn.filter(func(b: Dictionary) -> bool: return t - float(b.t) < 0.7)

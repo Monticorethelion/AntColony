@@ -100,9 +100,9 @@ func _draw() -> void:
 				# the find glows in its own colour: soft overlapping discs, so a seam reads as one glowing
 				# vein (no tile squares / grid lines)
 				draw_circle(p, ts * 0.6, Color(col, 0.22 * k))
-				draw_circle(p, 2.2, Color(1, 0.97, 0.85, 0.8 * k))
+				draw_circle(p, 2.2, Color(UiColors.TEXT, 0.8 * k))
 				if TerrainTex._hash(c) % 3 == 0:
-					_star(p, 5.0 + 8.0 * k, Color(1, 0.97, 0.85, k))
+					_star(p, 5.0 + 8.0 * k, Color(UiColors.TEXT, k))
 				continue
 			if since >= 0.7:
 				continue
@@ -130,7 +130,7 @@ func _draw() -> void:
 			var q := p0 + Vector2(2.0 + float((h >> (j * 4)) % 7), 2.0 + float((h >> (j * 4 + 2)) % 7))
 			var tw := 0.55 + 0.45 * sin(_time * 3.0 + float(j * 2 + h % 13))
 			draw_rect(Rect2(q + Vector2(0.6, 0.6), Vector2(3, 3)), Color(0.16, 0.07, 0.04, 0.8))
-			draw_rect(Rect2(q, Vector2(3, 3)), Color(0.86, 0.6, 0.48).lerp(Color(1.0, 0.93, 0.85), tw))
+			draw_rect(Rect2(q, Vector2(3, 3)), Color(0.86, 0.6, 0.48).lerp(UiColors.TEXT, tw))
 	for c in _locked:
 		if frontier.is_hidden(c):
 			continue

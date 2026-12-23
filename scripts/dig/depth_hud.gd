@@ -11,7 +11,7 @@ const GAUGE_W := 28.0
 const GAUGE_TOP := 252.0
 const GAUGE_BOTTOM := 1040.0
 const PANEL := Rect2(424, 78, 282, 160)
-const TIER_COL := [Color("e05050"), Color("d9924e"), Color("f2c544"), Color("b9a2f5")]
+const TIER_COL := [Color("e05050"), Color("d9924e"), UiColors.GOLD, Color("b9a2f5")]
 
 ## Layout (screen px). Defaults match the dig demo; a game scene may move them before setup().
 var gauge_x := GAUGE_X
@@ -192,7 +192,7 @@ func _draw_tally(c: Control) -> void:
 	for k: String in keys:
 		var n := int(round(float(_tally[k]) * minf(age / 0.7, 1.0)))   # counts up
 		EconIcons.draw(c, k, Vector2(x + 16, r.get_center().y), 30.0 * pop, 0.0, a)
-		_txt(c, Vector2(x + 36, r.position.y + 39), "+%d" % n, 26, Color(1, 0.97, 0.85, a))
+		_txt(c, Vector2(x + 36, r.position.y + 39), "+%d" % n, 26, Color(UiColors.TEXT, a))
 		x += 108.0
 		if x > r.end.x - 60:
 			break
@@ -364,7 +364,7 @@ func _draw_hud() -> void:
 		var d := 1.0 if below else -1.0
 		var ac := jr.position + Vector2(30, jr.size.y * 0.5)
 		c.draw_colored_polygon(PackedVector2Array([ac + Vector2(-12, -8 * d), ac + Vector2(12, -8 * d), ac + Vector2(0, 11 * d)]), Color(1, 0.85, 0.4))
-		_txt(c, Vector2(jr.position.x + 52, jr.get_center().y + 8), "DIG FRONT", 22, Color(1, 0.94, 0.8))
+		_txt(c, Vector2(jr.position.x + 52, jr.get_center().y + 8), "DIG FRONT", 22, UiColors.TEXT)
 	# ---- readout panel: DUG <depth> (headline), stratum of the dig front, next lock below it
 	var panel := panel_rect
 	var pk := exp(-(_t - _pop_t) * 4.0)
@@ -378,7 +378,7 @@ func _draw_hud() -> void:
 	var meters := Strata.meters(_shown_depth)
 	var big := "%.1f m" % meters
 	var fs := int((38 if compact else 50) + 14 * pk)
-	var hc := Color(1, 0.97, 0.9).lerp(Color(1, 0.82, 0.35), pk)
+	var hc := UiColors.TEXT.lerp(Color(1, 0.82, 0.35), pk)
 	_txt(c, Vector2(px, panel.position.y + (66 if compact else 80) + 4 * pk), big, fs, hc)
 	if _t - _pop_t < 1.6 and _gain > 0.04:
 		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)
@@ -477,7 +477,7 @@ func _draw_chip(c: Control, r: Rect2, pk: float) -> void:
 	c.draw_colored_polygon(PackedVector2Array([ac + Vector2(-9, 3), ac + Vector2(9, 3), ac + Vector2(0, 14)]), col)
 	var big := "%.1f m" % Strata.meters(_shown_depth)
 	var fs := int(28 + 4 * pk)
-	var hc := Color(1, 0.97, 0.9).lerp(Color(1, 0.82, 0.35), pk)
+	var hc := UiColors.TEXT.lerp(Color(1, 0.82, 0.35), pk)
 	_txt(c, Vector2(r.position.x + 30, cy + fs * 0.36), big, fs, hc)
 	if _t - _pop_t < 1.6 and _gain > 0.04:
 		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)

@@ -20,7 +20,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 ## kind: "lock", "check", "up", "info", or a resource id (draws its icon).
-func show_toast(text: String, kind := "info", col := Color("f2c544"), hold := HOLD, urgent := false) -> void:
+func show_toast(text: String, kind := "info", col := UiColors.GOLD, hold := HOLD, urgent := false) -> void:
 	if MsgLine.active():   # the game has one message line: everything speaks through it
 		MsgLine.say(text, MsgLine.HIGH if urgent else MsgLine.NORMAL, hold, col, kind)
 		return
@@ -95,5 +95,5 @@ func _draw() -> void:
 			EconDraw.text_c(self, ic, "!", 24, Color(0.1, 0.07, 0.05, a))
 		_:
 			EconIcons.draw(self, kind, ic, 30.0, 0.0, a)
-	var tc := Color(1, 0.96, 0.88, a)
+	var tc := Color(UiColors.TEXT, a)
 	EconDraw.text(self, Vector2(r.position.x + 62 * pop, cy), text, fs, tc, 4, Color(0, 0, 0, 0.8 * a))

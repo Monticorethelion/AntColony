@@ -114,7 +114,7 @@ func _draw() -> void:
 		_draw_banner(acc)
 	for m in _marks:
 		var k: float = m.t / 0.6
-		var col := Color("9be07e") if m.ok else Color("ff7a60")
+		var col := UiColors.GOOD if m.ok else UiColors.BAD
 		draw_arc(m.p, 14.0 + k * 30.0, 0, TAU, 32, Color(col, 1.0 - k), 4.0 * (1.0 - k) + 1.0, true)
 		if not m.ok:
 			var s := 12.0
@@ -145,7 +145,7 @@ func _chip(c: Vector2, label: String, col: Color, sc: float, tap_hint: bool, hot
 	draw_circle(ic, h * 0.36, Color(col, 0.25))
 	EvoGlyphs.draw(self, "shield", ic, h * 0.62, col.lightened(0.2))
 	if label != "":
-		UiKit.text(self, Vector2(r.position.x + h + 2, 8), label, 22, Color(1, 0.95, 0.86), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		UiKit.text(self, Vector2(r.position.x + h + 2, 8), label, 22, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	if tap_hint:
 		# a little pointer under the chip toward the soldier
 		draw_colored_polygon(PackedVector2Array([Vector2(-8, h * 0.5 - 1), Vector2(8, h * 0.5 - 1), Vector2(0, h * 0.5 + 10)]), col)
@@ -162,7 +162,7 @@ func _draw_banner(acc: Color) -> void:
 	draw_circle(ic, 38, Color(acc, 0.22 * a))
 	EvoGlyphs.draw(self, "shield", ic, 54, Color(acc.lightened(0.2), a))
 	var moving := posts.placing != null and posts.is_posted(posts.placing)
-	UiKit.text(self, r.position + Vector2(112, 48), "MOVE THE PLUG" if moving else "PLUG A TUNNEL", 30, Color(1, 0.95, 0.85, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, r.position + Vector2(112, 48), "MOVE THE PLUG" if moving else "PLUG A TUNNEL", 30, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var bad := _bad != "" and _t - _bad_t < 2.4
 	var sub := _bad if bad else "Tap a narrow tunnel to block it"
 	UiKit.text(self, r.position + Vector2(112, 84), sub, 22, Color(1, 0.6, 0.48, a) if bad else Color(acc.lightened(0.35), a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 126)
@@ -174,4 +174,4 @@ func _draw_banner(acc: Color) -> void:
 		br.position.y -= (1.0 - e) * 40.0
 		var col := Color("c9b8b0") if k == "cancel" else acc
 		UiKit.panel(self, br, Color(0.16, 0.1, 0.08, a), 18, Color(col, a), 3)
-		UiKit.text(self, Vector2(br.position.x, br.position.y + br.size.y * 0.5 + 9), "Cancel" if k == "cancel" else "Stand down", 24, Color(1, 0.95, 0.88, a), HORIZONTAL_ALIGNMENT_CENTER, br.size.x, true)
+		UiKit.text(self, Vector2(br.position.x, br.position.y + br.size.y * 0.5 + 9), "Cancel" if k == "cancel" else "Stand down", 24, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_CENTER, br.size.x, true)

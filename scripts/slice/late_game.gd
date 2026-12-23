@@ -146,7 +146,7 @@ func _on_bought(id: String) -> void:
 		"lanterns":
 			_light_up()
 		"pumps":
-			MsgLine.say("Bore Pumps %s: water at the dig front is pumped away" % EconDraw.roman(Game.level("pumps")), MsgLine.HIGH, 3.0, Color("8fd0ff"), "check")
+			MsgLine.say("Bore Pumps %s: water at the dig front is pumped away" % EconDraw.roman(Game.level("pumps")), MsgLine.HIGH, 3.0, UiColors.WATER, "check")
 		"nursery":
 			var n := 3 if Game.level("nursery") >= 3 else 2
 			Game.emit_event("spawn_ants", {"count": n})
@@ -309,7 +309,7 @@ func _tick_pumps() -> void:
 	if _pump_flow > 0.05:
 		if not _pump_said:
 			_pump_said = true
-			MsgLine.say("The pump drains the dig front", MsgLine.LOW, 2.4, Color("8fd0ff"), "check")
+			MsgLine.say("The pump drains the dig front", MsgLine.LOW, 2.4, UiColors.WATER, "check")
 		var at := _pump_pos()
 		for i in 3:
 			_drops.append({"p": at + Vector2(6, -6), "v": Vector2(randf_range(20, 60), randf_range(-70, -30)), "t": 0.0})
@@ -474,20 +474,20 @@ func _draw_ui() -> void:
 			var fs2 := 21
 			while fs2 > 17 and EconDraw.text_width(str(_card.line), fs2) > r.size.x - 44.0:
 				fs2 -= 1
-			EconDraw.text(c, r.position + Vector2(28, 62), str(_card.line), fs2, Color(1, 0.94, 0.86, a), 3, Color(0, 0, 0, a))
+			EconDraw.text(c, r.position + Vector2(28, 62), str(_card.line), fs2, Color(UiColors.TEXT, a), 3, Color(0, 0, 0, a))
 	if _end_a > 0.0:
 		var a2 := _end_a
 		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.04, 0.02, 0.0, 0.45 * a2))
 		var r2 := Rect2(40, 330, w - 80, 520)
-		var gold := Color("ffb040")
+		var gold := UiColors.AMBER
 		EconDraw.panel(c, r2, Color(0.09, 0.06, 0.03, 0.96 * a2), 28, Color(gold, a2), 4, 12)
 		var cx := w * 0.5
 		var pulse := 0.5 + 0.5 * sin(clock * 3.0)
-		c.draw_circle(Vector2(cx, r2.position.y + 92), 44.0 + 6.0 * pulse, Color(1, 0.7, 0.25, 0.25 * a2))
+		c.draw_circle(Vector2(cx, r2.position.y + 92), 44.0 + 6.0 * pulse, Color(UiColors.AMBER, 0.25 * a2))
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 30.0, Color(1, 0.78, 0.35, a2))
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 18.0, Color(1, 0.95, 0.75, a2))
 		EconDraw.text_c(c, Vector2(cx, r2.position.y + 178), "THE HEART OF THE EARTH", 36, Color(1, 0.86, 0.5, a2), 6, Color(0, 0, 0, a2))
-		EconDraw.text_c(c, Vector2(cx, r2.position.y + 222), "Your colony dug to the centre of the world", 24, Color(1, 0.94, 0.86, a2), 4, Color(0, 0, 0, a2))
+		EconDraw.text_c(c, Vector2(cx, r2.position.y + 222), "Your colony dug to the centre of the world", 24, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
 		var tm := float(_stats.get("time", 0.0))
 		var lines := ["Depth  %.1f m" % float(_stats.get("depth", 0.0)),
 			"Time  %d:%02d" % [int(tm) / 60, int(tm) % 60],
@@ -553,9 +553,9 @@ func _draw() -> void:
 			draw_rect(Rect2(pp + Vector2(-3, -4), Vector2(6, 8)), Color(0.55, 0.38, 0.28))
 			var k := sin(clock * (14.0 if _pump_flow > 0.05 else 2.0))
 			draw_line(pp + Vector2(0, -5), pp + Vector2(5, -8 + 2.0 * k), Color(0.2, 0.15, 0.12), 1.6)
-			draw_circle(pp + Vector2(0, 0), 1.4, Color(0.6, 0.85, 1.0) if _pump_flow > 0.05 else Color(0.4, 0.3, 0.25))
+			draw_circle(pp + Vector2(0, 0), 1.4, UiColors.WATER if _pump_flow > 0.05 else Color(0.4, 0.3, 0.25))
 			for d in _drops:
-				draw_circle(d.p, 1.3, Color(0.6, 0.85, 1.0, 1.0 - d.t / 0.6))
+				draw_circle(d.p, 1.3, Color(UiColors.WATER, 1.0 - d.t / 0.6))
 	# vault beacons: a pulsing ring through the rock round each sealed vault in a lit layer
 	var pa := 0.5 + 0.5 * sin(clock * 3.0)
 	for c in _beacons:
@@ -564,7 +564,7 @@ func _draw() -> void:
 			continue
 		var heart := c == Vector2i(SliceDeepBands.HEART_C)
 		var rad := (90.0 if heart else 52.0) + 6.0 * pa
-		var col := Color(1, 0.75, 0.3) if heart else Color(1, 0.92, 0.6)
+		var col := UiColors.AMBER if heart else Color(1, 0.92, 0.6)
 		draw_arc(wp, rad, 0, TAU, 48, Color(col, 0.25 + 0.3 * pa), 2.5)
 		draw_arc(wp, rad * 0.75, 0, TAU, 40, Color(col, 0.12 + 0.15 * pa), 1.5)
 	# the opened Heart keeps glowing: golden motes rise out of it

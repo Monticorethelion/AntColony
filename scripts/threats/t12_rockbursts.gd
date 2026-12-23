@@ -172,7 +172,7 @@ func _on_struck(c: Vector2i, broke: bool, perfect: bool) -> void:
 		perfects += 1
 		if _t - _ease_pop > 1.2:
 			_ease_pop = _t
-			CThreatKit.floater(main, "pressure eased", WorldData.cell_to_pos(c) + Vector2(0, -16), Color("8fe0ff"))
+			CThreatKit.floater(main, "pressure eased", WorldData.cell_to_pos(c) + Vector2(0, -16), UiColors.WATER)
 	else:
 		pressure += HELD_ADD * _gain_k() * (1.0 if broke else 0.5)
 		if pressure > 0.6 and not _told_fast:
@@ -282,7 +282,7 @@ func _burst(at: Vector2i) -> void:
 			killed = true
 			lost += 1
 			_stunned.erase(a)
-			CThreatKit.floater(main, "crushed!", a.position + Vector2(0, -12), Color("ff8a6a"))
+			CThreatKit.floater(main, "crushed!", a.position + Vector2(0, -12), UiColors.BAD)
 			CThreatKit.lose(main, a, "rock")
 			continue
 		_stunned[a] = STUN_T
@@ -317,7 +317,7 @@ func _tick_resolve(delta: float, f: Vector2i) -> void:
 		resolved = true
 		Game.add_res("amber", 10)
 		Game.add_res("sugar", 10)
-		MsgLine.say("The Starstone is calm! Loose diamonds: +10 amber, +10 sugar", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
+		MsgLine.say("The Starstone is calm! Loose diamonds: +10 amber, +10 sugar", MsgLine.HIGH, 3.6, UiColors.GOOD, "check")
 		CThreatKit.sfx(main, "chime", 1.0, 0.0)
 
 # ------------------------------------------------------------------ draw

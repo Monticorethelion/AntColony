@@ -116,7 +116,7 @@ func _draw() -> void:
 			var stage: String = "Egg being laid" if it["lay"] < 1.0 else BroodChamber.STAGES[BroodChamber.stage_of(it["t"])][0]
 			if it["t"] >= BroodChamber.HATCH_AT:
 				stage = BroodChamber.stage_name(it)
-			UiKit.text(self, r.position + Vector2(68, 32), "Raising %s" % d["name"], 24, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+			UiKit.text(self, r.position + Vector2(68, 32), "Raising %s" % d["name"], 24, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 			UiKit.text(self, r.position + Vector2(68, 58), stage, 22, acc, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 			var bar := Rect2(r.position.x + 300, r.position.y + 25, 350, 20)
 			UiKit.panel(self, bar, Color(0, 0, 0, 0.6), 10)
@@ -151,7 +151,7 @@ func _draw_goal() -> void:
 	else:
 		AntArt.draw_badge(self, rr.position + Vector2(34, rr.size.y * 0.5), goal, 20)
 	UiKit.text(self, rr.position + Vector2(62, 28), "SAVING FOR" if not ready else "READY!", 18, acc if not ready else Color(1, 0.9, 0.5), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
-	UiKit.text(self, rr.position + Vector2(62, 54), Castes.display_name(goal), 24, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, rr.position + Vector2(62, 54), Castes.display_name(goal), 24, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var x := rr.position.x + 250
 	var cost := Castes.cost(goal)
 	for res in cost:

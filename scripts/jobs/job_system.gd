@@ -375,7 +375,7 @@ func lose_ant(a: Ant, cause: String) -> void:
 	lost += 1
 	if selected == a:
 		select(null)
-	floater.emit("swept away!" if cause == "water" else "lost!", a.position, Color("9fd4ff"), null)
+	floater.emit("swept away!" if cause == "water" else "lost!", a.position, UiColors.WATER, null)
 	ant_lost.emit(a, cause)
 	Game.emit_event("ant_lost", {"ant": a, "cause": cause})
 	if self_running and job != JobsDef.IDLE:

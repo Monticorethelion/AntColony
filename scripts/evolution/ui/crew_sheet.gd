@@ -74,7 +74,7 @@ func _gui_input(e: InputEvent) -> void:
 				var id := ids[i]
 				_flash[id] = 1.0
 				if crews.ore_left(id) == 0:
-					denied.emit("%s is mined out" % Biomes.by_id(id).name, Color(1, 0.6, 0.45))
+					denied.emit("%s is mined out" % Biomes.by_id(id).name, UiColors.BAD)
 				elif crews.crew_count(id) > 0:
 					denied.emit("A crew is already hauling there", Color(1, 0.85, 0.5))
 				else:
@@ -130,7 +130,7 @@ func _row(id: String, r: Rect2, br: Rect2) -> void:
 	draw_arc(sw.get_center(), 34, 0, TAU, 32, Color(EconIcons.color(res), 0.9), 3, true)
 	UiKit.res_icon(self, res, sw.get_center(), 46)
 	var x := r.position.x + 150
-	UiKit.text(self, Vector2(x, r.position.y + 40), b.name, 28, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, Vector2(x, r.position.y + 40), b.name, 28, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var per := crews.yield_per_tile(id)
 	var bonus := BiomeYield.bonus((s["ore"] as Array)[0], s["tile"]) > 0
 	var line := "%s: %d per tile%s" % [ResIcons.label(res), per, "  (x2 here)" if bonus else ""]
@@ -152,7 +152,7 @@ func _row(id: String, r: Rect2, br: Rect2) -> void:
 	UiKit.panel(self, Rect2(br.position + Vector2(0, 6), br.size), fill.darkened(0.5), 20)
 	UiKit.panel(self, br, fill, 20, Color(b.accent, 0.6 + 0.4 * pulse) if en else Color(0.4, 0.36, 0.32), 3)
 	var label := "Send crew" if en else ("Hauling..." if working else "Mined out")
-	UiKit.text(self, Vector2(br.position.x, br.get_center().y + 9), label, 26, Color(1, 0.95, 0.85) if en else Color(0.75, 0.68, 0.6), HORIZONTAL_ALIGNMENT_CENTER, br.size.x, true)
+	UiKit.text(self, Vector2(br.position.x, br.get_center().y + 9), label, 26, UiColors.TEXT if en else Color(0.75, 0.68, 0.6), HORIZONTAL_ALIGNMENT_CENTER, br.size.x, true)
 	if working:
 		for k in 3:
 			var a := fmod(_t * 3.0 + k * 0.33, 1.0)

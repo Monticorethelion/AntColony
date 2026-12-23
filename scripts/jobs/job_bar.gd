@@ -38,6 +38,10 @@ var font: Font
 var _hits: Array = []           ## {rect, kind, id}
 var _flash := {}                ## hit key -> time pressed
 var _t := 0.0
+const HOLD_AFTER := 0.4          ## seconds a finger rests on + or - before it repeats
+const HOLD_EVERY := 0.13
+var _hold := {}                 ## the + or - under a resting finger
+var _hold_t := 0.0
 var _press_t := -9.0            ## the last press on the panel (its flash fades every frame)
 var _pace := RedrawPace.new()
 ## Game-added buttons at the end of the tool row: {id, name, color, badge (String), pulse (bool)}.
@@ -47,7 +51,7 @@ var extras: Array = []
 var water_mode := false
 var slope_dir := 1
 const WATER_TOOLS: Array[String] = ["w_back", "w_seal", "w_drain", "w_slope"]
-const WATER_NAME := {"w_back": "Back", "w_seal": "Seal", "w_drain": "Drain", "w_slope": "Slope"}
+const WATER_NAME := {"w_back": "Back", "w_seal": "Seal", "w_drain": "Cistern", "w_slope": "Slope"}
 const WATER_COLOR := Color("6fc3ff")
 
 func setup(sys: JobsSystem) -> void:
@@ -88,6 +92,14 @@ func arm_job(job: String) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if not _hold.is_empty():   # a held + or - goes on moving ants
+		_hold_t -= delta
+		if _hold_t <= 0.0:
+			_hold_t = HOLD_EVERY
+			if not is_visible_in_tree() or (js.count(JobsDef.IDLE) if _hold.kind == "plus" else js.count(_hold.id)) <= 0:
+				_hold = {}
+			else:
+				_activate(_hold)
 	if _pace.due(_t - _press_t < 0.4):
 		queue_redraw()
 
@@ -95,10 +107,15 @@ func _process(delta: float) -> void:
 
 func _gui_input(e: InputEvent) -> void:
 	# Touch is emulated as mouse for the GUI (project setting), so handling mouse covers both.
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed:
+		_hold = {}
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed:
 		for h in _hits:
 			if (h.rect as Rect2).has_point(e.position):
 				_activate(h)
+				if h.kind == "plus" or h.kind == "minus":
+					_hold = h
+					_hold_t = HOLD_AFTER
 				break
 		accept_event()
 
@@ -205,7 +222,7 @@ func _draw_tool(r: Rect2, id: String) -> void:
 	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), 22, Color(1, 1, 1, 0.95 if on else 0.75))
 
 func _draw_extra(r: Rect2, e: Dictionary) -> void:
-	var col: Color = e.get("color", Color("f2c544"))
+	var col: Color = e.get("color", UiColors.GOLD)
 	var fl := _flash_k("extra" + str(e.id))
 	var hot: bool = e.get("pulse", false)
 	var fill := Color(col, 0.16 + (0.14 * (0.5 + 0.5 * sin(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.35), fl)
@@ -217,7 +234,7 @@ func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	var badge: String = e.get("badge", "")
 	if badge != "":
 		var bc := Vector2(r.end.x - 14, r.position.y + 14)
-		draw_circle(bc, 14 + 2 * sin(_t * 5.0), Color("f2c544"))
+		draw_circle(bc, 14 + 2 * sin(_t * 5.0), UiColors.GOLD)
 		_text_c(badge, bc + Vector2(0, 8), 22, Color(0.15, 0.08, 0.02))
 
 func _draw_water_tool(r: Rect2, id: String) -> void:
@@ -325,7 +342,7 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 	_hits.append({"rect": mr, "kind": "minus", "id": job})
 	_hits.append({"rect": pr, "kind": "plus", "id": job})
 	var face := Vector2(half - 6.0 - C_PM_GAP * 0.5, C_PM_H - 10.0)
-	_pm_button(Rect2(Vector2(r.position.x + 6.0, by + 4.0), face), "−", Color(1, 1, 1, 0.08).lerp(Color(1, 1, 1, 0.4), _flash_k("minus" + job)), Color(1, 1, 1, 0.85))
+	_pm_button(Rect2(Vector2(r.position.x + 6.0, by + 4.0), face), "−", Color(1, 1, 1, 0.08).lerp(Color(1, 1, 1, 0.4), _flash_k("minus" + job)), Color(1, 1, 1, 0.85 if cnt > 0 else 0.3))
 	_pm_button(Rect2(Vector2(r.end.x - 6.0 - face.x, by + 4.0), face), "+", Color(col, 0.35).lerp(Color(1, 1, 1, 0.5), _flash_k("plus" + job)), Color.WHITE)
 
 ## Status text size: C_FS, a little smaller only when a rare long word would leave its card.
@@ -378,14 +395,14 @@ const LIVE := Color(1, 1, 1, 1)   ## card-text colour marker: "the ants are doin
 ## [text, needs_attention, colour]: always what the ants on the card are DOING, never "all clear"
 ## while they stand about.
 func _card_info(job: String, cnt: int) -> Array:
-	var warn := Color("ffb347")
+	var warn := UiColors.AMBER
 	var calm := Color(1, 1, 1, 0.75)
 	var act := _activity(job)
 	var n := func(k: String) -> int: return int(act.get(k, 0))
 	# an ant lost on this job lately: say so (and that an idle ant filled in), so counts never drop silently
 	var lost := js.loss_note(job) if js.self_running else ""
 	if lost != "" and fmod(_t, 4.0) < 2.2:
-		return [lost, true, Color("8fd0ff")]
+		return [lost, true, UiColors.WATER]
 	match job:
 		JobsDef.DIG:
 			var s := js.dig_summary()
@@ -455,7 +472,7 @@ func _card_info(job: String, cnt: int) -> Array:
 			if cnt == 0:
 				return ["flag set" if js.guard_flag != JobsSystem.NO_CELL else "no flag", false, calm]
 			if n.call("flee") > 0 or js.is_dangerous(js.rally_cell()):
-				return ["flood at flag", true, Color("8fd0ff")]
+				return ["flood at flag", true, UiColors.WATER]
 			if n.call("go") > 0:
 				return ["to %s" % ("flag" if js.guard_flag != JobsSystem.NO_CELL else "store"), false, LIVE]
 			return ["%d on post" % n.call("post") if n.call("post") > 0 else "on post", threat, warn if threat else LIVE]

@@ -8,7 +8,7 @@ extends Node2D
 const COL := {
 	Tiles.ORE_IRON: Color(1.0, 0.5, 0.3),
 	Tiles.ORE_AMBER: Color(1.0, 0.78, 0.22),
-	Tiles.ORE_SUGAR: Color(1.0, 1.0, 0.88),
+	Tiles.ORE_SUGAR: UiColors.TEXT,
 	Tiles.ROOT: Color(0.95, 0.8, 0.5),
 }
 const TS := float(Tiles.TILE_SIZE)

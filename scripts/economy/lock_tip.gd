@@ -127,7 +127,7 @@ func _process(delta: float) -> void:
 func _need_line() -> Array:
 	var nm := EconUpgrades.tier_name(_tier)
 	if Game.dig_tier >= _tier:
-		return ["Opened by %s" % nm, Color("9be07a")]
+		return ["Opened by %s" % nm, UiColors.GOOD]
 	if Game.level("mandibles") + 1 < _tier:
 		return ["Needs %s (after %s)" % [nm, EconUpgrades.tier_name(Game.level("mandibles") + 1)], Color(1, 0.85, 0.7)]
 	var miss := EconUpgrades.missing(EconUpgrades.cost("mandibles", _tier))
@@ -155,7 +155,7 @@ func _draw() -> void:
 	draw_circle(ic, 24, Color(col.darkened(0.6), a))
 	EconDraw.lock(self, ic, 28.0, Color(col, a))
 	var title := _title if _title != "" else "Uncharted ground"
-	EconDraw.text(self, Vector2(76, 30), title, 28, Color(1, 0.96, 0.88, a), 4)
+	EconDraw.text(self, Vector2(76, 30), title, 28, Color(UiColors.TEXT, a), 4)
 	var nl := _need_line()
 	var sub: String = nl[0]
 	if _title == "":

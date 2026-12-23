@@ -62,7 +62,7 @@ static func cost_chip(ci: CanvasItem, pos: Vector2, res: String, amount: int, ha
 	var bord := Color(EconIcons.color(res), 0.6 * alpha) if ok else Color(1.0, 0.4, 0.3, 0.9 * alpha)
 	panel(ci, Rect2(pos, Vector2(w, h)), fill, h * 0.5, bord, 2)
 	UiKit.res_icon(ci, res, pos + Vector2(h * 0.5, h * 0.5), h * 0.62, alpha)
-	text(ci, pos + Vector2(h - 2, h * 0.5 + 9), label, 24, Color(1, 0.96, 0.88, alpha) if ok else Color(1, 0.7, 0.62, alpha), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	text(ci, pos + Vector2(h - 2, h * 0.5 + 9), label, 24, Color(UiColors.TEXT, alpha) if ok else Color(1, 0.7, 0.62, alpha), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	return w
 
 static func lock_icon(ci: CanvasItem, c: Vector2, s: float, col: Color) -> void:

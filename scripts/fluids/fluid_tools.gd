@@ -174,7 +174,7 @@ func _build_ui() -> void:
 		b.focus_mode = Control.FOCUS_NONE
 		b.add_theme_stylebox_override("normal", _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55)))
 		b.add_theme_stylebox_override("hover", _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55)))
-		b.add_theme_stylebox_override("pressed", _style(Color(0.15, 0.35, 0.55, 0.95), Color(0.6, 0.85, 1.0)))
+		b.add_theme_stylebox_override("pressed", _style(Color(0.15, 0.35, 0.55, 0.95), UiColors.WATER))
 		b.pressed.connect(_on_button.bind(id))
 		bar.add_child(b)
 		_buttons[id] = b
@@ -758,14 +758,14 @@ func _draw_icon() -> void:
 		EconDraw.panel(_icon, Rect2(24, 12, _icon.size.x - 24, 40), Color(0.05, 0.12, 0.2, 0.88), 20, Color(0.45, 0.75, 1.0, 0.7), 2)
 		EconDraw.text(_icon, Vector2(66, 32), tag, 22, Color(0.82, 0.93, 1.0), 4)
 	_icon.draw_circle(c, 29, Color(0.04, 0.12, 0.2, 0.95))
-	_icon.draw_arc(c, 29, 0, TAU, 32, Color(0.45, 0.78, 1.0).lerp(Color(1, 0.6, 0.4), pulse * 0.6), 3.0)
+	_icon.draw_arc(c, 29, 0, TAU, 32, Color(0.45, 0.78, 1.0).lerp(UiColors.BAD, pulse * 0.6), 3.0)
 	# a water drop
 	var pts := PackedVector2Array()
 	for k in 17:
 		var a := PI * k / 16.0
 		pts.append(c + Vector2(0, 5) + Vector2(cos(a), sin(a)) * 11.0)
 	pts.append(c + Vector2(0, -17))
-	_icon.draw_colored_polygon(pts, Color(0.5, 0.8, 1.0))
+	_icon.draw_colored_polygon(pts, UiColors.WATER)
 	_icon.draw_circle(c + Vector2(-4, 6), 3.0, Color(0.9, 0.97, 1.0, 0.9))
 	# alarm badge
 	_icon.draw_circle(c + Vector2(19, -19), 10, Color(1.0, 0.45, 0.3, 0.75 + 0.25 * pulse))
@@ -793,19 +793,19 @@ func _update_chip() -> void:
 			var eta := under / fast if under <= room else room / fast + (under - room) / maxf(slow, 0.05)
 			l2 = "Drains %.1f/s · dry in ~%d:%02d" % [drains, int(eta) / 60, int(eta) % 60]
 			if under > room + 5.0:
-				l2 += "\nTanks will fill: more drains = faster"
+				l2 += "\nThey will fill: more cisterns = faster"
 		elif not sim.drains.is_empty() and sim.drain_room() < 1.0:
 			var slow2 := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
 			var eta3 := int(under / maxf(slow2, 0.05))
-			l2 = "Drain tanks full: ~%d:%02d\nBuild another Drain" % [eta3 / 60, eta3 % 60]
+			l2 = "Cisterns full: ~%d:%02d\nBuild another Cistern" % [eta3 / 60, eta3 % 60]
 		elif not sim.drains.is_empty() and seep > 0.01:
 			var eta4 := int(under / seep)
-			l2 = "Pools no drain reaches: ~%d:%02d\nPut a Drain in each pool" % [eta4 / 60, eta4 % 60]
+			l2 = "Pools no cistern reaches: ~%d:%02d\nPut a Cistern in each" % [eta4 / 60, eta4 % 60]
 		elif seep > 0.01:
 			var eta2 := int(under / seep)
-			l2 = "Soaking away slowly: ~%d:%02d\nFaster: Menu > Water > Drain" % [eta2 / 60, eta2 % 60]
+			l2 = "Soaking away slowly: ~%d:%02d\nFaster: Menu > Water tools > Cistern" % [eta2 / 60, eta2 % 60]
 		else:
-			l2 = "Not draining!\nMenu > Water > Drain, at the lowest floor"
+			l2 = "Not draining!\nMenu > Water tools > Cistern, at the lowest floor"
 		_chip_label.text = l1 + "\n" + l2
 		_chip.visible = true
 		_chip.reset_size()
@@ -946,8 +946,8 @@ func _draw() -> void:
 		var k: float = f.t / 0.7
 		for p in f.cells:
 			var r := Rect2(Vector2(p) * ts, Vector2(ts, ts)).grow(1.0 + k * 2.0)
-			draw_rect(r, Color(1, 0.95, 0.8, (1.0 - k) * 0.8), false, 1.5)
-			draw_rect(Rect2(Vector2(p) * ts, Vector2(ts, ts)), Color(1, 1, 0.9, (1.0 - k) * 0.45))
+			draw_rect(r, Color(UiColors.TEXT, (1.0 - k) * 0.8), false, 1.5)
+			draw_rect(Rect2(Vector2(p) * ts, Vector2(ts, ts)), Color(UiColors.TEXT, (1.0 - k) * 0.45))
 	for f in _fx:
 		var k: float = f.t / 0.6
 		var p := WorldData.cell_to_pos(f.cell)
@@ -1046,7 +1046,7 @@ func _draw_slope_preview() -> void:
 	# the water's path: a dashed line with drops travelling along it and an arrowhead
 	if _slope_path.size() < 2:
 		return
-	var col := Color(0.55, 0.85, 1.0, 0.85)
+	var col := Color(UiColors.WATER, 0.85)
 	var total := 0.0
 	for k in range(1, _slope_path.size()):
 		total += _slope_path[k].distance_to(_slope_path[k - 1])

@@ -177,7 +177,7 @@ func clear_muls(key: String) -> void:
 			continue
 		set_mul(a, key, 1.0)
 
-func say(text: String, pri := MsgLine.HIGH, secs := 3.0, col := Color("f2c544"), icon := "info") -> void:
+func say(text: String, pri := MsgLine.HIGH, secs := 3.0, col := UiColors.GOLD, icon := "info") -> void:
 	MsgLine.say(text, pri, secs, col, icon)
 
 ## The first-encounter threat card (once), then a line on the message line.
@@ -216,7 +216,7 @@ func lose_ant(a: Ant, cause: String) -> void:
 			pick = o
 			if o.job == JobsDef.IDLE:
 				break
-	floater("lost!", a.position, Color("ff8a70"))
+	floater("lost!", a.position, UiColors.BAD)
 	if pick != null:
 		main.js.lose_ant(pick, cause)
 	var c := offscreen_above(a.cell, view_rect().grow(TS * 3.0))

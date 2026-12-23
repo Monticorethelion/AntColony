@@ -209,7 +209,7 @@ func _hatch() -> void:
 	killed = 0
 	_gave_up_said = false
 	phase = "event"
-	say("Bone mites! A swarm runs for the food", MsgLine.ALARM, 3.0, Color("ff9a6a"), "lock")
+	say("Bone mites! A swarm runs for the food", MsgLine.ALARM, 3.0, UiColors.BAD, "lock")
 	sfx("crunch", 1.8, -2.0)
 	shake(0.2)
 
@@ -240,7 +240,7 @@ func _wave_over() -> void:
 		var meal := 2 + killed
 		Game.add_res("fungus", meal)
 		floater("+%d fungus (bone meal)" % meal, at + Vector2(0, -24), Color("9db86a"))
-		say("Mites beaten: only %d food lost. Bone meal feeds the gardens (+%d fungus)" % [stolen, meal], MsgLine.HIGH, 3.4, Color("9be07e"), "check")
+		say("Mites beaten: only %d food lost. Bone meal feeds the gardens (+%d fungus)" % [stolen, meal], MsgLine.HIGH, 3.4, UiColors.GOOD, "check")
 		sfx("chime", 1.0, -4.0)
 	else:
 		say("The mites got away with %d food. Seal a larder, dig pits or post guards" % stolen, MsgLine.HIGH, 3.6, Color("ffb08a"), "info")
@@ -259,7 +259,7 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 	Game.add_res("stone", 6)
 	floater("Vault cracked! +6 stone", p + Vector2(0, -16), Color("e8dcc0"))
 	fx("burst", p, accent(), 0.8, "", 22.0)
-	say("Vault cracked before it hatched: no swarm this time", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+	say("Vault cracked before it hatched: no swarm this time", MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 	sfx("chime", 1.2, -4.0)
 	vault = Vector2i(-1, -1)
 
@@ -284,7 +284,7 @@ func _tick_mites(delta: float) -> void:
 			if g.position.distance_to(mt.p) < GUARD_R and fmod(mt.t + float(g.get_instance_id() % 7) * 0.1, 0.6 if g.caste == "soldier" else 0.9) < delta:
 				dead.append(mt)
 				_bite_fx.append({"p": mt.p, "t": t})
-				floater("crunch!", mt.p + Vector2(0, -8), Color("ff8a6a"))
+				floater("crunch!", mt.p + Vector2(0, -8), UiColors.BAD)
 				sfx("crunch", 2.0, -10.0)
 				break
 		if dead.has(mt):
@@ -349,7 +349,7 @@ func _tick_mites(delta: float) -> void:
 					stolen += 1
 					mt.carry = int(mt.carry) + 1
 					mt.res = res
-					floater("-1 %s" % res, stash_p + Vector2(_rng.randf_range(-8, 8), -10), Color("ff8a6a"))
+					floater("-1 %s" % res, stash_p + Vector2(_rng.randf_range(-8, 8), -10), UiColors.BAD)
 					if int(mt.carry) >= CARRY:
 						_turn_back(mt, "")
 			"back":
@@ -371,12 +371,12 @@ func _turn_back(mt: Dictionary, why: String) -> void:
 	mt.state = "back"
 	mt.t = 0.0
 	if why == "sealed" and fmod(t, 1.0) < 0.5:
-		floater("sealed!", Vector2(mt.p) + Vector2(0, -10), Color("9be07e"))
+		floater("sealed!", Vector2(mt.p) + Vector2(0, -10), UiColors.GOOD)
 	elif why == "scent":
 		fx("ring", Vector2(mt.p), Color(0.6, 1, 0.5), 0.6, "", 8.0)
 	elif why == "walled" and not _gave_up_said:
 		_gave_up_said = true
-		say("The mites find no way through and turn back", MsgLine.NORMAL, 2.6, Color("9be07e"), "check")
+		say("The mites find no way through and turn back", MsgLine.NORMAL, 2.6, UiColors.GOOD, "check")
 	if _vault_open.x >= 0:
 		_route(mt, _vault_open)
 
@@ -450,7 +450,7 @@ func _draw_larder(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, 0), p + Vector2(8, 0), p + Vector2(10, -12), p + Vector2(-10, -12)]), pot)
 	ci.draw_rect(Rect2(p + Vector2(-11, -16), Vector2(22, 4)), Color(0.54, 0.42, 0.23, a))
 	ci.draw_rect(Rect2(p + Vector2(-2, -19), Vector2(4, 3)), Color(0.54, 0.42, 0.23, a))
-	ci.draw_circle(p + Vector2(0, -6), 3.0, Color(0.96, 0.94, 0.85, a))
+	ci.draw_circle(p + Vector2(0, -6), 3.0, Color(UiColors.TEXT, a))
 	if d.get("ghost", false):
 		var s := stash()
 		if s.x >= 0:
@@ -504,7 +504,7 @@ func _draw() -> void:
 		var n := int(p.distance_to(s) / 10.0)
 		for i in n:
 			if (i + int(t * 4.0)) % 3 == 0:
-				draw_circle(p.lerp(s, float(i) / maxf(1.0, n)), 1.2, Color(1, 0.6, 0.4, 0.5))
+				draw_circle(p.lerp(s, float(i) / maxf(1.0, n)), 1.2, Color(UiColors.BAD, 0.5))
 	# repellent: a scent ring round the stash
 	var rep := Game.level("repellent")
 	if rep > 0 and front_in_band(0):

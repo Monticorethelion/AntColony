@@ -18,12 +18,15 @@ above yields, and each band below the surface has its own threat with several wa
 - **Camera:** drag with two fingers to pan, pinch to zoom. One finger pans only while the Look tool is on; with Mark on
   it paints dig marks. The camera follows the dig front, stays pinned while a finger holds a bite,
   and glides back to the front after menus. DIG FRONT and NEST buttons jump there; the corner minimap jumps on tap.
-- **Job cards** (bottom panel): Dig, Haul, Build, Guard, Idle with + / − counts. Jobs show as body tint, not badges.
-  Haul and Guard can be planted on a spot as flags.
+- **Job cards** (bottom panel): Dig, Haul, Wall, Guard, Idle with + / − counts (hold to repeat). Jobs show as body tint,
+  not badges. Haul and Guard can be planted on a spot as flags.
+- **Undo:** after a mark, wall or clear stroke, an Undo button stands above the panel for a few seconds (`SliceUndo`).
+- **Top bar:** a tap on a resource says what it is and where to find it; a tap on the goal line opens the Shop (`TopBarTaps`).
 - **Look:** a tap on an ant picks it and shows what it is doing; a tap on bare rock still bites.
 - **Menu:** Shop, Evolve, Brood, Water tools, Build, Settings.
 - **Back and pause:** Android Back closes the open sheet, then puts an armed job or tool away, then opens the pause card.
-  Settings has a Pause button, and leaving the app pauses. The pause card says that quitting ends the run.
+  Settings has a Pause button, and leaving the app pauses. The pause card says that quitting ends the run, and Quit asks
+  twice. So does an either-or trait in Evolve, which can't be undone.
 - **Screen shapes:** the page is 720x1280 and grows taller or wider to fill the screen, so UI is placed from the real
   edges (`main.gd` `_layout()`, run again on every resize or fold), below the camera cutout. Sheets sit on the bottom edge.
 - **Touch and text sizes:** 84 units is 48 dp on a normal phone; buttons are at least that with their hit margin.
@@ -55,7 +58,7 @@ above yields, and each band below the surface has its own threat with several wa
 - **Gates:** Mandibles I–XV, each staged as a reveal at the real gate (crack, veil burn, reveal card, smash-through;
   any tap skips). Each price is paid mostly in what the band above yields.
 - **Shop:** Mandibles, Strong Jaws and Bigger Loads (to VI), Glow Lanterns I–IV, Bore Pumps I–III, Royal Nursery I–III,
-  Chitin Armour I–III, Brood Chamber, and the threat upgrades listed below. Only what's on sale is shown.
+  Chitin Armour I–III, More Workers, and the threat upgrades listed below. Only what's on sale is shown.
 - **Ending:** reaching the Heart plays a caption and stats card. After it, the goal chain continues: light the biomes,
   open every vault. Sealed hollows (vaults) sit in the bands.
 
@@ -88,10 +91,10 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
 
 - Mass-conserving cellular water with pressure levelling. Storms come on a timer and escalate (longer, heavier, roof seep
   spoils food from storm 2). The first storm teaches: a SEAL THE NEST MOUTH card with a one-tap seal.
-- **Water tools:** Seal (closes a tunnel wall to wall; removal is hold-then-tap), Drain (finite soak tank, not on open
-  ground), Slope (diverts a stream). One preview-then-confirm tap rule for every tool.
+- **Water tools:** Seal (closes a tunnel wall to wall; removal is hold-then-tap), Cistern (finite tank, not on open
+  ground; `drain` in the code), Slope (diverts a stream). One preview-then-confirm tap rule for every tool.
 - Deep water: the deep earth drinks (seepage grows with depth); a flooded bore drains in 20–50 s, or about 10 s after
-  "Dig flooded: tap to drain" cuts a sump. Cisterns catch storm rain and feed fungus gardens (sugar and fungus).
+  "Dig flooded: tap to drain" cuts a pit. Cisterns catch storm rain and feed fungus gardens (sugar and fungus).
   Lakes behind rock show damp walls and a breach card before a confirming tap breaks in.
 
 ## Pace and tutorials
@@ -99,7 +102,9 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
 - **Speed:** default Relaxed (75% of the old speed) through `Engine.time_scale`; Menu > Settings has Slow 55%,
   Relaxed 75%, Fast 100%. Saved in `user://settings.cfg`.
 - **Other switches in Settings:** sound, vibration (a buzz on a PERFECT bite and on a breakthrough), and screen shake,
-  which also covers lightning flashes.
+  which also covers lightning flashes. "Larger text" makes messages, tips, Help and threat cards 25% bigger
+  (`GameSettings.text_k()`).
+- **Help** (Settings > Help, `SliceHelp`): every tip can be read again, plus the card of every threat met so far.
 - **Guide:** 13 first-time tips, each shown once, the first time its mechanic matters; the world nearly freezes while a
   tip is up and one tap closes it. Calm tips are 12 s apart and wait for menus; urgent ones (storm, raider, flood) jump
   the queue. "Tips off" on the card or in Settings; Settings also replays all tips.

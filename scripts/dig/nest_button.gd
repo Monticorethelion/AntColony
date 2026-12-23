@@ -57,8 +57,7 @@ func _on_input(e: InputEvent) -> void:
 
 func _draw() -> void:
 	var r := Rect2(Vector2(HIT, HIT), rect.size).grow(-2.0 if _down else 0.0)
-	draw_rect(r, Color(0.08, 0.05, 0.03, 0.88))
-	draw_rect(r, Color(0.95, 0.8, 0.45, 0.9), false, 3.0)
+	EconDraw.panel(self, r, Color(0.08, 0.05, 0.03, 0.88), 16, Color(0.95, 0.8, 0.45, 0.9), 3)
 	# a little mound-with-a-door icon, then the label; an up arrow when home is above
 	var above := (get_viewport().get_canvas_transform() * WorldData.cell_to_pos(nest)).y < get_viewport_rect().size.y * 0.5
 	var ic := r.position + Vector2(34, r.size.y * 0.5 + 6)
@@ -67,7 +66,7 @@ func _draw() -> void:
 	draw_circle(ic + Vector2(0, 6), 6.0, Color(0.12, 0.07, 0.04))
 	draw_rect(Rect2(ic + Vector2(-6, 6), Vector2(12, 4)), Color(0.12, 0.07, 0.04))
 	var lbl := "NEST"
-	draw_string(_font, r.position + Vector2(64, r.size.y * 0.5 + 9), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 0.95, 0.82))
+	draw_string(_font, r.position + Vector2(64, r.size.y * 0.5 + 9), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, UiColors.TEXT)
 	var ax := r.end.x - 26
 	var ay := r.position.y + r.size.y * 0.5
 	var d := -1.0 if above else 1.0

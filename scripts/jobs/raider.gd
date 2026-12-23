@@ -245,7 +245,7 @@ func _rout() -> void:
 	if loot > 0:
 		for i in loot:
 			Game.pickups.add(cell, "sugar", 1)
-		js.floater.emit("dropped %d sugar" % loot, position + Vector2(0, -12), Color("fff4d0"), null)
+		js.floater.emit("dropped %d sugar" % loot, position + Vector2(0, -12), UiColors.TEXT, null)
 		loot = 0
 	js.toast.emit("Raider routed! It drops what it stole.", 2)
 	Game.emit_event("raider_routed", {"cell": cell})
@@ -263,7 +263,7 @@ func _steal(dt: float) -> void:
 		return
 	Game.add_res("sugar", -1)
 	loot += 1
-	js.floater.emit("-1 sugar", position + Vector2(0, -12), Color("ff8a6b"), null)
+	js.floater.emit("-1 sugar", position + Vector2(0, -12), UiColors.BAD, null)
 
 func _give_up() -> void:
 	wading = false
@@ -340,7 +340,7 @@ func _draw() -> void:
 	var shell := Color("35505f")
 	var hi := Color("8fc4d8")
 	var fl := _flash
-	shell = shell.lerp(Color("fff2d8"), fl * 0.7)
+	shell = shell.lerp(UiColors.TEXT, fl * 0.7)
 	# elytra (big domed back) with a seam and a sheen stripe
 	draw_set_transform(Vector2(-1.5, -3.0 + sink) + ko, rock, Vector2(facing * 1.0, 0.68))
 	draw_circle(Vector2.ZERO, 8.2, Color("0e1216"))
@@ -367,7 +367,7 @@ func _draw() -> void:
 	# eye glint
 	draw_circle(Vector2(10.3, -2.4), 0.55, Color(1, 0.75, 0.4, 0.9))
 	if loot > 0:
-		draw_circle(Vector2(15.0, -1.2), 1.7, Color("f4efd8"))
+		draw_circle(Vector2(15.0, -1.2), 1.7, UiColors.TEXT)
 	draw_set_transform(Vector2.ZERO)
 	# bite sparks: short white-gold star bursts where guards' jaws land
 	for sp in _sparks:

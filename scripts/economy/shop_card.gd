@@ -93,7 +93,7 @@ func _try_buy() -> void:
 			var ang := _rng.randf_range(0, TAU)
 			_sparks.append({"p": buy_rect().get_center(), "v": Vector2(cos(ang), sin(ang)) * _rng.randf_range(160, 480),
 				"t0": _time, "life": _rng.randf_range(0.35, 0.7),
-				"col": [Color("f2c544"), Color.WHITE, Color("ffb050")][i % 3]})
+				"col": [UiColors.GOLD, Color.WHITE, UiColors.AMBER][i % 3]})
 		purchased.emit(id)
 	elif not EconUpgrades.is_open(id):
 		_deny_t0 = _time
@@ -156,7 +156,7 @@ func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
 	var border := Color("4a3626")
 	if can:
-		border = Color("f2c544").lerp(Color("fff0b0"), 0.5 + 0.5 * sin(_time * 5.0))
+		border = UiColors.GOLD.lerp(Color("fff0b0"), 0.5 + 0.5 * sin(_time * 5.0))
 	EconDraw.panel(self, r, Color("3a2b1e") if can else Color("2a1f17"), 18, border, 3 if can else 2, 8)
 	var nt := _time - _nudge_t
 	if nt < 1.6:
@@ -174,7 +174,7 @@ func _draw() -> void:
 	if bt >= JUST_T and bt < JUST_T + 0.35:
 		var kk := (bt - JUST_T) / 0.35
 		slide = 60.0 * (1.0 - kk) * (1.0 - kk)
-	EconDraw.text(self, Vector2(162 + slide, 30), title, 28, Color(1, 0.95, 0.85), 4)
+	EconDraw.text(self, Vector2(162 + slide, 30), title, 28, UiColors.TEXT, 4)
 	if id == "brood":
 		if lvl > 0:
 			EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width("x%d" % lvl, 22), 30), "x%d" % lvl, 22, Color(0.8, 0.75, 0.65), 3)
@@ -196,13 +196,13 @@ func _draw() -> void:
 		_draw_preview(Vector2(162 + slide, 94), buy_rect().position.x - 12)
 	var br := buy_rect()
 	if just:
-		EconDraw.text(self, Vector2(162, 126), "Owned", 24, Color("9be07a"), 3)
-		EconDraw.panel(self, br, Color(0.2, 0.36, 0.15, 0.85), 16, Color("9be07a"), 2)
+		EconDraw.text(self, Vector2(162, 126), "Owned", 24, UiColors.GOOD, 3)
+		EconDraw.panel(self, br, Color(0.2, 0.36, 0.15, 0.85), 16, UiColors.GOOD, 2)
 		var cc := br.get_center()
 		draw_polyline(PackedVector2Array([cc + Vector2(-18, 0), cc + Vector2(-5, 13), cc + Vector2(20, -13)]), Color("d8ffc0"), 7.0)
 	elif maxed:
-		EconDraw.text(self, Vector2(162, 126), "Fully upgraded", 22, Color("9be07a"), 3)
-		EconDraw.panel(self, br, Color(0.2, 0.3, 0.15, 0.6), 16, Color("9be07a"), 2)
+		EconDraw.text(self, Vector2(162, 126), "Fully upgraded", 22, UiColors.GOOD, 3)
+		EconDraw.panel(self, br, Color(0.2, 0.3, 0.15, 0.6), 16, UiColors.GOOD, 2)
 		EconDraw.text_c(self, br.get_center(), "MAX", 28, Color("c9f0b0"), 4)
 	elif not EconUpgrades.is_open(id):
 		# sold once the colony is deep enough: say which Mandibles opens it
@@ -218,7 +218,7 @@ func _draw() -> void:
 		_draw_buy(br, can)
 	# purchase flash + stamp
 	if bt < 0.5:
-		EconDraw.panel(self, r, Color(1, 0.97, 0.85, 0.85 * (1.0 - bt / 0.5)), 18)
+		EconDraw.panel(self, r, Color(UiColors.TEXT, 0.85 * (1.0 - bt / 0.5)), 18)
 	if bt < 1.3:
 		var st := {"mandibles": "BOUGHT!", "jaws": "STRONGER!", "loads": "BIGGER LOADS!", "brood": "HATCHING!",
 			"lanterns": "LIT!", "pumps": "PUMPING!", "nursery": "FASTER!", "armour": "ARMOURED!"}.get(id, "BOUGHT!") as String
@@ -243,7 +243,7 @@ func _draw() -> void:
 ## tier opens and what lies there (EconFrontier.preview); the others show the stat change.
 func _draw_preview(at: Vector2, max_x: float) -> void:
 	var lvl := Game.level(id) + 1
-	var gold := Color("f2c544")
+	var gold := UiColors.GOLD
 	match id:
 		"mandibles":
 			var fr: EconFrontier = Economy.instance.frontier if Economy.instance != null else null
@@ -288,7 +288,7 @@ func _draw_preview(at: Vector2, max_x: float) -> void:
 		"lanterns":
 			EconDraw.text(self, at, "Lamps, vault beacons, dig +25%", 20, EconUpgradeIcons.lantern_col(lvl), 3)
 		"pumps":
-			EconDraw.text(self, at, "Drains %s water / s at the front" % _num(EconUpgrades.pump_rate(lvl)), 21, Color("8fd0ff"), 3)
+			EconDraw.text(self, at, "Drains %s water / s at the front" % _num(EconUpgrades.pump_rate(lvl)), 21, UiColors.WATER, 3)
 		"nursery":
 			EconDraw.text(self, at, "Hatch speed x%s -> x%s" % [_num(EconUpgrades.nursery_boost(lvl - 1)), _num(EconUpgrades.nursery_boost(lvl))], 21, gold, 3)
 		"armour":
@@ -329,5 +329,4 @@ func _draw_buy(br: Rect2, can: bool) -> void:
 		EconDraw.text_c(self, r.get_center(), "BUY", 32, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
 	else:
 		EconDraw.panel(self, r, Color("3a2e26"), 16, Color("5a4636"), 2)
-		EconDraw.lock(self, r.get_center() + Vector2(-38, 0), 26.0, Color("9a8a78"))
-		EconDraw.text(self, r.get_center() + Vector2(-18, 0), "NEED", 24, Color("b8a894"), 3)
+		EconDraw.text_c(self, r.get_center(), "Need more", 24, Color("cbbba6"), 3)

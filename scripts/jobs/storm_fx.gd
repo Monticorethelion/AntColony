@@ -22,7 +22,7 @@ var _stain := 0.0             ## 0..1 how far the damp stain has spread
 
 const TS := Tiles.TILE_SIZE
 const GRAV := 520.0
-const WATER := Color(0.55, 0.82, 1.0)
+const WATER := UiColors.WATER
 
 func setup(sys: JobsSystem, s: JobsScenario, wx: FluidWeather) -> void:
 	js = sys

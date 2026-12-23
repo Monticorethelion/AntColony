@@ -107,7 +107,7 @@ func tick(dt: float) -> void:
 	_tick_ants()
 	if not handled and (_warm() or not ThreatDirector.placed("drip_tray").is_empty()) and _made > 0:
 		handled = true
-		ThreatDirector.say("Resin seeps answered: %s" % ("the lamps keep it runny" if _warm() else "your drip trays catch it"), MsgLine.HIGH, Color("9be07e"), "check", 3.0)
+		ThreatDirector.say("Resin seeps answered: %s" % ("the lamps keep it runny" if _warm() else "your drip trays catch it"), MsgLine.HIGH, UiColors.GOOD, "check", 3.0)
 	queue_redraw()
 
 ## A new seep on a wall by the tunnels near the dig front (resin runs down toward the work).
@@ -338,7 +338,7 @@ func _draw() -> void:
 				draw_arc(mid, 26 + 6 * pul, 0, TAU, 28, Color(1, 0.6, 0.15, 0.35 * (1.0 - pul)), 2.0)
 			"ooze":
 				draw_circle(mid, 14 + 3 * sin(_t * 4.0), Color(1, 0.6, 0.1, 0.25))
-				draw_line(wp, op, Color(1, 0.75, 0.25, 0.95), 5.0)
+				draw_line(wp, op, Color(UiColors.AMBER, 0.95), 5.0)
 				draw_circle(mid, 6.0, Color(1, 0.7, 0.15, 0.95))
 				draw_circle(mid + Vector2(-1.5, -1.5), 2.0, Color(1, 0.95, 0.7, 0.9))
 			"dry":

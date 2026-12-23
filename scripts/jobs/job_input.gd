@@ -137,7 +137,14 @@ func _begin_stroke(p: Vector2) -> void:
 	_last_cell = WorldData.pos_to_cell(_world(p))
 	_apply(_last_cell)
 
+## A finger just drew these dig marks (new ones only).
+signal stroke_marked(cells: Array[Vector2i])
+
 func _end_stroke() -> void:
+	if _painting and bar.tool == JobsDef.TOOL_DIG and _stroke_moved and not _stroke_cells.is_empty():
+		var cells: Array[Vector2i] = []
+		cells.assign(_stroke_cells)
+		stroke_marked.emit(cells)
 	if _painting and bar.tool == JobsDef.TOOL_DIG and not _stroke_cells.is_empty():
 		js.reach(true)
 		var cut := js.stranded()

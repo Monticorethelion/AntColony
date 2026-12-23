@@ -729,7 +729,7 @@ func _lay_brood(safe: bool) -> void:
 			b["saved"] = true
 			js.brood_saved += 1
 		var at_flag := js.haul_flag != JobsSystem.NO_CELL and Vector2(ant.cell - js.haul_flag).length() <= JobsSystem.BROOD_AT_FLAG
-		js.floater.emit("brood moved" if at_flag else "brood safe", b.pos, Color("9be07e"), null)
+		js.floater.emit("brood moved" if at_flag else "brood safe", b.pos, UiColors.GOOD, null)
 	_set_speed(1.0)
 	state = S.THINK
 	timer = 0.1

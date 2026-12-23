@@ -292,7 +292,7 @@ func _storm_over() -> void:
 		resolved = true
 		Game.add_res("iron", 12)
 		Game.add_res("amber", 8)
-		MsgLine.say("Your ants hold their bearing through the storm! +12 iron, +8 amber", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
+		MsgLine.say("Your ants hold their bearing through the storm! +12 iron, +8 amber", MsgLine.HIGH, 3.6, UiColors.GOOD, "check")
 		CThreatKit.sfx(main, "chime", 1.0, 0.0)
 
 # ------------------------------------------------------------------ draw

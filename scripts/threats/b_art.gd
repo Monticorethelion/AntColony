@@ -30,7 +30,7 @@ static func prop_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_line(c + Vector2(0, -0.32) * s, c + Vector2(0, 0.4) * s, Color("c89a5a"), _w(s, 0.13))
 	ci.draw_rect(Rect2(c + Vector2(-0.2, -0.33) * s, Vector2(0.4, 0.07) * s), Color("8a6a3a"))
 	ci.draw_rect(Rect2(c + Vector2(-0.2, 0.36) * s, Vector2(0.4, 0.07) * s), Color("8a6a3a"))
-	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.08, -0.26) * s, c + Vector2(0.08, -0.26) * s, c + Vector2(0, -0.12) * s]), Color("c8b8ff"))
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.08, -0.26) * s, c + Vector2(0.08, -0.26) * s, c + Vector2(0, -0.12) * s]), UiColors.LILAC)
 
 static func shoring_icon(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
 	ci.draw_rect(Rect2(c + Vector2(-0.44, -0.4) * s, Vector2(0.88, 0.14) * s), Color(0.42, 0.38, 0.55, a))
@@ -63,12 +63,12 @@ static func mites_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 		ci.draw_circle(c + (e + Vector2(0.06, 0.06)) * s, 0.09 * s, bone)
 	mite(ci, c + Vector2(-0.16, -0.2) * s, 0.1 * s, Color("d0c8a0"), 0.8)
 	mite(ci, c + Vector2(0.2, 0.22) * s, 0.1 * s, Color("d0c8a0"), -2.0)
-	mite(ci, c + Vector2(0.02, 0.02) * s, 0.08 * s, Color("ff9a6a"), 2.4)
+	mite(ci, c + Vector2(0.02, 0.02) * s, 0.08 * s, UiColors.BAD, 2.4)
 
 static func larder_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var pot := Color("b8a888")
 	ci.draw_rect(Rect2(c + Vector2(-0.3, -0.18) * s, Vector2(0.6, 0.56) * s), pot)
-	ci.draw_circle(c + Vector2(0, 0.08) * s, 0.12 * s, Color("f4efd8"))
+	ci.draw_circle(c + Vector2(0, 0.08) * s, 0.12 * s, UiColors.TEXT)
 	ci.draw_rect(Rect2(c + Vector2(-0.38, -0.32) * s, Vector2(0.76, 0.14) * s), Color("8a6a3a"))
 	ci.draw_rect(Rect2(c + Vector2(-0.06, -0.42) * s, Vector2(0.12, 0.1) * s), Color("8a6a3a"))
 	ci.draw_line(c + Vector2(-0.3, 0.38) * s, c + Vector2(0.3, 0.38) * s, Color(0, 0, 0, 0.4), _w(s, 0.05))
@@ -126,7 +126,7 @@ static func thirst_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_arc(d, 0.16 * s, 0, TAU, 18, Color("72c8ff"), _w(s, 0.06))
 	ci.draw_line(d + Vector2(-0.14, -0.08) * s, d + Vector2(0, -0.34) * s, Color("72c8ff"), _w(s, 0.06))
 	ci.draw_line(d + Vector2(0.14, -0.08) * s, d + Vector2(0, -0.34) * s, Color("72c8ff"), _w(s, 0.06))
-	ci.draw_line(d + Vector2(-0.12, 0.12) * s, d + Vector2(0.12, -0.12) * s, Color("ff8a6a"), _w(s, 0.06))
+	ci.draw_line(d + Vector2(-0.12, 0.12) * s, d + Vector2(0.12, -0.12) * s, UiColors.BAD, _w(s, 0.06))
 
 static func humidifier_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.4, 0.06) * s, c + Vector2(0.4, 0.06) * s, c + Vector2(0.28, 0.4) * s, c + Vector2(-0.28, 0.4) * s]), Color("8a7a6a"))
@@ -149,7 +149,7 @@ static func gas_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var g := Color(0.55, 0.85, 0.3, 0.85)
 	for p: Vector2 in [Vector2(-0.2, 0.06), Vector2(0.08, -0.08), Vector2(0.24, 0.12), Vector2(-0.02, 0.18)]:
 		ci.draw_circle(c + p * s, 0.2 * s, g)
-	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.06, -0.12) * s, c + Vector2(0.08, -0.12) * s, c + Vector2(0.02, -0.44) * s]), Color("ffb040"))
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.06, -0.12) * s, c + Vector2(0.08, -0.12) * s, c + Vector2(0.02, -0.44) * s]), UiColors.AMBER)
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.03, -0.12) * s, c + Vector2(0.05, -0.12) * s, c + Vector2(0.01, -0.3) * s]), Color("fff0a0"))
 
 static func vent_icon(ci: CanvasItem, c: Vector2, s: float) -> void:

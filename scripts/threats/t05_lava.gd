@@ -116,7 +116,7 @@ func tick(dt: float) -> void:
 	steam = steam.filter(func(s: Dictionary) -> bool: return float(s.t) < 1.2)
 	if not handled and _made > 0 and (Game.level("carapace") > 0 or not ThreatDirector.placed("ember_door").is_empty() or not ThreatDirector.placed("quench_tank").is_empty()):
 		handled = true
-		ThreatDirector.say("Lava breaches answered: the colony can take the heat", MsgLine.HIGH, Color("9be07e"), "check", 3.0)
+		ThreatDirector.say("Lava breaches answered: the colony can take the heat", MsgLine.HIGH, UiColors.GOOD, "check", 3.0)
 	queue_redraw()
 
 func _new_breach() -> void:
@@ -189,7 +189,7 @@ func _flow(dt: float) -> void:
 				world.set_tile(c, Tiles.OBSIDIAN)
 			if not _quench_said:
 				_quench_said = true
-				ThreatDirector.say("Water quenches the lava into obsidian (it pays stone)", MsgLine.HIGH, Color("8fd0ff"), "check", 3.0)
+				ThreatDirector.say("Water quenches the lava into obsidian (it pays stone)", MsgLine.HIGH, UiColors.WATER, "check", 3.0)
 			main.fx.sfx.play("clink", 1.8, -8.0)
 			continue
 		var below := c + Vector2i(0, 1)
@@ -316,8 +316,8 @@ func _tick_tanks() -> void:
 			for i in 7:
 				main.sim.add_water(cc, TANK_WATER / 7.0)
 			main.fx.sfx.play("crunch", 1.2, -4.0)
-			js.floater.emit("SPLASH!", WorldData.cell_to_pos(cc) + Vector2(0, -12), Color("8fd0ff"), null)
-			ThreatDirector.say("The quench tank bursts over the lava", MsgLine.HIGH, Color("8fd0ff"), "check", 2.4)
+			js.floater.emit("SPLASH!", WorldData.cell_to_pos(cc) + Vector2(0, -12), UiColors.WATER, null)
+			ThreatDirector.say("The quench tank bursts over the lava", MsgLine.HIGH, UiColors.WATER, "check", 2.4)
 
 # ------------------------------------------------------------------ status / chip
 
@@ -514,7 +514,7 @@ func _carapace_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -
 	for i in 3:
 		var y := -s * 0.12 + i * s * 0.12
 		ci.draw_line(c + Vector2(-s * 0.26, y), c + Vector2(s * 0.26, y), Color(0.9, 0.4, 0.15, 0.8 * a), maxf(1.0, s * 0.035))
-	ci.draw_circle(c + Vector2(0, s * 0.4), s * 0.08, Color(1, 0.75, 0.3, a))
+	ci.draw_circle(c + Vector2(0, s * 0.4), s * 0.08, Color(UiColors.AMBER, a))
 
 # ------------------------------------------------------------------ pacing bot
 

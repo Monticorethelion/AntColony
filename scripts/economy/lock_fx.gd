@@ -159,7 +159,7 @@ func _draw_reveal() -> void:
 		draw_arc(_origin, ring_r, 0, TAU, 96, Color(_col.lightened(0.4), 0.9 * ra), 4.0)
 		draw_arc(_origin, ring_r + 3.0, 0, TAU, 96, Color(1, 1, 1, 0.7 * ra), 1.5)
 		if el < 0.18:
-			draw_circle(_origin, 10.0 + el * 60.0, Color(1, 0.97, 0.85, 0.7 * (1.0 - el / 0.18)))
+			draw_circle(_origin, 10.0 + el * 60.0, Color(UiColors.TEXT, 0.7 * (1.0 - el / 0.18)))
 	for i in _cells.size():
 		var c := _cells[i]
 		if world.is_open(c):

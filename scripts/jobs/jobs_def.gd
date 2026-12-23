@@ -16,7 +16,7 @@ const COLOR := {
 	GUARD: Color("ec5f5f"),
 	IDLE: Color("b3aca3"),
 }
-const NAME := {DIG: "Dig", HAUL: "Haul", BUILD: "Build", GUARD: "Guard", IDLE: "Idle"}
+const NAME := {DIG: "Dig", HAUL: "Haul", BUILD: "Wall", GUARD: "Guard", IDLE: "Idle"}
 
 ## Designation tools (bottom tool row). "look" = pan the camera with one finger.
 const TOOL_LOOK := "look"
@@ -32,10 +32,7 @@ const TOOL_COLOR := {
 }
 
 ## Resource swatch colours for pickups / HUD.
-const RES_COLOR := {
-	"dirt": Color("9a6b40"), "clay": Color("c27a4e"), "stone": Color("9a958f"), "fiber": Color("b89a5a"),
-	"sugar": Color("f4efd8"), "iron": Color("c0644a"), "amber": Color("f0a830"), "fungus": Color("9db86a"),
-}
+const RES_COLOR := EconIcons.COLOR   ## (one table for the whole game)
 const BUILD_MATERIALS: Array[String] = ["dirt", "clay"]
 
 static func res_color(id: String) -> Color:

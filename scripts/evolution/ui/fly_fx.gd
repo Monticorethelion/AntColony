@@ -73,4 +73,4 @@ func _draw() -> void:
 		var txt: String = pp["text"]
 		UiKit.text(self, pos, txt, 36, Color(EconIcons.color(pp["res"]).lightened(0.35), a2), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
 		if k < 0.3:
-			draw_arc(pp["p"], 20.0 + k * 120.0, 0, TAU, 32, Color(1, 0.95, 0.8, 1.0 - k / 0.3), 4, true)
+			draw_arc(pp["p"], 20.0 + k * 120.0, 0, TAU, 32, Color(UiColors.TEXT, 1.0 - k / 0.3), 4, true)

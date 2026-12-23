@@ -134,7 +134,7 @@ func _draw() -> void:
 		if pop > 0.05:
 			draw_circle(ic, (rad + 5.0) * sc, Color(EconIcons.color(res), pop * 0.5))
 		EconIcons.draw(self, res, ic, rad * 1.44 * sc, 0.0, 1.0 if have > 0 else 0.45)
-		var col := Color(1, 0.96, 0.88) if have > 0 else Color(1, 1, 1, 0.4)
+		var col := UiColors.TEXT if have > 0 else Color(1, 1, 1, 0.62)
 		if pop > 0.02:
 			col = col.lerp(EconIcons.color(res).lightened(0.5), minf(pop * 2.5, 1.0))
 		if da < 0.5:

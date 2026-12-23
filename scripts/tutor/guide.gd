@@ -8,7 +8,7 @@ extends Control
 
 const PERSONA := "The Queen"
 const ROLE := "mother of the colony"
-const ACCENT := Color("f2c544")
+const ACCENT := UiColors.GOLD
 const COOLDOWN := 12.0      ## game seconds between two calm tips (urgent ones skip the wait)
 const MIN_SHOW := 0.6       ## real seconds before a tap can put the card away (a tap already in flight can't)
 const FS := 27
@@ -43,11 +43,21 @@ func add_tip(id: String, text: String, cond: Callable, urgent := false, target: 
 func pending(id: String) -> bool:
 	return GameSettings.tutorials and not GameSettings.seen.has(id)
 
+func _fs() -> int:
+	return int(FS * GameSettings.text_k())
+
+## What a tip says (the Help page shows them again).
+func tip_text(id: String) -> String:
+	for t: Dictionary in _tips:
+		if t.id == id:
+			return t.text
+	return ""
+
 func showing() -> bool:
 	return not _cur.is_empty()
 
 func card_rect() -> Rect2:
-	var h := PAD * 2.0 + 40.0 + _lines.size() * (FS + 8.0) + 86.0
+	var h := PAD * 2.0 + 40.0 + _lines.size() * (_fs() + 8.0) + 86.0
 	return Rect2(16, size.y - bottom - h - 14.0, size.x - 32, h)
 
 func _got_rect() -> Rect2:
@@ -60,7 +70,7 @@ func _off_rect() -> Rect2:
 
 func show_tip(tip: Dictionary) -> void:
 	_cur = tip
-	_lines = _wrap(tip.text, size.x - 32 - 150 - PAD)
+	_lines = GameSettings.wrap(tip.text, _fs(), size.x - 32 - 150 - PAD)
 	_a = 0.0
 	_shown_t = 0.0
 	_mouse_down = false
@@ -156,10 +166,10 @@ func _draw() -> void:
 	var tx := r.position.x + PAD + 130
 	EconDraw.text(self, Vector2(tx, r.position.y + PAD + 18), PERSONA.to_upper(), 26, Color(ACCENT, k), 4)
 	EconDraw.text(self, Vector2(tx + EconDraw.text_width(PERSONA.to_upper(), 26) + 14, r.position.y + PAD + 20), ROLE, 21, Color(1, 0.86, 0.6, 0.75 * k), 3)
-	var y := r.position.y + PAD + 40.0 + FS * 0.5 + 10.0
+	var y := r.position.y + PAD + 40.0 + _fs() * 0.5 + 10.0
 	for l in _lines:
-		EconDraw.text(self, Vector2(tx, y), l, FS, Color(1, 0.96, 0.9, k), 4)
-		y += FS + 8.0
+		EconDraw.text(self, Vector2(tx, y), l, _fs(), Color(UiColors.TEXT, k), 4)
+		y += _fs() + 8.0
 	var ready := _shown_t >= MIN_SHOW
 	var g := _got_rect()
 	var pulse := 0.5 + 0.5 * sin(_t * 4.0)
@@ -167,7 +177,7 @@ func _draw() -> void:
 	EconDraw.text_c(self, g.get_center(), "Got it", 28, Color(0.16, 0.09, 0.02, k), 0)
 	var o := _off_rect()
 	EconDraw.panel(self, o, Color(1, 1, 1, 0.06 * k), 16, Color(1, 1, 1, 0.35 * k), 2)
-	EconDraw.text_c(self, o.get_center(), "Tips off", 24, Color(1, 0.92, 0.82, 0.85 * k), 2)
+	EconDraw.text_c(self, o.get_center(), "Tips off", 24, Color(UiColors.TEXT, 0.85 * k), 2)
 	draw_set_transform(Vector2.ZERO)
 	_pointer(k)
 
@@ -241,17 +251,3 @@ func _portrait(c: Vector2, s: float, k: float) -> void:
 	draw_colored_polygon(crest, gold)
 	draw_circle(Vector2(hc.x, cy + 1), 3.5, Color(0.65, 0.3, 1.0, k))
 	draw_circle(Vector2(hc.x - 1, cy), 1.4, Color(1, 1, 1, (0.4 + 0.6 * maxf(sin(_t * 2.2), 0.0)) * k))
-
-func _wrap(text: String, max_w: float) -> Array[String]:
-	var out: Array[String] = []
-	var line := ""
-	for w in text.split(" "):
-		var t := w if line == "" else line + " " + w
-		if line != "" and EconDraw.text_width(t, FS) > max_w:
-			out.append(line)
-			line = w
-		else:
-			line = t
-	if line != "":
-		out.append(line)
-	return out

@@ -135,7 +135,7 @@ const DEFS := {
 		"cost": [{"iron": 24, "fiber": 8}, {"iron": 38, "amber": 12, "stone": 20}, {"iron": 60, "stone": 50, "amber": 20}],
 	},
 	"brood": {
-		"name": "Brood Chamber", "max": 8,
+		"name": "More Workers", "max": 8,
 		"desc": ["Hatch 3 new workers"],
 		"cost": [],
 	},

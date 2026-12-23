@@ -180,8 +180,8 @@ func _tick_thirst(dt: float) -> void:
 			resolved_n += 1
 			Game.add_res("sugar", 6)
 			var f := WorldData.cell_to_pos(front())
-			floater("+6 sugar", f + Vector2(0, -20), Color("f4efd8"))
-			say("The crew stays watered: thirst handled. Brine shrimp in the moss (+6 sugar)", MsgLine.HIGH, 3.2, Color("9be07e"), "check")
+			floater("+6 sugar", f + Vector2(0, -20), UiColors.TEXT)
+			say("The crew stays watered: thirst handled. Brine shrimp in the moss (+6 sugar)", MsgLine.HIGH, 3.2, UiColors.GOOD, "check")
 	else:
 		_good_t = 0.0
 		if phase == "resolved" and _avg > 0.5:
@@ -240,7 +240,7 @@ func _draw_humid(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	if ghost:
 		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, Color(0.6, 1, 0.5, 0.4) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.4), 1.5)
 	else:
-		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, Color(0.55, 0.85, 1.0, 0.14 + 0.05 * sin(t * 2.0)), 1.2)
+		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, Color(UiColors.WATER, 0.14 + 0.05 * sin(t * 2.0)), 1.2)
 	ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, -7), p + Vector2(9, -7), p + Vector2(6, 0), p + Vector2(-6, 0)]), Color(0.54, 0.48, 0.42, a))
 	ci.draw_rect(Rect2(p + Vector2(-8, -9), Vector2(16, 3)), Color(0.43, 0.69, 0.42, a))
 	if not ghost:
@@ -258,7 +258,7 @@ func _draw() -> void:
 	for e: Dictionary in _sips:
 		var k := (t - float(e.t)) / 0.8
 		var q: Vector2 = Vector2(e.a).lerp(e.b, k)
-		BThreatArt.drop(self, q + Vector2(0, -4), 1.6, Color(0.5, 0.85, 1.0, 1.0 - k * 0.5))
+		BThreatArt.drop(self, q + Vector2(0, -4), 1.6, Color(UiColors.WATER, 1.0 - k * 0.5))
 	for a: Ant in thirst:
 		if not is_instance_valid(a) or not vr.has_point(a.position):
 			continue

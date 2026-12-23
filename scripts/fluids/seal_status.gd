@@ -82,13 +82,13 @@ func _draw_badge(s: bool, threat: bool, pulse: float) -> void:
 	var r := Rect2(p.x - (tw + 44.0) * 0.5, p.y - 46.0, tw + 44.0, 36.0)
 	r.position.x = clampf(r.position.x, 6.0, size.x - r.size.x - 24.0)
 	var bg := Color(0.08, 0.2, 0.1, 0.9) if s else (Color(0.45, 0.08, 0.06, 0.82 + 0.15 * pulse) if threat else Color(0.12, 0.1, 0.07, 0.72))
-	var edge := Color(0.55, 0.95, 0.5) if s else (Color(1.0, 0.55, 0.45) if threat else Color(0.8, 0.7, 0.5, 0.6))
+	var edge := Color(0.55, 0.95, 0.5) if s else (UiColors.BAD if threat else Color(0.8, 0.7, 0.5, 0.6))
 	if ct != "":   # the open mouth is feeding a cistern: blue, not an alarm
 		bg = Color(0.05, 0.16, 0.28, 0.9)
-		edge = Color(0.55, 0.85, 1.0)
+		edge = UiColors.WATER
 	EconDraw.panel(self, r, bg, 18, edge, 2, 4)
 	EconDraw.lock(self, Vector2(r.position.x + 20.0, r.get_center().y), 20.0, edge, 0.0 if s else 1.0)
-	EconDraw.text(self, Vector2(r.position.x + 34.0, r.get_center().y), text, fs, Color(1, 1, 1, 0.95) if (s or threat) else Color(1, 0.95, 0.85, 0.8), 3)
+	EconDraw.text(self, Vector2(r.position.x + 34.0, r.get_center().y), text, fs, Color(1, 1, 1, 0.95) if (s or threat) else Color(UiColors.TEXT, 0.8), 3)
 	# a pointer down into the mouth
 	var tip := Vector2(p.x, p.y - 4.0)
 	draw_colored_polygon(PackedVector2Array([tip, Vector2(p.x - 7.0, r.end.y), Vector2(p.x + 7.0, r.end.y)]), edge)
@@ -105,7 +105,7 @@ func _draw_strip(s: bool, eta: float, pulse: float) -> void:
 	var r := strip_rect.grow_individual(-6, -4, -6, -4)
 	var ct := "" if s else _catch()
 	if ct != "":   # rain into a cistern with room: good news, in blue
-		EconDraw.panel(self, r, Color(0.05, 0.16, 0.28, 0.97), 14, Color(0.55, 0.85, 1.0), 2)
+		EconDraw.panel(self, r, Color(0.05, 0.16, 0.28, 0.97), 14, UiColors.WATER, 2)
 		var head2 := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
 		EconDraw.text(self, Vector2(r.position.x + 16.0, r.get_center().y), head2, 22, Color(0.75, 0.9, 1.0), 3)
 		EconDraw.text(self, Vector2(r.position.x + 28.0 + EconDraw.text_width(head2, 22), r.get_center().y), "cistern catching %s" % ct, 22, Color(0.85, 0.97, 1.0), 3)
@@ -121,7 +121,7 @@ func _draw_strip(s: bool, eta: float, pulse: float) -> void:
 	var x := r.position.x + 42.0
 	EconDraw.text(self, Vector2(x, r.get_center().y), head, 22, Color(0.75, 0.9, 1.0), 3)
 	x += EconDraw.text_width(head, 22) + 12.0
-	EconDraw.text(self, Vector2(x, r.get_center().y), tail, 22, Color(0.8, 1.0, 0.75) if ok else Color(1.0, 0.92, 0.88), 3)
+	EconDraw.text(self, Vector2(x, r.get_center().y), tail, 22, Color(0.8, 1.0, 0.75) if ok else UiColors.TEXT, 3)
 
 ## One thin line: [lock] Storm in 0:42  nest mouth OPEN: tap to seal
 func _draw_slim(s: bool, eta: float, pulse: float) -> void:
@@ -129,7 +129,7 @@ func _draw_slim(s: bool, eta: float, pulse: float) -> void:
 	var ct := "" if s else _catch()
 	var ok := s and not _leaking()
 	var bg := Color(0.05, 0.16, 0.28, 0.95) if ct != "" else (Color(0.07, 0.2, 0.1, 0.95) if ok else Color(0.36 + 0.12 * pulse, 0.07, 0.05, 0.95))
-	var edge := Color(0.55, 0.85, 1.0) if ct != "" else (Color(0.55, 0.95, 0.5) if ok else Color(1.0, 0.6, 0.5))
+	var edge := UiColors.WATER if ct != "" else (Color(0.55, 0.95, 0.5) if ok else Color(1.0, 0.6, 0.5))
 	EconDraw.panel(self, r, bg, 12, edge, 2)
 	var fs := 20
 	var head := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
@@ -144,4 +144,4 @@ func _draw_slim(s: bool, eta: float, pulse: float) -> void:
 	var x := r.position.x + 36.0
 	EconDraw.text(self, Vector2(x, r.get_center().y), head, fs, Color(0.75, 0.9, 1.0), 3)
 	x += EconDraw.text_width(head, fs) + 10.0
-	EconDraw.text(self, Vector2(x, r.get_center().y), tail, fs, Color(0.8, 1.0, 0.75) if ok else Color(1.0, 0.92, 0.88), 3)
+	EconDraw.text(self, Vector2(x, r.get_center().y), tail, fs, Color(0.8, 1.0, 0.75) if ok else UiColors.TEXT, 3)

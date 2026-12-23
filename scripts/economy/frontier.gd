@@ -16,7 +16,7 @@ extends Node2D
 signal reveal_finished
 
 const REVEAL_SPEED := 330.0 ## world px / s of the veil front
-const WASH := {1: Color(1.0, 0.95, 0.86), 2: Color(1.0, 0.9, 0.55), 3: Color(0.82, 0.78, 1.0),
+const WASH := {1: UiColors.TEXT, 2: Color(1.0, 0.9, 0.55), 3: Color(0.82, 0.78, 1.0),
 	4: Color(0.8, 1.0, 0.92), 5: Color(1.0, 0.8, 0.7)}
 const MAX_TIER := 5   ## B channel stores the opening tier / MAX_TIER
 

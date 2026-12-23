@@ -91,8 +91,8 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 		var r := s * (0.42 if i % 2 == 0 else 0.3)
 		fl.append(c + Vector2(cos(ang - PI / 2), sin(ang - PI / 2)) * r)
 	ci.draw_colored_polygon(fl, Color(1.0, 0.45, 0.12, 0.85))
-	ci.draw_line(c + Vector2(0, -0.3 * s), c + Vector2(0, 0.12 * s), Color(1, 0.95, 0.85), maxf(3.0, s * 0.16))
-	ci.draw_circle(c + Vector2(0, 0.2 * s), s * 0.13, Color(1, 0.95, 0.85))
+	ci.draw_line(c + Vector2(0, -0.3 * s), c + Vector2(0, 0.12 * s), UiColors.TEXT, maxf(3.0, s * 0.16))
+	ci.draw_circle(c + Vector2(0, 0.2 * s), s * 0.13, UiColors.TEXT)
 	ci.draw_line(c + Vector2(0, -0.1 * s), c + Vector2(0, 0.14 * s), Color(0.9, 0.15, 0.08), maxf(2.0, s * 0.08))
 	ci.draw_circle(c + Vector2(0, 0.2 * s), s * 0.08, Color(0.9, 0.15, 0.08))
 
@@ -146,7 +146,7 @@ func _draw_vent(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var p := WorldData.cell_to_pos(c)
 	var ghost := bool(data.get("ghost", false))
 	var a := 0.6 if ghost else 1.0
-	ci.draw_circle(p, VENT_R * CThreatKit.T, Color(0.55, 0.85, 1.0, 0.06 * a))
+	ci.draw_circle(p, VENT_R * CThreatKit.T, Color(UiColors.WATER, 0.06 * a))
 	ci.draw_arc(p, VENT_R * CThreatKit.T, 0, TAU, 48, Color(0.6, 0.9, 1.0, (0.3 + 0.12 * sin(_t * 2.0)) * a), 1.5)
 	var base := Rect2(p + Vector2(-7, -1), Vector2(14, 7))
 	ci.draw_rect(base, Color(Color("2a4a5a"), a))
@@ -231,7 +231,7 @@ func _tick_heat(delta: float) -> void:
 				MsgLine.say("An ant fainted from the heat: build a Cooling Vent or buy a Heat Shield", MsgLine.HIGH, 4.0, Color("ff8a4a"), "info")
 		elif h > 0.6 and not _told_hot:
 			_told_hot = true
-			MsgLine.say("Ants are overheating in the Furnace: hot ants slow down", MsgLine.NORMAL, 3.0, Color("ffb04a"), "info")
+			MsgLine.say("Ants are overheating in the Furnace: hot ants slow down", MsgLine.NORMAL, 3.0, UiColors.AMBER, "info")
 		if h <= 0.0 and not faint.has(a):
 			heat.erase(a)
 		else:
@@ -363,7 +363,7 @@ func _tick_resolve(delta: float) -> void:
 		resolved = true
 		Game.add_res("stone", 12)
 		Game.add_res("iron", 6)
-		MsgLine.say("Heat under control! The Furnace pays: +12 stone, +6 iron", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
+		MsgLine.say("Heat under control! The Furnace pays: +12 stone, +6 iron", MsgLine.HIGH, 3.6, UiColors.GOOD, "check")
 		CThreatKit.sfx(main, "chime", 1.0, 0.0)
 
 func _diver_share() -> float:

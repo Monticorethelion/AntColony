@@ -55,7 +55,7 @@ func tick_flooded(flooded: bool, front: Vector2i, dt: float) -> void:
 		_flooded_t = 0.0
 		if dig_sump(front) and say.is_valid():
 			MsgLine.clear("Water stops the dig")
-			say.call("Diggers cut a sump beside the flooded bore")
+			say.call("Diggers cut a pit beside the flooded bore")
 
 ## Plan and start a sump for the water standing around `near`. False if none is needed or possible.
 func dig_sump(near: Vector2i) -> bool:

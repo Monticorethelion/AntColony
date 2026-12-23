@@ -60,7 +60,7 @@ func _color(c: Vector2i) -> Color:
 	if not seen:
 		return band.darkened(0.55)
 	match t:
-		Tiles.ORE_SUGAR: return Color(0.95, 0.95, 0.85)
+		Tiles.ORE_SUGAR: return UiColors.TEXT
 		Tiles.ORE_IRON: return Color(0.85, 0.42, 0.3)
 		Tiles.ORE_AMBER: return Color(1.0, 0.66, 0.15)
 		Tiles.FUNGUS: return Color(0.55, 0.8, 0.45)

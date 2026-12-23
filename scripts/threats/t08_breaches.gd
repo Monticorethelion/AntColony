@@ -48,7 +48,7 @@ func _init() -> void:
 		{"kind": "build", "name": "Bulkhead", "how": "An iron hatch on a bore wall: braces the walls around it (build ahead!), caps a spring"},
 		{"kind": "upgrade", "name": "Bore Pumps", "how": "Shop: pump the flood off the dig front"},
 		{"kind": "caste", "name": "Diver", "how": "A Diver swims to the spring and plugs it", "where": "Menu > Evolve, Brood"},
-		{"kind": "build", "name": "Cistern", "how": "A Drain below the bore banks the water", "where": "Menu > Water tools"},
+		{"kind": "build", "name": "Cistern", "how": "One dug below the bore banks the water", "where": "Menu > Water tools"},
 		{"kind": "tactic", "name": "Seal it off", "how": "Seal the tunnel between the spring and the dig", "where": "Menu > Water tools"},
 	]
 
@@ -108,8 +108,8 @@ func tick(delta: float) -> void:
 		if _held_by.x >= 0 and t - _weep_t >= HOLD_T:
 			var hb := _held_by
 			_held_by = Vector2i(-1, -1)
-			fx("burst", WorldData.cell_to_pos(hb), Color("9be07e"), 1.0, "", 34.0)
-			fx("text", WorldData.cell_to_pos(weep) + Vector2(0, -14), Color("9be07e"), 1.6, "HELD!")
+			fx("burst", WorldData.cell_to_pos(hb), UiColors.GOOD, 1.0, "", 34.0)
+			fx("text", WorldData.cell_to_pos(weep) + Vector2(0, -14), UiColors.GOOD, 1.6, "HELD!")
 			shake(0.3)
 			_cap("Your bulkhead held the sea back", weep)
 			return
@@ -209,11 +209,11 @@ func _tick_spring(delta: float) -> void:
 		if banked > 6.0:
 			resolved_n += 1
 			phase = "resolved"
-			say("The spring ran dry. Your cisterns banked %d of its water" % roundi(banked), MsgLine.HIGH, 3.2, Color("9be07e"), "check")
+			say("The spring ran dry. Your cisterns banked %d of its water" % roundi(banked), MsgLine.HIGH, 3.2, UiColors.GOOD, "check")
 		elif _wet_t < SPRING_T * 0.25 and Game.level("pumps") > 0:
 			resolved_n += 1
 			phase = "resolved"
-			say("The spring ran dry. Your pumps kept the dig front clear", MsgLine.HIGH, 3.2, Color("9be07e"), "check")
+			say("The spring ran dry. Your pumps kept the dig front clear", MsgLine.HIGH, 3.2, UiColors.GOOD, "check")
 		else:
 			say("The spring ran dry", MsgLine.NORMAL, 2.4, accent(), "info")
 		return
@@ -250,8 +250,8 @@ func _cap(msg: String, at: Vector2i) -> void:
 	Game.add_res("clay", 6)
 	var p := WorldData.cell_to_pos(c)
 	floater("+6 clay", p + Vector2(0, -20), Color("c27a4e"))
-	fx("ring", p, Color("9be07e"), 0.9, "", 22.0)
-	say("%s (+6 clay from the mud)" % msg, MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+	fx("ring", p, UiColors.GOOD, 0.9, "", 22.0)
+	say("%s (+6 clay from the mud)" % msg, MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 	sfx("clink", 0.8, -2.0)
 
 # ------------------------------------------------------------------ bulkhead (Build tool)
@@ -300,7 +300,7 @@ func _place_bulk(c: Vector2i) -> Variant:
 		return null
 	var tgt := _bulk_target(c)
 	if tgt.x < 0:   # built ahead of time on a plain bore wall: it braces the walls around it
-		fx("ring", WorldData.cell_to_pos(c), Color("9be07e"), 1.0, "", BULK_DY * TS)
+		fx("ring", WorldData.cell_to_pos(c), UiColors.GOOD, 1.0, "", BULK_DY * TS)
 		return {"wall": c}
 	var was_spring := tgt == spring
 	if world.is_open(tgt):
@@ -397,7 +397,7 @@ func _draw() -> void:
 	for j: Dictionary in _jets:
 		draw_circle(j.p, 2.8, Color(0.75, 0.93, 1.0, 0.95 - float(j.t)))
 	for d: Dictionary in _drips:
-		draw_circle(d.p, 1.3, Color(0.55, 0.85, 1.0, 0.8))
+		draw_circle(d.p, 1.3, Color(UiColors.WATER, 0.8))
 	draw_fx()
 
 # ------------------------------------------------------------------ pacing bot

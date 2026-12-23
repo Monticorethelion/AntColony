@@ -344,7 +344,7 @@ func _quake(f: Vector2i) -> void:
 			resolved = true
 			Game.add_res("amber", 16)
 			Game.add_res("iron", 16)
-			MsgLine.say("Every answer held through the quake! +16 amber, +16 iron", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
+			MsgLine.say("Every answer held through the quake! +16 amber, +16 iron", MsgLine.HIGH, 3.6, UiColors.GOOD, "check")
 	elif quakes == 1:
 		MsgLine.say("QUAKE! Props, Quake Sense and every earlier answer blunt the next one", MsgLine.ALARM, 4.0, Color("ffc040"), "info")
 
@@ -396,7 +396,7 @@ func _draw() -> void:
 			else:
 				draw_line(p + Vector2(-2.5, -2.5), p + Vector2(2.5, 2.5), Color(1, 1, 1, a), 1.5)
 				draw_line(p + Vector2(2.5, -2.5), p + Vector2(-2.5, 2.5), Color(1, 1, 1, a), 1.5)
-			draw_string(ThemeDB.fallback_font, p + Vector2(-13, 15), str(r.name), HORIZONTAL_ALIGNMENT_CENTER, 26, 8, Color(1, 0.95, 0.85, a))
+			draw_string(ThemeDB.fallback_font, p + Vector2(-13, 15), str(r.name), HORIZONTAL_ALIGNMENT_CENTER, 26, 8, Color(UiColors.TEXT, a))
 
 ## Pacing bot: Quake Sense, a Quake Prop by the front; it lifts its finger while the beat races
 ## (hold_drill: the timing tactic).

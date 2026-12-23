@@ -234,7 +234,7 @@ func _process(delta: float) -> void:
 			_breach_d0 = sim.total_drained
 			if on_breach.is_valid():
 				on_breach.call(Vector2i(k % world.width, k / world.width))
-			MsgLine.say("The lake breaks in!" + (" It runs to your cisterns" if count() > 0 else ""), MsgLine.HIGH, 2.6, Color("8fd0ff"), "storm")
+			MsgLine.say("The lake breaks in!" + (" It runs to your cisterns" if count() > 0 else ""), MsgLine.HIGH, 2.6, UiColors.WATER, "storm")
 	if _armed_t >= 0.0:
 		_armed_t += delta
 		if _armed_t >= CONFIRM_T or world.is_open(_armed):
@@ -262,7 +262,7 @@ func _process(delta: float) -> void:
 			_breach_t = -1.0
 			var got := sim.total_drained - _breach_d0
 			if got >= 3.0:
-				MsgLine.say("Your cisterns caught %d lake water: the gardens turn it into sugar" % roundi(got), MsgLine.NORMAL, 3.5, Color("8fd0ff"), "sugar")
+				MsgLine.say("Your cisterns caught %d lake water: the gardens turn it into sugar" % roundi(got), MsgLine.NORMAL, 3.5, UiColors.WATER, "sugar")
 	queue_redraw()
 	_card.queue_redraw()
 
@@ -313,7 +313,7 @@ func _scan_damp() -> void:
 				_told[k] = true
 				for dd in range(-8, 9):   # one word per lake, not per wall tile
 					_told[k + dd] = true
-				MsgLine.say("Damp rock: a lake lies behind it. Cistern first, then bite in" if count() == 0 else "Damp rock: a lake lies behind it", MsgLine.NORMAL, 3.2, Color("8fd0ff"), "storm")
+				MsgLine.say("Damp rock: a lake lies behind it. Cistern first, then bite in" if count() == 0 else "Damp rock: a lake lies behind it", MsgLine.NORMAL, 3.2, UiColors.WATER, "storm")
 
 # ------------------------------------------------------------------ drawing
 
@@ -371,7 +371,7 @@ func _draw_cistern(c: Vector2i, i: int) -> void:
 		for k in 4:
 			var ph := fposmod(_t * 3.0 + k * 0.25, 1.0)
 			var p := pipe.position + (Vector2(pipe.size.x * ph, pipe.size.y * 0.5) if d.y == 0 else Vector2(pipe.size.x * 0.5, pipe.size.y * ph))
-			draw_circle(p, 1.3, Color(0.6, 0.85, 1.0, 0.9 * strength))
+			draw_circle(p, 1.3, Color(UiColors.WATER, 0.9 * strength))
 	# the tank: a clay-lined cistern in the rock, water level, and the garden on its shelf
 	var shell := tank.grow(2.0)
 	draw_rect(shell, Color("2a1d14"))
@@ -403,7 +403,7 @@ func _draw_cistern(c: Vector2i, i: int) -> void:
 			capc = Color(0.45, 0.4, 0.3)
 		draw_circle(Vector2(x, shelf_y - hgt + bob), 1.2 + 1.6 * g, capc)
 	var full := fill > 0.97
-	draw_rect(shell, Color(1.0, 0.55, 0.35, 0.65 + 0.3 * sin(_t * 5.0)) if full else Color("8a6a4a"), false, 1.2)
+	draw_rect(shell, Color(UiColors.BAD, 0.65 + 0.3 * sin(_t * 5.0)) if full else Color("8a6a4a"), false, 1.2)
 	# the grate (a tilted catch grate across a shaft, running down into the pipe; or flush with a floor)
 	if d.y == 0:
 		var hi_x := grate.position.x if d.x > 0 else grate.end.x
@@ -466,7 +466,7 @@ func _draw_card() -> void:
 	pos.x = clampf(pos.x, 10.0, _card.size.x - size.x - 10.0)
 	pos.y = clampf(pos.y, top_y + 60.0, bottom_y - size.y)
 	var k := 0.5 + 0.5 * sin(_t * 6.0)
-	EconDraw.panel(_card, Rect2(pos, size), Color(0.04, 0.12, 0.22, 0.94), 16, Color(0.5, 0.85, 1.0, 0.7 + 0.3 * k), 3)
+	EconDraw.panel(_card, Rect2(pos, size), Color(0.04, 0.12, 0.22, 0.94), 16, Color(UiColors.WATER, 0.7 + 0.3 * k), 3)
 	var y := pos.y + 26.0
 	for l in lines:
 		EconDraw.text_c(_card, Vector2(pos.x + size.x * 0.5, y), l[0], l[1], l[2])

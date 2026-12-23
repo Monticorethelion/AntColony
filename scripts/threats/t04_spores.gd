@@ -110,10 +110,10 @@ func tick(dt: float) -> void:
 	_tick_ants(dt)
 	if not _cleared_said and gas.is_empty():
 		_cleared_said = true
-		ThreatDirector.say("The spore cloud has thinned: the air is clear", MsgLine.NORMAL, Color("9be07e"), "check", 2.6)
+		ThreatDirector.say("The spore cloud has thinned: the air is clear", MsgLine.NORMAL, UiColors.GOOD, "check", 2.6)
 	if not handled and _made > 0 and (Game.level("filters") > 0 or not ThreatDirector.placed("spore_vent").is_empty() or not ThreatDirector.placed("spore_curtain").is_empty()):
 		handled = true
-		ThreatDirector.say("Spore blooms answered: your colony breathes easier", MsgLine.HIGH, Color("9be07e"), "check", 3.0)
+		ThreatDirector.say("Spore blooms answered: your colony breathes easier", MsgLine.HIGH, UiColors.GOOD, "check", 3.0)
 	queue_redraw()
 
 func _new_bloom() -> void:
@@ -155,7 +155,7 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 			bl.state = "popped"
 			Game.add_res("fungus", 2)
 			js.floater.emit("popped! +2 fungus", WorldData.cell_to_pos(c) + Vector2(0, -12), ACC, null)
-			ThreatDirector.say("Puffball popped before it burst: +2 fungus", MsgLine.HIGH, Color("9be07e"), "check", 2.6)
+			ThreatDirector.say("Puffball popped before it burst: +2 fungus", MsgLine.HIGH, UiColors.GOOD, "check", 2.6)
 
 func _blocked_edge(a: Vector2i, b: Vector2i, curtains: Array) -> bool:
 	for cu: Dictionary in curtains:
@@ -305,7 +305,7 @@ func _draw() -> void:
 			for i in 6:
 				var ang := _t * 0.8 + i * 1.05
 				draw_circle(cap + Vector2(cos(ang), sin(ang)) * (r + 4.0 + 2.0 * sin(_t * 3.0 + i)), 0.9, Color(0.8, 1.0, 0.6, 0.8))
-			draw_arc(cap, r + 9.0, -PI * 0.5, -PI * 0.5 + TAU * k, 24, Color(1, 0.55, 0.35, 0.9), 1.6)
+			draw_arc(cap, r + 9.0, -PI * 0.5, -PI * 0.5 + TAU * k, 24, Color(UiColors.BAD, 0.9), 1.6)
 		elif bl.state == "burst" or bl.state == "gone":
 			draw_arc(cap, 4.0, PI * 0.1, PI * 0.9, 8, Color(0.5, 0.6, 0.4, 0.8), 1.5)
 	# sick ants: a sickly green halo and a wobbling spore dot over the head

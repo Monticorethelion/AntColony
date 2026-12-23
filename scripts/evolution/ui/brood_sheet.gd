@@ -96,14 +96,14 @@ func _gui_input(e: InputEvent) -> void:
 					_since_choice = 99.0
 				elif not Castes.is_unlocked(id):
 					_shake[id] = 1.0
-					_deny("Evolve the %s first (Evolve tab)" % Castes.display_name(id), Color(1, 0.6, 0.45))
+					_deny("Evolve the %s first: Menu > Evolve" % Castes.display_name(id), UiColors.BAD)
 				else:
 					_shake[id] = 1.0
 					var miss := Castes.shortfall(Castes.brood_cost(id))
 					var parts: Array[String] = []
 					for k in miss:
 						parts.append("%d more %s" % [miss[k], ResIcons.label(k).to_lower()])
-					_deny("Need %s" % ", ".join(parts), Color(1, 0.6, 0.45))
+					_deny("Need %s" % ", ".join(parts), UiColors.BAD)
 		accept_event()
 
 var _pace := RedrawPace.new()
@@ -170,7 +170,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 func _stage_icon(i: int, c: Vector2) -> void:
-	var cream := Color(0.97, 0.93, 0.82)
+	var cream := UiColors.TEXT
 	match i:
 		0:
 			draw_colored_polygon(AntArt.ellipse_pts(c, 8, 11, 0.2, 16), cream)
@@ -199,7 +199,7 @@ func _card(id: String, r: Rect2) -> void:
 	var ps := 24.0
 	var ground := Vector2(r.get_center().x - ps * (span.x + span.y) * 0.5, r.position.y + 100)
 	AntArt.draw_caste(self, ground, ps, id, _t + r.position.x, 1.0 if unlocked else 0.4, (d["color"] as Color).darkened(0.65))
-	UiKit.text(self, Vector2(r.position.x, r.position.y + 140), d["name"], 24, Color(1, 0.95, 0.85) if unlocked else Color(0.55, 0.5, 0.45), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, true)
+	UiKit.text(self, Vector2(r.position.x, r.position.y + 140), d["name"], 24, UiColors.TEXT if unlocked else Color(0.55, 0.5, 0.45), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, true)
 	if not unlocked:
 		UiKit.lock_icon(self, Vector2(r.get_center().x, r.position.y + 190), 40, Color(0.55, 0.5, 0.45))
 		UiKit.text(self, Vector2(r.position.x, r.position.y + 244), "Locked", 22, Color(0.55, 0.5, 0.45), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
@@ -209,7 +209,7 @@ func _card(id: String, r: Rect2) -> void:
 	for res in cost:
 		var have := Game.get_res(res)
 		UiKit.res_icon(self, res, Vector2(r.get_center().x - 30, y + 18), 30)
-		UiKit.text(self, Vector2(r.get_center().x - 8, y + 28), str(cost[res]), 24, Color(1, 0.95, 0.85) if have >= cost[res] else Color(1, 0.5, 0.4), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		UiKit.text(self, Vector2(r.get_center().x - 8, y + 28), str(cost[res]), 24, UiColors.TEXT if have >= cost[res] else UiColors.BAD, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		y += 36
 	var n := 0
 	if brood != null:
@@ -220,4 +220,4 @@ func _card(id: String, r: Rect2) -> void:
 		UiKit.panel(self, Rect2(r.end.x - 52, r.position.y + 8, 44, 32), Color(acc, 0.9), 16)
 		UiKit.text(self, Vector2(r.end.x - 52, r.position.y + 32), "x%d" % n, 22, Color(0.12, 0.06, 0.02), HORIZONTAL_ALIGNMENT_CENTER, 44, true)
 	if not afford:
-		UiKit.text(self, Vector2(r.position.x, r.end.y - 12), "Need more", 22, Color(1, 0.5, 0.4), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		UiKit.text(self, Vector2(r.position.x, r.end.y - 12), "Need more", 22, UiColors.BAD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)

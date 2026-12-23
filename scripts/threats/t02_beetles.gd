@@ -315,10 +315,10 @@ func _hold(r: JobsRaider, e: Dictionary, dt: float) -> void:
 		_held.erase(r)
 		r.state = JobsRaider.S.LEAVE
 		r._set_course(r.burrow)
-		js.floater.emit("gave up!", r.position + Vector2(0, -16), Color("9be07e"), null)
+		js.floater.emit("gave up!", r.position + Vector2(0, -16), UiColors.GOOD, null)
 		var n: Dictionary = e.nest
 		n.turned = int(n.turned) + 1
-		ThreatDirector.say("The gate holds: the beetle gives up", MsgLine.HIGH, Color("9be07e"), "check", 2.4)
+		ThreatDirector.say("The gate holds: the beetle gives up", MsgLine.HIGH, UiColors.GOOD, "check", 2.4)
 		if int(n.turned) >= TURNED_TO_QUIT and n.state == "open":
 			_resolve(n, "sealed", "Your gate holds: the beetles give up on that tunnel")
 
@@ -346,7 +346,7 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 					(e.r as JobsRaider)._rout()
 			for k: String in CHITIN:
 				Game.add_res(k, int(CHITIN[k]))
-			js.floater.emit("Nest smashed! +%d iron" % int(CHITIN.iron), WorldData.cell_to_pos(c) + Vector2(0, -14), Color("9be07e"), null)
+			js.floater.emit("Nest smashed! +%d iron" % int(CHITIN.iron), WorldData.cell_to_pos(c) + Vector2(0, -14), UiColors.GOOD, null)
 			main.fx.punch(0.5, Vector2(0, 4))
 			main.fx.sfx.play("fanfare", 1.2, -4.0)
 			_resolve(n, "dead", "Beetle nest smashed! Its chitin pays %d iron" % int(CHITIN.iron))
@@ -355,7 +355,7 @@ func _resolve(n: Dictionary, how: String, line: String) -> void:
 	if n.state == "dead" or (n.state == "sealed" and how == "sealed"):
 		return
 	n.state = how
-	ThreatDirector.say(line, MsgLine.HIGH, Color("9be07e"), "check", 3.2)
+	ThreatDirector.say(line, MsgLine.HIGH, UiColors.GOOD, "check", 3.2)
 
 func _tick_done() -> void:
 	if handled:
@@ -371,7 +371,7 @@ func _tick_done() -> void:
 	if near > 0 and left == 0 and near == nests.size():
 		handled = true
 		Game.add_res("iron", 6)
-		ThreatDirector.say("Rustvein's beetle nests are handled: +6 iron", MsgLine.HIGH, Color("9be07e"), "check", 3.5)
+		ThreatDirector.say("Rustvein's beetle nests are handled: +6 iron", MsgLine.HIGH, UiColors.GOOD, "check", 3.5)
 
 # ------------------------------------------------------------------ status / chip
 
@@ -392,7 +392,7 @@ func status() -> String:
 		return "Beetle raid! %s" % ("held at a gate" if not _held.is_empty() else "guards to it")
 	if digging > 0:
 		var n := _dig_nest()
-		return "Beetles tunnelling: %d cells to go" % maxi(0, (n.path as Array).size() - int(n.dug))
+		return "Beetles digging in: %d tiles left" % maxi(0, (n.path as Array).size() - int(n.dug))
 	if raiding > 0:
 		return "%d beetle nest%s raiding" % [raiding, "" if raiding == 1 else "s"]
 	if done > 0 and not handled:
@@ -503,8 +503,8 @@ func _draw() -> void:
 			var bp := WorldData.cell_to_pos(n.breach)
 			draw_circle(bp, 9 + 2 * pulse, Color(1, 0.3, 0.1, 0.25))
 			draw_arc(bp, 9 + 2 * pulse, 0, TAU, 20, Color(1, 0.5, 0.25, 0.95), 1.6)
-			draw_line(bp + Vector2(0, -5), bp + Vector2(0, 1.5), Color(1, 0.95, 0.85), 2.0)
-			draw_circle(bp + Vector2(0, 4), 1.1, Color(1, 0.95, 0.85))
+			draw_line(bp + Vector2(0, -5), bp + Vector2(0, 1.5), UiColors.TEXT, 2.0)
+			draw_circle(bp + Vector2(0, 4), 1.1, UiColors.TEXT)
 		elif st == "open":
 			var mp := WorldData.cell_to_pos(n.mouth)
 			draw_arc(mp, 8 + pulse * 2, PI, TAU, 10, Color(1, 0.45, 0.2, 0.6), 1.4)

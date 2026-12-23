@@ -105,7 +105,7 @@ func status() -> String:
 ## A glowing drop over a cracked ceiling line.
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_rect(Rect2(c + Vector2(-0.42, -0.44) * s, Vector2(0.84, 0.16) * s), Color(0.35, 0.18, 0.12))
-	ci.draw_circle(c + Vector2(0, -0.22) * s, s * 0.07, Color(1.0, 0.7, 0.3))
+	ci.draw_circle(c + Vector2(0, -0.22) * s, s * 0.07, UiColors.AMBER)
 	var d := c + Vector2(0, 0.14) * s
 	ci.draw_circle(d, s * 0.2, Color(1.0, 0.55, 0.15))
 	ci.draw_colored_polygon(PackedVector2Array([d + Vector2(-0.17, -0.1) * s, d + Vector2(0.17, -0.1) * s, d + Vector2(0, -0.36) * s]), Color(1.0, 0.55, 0.15))
@@ -350,7 +350,7 @@ func _land(d: Dictionary) -> void:
 		"mold":
 			caught += 1
 			Game.add_res("iron", 2)
-			_splash(p, Color(1.0, 0.75, 0.3), 6)
+			_splash(p, UiColors.AMBER, 6)
 			CThreatKit.floater(main, "+2 iron", p + Vector2(0, -12), Color("ffb070"))
 			for e: Dictionary in ThreatDirector.placed(MOLD):
 				if (e.cell as Vector2i) == (d.at as Vector2i):
@@ -377,7 +377,7 @@ func _tick_resolve(delta: float) -> void:
 	if _calm_t >= CALM_FOR:
 		resolved = true
 		Game.add_res("iron", 14)
-		MsgLine.say("The iron rain is tamed! Spilt iron gathered: +14 iron", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
+		MsgLine.say("The iron rain is tamed! Spilt iron gathered: +14 iron", MsgLine.HIGH, 3.6, UiColors.GOOD, "check")
 		CThreatKit.sfx(main, "chime", 1.0, 0.0)
 
 # ------------------------------------------------------------------ draw

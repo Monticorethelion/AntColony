@@ -86,7 +86,7 @@ func _draw() -> void:
 		var x := cc.x - 12 + i * 12
 		var y := cc.y + 22 + fmod(_t * 40.0 + i * 9.0, 18.0)
 		draw_line(Vector2(x, y), Vector2(x - 3, y + 8), Color(blue, k), 3.0)
-	EconDraw.text(self, r.position + Vector2(108, 44), head, 30, Color(1, 0.96, 0.88, k), 5)
+	EconDraw.text(self, r.position + Vector2(108, 44), head, 30, Color(UiColors.TEXT, k), 5)
 	EconDraw.text(self, r.position + Vector2(108, 84), "Rain will run down the open nest mouth", 22, Color(0.85, 0.92, 1.0, k), 3)
 	EconDraw.text(self, r.position + Vector2(108, 112), "into your tunnels. Seal it first!", 22, Color(0.85, 0.92, 1.0, k), 3)
 	var b := _btn()

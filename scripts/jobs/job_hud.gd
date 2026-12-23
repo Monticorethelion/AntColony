@@ -33,9 +33,9 @@ var fast := false ## screen px at the top owned by other HUD pieces (labels stay
 
 const SHOWN_RES: Array[String] = ["dirt", "clay", "sugar", "stone", "fiber", "iron", "amber", "fungus"]
 const INSPECT_H := 96.0
-const COL_STORM := Color("8fd0ff")
+const COL_STORM := UiColors.WATER
 const COL_RAID := Color("ff8a8a")
-const COL_OK := Color("9be07e")
+const COL_OK := UiColors.GOOD
 const COL_ALARM := Color("ff5a4a")
 
 func setup(sys: JobsSystem, b: JobsBar, s: JobsScenario = null) -> void:
@@ -198,7 +198,7 @@ func _draw_top(w: float) -> void:
 		draw_string(font, Vector2(right_x - bw, 45), b, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, bc)
 		var c := "crew %d/%d · " % [crew, par]
 		var cw := font.get_string_size(c, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-		var cc := Color("ffd45a") if crew <= par else Color("ffb347")
+		var cc := Color("ffd45a") if crew <= par else UiColors.AMBER
 		if scen.peak_crew > par:
 			cc = Color("ff9a7a")
 		draw_string(font, Vector2(right_x - bw - cw, 45), c, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, cc)
@@ -308,7 +308,7 @@ func _draw_banner(w: float, y: float) -> float:
 		if float(l[3]) >= 0.0:
 			draw_rect(Rect2(r2.position.x + 12, r2.end.y - 6, (r2.size.x - 24) * clampf(l[3], 0.0, 1.0), 3), Color(col, 0.8))
 		_threat_icon(l[0], r2.position + Vector2(28, 22), col if not alarm else Color(1, 0.9, 0.8))
-		var tc := col.lightened(0.15) if not alarm else Color(1, 0.95, 0.9)
+		var tc := col.lightened(0.15) if not alarm else UiColors.TEXT
 		draw_string(font, r2.position + Vector2(54, 30), l[1], HORIZONTAL_ALIGNMENT_LEFT, w - 90, 22, tc)
 		y += 50.0
 	return y
@@ -321,7 +321,7 @@ func _threat_icon(kind: String, c: Vector2, col: Color) -> void:
 		var wpts := PackedVector2Array()
 		for i in 9:
 			wpts.append(c + Vector2(-13 + i * 3.25, 9 + sin(i * 1.6 + _t * 8.0) * 2.0))
-		draw_polyline(wpts, Color("8fd0ff"), 2.5)
+		draw_polyline(wpts, UiColors.WATER, 2.5)
 		return
 	if kind == "storm":
 		draw_circle(c + Vector2(-5, -3), 7, col)
@@ -386,7 +386,7 @@ func _job_queue(job: String) -> String:
 				parts.append("%d unreachable" % s.no_path)
 			if s.hard > 0:
 				parts.append("%d too hard" % s.hard)
-			return "Queue: " + (", ".join(parts) if not parts.is_empty() else "empty")
+			return "Queue: " + (", ".join(parts) if not parts.is_empty() else "nothing marked, so they dig on their own")
 		JobsDef.HAUL:
 			if js.brood_pending() > 0:
 				return "%d brood still to carry to the flag" % js.brood_pending()
@@ -412,7 +412,7 @@ func _draw_hint(w: float, hy: float) -> void:
 
 func _draw_toast(w: float, hy: float) -> void:
 	var a := clampf(minf(_toast_t / 0.15, (3.0 - _toast_t) / 0.4), 0.0, 1.0)
-	var col: Color = [Color("e8e2c8"), Color("ff8a6b"), COL_OK][_toast_kind]
+	var col: Color = [Color("e8e2c8"), UiColors.BAD, COL_OK][_toast_kind]
 	var fs := 22
 	var tw := font.get_string_size(_toast, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	if tw > w - 60:
@@ -442,7 +442,7 @@ func _draw_result(w: float) -> void:
 	var a := clampf(_result_t / 0.4, 0.0, 1.0)
 	var good: bool = res.good
 	var lost: bool = res.title == "COLONY LOST"
-	var col := COL_OK if good else (Color("ff6b5b") if lost else Color("ffb347"))
+	var col := COL_OK if good else (Color("ff6b5b") if lost else UiColors.AMBER)
 	var rows: Array = res.rows
 	var card_w := w - 72
 	var text_w := card_w - 72
@@ -543,7 +543,7 @@ func _hint() -> String:
 		"w_seal":
 			return "Tap a tunnel to preview a seal, tap again to build"
 		"w_drain":
-			return "Tap a low floor to place a drain"
+			return "Tap a low floor to place a cistern"
 		"w_slope":
 			return "Tap a tunnel to lay a slope (tap Slope to flip)"
 		JobsDef.TOOL_DIG:

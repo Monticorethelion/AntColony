@@ -244,3 +244,8 @@ Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labe
 - **Fewer collisions:** a tool's instruction shows at once; layer names, padlocks, threat rings and the EXTEND SHAFT tag step around each other; threat cards fit their text; Build says which threat each build answers.
 - **Back and pause:** Android Back closes sheets, then puts tools away, then pauses, instead of quitting. New pause card, also shown when you leave the app.
 - **Settings:** sound, vibration, and screen shake with lightning flashes. With Look on, a tap on an ant picks the ant.
+- **Second thoughts:** Undo after a mark, wall or clear stroke; Quit and either-or traits ask twice; hold + or - to move several ants.
+- **Explanations:** Help page with every tip and every threat met; "Larger text" switch; resources and the goal line answer a tap; every tool says how it works when picked.
+- **Names:** the Build job is now Wall (Build is the menu for threat answers), the shop's Brood Chamber is More Workers, the Drain tool is Cistern like everything it makes.
+- **Less drawing:** HUD, sheets, brood room and sky redraw when they change (`RedrawPace`); the world is not drawn under the full-screen Evolve page.
+- **One palette** (`UiColors`) for interface colours.

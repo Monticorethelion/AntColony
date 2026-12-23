@@ -78,7 +78,7 @@ func _draw() -> void:
 	if nm == "":
 		nm = layer_name(float(_summary.get("depth", 0.0)))
 	EconDraw.text(self, Vector2(x0, lr.position.y + 70), nm, 38,
-		Color(1, 0.96, 0.88, a), 5, Color(0, 0, 0, 0.85 * a))
+		Color(UiColors.TEXT, a), 5, Color(0, 0, 0, 0.85 * a))
 	# chips: what can be hauled out of here, then what is still locked
 	var x := lr.position.x + 22
 	var y := lr.end.y - 34
@@ -95,7 +95,10 @@ func _draw() -> void:
 	var total := 0.0
 	for it: Array in items:
 		total += _chip_w(it[1], it[2] > 0) + 8.0
-	var compact := total > lr.size.x - 40.0
+	var compact := total > lr.size.x - 150.0
+	if not items.is_empty():   # the numbers are what lies in the ground, not what is in store
+		EconDraw.text(self, Vector2(x, y), "In here:", 22, Color(0.95, 0.86, 0.72, a), 3)
+		x += EconDraw.text_width("In here:", 22) + 14.0
 	for i in items.size():
 		var it: Array = items[i]
 		var label: String = it[1]
@@ -127,7 +130,7 @@ func _chip(at: Vector2, res: String, s: String, lock_tier: int, a: float, age: f
 	var ic := Vector2(at.x + 21, at.y)
 	draw_circle(ic, 16 * pop, Color(EconIcons.color(res).darkened(0.55), a))
 	EconIcons.draw(self, res, ic, 26.0 * pop, 0.0, a * k)
-	EconDraw.text(self, Vector2(at.x + 42, at.y), s, 22, Color(1, 0.93, 0.8, a * k), 3)
+	EconDraw.text(self, Vector2(at.x + 42, at.y), s, 22, Color(UiColors.TEXT, a * k), 3)
 	if locked:
 		var lp := Vector2(at.x + 42 + tw + 16, at.y)
 		EconDraw.lock(self, lp, 22.0, Color(lc, a * k))

@@ -22,4 +22,4 @@ func _draw() -> void:
 	for tp in _taps:
 		var u: float = tp["t"] / 0.7
 		draw_circle(tp["p"], 26.0 * (1.0 - u * 0.4), Color(1, 1, 1, 0.35 * (1.0 - u)))
-		draw_arc(tp["p"], 20.0 + u * 50.0, 0, TAU, 32, Color(1, 0.95, 0.8, 1.0 - u), 4, true)
+		draw_arc(tp["p"], 20.0 + u * 50.0, 0, TAU, 32, Color(UiColors.TEXT, 1.0 - u), 4, true)

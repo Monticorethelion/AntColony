@@ -56,7 +56,7 @@ func status() -> String:
 
 ## Accent colour (threat chip, card border).
 func accent() -> Color:
-	return Color("ff8a5a")
+	return UiColors.BAD
 
 ## A cell the camera glides to when the player taps the threat chip ((-1,-1) = none).
 func focus_cell() -> Vector2i:

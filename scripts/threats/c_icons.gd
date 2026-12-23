@@ -69,6 +69,6 @@ static func quakesense(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0)
 	ci.draw_circle(c, s * 0.4, Color(0.3, 0.18, 0.08, a))
 	var pts := PackedVector2Array([c + Vector2(-0.36, 0.02) * s, c + Vector2(-0.14, 0.02) * s, c + Vector2(-0.06, -0.24) * s,
 		c + Vector2(0.04, 0.24) * s, c + Vector2(0.12, -0.06) * s, c + Vector2(0.36, -0.06) * s])
-	ci.draw_polyline(pts, Color(1.0, 0.75, 0.3, a), _w(s, 0.06))
+	ci.draw_polyline(pts, Color(UiColors.AMBER, a), _w(s, 0.06))
 	if lvl >= 1:
 		ci.draw_arc(c, s * 0.4, 0, TAU, 32, Color(1.0, 0.8, 0.4, a), _w(s))

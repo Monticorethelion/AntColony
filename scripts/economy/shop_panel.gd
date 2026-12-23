@@ -91,13 +91,16 @@ func listed() -> Array[String]:
 	out.append_array(done)
 	return out
 
+const MAX_W := 960.0   ## on a very wide screen the sheet stops growing (price and button stay together)
+
 func sheet_h() -> float:
 	return clampf(LIST_TOP + 8.0 + _shown.size() * CARD_GAP + 12.0, SHEET_H, MAX_SHEET_H)
 
 func sheet_rect() -> Rect2:
 	var e := _ease_back(_open) if _target > 0.5 else _open * _open
 	var h := sheet_h()
-	return Rect2(12, size.y - h * e, size.x - 24, h + 60)
+	var w := minf(size.x - 24.0, MAX_W)
+	return Rect2((size.x - w) * 0.5, size.y - h * e, w, h + 60)
 
 ## A finger dragging over the cards scrolls the list (EconShopCard forwards its drags here).
 func scroll_by(dy: float) -> void:
@@ -176,18 +179,17 @@ func _draw() -> void:
 		var fs := 23
 		while fs > 20 and EconDraw.text_width(no, fs) > sr.size.x - 172.0:
 			fs -= 1
-		EconDraw.panel(self, Rect2(sr.position.x + 20, sr.position.y + 73, EconDraw.text_width(no, fs) + 54.0, 38), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(1, 0.5, 0.4, da), 2)
+		EconDraw.panel(self, Rect2(sr.position.x + 20, sr.position.y + 73, EconDraw.text_width(no, fs) + 54.0, 38), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(UiColors.BAD, da), 2)
 		EconDraw.lock(self, Vector2(sr.position.x + 42, sr.position.y + 92), 20.0, Color(1, 0.75, 0.65, da))
-		EconDraw.text(self, Vector2(sr.position.x + 62, sr.position.y + 92), no, fs, Color(1, 0.9, 0.85, da), 4, Color(0, 0, 0, 0.7 * da))
+		EconDraw.text(self, Vector2(sr.position.x + 62, sr.position.y + 92), no, fs, Color(UiColors.TEXT, da), 4, Color(0, 0, 0, 0.7 * da))
 	else:
 		EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", 22,
 		Color(0.8, 0.72, 0.6), 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	var xr := _x_rect()
 	var xc := xr.get_center()
-	draw_circle(xc, 34, Color("3a2a1e") if not _x_down else Color("2a1c12"))
-	draw_arc(xc, 34, 0, TAU, 24, Color("c08a4a"), 2.0)
-	draw_line(xc + Vector2(-12, -12), xc + Vector2(12, 12), Color("f2d9a8"), 5.0)
-	draw_line(xc + Vector2(12, -12), xc + Vector2(-12, 12), Color("f2d9a8"), 5.0)
+	UiKit.panel(self, xr, Color("3a2a1e") if not _x_down else Color("2a1c12"), 22, Color("e8b04a", 0.9), 3)   # (the same X as on every other sheet)
+	draw_line(xc + Vector2(-22, -22), xc + Vector2(22, 22), UiColors.TEXT, 6.0, true)
+	draw_line(xc + Vector2(22, -22), xc + Vector2(-22, 22), UiColors.TEXT, 6.0, true)
 
 ## Scroll hints over the clipped list: a fade + chevron where more cards hide (drawn by the clip's
 ## sibling overlay so it sits over the cards).

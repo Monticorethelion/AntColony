@@ -8,10 +8,11 @@ signal opened
 
 const W := 560.0
 const H := 372.0
-const ACCENT := Color("f2c544")
+const ACCENT := UiColors.GOLD
 
 var _down := ""          ## the button the finger went down on
 var _finger := -1
+var _sure := false       ## Quit was tapped once: the next tap quits
 var _t := 0.0
 
 func _ready() -> void:
@@ -29,6 +30,7 @@ func open() -> void:
 	visible = true
 	_finger = -1
 	_down = ""
+	_sure = false
 	_t = 0.0
 	opened.emit()
 	get_tree().paused = true
@@ -70,7 +72,9 @@ func _input(e: InputEvent) -> void:
 			if same:
 				get_viewport().set_input_as_handled()
 				if id == "quit":
-					get_tree().quit()
+					if _sure:
+						get_tree().quit()
+					_sure = true   # the first tap only asks: a run cannot be brought back
 				else:
 					resume()
 				return
@@ -88,13 +92,18 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.62 * k))
 	var c := _card()
 	EconDraw.panel(self, c, Color(0.08, 0.06, 0.05, 0.98 * k), 24, Color(ACCENT, 0.7 * k), 3, 12)
-	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 62), "Paused", 44, Color(1, 0.94, 0.86, k), 6)
-	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 128), "Your colony is holding still.", 25, Color(1, 0.94, 0.86, 0.95 * k), 3)
+	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 62), "Paused", 44, Color(UiColors.TEXT, k), 6)
+	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 128), "Your colony is holding still.", 25, Color(UiColors.TEXT, 0.95 * k), 3)
 	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 166), "Quitting ends this run: runs are not saved.", 23, Color(1, 0.78, 0.6, k), 3)
 	var rs := _rects()
 	var q: Rect2 = rs.quit
-	EconDraw.panel(self, q, Color(1, 1, 1, (0.2 if _down == "quit" else 0.07) * k), 18, Color(1, 1, 1, 0.45 * k), 2)
-	EconDraw.text_c(self, q.get_center(), "Quit game", 28, Color(1, 0.94, 0.86, k), 3)
+	if _sure:
+		EconDraw.panel(self, q, Color(0.62, 0.16, 0.1, (1.0 if _down == "quit" else 0.85) * k), 18, Color(1, 0.6, 0.48, k), 3)
+		EconDraw.text_c(self, q.get_center() + Vector2(0, -15), "End this run?", 25, Color(UiColors.TEXT, k), 3)
+		EconDraw.text_c(self, q.get_center() + Vector2(0, 17), "Tap again to quit", 21, Color(1, 0.88, 0.82, k), 3)
+	else:
+		EconDraw.panel(self, q, Color(1, 1, 1, (0.2 if _down == "quit" else 0.07) * k), 18, Color(1, 1, 1, 0.45 * k), 2)
+		EconDraw.text_c(self, q.get_center(), "Quit game", 28, Color(UiColors.TEXT, k), 3)
 	var r: Rect2 = rs.resume
 	EconDraw.panel(self, r, Color(ACCENT.lightened(0.3 if _down == "resume" else 0.0), k), 18)
 	EconDraw.text_c(self, r.get_center(), "Resume", 30, Color(0.16, 0.09, 0.02, k), 0)
