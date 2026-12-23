@@ -262,6 +262,7 @@ func _process(dt: float) -> void:
 	if _scan_t <= 0.0:
 		_scan_t = 0.5
 		_scan()
+	var reading: bool = m.reading()
 	for tier: int in threats:
 		var t: BandThreat = threats[tier]
 		if t == null:
@@ -270,9 +271,9 @@ func _process(dt: float) -> void:
 		if r == Vector2i.ZERO:
 			r = band_rows(tier)
 		t.active = _deepest >= r.x - LEAD and _deepest <= r.y + TRAIL
-		# fair clocks: threats wait while the player reads their card or picks a build, and run at
+		# fair clocks: threats wait while the player reads a card or is in a menu or sheet, and run at
 		# half pace while a build is being placed (the answer can be put in place before the event)
-		if t.active and _card == null and not _sheet:
+		if t.active and not reading:
 			t.tick(dt * speed * (0.5 if _arm != "" else 1.0))
 	_apply_slow()
 	ThreatSmelter.tick(dt)
