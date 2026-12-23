@@ -770,6 +770,9 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_PAUSED:   # a call, the home button: come back to a colony that waited
 			if pause != null and not Game.autoplay:
 				pause.open()
+		NOTIFICATION_APPLICATION_RESUMED:   # the phone's text size or animations may have changed meanwhile
+			if settings != null and GameSettings.follow_phone():
+				settings.text_resized.emit()
 
 ## Android's Back: closes the topmost thing that is open; with nothing open it pauses (and there, resumes).
 func _go_back() -> void:
@@ -1560,7 +1563,8 @@ func _bottleneck_hint() -> String:
 func _coach_step() -> Array:
 	match _coach:
 		COACH_BITE:
-			return ["Tap the earth to bite down", Vector2(-1, -1)]   # DigStrike rings the face itself
+			# DigStrike rings the face itself and says "TAP TO BITE!": once is enough
+			return ["" if strike._hint_cell.x >= 0 and strike.strikes < 4 else "Tap the earth to bite down", Vector2(-1, -1)]
 		COACH_RHYTHM:
 			return ["Keep biting! Hold to drill, or tap on the beat for PERFECT", Vector2(-1, -1)]
 		COACH_TRAIN:

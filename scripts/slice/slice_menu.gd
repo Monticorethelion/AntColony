@@ -13,7 +13,7 @@ const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "
 const COLS := {"shop": UiColors.GOLD, "evolve": UiColors.BAD, "brood": UiColors.CREAM, "water": UiColors.STREAM, "build": UiColors.LEAF, "settings": UiColors.LILAC}
 const BTN_H := 112.0
 const GAP := 12.0
-const HEAD := 78.0                ## the title row, with the X
+const HEAD := 82.0                ## the title row, with the X
 
 var bottom := 290.0                ## height of the bar the sheet sits on
 var info := {}                     ## id -> {sub: String, badge: bool}
@@ -57,16 +57,16 @@ func sheet_rect() -> Rect2:
 
 func _x_rect() -> Rect2:
 	var r := sheet_rect()
-	return Rect2(r.end.x - 84, r.position.y + 10, 72, 72)
+	return Rect2(r.end.x - 84, r.position.y + 8, 76, 76)
 
 ## Pause stands beside the X, and Help beside Pause: two taps from anywhere in the game.
 func pause_rect() -> Rect2:
 	var x := _x_rect()
-	return Rect2(x.position.x - 162.0, x.position.y, 154.0, 72.0)
+	return Rect2(x.position.x - 162.0, x.position.y, 154.0, 76.0)
 
 func help_rect() -> Rect2:
 	var p := pause_rect()
-	return Rect2(p.position.x - 144.0, p.position.y, 136.0, 72.0)
+	return Rect2(p.position.x - 144.0, p.position.y, 136.0, 76.0)
 
 func button_rect(id: String) -> Rect2:
 	var r := sheet_rect()
@@ -137,12 +137,12 @@ func _draw() -> void:
 	var pr := pause_rect()
 	EconDraw.panel(self, pr, Color(UiColors.BUTTON, k), UiShape.CARD, Color(UiColors.TRIM, 0.9 * k), 3)
 	for i in 2:
-		draw_rect(Rect2(pr.position + Vector2(20.0 + i * 13.0, 23.0), Vector2(8, 26)), Color(UiColors.TEXT, k))
-	EconDraw.text(self, pr.position + Vector2(52, 37), "Pause", UiType.LABEL, Color(UiColors.TEXT, k), 3)
+		draw_rect(Rect2(pr.position + Vector2(20.0 + i * 13.0, 25.0), Vector2(8, 26)), Color(UiColors.TEXT, k))
+	EconDraw.text(self, pr.position + Vector2(52, 39), "Pause", UiType.LABEL, Color(UiColors.TEXT, k), 3)
 	var hr := help_rect()
 	EconDraw.panel(self, hr, Color(UiColors.BUTTON, k), UiShape.CARD, Color(UiColors.TRIM, 0.9 * k), 3)
-	EconDraw.text_c(self, hr.position + Vector2(30, 36), "?", UiType.HEAD, Color(UiColors.TEXT, k), 0)
-	EconDraw.text(self, hr.position + Vector2(50, 37), "Help", UiType.LABEL, Color(UiColors.TEXT, k), 3)
+	EconDraw.text_c(self, hr.position + Vector2(30, 38), "?", UiType.HEAD, Color(UiColors.TEXT, k), 0)
+	EconDraw.text(self, hr.position + Vector2(50, 39), "Help", UiType.LABEL, Color(UiColors.TEXT, k), 3)
 	for id in IDS:
 		var b := button_rect(id)
 		var col: Color = COLS[id]
@@ -201,12 +201,11 @@ func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
 			draw_line(c - d * 4.0, c + d * 23.0, col, 7.0)
 			draw_colored_polygon(PackedVector2Array([c - d * 14.0 - n * 19.0, c - d * 14.0 + n * 15.0, c - d * 7.0 + n * 21.0, c - d * 1.0 + n * 15.0, c - d * 1.0 - n * 19.0]), col)
 
-## [lines, font size] for a button's sub-line: shrink to fit, else wrap onto two lines (never clips).
+## [lines, font size] for a button's sub-line: one line, else two, and only then smaller letters.
 func _fit_sub(sub: String, max_w: float) -> Array:
 	if sub == "":
 		return [[], 22]
-	var fs := UiType.BODY
-	fs = EconDraw.fit(sub, fs, max_w)
+	var fs := UiType.LEAD if GameSettings.large else UiType.BODY
 	if EconDraw.text_width(sub, fs) <= max_w:
 		return [[sub], fs]
 	var words := sub.split(" ")
@@ -219,5 +218,5 @@ func _fit_sub(sub: String, max_w: float) -> Array:
 		first = t
 		i += 1
 	var rest := " ".join(words.slice(i))
-	fs = EconDraw.fit(rest, fs, max_w)
+	fs = mini(EconDraw.fit(rest, fs, max_w), EconDraw.fit(first, fs, max_w))
 	return [[first, rest], fs]

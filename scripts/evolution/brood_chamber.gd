@@ -579,7 +579,7 @@ func _draw_hatch(it: Dictionary) -> void:
 	var acc: Color = d["accent"]
 	var base := SILK.lerp(acc, 0.12).darkened(0.12)
 	var trem := clampf(h / H_TREMBLE, 0.0, 1.0)
-	var shake := 1.0 - clampf((h - H_PEEL) / 0.4, 0.0, 1.0)
+	var shake := 1.0 - clampf((h - H_PEEL) / 0.4, 0.0, 1.0) if GameSettings.motion else 0.0
 	var rot := (sin(_t * 41.0) * 0.07 + sin(_t * 23.0) * 0.04) * trem * shake
 	var jx := sin(_t * 57.0) * 0.6 * trem * shake
 	cc += Vector2(jx, -absf(sin(_t * 19.0)) * 0.8 * trem * shake)
@@ -659,7 +659,7 @@ func _draw_emerging(it: Dictionary, cc: Vector2, rr: Vector2, out: float) -> voi
 	var from := Vector2(cc.x + cx * 0.3, cc.y + rr.y * 0.55)
 	var to := stand + Vector2(cx, 5.5)
 	var p := from.lerp(to, e) + Vector2(0, -sin(e * PI) * 3.0)
-	var wr := sin(_t * 26.0) * 0.6 * (1.0 - e)
+	var wr := GameSettings.wave(_t * 26.0) * 0.6 * (1.0 - e)
 	var gait := (_t * 9.0) if out > 0.05 and out < 0.98 else -1.0
 	AntArt.draw_profile(_b, p + Vector2(0, 0.5), sc * 1.12, art, Color(1, 0.9, 0.7, 0.3), Color(1, 0.9, 0.7, 0.3), caste, _t, 1.0, Color.BLACK, gait, true)
 	AntArt.draw_profile(_b, p + Vector2(wr, 0), sc, art, PALE, PALE.lerp(d["accent"], 0.25), caste, _t * 3.0, 1.0, Color.BLACK, gait, true)

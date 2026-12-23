@@ -273,5 +273,5 @@ func _card(id: String, r: Rect2) -> void:
 	# what a tap does: the same green as the Shop's Buy
 	var act := Rect2(r.position.x + 7, r.end.y - 45, r.size.x - 14, 38)
 	UiKit.panel(self, act, UiColors.BUY if afford else UiColors.BUTTON, UiShape.CHIP, UiColors.MINT if afford else UiColors.STONE, 2)
-	var say := "Lay egg" if afford else "Not yet"
+	var say := "Lay egg" if afford else "Need more"
 	EconDraw.text_c(self, act.get_center(), say, EconDraw.fit(say, UiType.BODY, act.size.x - 6.0), Color.WHITE if afford else UiColors.PEACH, 3)

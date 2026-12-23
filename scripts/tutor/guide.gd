@@ -33,6 +33,12 @@ var _mouse_down := false
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resized.connect(_break_lines)   # (a phone folded or turned while a tip is up)
+
+func _break_lines() -> void:
+	if showing():
+		_lines = GameSettings.wrap(_cur.text, _fs(), size.x - 32 - 150 - PAD)
+		queue_redraw()
 
 ## Register a tip. cond is polled a few times a second; target (optional) returns a screen point the
 ## card points at, or Vector2(-1, -1).
@@ -79,7 +85,7 @@ func _off_rect() -> Rect2:
 
 func show_tip(tip: Dictionary) -> void:
 	_cur = tip
-	_lines = GameSettings.wrap(tip.text, _fs(), size.x - 32 - 150 - PAD)
+	_break_lines()
 	_a = 0.0
 	_shown_t = 0.0
 	_mouse_down = false

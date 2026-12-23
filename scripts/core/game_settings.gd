@@ -25,6 +25,7 @@ static var sound := true
 static var vibration := true
 static var motion := true
 static var text_size := 0
+static var own := {}                     ## "text" / "motion" -> true: the player chose it here, so the phone no longer decides
 static var large: bool:                  ## larger text, either step
 	get: return text_size > 0
 	set(on): text_size = 1 if on else 0
@@ -45,6 +46,9 @@ static func load_settings() -> void:
 	vibration = bool(cf.get_value("feel", "vibration", true))
 	motion = bool(cf.get_value("feel", "motion", true))
 	text_size = clampi(int(cf.get_value("read", "text", 0)), 0, 2)
+	for id: String in cf.get_value("read", "own", []):
+		own[id] = true
+	_ask_phone()
 	tutorials = bool(cf.get_value("tutorials", "on", true))
 	speed_i = clampi(int(cf.get_value("game", "speed", DEFAULT_SPEED)), 0, SPEEDS.size() - 1)
 	var ids: Array = cf.get_value("tutorials", "seen", [])
@@ -52,8 +56,8 @@ static func load_settings() -> void:
 	for id in ids:
 		seen[str(id)] = true
 
-## No settings yet: start the way this phone is set up (Android's font size and "Remove animations").
-## Anything unexpected leaves the defaults.
+## Text size and motion follow the phone (Android's font size and "Remove animations") until the player
+## picks their own. Anything unexpected leaves things as they are.
 static func _ask_phone() -> void:
 	if not OS.has_feature("android") or not Engine.has_singleton("AndroidRuntime"):
 		return
@@ -67,10 +71,16 @@ static func _ask_phone() -> void:
 		return
 	var font: Variant = system.getFloat(resolver, "font_scale", 1.0)
 	var anim: Variant = global.getFloat(resolver, "animator_duration_scale", 1.0)
-	if font is float:
+	if font is float and not own.has("text"):
 		text_size = 2 if font > 1.35 else (1 if font > 1.1 else 0)
-	if anim is float:
+	if anim is float and not own.has("motion"):
 		motion = anim > 0.0
+
+## Ask the phone again (back in the game after a trip to Android's settings). True: the text size changed.
+static func follow_phone() -> bool:
+	var was := text_size
+	_ask_phone()
+	return text_size != was
 
 static func save() -> void:
 	var cf := ConfigFile.new()
@@ -81,6 +91,7 @@ static func save() -> void:
 	cf.set_value("feel", "vibration", vibration)
 	cf.set_value("feel", "motion", motion)
 	cf.set_value("read", "text", text_size)
+	cf.set_value("read", "own", own.keys())
 	cf.save(PATH)
 
 static func speed() -> float:
@@ -109,10 +120,12 @@ static func toggle(id: String) -> void:
 			buzz(40)
 		"motion":
 			motion = not motion
+			own["motion"] = true
 	save()
 
 static func set_text(i: int) -> void:
 	text_size = clampi(i, 0, 2)
+	own["text"] = true
 	save()
 
 const TEXT_NAMES: Array[String] = ["Normal", "Large", "Largest"]

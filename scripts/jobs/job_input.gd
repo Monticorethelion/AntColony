@@ -186,7 +186,8 @@ func _end_stroke() -> void:
 			if cut.has(c):
 				n += 1
 		if n > 0:
-			js.toast.emit("%d mark%s can't be reached: start next to a tunnel" % [n, "" if n == 1 else "s"], 1)
+			# (the answer to this very stroke: said before anything about the rock it crossed)
+			MsgLine.answer("%d mark%s can't be reached: start next to a tunnel" % [n, "" if n == 1 else "s"], 3.5, UiColors.PEACH)
 		if _stroke_moved and n == 0:
 			var cells: Array[Vector2i] = []
 			cells.assign(_stroke_cells)

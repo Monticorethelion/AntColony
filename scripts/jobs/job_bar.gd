@@ -488,7 +488,7 @@ func _card_info(job: String, cnt: int) -> Array:
 				return ["%d loose" % p if p > 0 else "none", false, warn]
 			if js.haul_flag != JobsSystem.NO_CELL and not js.brood.is_empty():
 				return ["brood at flag", false, LIVE]
-			return ["standing by", false, calm]
+			return ["waiting", false, calm]
 		JobsDef.BUILD:
 			var s := js.build_marks.size()
 			var short := js.wall_dirt_short()
@@ -518,9 +518,9 @@ func _card_info(job: String, cnt: int) -> Array:
 			return ["%d on post" % n.call("post") if n.call("post") > 0 else "on post", threat, warn if threat else LIVE]
 		JobsDef.IDLE:
 			if js.self_running and cnt - n.call("wait") > 0:   # idle ants forage, carry and dig on their own
-				return ["%d helping" % (cnt - n.call("wait")), false, LIVE]
+				return ["%d busy" % (cnt - n.call("wait")), false, LIVE]
 			if n.call("help") > 0:
-				return ["%d helping" % n.call("help"), false, LIVE]
+				return ["%d busy" % n.call("help"), false, LIVE]
 			var work := js.unclaimed_pickups() > 0 or not js.build_marks.is_empty() or js.dig_marks.size() > js.rejected.size()
 			return ["resting" if cnt > 0 else "none", cnt > 0 and work, UiColors.CREAM]
 	return ["", false, warn]

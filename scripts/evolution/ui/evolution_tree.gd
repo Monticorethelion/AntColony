@@ -392,20 +392,18 @@ func _draw() -> void:
 		draw_circle(p["p"], p["s"] * clampf(p["life"] * 2.0, 0.0, 1.0), Color(p["c"], clampf(p["life"] * 2.5, 0.0, 1.0)))
 	draw_set_transform(Vector2.ZERO)
 
-## The first thing the picked caste still lacks ("" when nothing).
 var _res_said := ""       ## the resource just tapped on the strip: the line under the title names it
 var _res_t := 0.0
 
-func _hint_res() -> String:
-	if Castes.ui_state(selected) != "short":
-		return ""
-	var miss := Castes.shortfall(Castes.cost(selected))
-	return "" if miss.is_empty() else str(miss.keys()[0])
+## What the picked caste still lacks.
+func _short_of() -> Array:
+	return Castes.shortfall(Castes.cost(selected)).keys() if Castes.ui_state(selected) == "short" else []
 
 func _subtitle() -> String:
 	if _res_t > 0.0:
 		return TopBarTaps.where(_res_said)
-	return "Breed castes, then deepen them with traits" if _hint_res() == "" else TopBarTaps.where(_hint_res())
+	var miss := _short_of()
+	return "Breed castes, then deepen them with traits" if miss.is_empty() else TopBarTaps.where_all(miss)
 
 func _bez(a: Vector2, b: Vector2, u: float) -> Vector2:
 	var k := (b.y - a.y) * 0.5
@@ -450,6 +448,9 @@ func _unlock_wave() -> void:
 	var c: Vector2 = _pos[_unlock_id]
 	var big := not Castes.is_trait(_unlock_id)
 	var R := (420.0 if big else 200.0) * (1.0 - pow(1.0 - u, 3.0))
+	if not GameSettings.motion:   # no wave and no flash: a ring that fades
+		draw_arc(c, _radius(_unlock_id) + 14.0, 0, TAU, 48, Color(acc, 1.0 - u), 6.0, true)
+		return
 	draw_arc(c, R, 0, TAU, 64, Color(acc, (1.0 - u) * 0.9), 10.0 * (1.0 - u) + 2.0, true)
 	draw_arc(c, R * 0.7, 0, TAU, 64, Color(UiColors.TEXT, (1.0 - u) * 0.6), 4, true)
 	if big and u < 0.3:

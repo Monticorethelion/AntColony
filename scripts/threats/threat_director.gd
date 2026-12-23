@@ -553,6 +553,11 @@ func _draw_chip(c: Control) -> void:
 	EconDraw.text(c, Vector2(pill.position.x + 42, pill.get_center().y), txt, tfs, UiColors.TEXT, 3)
 	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.95), UiShape.PILL, Color(acc, 0.7 + 0.3 * pulse * u), 3, 4)
 	t.draw_icon(c, r.get_center(), 40)
+	var more := threats.values().filter(func(o: BandThreat) -> bool: return o != null and o != t and o.active and o.status() != "").size()
+	if more > 0:   # the chip names the worst one; this says it is not alone
+		var mb := Rect2(r.position + Vector2(34, -14), Vector2(44, 30))
+		EconDraw.panel(c, mb, UiColors.ALARM, UiShape.PILL, UiColors.SHEET, 2)
+		EconDraw.text_c(c, mb.get_center(), "+%d" % more, UiType.BODY, UiColors.TEXT, 3)
 	var ar := _answers_rect()
 	EconDraw.panel(c, ar, Color(UiColors.SHEET, 0.9), UiShape.SHEET, Color(UiColors.GOLD, 0.85), 2)
 	EconDraw.text_c(c, ar.get_center(), "Answers", UiType.BODY, UiColors.GOLD, 3)
@@ -802,11 +807,11 @@ func _try_place(cell: Vector2i) -> void:
 			return
 		if not Game.can_afford(d.cost):
 			var miss := EconUpgrades.missing(d.cost)
-			MsgLine.say("Need " + ", ".join(miss.keys().map(func(k): return "%d %s" % [miss[k], k])), MsgLine.HIGH, 2.4, UiColors.BAD, "lock")
+			MsgLine.say("Need " + ", ".join(miss.keys().map(func(k: String) -> String: return "%d %s (%s)" % [miss[k], k, TopBarTaps.WHERE.get(k, "").get_slice(",", 0)])), MsgLine.HIGH, 3.6, UiColors.BAD, "lock")
 			return
 		var data: Variant = d.place.call(_ghost)
 		if data == null or (data is bool and not data):
-			MsgLine.say("Can't build there", MsgLine.HIGH, 2.0, UiColors.BAD, "lock")
+			MsgLine.say("Something is in the way now: pick another green spot", MsgLine.HIGH, 2.0, UiColors.BAD, "lock")
 			return
 		Game.spend(d.cost)
 		var e := {"id": _arm, "cell": _ghost, "data": data if data is Dictionary else {}}
@@ -820,7 +825,7 @@ func _try_place(cell: Vector2i) -> void:
 		return
 	_ghost = _snap(cell)
 	var why: Variant = d.can_place.call(_ghost)
-	_ghost_why = ("" if why else "Can't build there") if why is bool else str(why)
+	_ghost_why = ("" if why else "It doesn't fit here: pick a green spot") if why is bool else str(why)
 	if _ghost_why == "" and not _bot_place and not _near_ok(_ghost):
 		_ghost_why = "Too far from the trouble: pick a green spot"
 
@@ -920,6 +925,7 @@ func _draw_marker(c: Control) -> void:
 	var f := t.focus_cell()
 	if f.x < 0:
 		return
+	WorldLabels.reserve(_chip_hit().merge(_answers_hit()))   # (the arrow keeps off the chip)
 	var acc := t.accent()
 	var u := clampf(t.urgency(), 0.0, 1.0)
 	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * (4.0 + 6.0 * u))

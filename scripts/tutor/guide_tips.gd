@@ -38,7 +38,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return m.time > 35.0 and m.js.count(JobsDef.IDLE) >= 2,
 		false, func() -> Vector2: return m.bar.button_center("plus", JobsDef.HAUL))
 	g.add_tip("hard",
-		"This rock refuses us, Right Mandible. For now. Gather dirt and clay from the walls, and I will grow us stronger Mandibles.",
+		"This rock refuses us, Right Mandible. For now. Bring home what the goal line asks for, and I will grow us stronger Mandibles.",
 		func() -> bool: return m._bounced,
 		false, none)
 	g.add_tip("shop",
@@ -46,9 +46,13 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return EconUpgrades.can_buy("mandibles"),
 		false, func() -> Vector2: return m.bar.button_center("extra", "menu"))
 	g.add_tip("look",
-		"One finger marks earth. Drag with two to survey our domain, pinch to zoom. Dig front returns you to the tunnel, and Nest brings you home to Mother.",
+		"One finger marks earth. Drag with two to survey our domain, pinch to zoom.",
 		func() -> bool: return m.hud._jump_shown or (m.nest_btn.visible and m.time > 20.0) or m._long_stroke,
 		false, none)
+	g.add_tip("front",
+		"You have wandered far. Dig front returns you to the tunnel, and Nest brings you home to Mother.",
+		func() -> bool: return m.hud._jump_shown,
+		false, func() -> Vector2: return m.hud.jump_rect.get_center())
 	g.add_tip("ore",
 		"Ore. Tap a glinting vein to claim all of it. Deeper rock needs harder jaws, and harder jaws need metal.",
 		func() -> bool: return m._coach >= m.COACH_ORE,

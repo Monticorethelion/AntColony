@@ -42,7 +42,7 @@ func _draw() -> void:
 	if icon == "close":   # the same X as on every other sheet
 		EconDraw.close_x(self, r.grow(-4.0), 1.0, _down)
 		return
-	var f := fill if enabled else fill.darkened(0.4)
+	var f := fill if enabled else UiColors.BUTTON   # (a grey button: not now, on every sheet)
 	UiKit.panel(self, Rect2(0, 6, size.x, size.y), f.darkened(0.55), UiShape.SHEET)
 	UiKit.panel(self, r, f.lightened(0.12 * _press), UiShape.SHEET, Color(accent, 0.9 if enabled else 0.3), 3)
 	UiKit.panel(self, Rect2(6, 6, size.x - 12, size.y * 0.42), Color(1, 1, 1, 0.07), UiShape.CARD)
