@@ -18,6 +18,9 @@ func _initialize() -> void:
 			order.assign(a.substr(8).split(","))
 		elif a.begins_with("--secs="):
 			secs = float(a.substr(7))
+	var set: GDScript = load("res://scripts/core/game_settings.gd")
+	set._loaded = true            # nobody is here to tap a tip away, and a tip nearly stops the world
+	set.tutorials = false
 	main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(main)
 	current_scene = main
