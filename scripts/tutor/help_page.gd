@@ -95,7 +95,7 @@ func _panel() -> Rect2:
 ## The part of the page the text and the tiles show through.
 func _window() -> Rect2:
 	var p := _panel()
-	return Rect2(p.position + Vector2(4.0, TOP), p.size - Vector2(8.0, TOP + FOOT - 8.0))
+	return Rect2(p.position + Vector2(4.0, TOP), p.size - Vector2(8.0, TOP + FOOT - 2.0))
 
 func _scroll_max() -> float:
 	var w := _window()

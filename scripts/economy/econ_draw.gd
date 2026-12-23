@@ -36,8 +36,8 @@ const SEP := "  ·  "
 
 ## A line of several things ("a  ·  b, and c") that has to end before `w`: drops the last ones when even
 ## the smallest print is too long.
-static func fit_list(s: String, size: int, w: float) -> String:
-	while text_width(s, fit(s, size, w)) > w:
+static func fit_list(s: String, size: int, w: float, f: Font = null) -> String:
+	while text_width(s, fit(s, size, w, least(), f), f) > w:
 		var cut := maxi(s.rfind(SEP), s.rfind(", "))
 		if cut < 0:
 			break

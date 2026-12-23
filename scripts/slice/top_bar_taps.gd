@@ -8,7 +8,7 @@ const WHERE := {
 	"dirt": "loose soil, near the surface", "clay": "red clay patches, and grey-green silt deep down",
 	"stone": "rock of every kind, once Mandibles I bites it", "sugar": "white sugar pockets, and gardens fed by cisterns",
 	"fiber": "tough roots, once Mandibles I bites them", "iron": "rust-red veins, from Rustvein Caverns down",
-	"amber": "golden seams, from Amberdeep Hollows down", "fungus": "mushroom patches and fungus gardens",
+	"amber": "golden seams, from Amberdeep Hollows down", "fungus": "mushrooms and fungus gardens",
 }
 
 var bar: EconHud
@@ -24,7 +24,7 @@ static func where(res: String) -> String:
 static func where_all(list: Array) -> String:
 	if list.size() == 1:
 		return where(list[0])
-	return EconDraw.SEP.join(list.map(func(r: String) -> String: return where(r).get_slice(",", 0)))
+	return EconDraw.SEP.join(list.map(func(r: String) -> String: return where(r).get_slice(",", 0).get_slice(" and ", 0)))
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP

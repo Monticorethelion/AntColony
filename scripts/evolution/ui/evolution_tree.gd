@@ -138,8 +138,8 @@ func _draw_head() -> void:
 	if _unlock_id != "" and _unlock_t < 2.2:
 		ta = 1.0 - clampf((_unlock_t - 0.4) * 8.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 4.0, 0.0, 1.0)
 	UiKit.text(_head, Vector2(40, 74 + top), "Evolve", UiType.TITLE, Color(UiColors.TEXT, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
-	var sub := EconDraw.fit_list(_subtitle(), UiType.BODY, close_button.position.x - 54.0)
-	UiKit.text(_head, Vector2(42, 112 + top), sub, EconDraw.fit(sub, UiType.BODY, close_button.position.x - 54.0), Color(UiColors.MUTED, ta))
+	var sub := EconDraw.fit_list(_subtitle(), UiType.BODY, close_button.position.x - 54.0, EconDraw.font())
+	UiKit.text(_head, Vector2(42, 112 + top), sub, EconDraw.fit(sub, UiType.BODY, close_button.position.x - 54.0, EconDraw.least(), EconDraw.font()), Color(UiColors.MUTED, ta))
 	if _unlock_t < 2.2 and _unlock_id != "":
 		var a := clampf((_unlock_t - 0.45) * 4.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 2.0, 0.0, 1.0)
 		var s := 1.0 + 0.12 * maxf(0.0, 1.0 - (_unlock_t - 0.45) * 3.0)

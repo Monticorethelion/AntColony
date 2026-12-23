@@ -11,7 +11,8 @@ signal chosen(id: String)
 const IDS: Array[String] = ["shop", "evolve", "brood", "water", "build", "settings"]   # build: ThreatDirector's Build sheet
 const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools", "build": "Build", "settings": "Settings"}
 const COLS := {"shop": UiColors.GOLD, "evolve": UiColors.BAD, "brood": UiColors.CREAM, "water": UiColors.STREAM, "build": UiColors.LEAF, "settings": UiColors.LILAC}
-const BTN_H := 112.0
+static var BTN_H: float:            ## room for a two-line note, also with larger text
+	get: return 128.0 if GameSettings.large else 112.0
 const GAP := 12.0
 const HEAD := 82.0                ## the title row, with the X
 
@@ -156,7 +157,7 @@ func _draw() -> void:
 		_icon(id, b.position + Vector2(44.0 if ix > 80.0 else 33.0, b.size.y * 0.5), col, k)
 		var sub: String = d.get("sub", "")
 		var lines := _fit_sub(sub, b.size.x - ix - 10.0)
-		var ny := b.position.y + (46.0 if lines[0].size() <= 1 else 36.0)
+		var ny := b.position.y + (46.0 if lines[0].size() <= 1 else (40.0 if GameSettings.large else 36.0))
 		EconDraw.text(self, Vector2(b.position.x + ix, ny), NAMES[id], EconDraw.fit(NAMES[id], UiType.HEAD, b.size.x - ix - 10.0), Color(UiColors.TEXT, k), 4)
 		var sy := ny + 36.0
 		for l: String in lines[0]:
@@ -206,17 +207,8 @@ func _fit_sub(sub: String, max_w: float) -> Array:
 	if sub == "":
 		return [[], 22]
 	var fs := UiType.LEAD if GameSettings.large else UiType.BODY
-	if EconDraw.text_width(sub, fs) <= max_w:
-		return [[sub], fs]
-	var words := sub.split(" ")
-	var first := ""
-	var i := 0
-	while i < words.size():
-		var t := words[i] if first == "" else first + " " + words[i]
-		if first != "" and EconDraw.text_width(t, fs) > max_w:
-			break
-		first = t
-		i += 1
-	var rest := " ".join(words.slice(i))
-	fs = mini(EconDraw.fit(rest, fs, max_w), EconDraw.fit(first, fs, max_w))
-	return [[first, rest], fs]
+	var lines := GameSettings.wrap(sub, fs, max_w)
+	while fs > 18 and (lines.size() > 2 or EconDraw.text_width(lines[-1], fs) > max_w):
+		fs -= 1
+		lines = GameSettings.wrap(sub, fs, max_w)
+	return [lines, fs]
