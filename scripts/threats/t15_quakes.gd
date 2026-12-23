@@ -173,9 +173,11 @@ func tick(delta: float) -> void:
 		MsgLine.say("You can feel the Heart beating: quakes ahead", MsgLine.HIGH, 3.6, Color("ffc040"), "info")
 	if phase <= 1 and _in_band(f):
 		phase = 2
-	if m_heart_open() and not resolved:
-		resolved = true
-		handled = true
+	if m_heart_open():
+		stage = 0   # (the clock below stands still from now on: a quake under way ends here)
+		if not resolved:
+			resolved = true
+			handled = true
 	# the beat: faster while a quake builds
 	var beat := BEAT * (0.45 if stage == 1 else (0.3 if stage == 2 else 1.0))
 	_beat_t -= delta
