@@ -28,9 +28,17 @@ func _visible_rect() -> Rect2:
 	var vr := get_viewport_rect()
 	return Rect2(xf * vr.position, (xf * vr.end) - (xf * vr.position))
 
+var _wet := true
+
 func _process(delta: float) -> void:
 	if world == null:
 		return
+	if weather.intensity <= 0.0 and _pos.is_empty() and _spl_pos.is_empty():
+		if _wet:   # one last redraw to wipe the final drops
+			_wet = false
+			queue_redraw()
+		return
+	_wet = true
 	var ts := Tiles.TILE_SIZE
 	var vis := _visible_rect()
 	# ground line per column: first solid or noticeably wet cell from the top

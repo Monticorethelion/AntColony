@@ -17,6 +17,7 @@ var _locked: Array[Vector2i] = []   ## visible ore that needs a higher tier
 var _badges: Array[Vector2i] = []   ## one per locked-ore cluster (its top tile)
 var _iron: Array[Vector2i] = []     ## visible, diggable iron: metallic flecks so seams read at a glance
 var _time := 0.0
+var _pace := RedrawPace.new()
 ## Below this row only iron with an open face gets flecks: deep layers are laced with iron and flecking
 ## every buried tile turns the rock into pale speckle (a game sets it; default: everywhere).
 var deep_row := 1 << 20
@@ -49,7 +50,7 @@ func _process(delta: float) -> void:
 		_dirty = false
 		_tier = Game.dig_tier
 		_scan()
-	if not _hidden.is_empty() or not _locked.is_empty() or not _iron.is_empty() or frontier.busy():
+	if (frontier.busy() or not (_hidden.is_empty() and _locked.is_empty() and _iron.is_empty())) and _pace.due(frontier.busy()):
 		queue_redraw()
 
 func _scan() -> void:

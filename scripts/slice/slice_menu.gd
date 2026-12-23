@@ -1,5 +1,6 @@
 class_name SliceMenu
 extends Control
+var _pace := RedrawPace.new()
 ## The one small menu behind the "Menu" button at the end of the tool row: Shop / Evolve / Brood / Settings /
 ## Water. A 2x2 sheet of big buttons rises above the bottom bar; each says what it holds right now
 ## ("Mandibles I ready!", "Soldier: need 2 amber") and wears a badge when something can be done there.
@@ -100,7 +101,8 @@ func _process(dt: float) -> void:
 	_open = move_toward(_open, _target, dt * 6.0)
 	if _open <= 0.0 and _target <= 0.0:
 		visible = false
-	queue_redraw()
+	if _pace.due(_open != _target):
+		queue_redraw()
 
 func _draw() -> void:
 	var k := _open * _open * (3.0 - 2.0 * _open)

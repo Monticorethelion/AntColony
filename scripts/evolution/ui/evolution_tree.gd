@@ -24,6 +24,8 @@ var selected := "soldier"
 var last_unlocked := ""     ## most recent unlock since the tree was opened (for a toast on close)
 var close_button: TouchButton
 var evolve_button: TouchButton
+var _back: Control
+var _pace := RedrawPace.new()
 var res_bar: ResBar
 var top := 0.0            ## screen height kept clear at the top (the phone's camera cutout)
 var _pos := {}            ## node id -> Vector2
@@ -53,6 +55,11 @@ func _ready() -> void:
 	close_button.size = Vector2(84, 84)
 	close_button.pressed.connect(close)
 	add_child(close_button)
+	_back = Control.new()
+	_back.show_behind_parent = true
+	_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_back.draw.connect(_draw_back)
+	add_child(_back)
 	evolve_button = TouchButton.new()
 	evolve_button.size = Vector2(640, 92)
 	evolve_button.fill = Color("6a3a16")
@@ -68,6 +75,7 @@ func _fit() -> void:
 	var vs := get_viewport_rect().size
 	position = Vector2((vs.x - DESIGN.x) * 0.5, 0)
 	size = Vector2(DESIGN.x, vs.y)
+	_back.queue_redraw()
 	var spare := vs.y - DESIGN.y
 	_py = maxf(spare, 0.0)
 	var room := spare - top          # (negative: a cutout on a short screen squeezes the rows a little)
@@ -239,7 +247,8 @@ func _process(dt: float) -> void:
 			_parts.remove_at(i)
 	if visible and int(_t * 10) % 3 == 0:
 		_refresh_button()
-	queue_redraw()
+	if visible and _pace.due(_open < 1.0 or _sel_t < 1.0 or _branch_t < 1.0 or _unlock_t < 2.4 or _deny_t < 1.0 or not _parts.is_empty()):
+		queue_redraw()
 
 func _burst(c: Vector2, col: Color) -> void:
 	for k in 36:
@@ -249,14 +258,21 @@ func _burst(c: Vector2, col: Color) -> void:
 
 # --- drawing -----------------------------------------------------------------------------
 
-func _draw() -> void:
-	var o := UiKit.ease_out_back(_open)
+## The page's own background: drawn once per screen size.
+func _draw_back() -> void:
 	var full := _full()
-	draw_rect(full, Color(0.05, 0.035, 0.03))
+	_back.draw_rect(full, Color(0.05, 0.035, 0.03))
 	for y in ceili(full.size.y / 96.0) + 1:
 		for x in ceili(full.size.x / 120.0) + 1:
 			var c := full.position + Vector2(x * 120 + (60 if y % 2 else 0), y * 96 + 40)
-			draw_arc(c, 44, 0, TAU, 6, Color(0.6, 0.4, 0.2, 0.05), 2)
+			_back.draw_arc(c, 44, 0, TAU, 6, Color(0.6, 0.4, 0.2, 0.05), 2)
+
+## True while the page covers the whole screen: nothing under it can be seen.
+func covers() -> bool:
+	return visible and _opening and _open >= 1.0
+
+func _draw() -> void:
+	var o := UiKit.ease_out_back(_open)
 	draw_set_transform(Vector2(0, (1.0 - o) * 40.0))
 	# the unlock banner takes over the title strip while it shows
 	var ta := 1.0

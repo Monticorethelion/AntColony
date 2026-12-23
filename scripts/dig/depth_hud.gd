@@ -54,6 +54,7 @@ var _scan_t := 0.0
 var _deepest := 0
 var _shown_depth := 0.0
 var _t := 0.0
+var _pace := RedrawPace.new()
 var _reject_row := -1                 ## row of the last tile an ant bounced off
 var _reject_t := -100.0
 var _reject_tier := 0
@@ -151,6 +152,9 @@ func _process(delta: float) -> void:
 		_open_shown = move_toward(_open_shown, float(_open_row), delta * maxf(6.0, absf(_open_row - _open_shown) * 1.6))
 	_tick_jump(delta)
 	_tick_tally()
+	var moved := _pace.view_moved(_ctl)
+	if not _pace.due(moved or not is_equal_approx(_shown_depth, dig_depth()) or _t - _pop_t < 1.7 or _t - maxf(_tally_t, maxf(_open_pop_t, _reject_t)) < 3.3):
+		return
 	_ctl.queue_redraw()
 	if _chip_ctl != null:
 		_chip_ctl.queue_redraw()

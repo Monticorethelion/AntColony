@@ -15,6 +15,7 @@ var base_pos := Vector2.ZERO
 var _time := 0.0
 var _buy_t0 := -10.0
 var _deny_t0 := -10.0
+var _pace := RedrawPace.new()
 var _deny_msg := ""
 const DENY_T := 2.2
 var _down := false
@@ -140,7 +141,8 @@ func _process(delta: float) -> void:
 		s.v.y += 500.0 * delta
 		s.p += s.v * delta
 	_sparks = _sparks.filter(func(s: Dictionary) -> bool: return _time - s.t0 < s.life)
-	queue_redraw()
+	if _pace.due(dt < 1.0 or bt < 2.0 or not _sparks.is_empty()):
+		queue_redraw()
 
 func _draw() -> void:
 	var lvl := Game.level(id)

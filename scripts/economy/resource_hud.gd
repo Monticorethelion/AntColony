@@ -23,6 +23,7 @@ var _drop := {}     ## res -> time of last decrease (spend)
 var _last := {}     ## res -> last seen count
 var _appear := {}   ## res -> time the slot appeared
 var _time := 0.0
+var _pace := RedrawPace.new()
 ## Extra resources other systems want on the bar even at 0 (e.g. what the next evolution costs).
 static var pinned: Array[String] = []
 
@@ -86,7 +87,12 @@ func _process(delta: float) -> void:
 		elif v > _last[res] and (fx == null or not fx.flying(res)) and _time - _bounce[res] > 0.3:
 			_bounce[res] = _time   # credited without a flying icon (e.g. a cheat / scripted grant)
 		_last[res] = v
-	queue_redraw()
+	var lively := false
+	for res: String in list:
+		if absf(float(_x[res]) - _target_x(res, list)) > 0.5 or _time - maxf(float(_appear.get(res, -10.0)), maxf(float(_bounce[res]), float(_drop[res]))) < 1.2:
+			lively = true
+	if _pace.due(lively):
+		queue_redraw()
 
 static func fmt(n: int) -> String:
 	if n >= 10000:

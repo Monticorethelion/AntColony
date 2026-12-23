@@ -31,6 +31,7 @@ var _prev := {}
 var _swap_t := -10.0
 var _done_t := -10.0
 var _time := 0.0
+var _pace := RedrawPace.new()
 var _hooked: WorldData
 var _broken := {}   ## tier -> tiles of that tier dug since it opened
 var _pulse := {}    ## res -> time a load of it landed
@@ -293,7 +294,14 @@ func _process(delta: float) -> void:
 		else:
 			_swap_t = _time
 	_goal = g
-	queue_redraw()
+	var c := target_cell()
+	var busy := Economy.instance != null and (Economy.is_staging() or Economy.instance.shop.visible)
+	_arrow_a = move_toward(_arrow_a, 0.0 if (c.x < 0 or busy) else 1.0, delta * 4.0)
+	var lively := _shown < nb or _arrow_a > 0.0 or _time - maxf(_swap_t, _done_t) < 2.5
+	for res in _pulse:
+		lively = lively or _time - float(_pulse[res]) < 1.0
+	if _pace.due(lively):
+		queue_redraw()
 
 func _draw() -> void:
 	if _goal.is_empty():
@@ -377,8 +385,6 @@ func _draw_flag(c: Vector2, ready: bool) -> void:
 ## an arrow on the screen edge toward it when it is not. Hidden while a shop or cinematic is up.
 func _draw_pointer() -> void:
 	var c := target_cell()
-	var busy := Economy.instance != null and (Economy.is_staging() or Economy.instance.shop.visible)
-	_arrow_a = move_toward(_arrow_a, 0.0 if (c.x < 0 or busy) else 1.0, get_process_delta_time() * 4.0)
 	if _arrow_a <= 0.0 or c.x < 0:
 		return
 	var col := EconLockOverlay.tier_color(Game.dig_tier)

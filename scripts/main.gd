@@ -1061,7 +1061,28 @@ func _physics_process(_dt: float) -> void:
 	# hit-stop: a hard break freezes the colony for a few frames while the shake lands
 	colony.set_process(fx.hitstop <= 0.0)
 
+var _covered := false
+var _under: Array[CanvasLayer] = []   ## layers put away while a full-screen page covers them
+
+## Nothing under a page that fills the screen is drawn (the colony itself goes on).
+func _cover(on: bool) -> void:
+	if on == _covered:
+		return
+	_covered = on
+	visible = not on
+	if on:
+		for n: CanvasLayer in find_children("*", "CanvasLayer", true, false):
+			if n.layer < 20 and n.visible:
+				n.visible = false
+				_under.append(n)
+	else:
+		for n in _under:
+			if is_instance_valid(n):
+				n.visible = true
+		_under.clear()
+
 func _process(delta: float) -> void:
+	_cover(tree.covers())
 	time += delta
 	_tap_quiet = maxf(_tap_quiet - delta, 0.0)
 	# world labels keep off the buttons and the minimap over the view

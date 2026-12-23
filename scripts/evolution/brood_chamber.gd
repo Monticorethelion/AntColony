@@ -54,6 +54,10 @@ var _shells: Array[Dictionary] = []   ## empty cocoons left in their niches
 var _holding: Array = []              ## [ant, marker, seconds left, total]
 var _t := 0.0
 var _lay_pulse := 0.0
+var _room: Node2D                     ## the room itself: never changes, so it is drawn once
+var _queen: Node2D                    ## her majesty, between the room and the brood
+var _pace := RedrawPace.new()
+var _queen_pace := RedrawPace.new()
 
 func setup(wd: WorldData, interior: Rect2i, exit: Vector2i, parent_for_ants: Node, nslots := 4) -> void:
 	world = wd
@@ -70,6 +74,16 @@ func setup(wd: WorldData, interior: Rect2i, exit: Vector2i, parent_for_ants: Nod
 	slots.clear()
 	for i in nslots:
 		slots.append(Vector2(lerpf(x0, x1, float(i) / maxf(1.0, nslots - 1)), floor_y))
+	if _room == null:
+		_room = Node2D.new()
+		_room.show_behind_parent = true
+		_room.draw.connect(_draw_static)
+		add_child(_room)
+		_queen = Node2D.new()
+		_queen.show_behind_parent = true
+		_queen.draw.connect(_draw_queen)
+		add_child(_queen)
+	_room.queue_redraw()
 
 ## Carve the dome described by `interior` into a world (cells whose centre lies inside the half-ellipse).
 static func carve(wd: WorldData, interior: Rect2i, floor_tile: int) -> void:
@@ -243,7 +257,16 @@ func _process(dt: float) -> void:
 		_rings[i]["t"] += dt
 		if _rings[i]["t"] > 0.6:
 			_rings.remove_at(i)
-	queue_redraw()
+	if not RedrawPace.on_screen(self, Rect2(dome_c - Vector2(dome_r.x + 30.0, dome_r.y + 60.0), Vector2(dome_r.x * 2.0 + 60.0, dome_r.y + 90.0))):
+		return
+	# breathing and growing are slow; laying, hatching and a fresh adult get every frame
+	if _queen_pace.due(_lay_pulse > 0.0):
+		_queen.queue_redraw()
+	var lively := not (_fx.is_empty() and _rings.is_empty() and _holding.is_empty())
+	for it in items:
+		lively = lively or it["lay"] < 1.0 or it["h"] > 0.0
+	if _pace.due(lively):
+		queue_redraw()
 
 func _ring(p: Vector2, col: Color, r: float) -> void:
 	_rings.append({"p": p, "c": col, "r": r, "t": 0.0})
@@ -306,11 +329,12 @@ func _dome_pts(grow: float, n := 40) -> PackedVector2Array:
 		pts.append(dome_c + Vector2(cos(a) * (dome_r.x + grow), sin(a) * (dome_r.y + grow)))
 	return pts
 
-func _draw() -> void:
-	_draw_room()
+func _draw_static() -> void:
+	_draw_room(_room)
 	for i in slots.size():
-		_draw_niche(slots[i], i)
-	_draw_queen()
+		_draw_niche(_room, slots[i])
+
+func _draw() -> void:
 	# clutch of spare eggs between the queen's forelegs
 	for k in 6:
 		_egg(queen_ground + Vector2(-26 + k * 2.4 - (k / 3) * 1.2, -2.4 - (k % 3) * 1.8 - (k / 3) * 0.6), 0.72, 0.0)
@@ -328,15 +352,15 @@ func _draw() -> void:
 		_draw_label(tr)
 
 ## Room: warm interior, plastered clay lining (open at the door), silk swags, packed floor.
-func _draw_room() -> void:
+func _draw_room(on: Node2D) -> void:
 	var inner := _dome_pts(0.0)
 	var room := inner.duplicate()
 	room.append(dome_c + Vector2(dome_r.x, 0))
-	draw_colored_polygon(room, Color(0.16, 0.105, 0.075))
+	on.draw_colored_polygon(room, Color(0.16, 0.105, 0.075))
 	# brood warmth: soft glow pooled over the niches and the queen
 	for k in 7:
 		var r := dome_r.x * (0.95 - k * 0.11)
-		draw_colored_polygon(_glow_pts(dome_c + Vector2(10, -4), r, dome_r.y * (0.95 - k * 0.11)), Color(1.0, 0.68, 0.38, 0.045))
+		on.draw_colored_polygon(_glow_pts(dome_c + Vector2(10, -4), r, dome_r.y * (0.95 - k * 0.11)), Color(1.0, 0.68, 0.38, 0.045))
 	# lining: thick plaster band outside the dome curve, skipping the door on the lower left
 	var band_out := _dome_pts(9.0)
 	var band_in := _dome_pts(-1.0)
@@ -347,7 +371,7 @@ func _draw_room() -> void:
 		if a.x < dome_c.x and a.y > floor_y - door_h:
 			continue
 		var quad := PackedVector2Array([band_out[i], band_out[i + 1], band_in[i + 1], band_in[i]])
-		draw_colored_polygon(quad, col_out.lerp(col_in, 0.25 + 0.2 * sin(i * 1.7)))
+		on.draw_colored_polygon(quad, col_out.lerp(col_in, 0.25 + 0.2 * sin(i * 1.7)))
 	var rim := PackedVector2Array()
 	var edge := PackedVector2Array()
 	for i in band_in.size():
@@ -355,8 +379,8 @@ func _draw_room() -> void:
 			continue
 		rim.append(band_in[i])
 		edge.append(band_out[i])
-	draw_polyline(edge, Color(0.2, 0.12, 0.07, 0.9), 1.6, true)
-	draw_polyline(rim, col_in.lightened(0.25), 1.4, true)
+	on.draw_polyline(edge, Color(0.2, 0.12, 0.07, 0.9), 1.6, true)
+	on.draw_polyline(rim, col_in.lightened(0.25), 1.4, true)
 	# trowel marks pressed into the plaster
 	for i in range(3, band_in.size() - 3, 3):
 		var a := band_in[i]
@@ -365,23 +389,23 @@ func _draw_room() -> void:
 		var nrm := (band_out[i] - band_in[i]).normalized()
 		var tg := Vector2(-nrm.y, nrm.x)
 		var m := band_in[i].lerp(band_out[i], 0.5)
-		draw_line(m - tg * 2.5, m + tg * 2.5 + nrm, Color(0.25, 0.15, 0.09, 0.6), 0.8, true)
+		on.draw_line(m - tg * 2.5, m + tg * 2.5 + nrm, Color(0.25, 0.15, 0.09, 0.6), 0.8, true)
 	# silk swags strung across the upper corners
 	for s in [-1.0, 1.0]:
 		var a := dome_c + Vector2(s * dome_r.x * 0.82, -dome_r.y * 0.5)
 		var b := dome_c + Vector2(s * dome_r.x * 0.4, -dome_r.y * 0.93)
 		for k in 3:
-			var sag := 5.0 + k * 3.0 + sin(_t * 0.8 + k) * 0.4
+			var sag := 5.0 + k * 3.0
 			var pts := PackedVector2Array()
 			for j in 9:
 				var u := j / 8.0
 				pts.append(a.lerp(b, u) + Vector2(0, sin(u * PI) * sag))
-			draw_polyline(pts, Color(1, 0.95, 0.85, 0.16), 0.6, true)
+			on.draw_polyline(pts, Color(1, 0.95, 0.85, 0.16), 0.6, true)
 	# packed floor: a lighter trodden band with silk bedding
 	var fl := Rect2(dome_c.x - dome_r.x - 2, floor_y - 0.5, dome_r.x * 2 + 4, 4.5)
-	draw_rect(fl, Color(0.55, 0.38, 0.24))
-	draw_line(Vector2(fl.position.x, floor_y - 0.3), Vector2(fl.end.x, floor_y - 0.3), Color(0.82, 0.66, 0.46), 1.0)
-	draw_rect(Rect2(fl.position.x, fl.end.y, fl.size.x, 2.5), Color(0.3, 0.19, 0.11, 0.7))
+	on.draw_rect(fl, Color(0.55, 0.38, 0.24))
+	on.draw_line(Vector2(fl.position.x, floor_y - 0.3), Vector2(fl.end.x, floor_y - 0.3), Color(0.82, 0.66, 0.46), 1.0)
+	on.draw_rect(Rect2(fl.position.x, fl.end.y, fl.size.x, 2.5), Color(0.3, 0.19, 0.11, 0.7))
 
 func _glow_pts(c: Vector2, rx: float, ry: float) -> PackedVector2Array:
 	var pts := PackedVector2Array()
@@ -391,32 +415,32 @@ func _glow_pts(c: Vector2, rx: float, ry: float) -> PackedVector2Array:
 	return pts
 
 ## A brood niche: a cup scooped out of the floor, lined with silk.
-func _draw_niche(g: Vector2, i: int) -> void:
+func _draw_niche(on: Node2D, g: Vector2) -> void:
 	var w := 15.0
 	var d := 7.5
 	var pts := PackedVector2Array()
 	for k in 17:
 		var a := PI * k / 16.0
 		pts.append(g + Vector2(cos(a) * w, sin(a) * d - 0.5))
-	draw_colored_polygon(pts, Color(0.12, 0.075, 0.05))
+	on.draw_colored_polygon(pts, Color(0.12, 0.075, 0.05))
 	var inner := PackedVector2Array()
 	for k in 17:
 		var a := PI * k / 16.0
 		inner.append(g + Vector2(cos(a) * (w - 1.5), sin(a) * (d - 1.6) - 0.5))
-	draw_polyline(inner, Color(0.9, 0.82, 0.66, 0.35), 0.8, true)   # silk bedding
-	draw_polyline(pts, Color(0.72, 0.52, 0.32), 1.0, true)          # lit lip of the cut
+	on.draw_polyline(inner, Color(0.9, 0.82, 0.66, 0.35), 0.8, true)   # silk bedding
+	on.draw_polyline(pts, Color(0.72, 0.52, 0.32), 1.0, true)          # lit lip of the cut
 	# little spoil crumbs heaped either side of the cut
 	for s in [-1.0, 1.0]:
-		draw_circle(g + Vector2(s * (w + 1.5), -0.8), 1.4, Color(0.6, 0.42, 0.26))
-		draw_circle(g + Vector2(s * (w + 3.5), -0.4), 0.9, Color(0.52, 0.36, 0.22))
+		on.draw_circle(g + Vector2(s * (w + 1.5), -0.8), 1.4, Color(0.6, 0.42, 0.26))
+		on.draw_circle(g + Vector2(s * (w + 3.5), -0.4), 0.9, Color(0.52, 0.36, 0.22))
 
 func _draw_queen() -> void:
 	var pulse := _lay_pulse
 	var art := AntArt.QUEEN_ART.duplicate()
 	art["gaster"] = art["gaster"] * (1.0 + 0.12 * sin(pulse * PI * 3.0) * pulse)
 	# soft rim of light so her dark body separates from the chamber
-	AntArt.draw_profile(self, queen_ground + Vector2(0, 0.5), 10.8, art, Color(1, 0.8, 0.5, 0.35), Color(1, 0.8, 0.5, 0.35), "queen", _t, 1.0, Color.BLACK, -1.0, true)
-	AntArt.draw_profile(self, queen_ground, 10.0, art, Color("7a321c"), Color("e8b04a"), "queen", _t, 1.0, Color.BLACK, -1.0, true)
+	AntArt.draw_profile(_queen, queen_ground + Vector2(0, 0.5), 10.8, art, Color(1, 0.8, 0.5, 0.35), Color(1, 0.8, 0.5, 0.35), "queen", _t, 1.0, Color.BLACK, -1.0, true)
+	AntArt.draw_profile(_queen, queen_ground, 10.0, art, Color("7a321c"), Color("e8b04a"), "queen", _t, 1.0, Color.BLACK, -1.0, true)
 
 func _egg(p: Vector2, s: float, wob: float) -> void:
 	var pts := AntArt.ellipse_pts(p, 3.2 * s, 2.3 * s, wob, 14)

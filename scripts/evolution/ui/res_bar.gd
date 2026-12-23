@@ -14,12 +14,19 @@ func _ready() -> void:
 		if _flash.has(id) or ids.has(id):
 			_flash[id] = 1.0)
 
+var _pace := RedrawPace.new()
+
 func _process(dt: float) -> void:
+	if not is_visible_in_tree():
+		return
+	var lively := false
 	for id in ids:
 		var target := float(Game.get_res(id))
 		_shown[id] = move_toward(_shown.get(id, target), target, maxf(1.0, absf(target - _shown.get(id, target)) * 6.0) * dt)
 		_flash[id] = maxf(0.0, _flash.get(id, 0.0) - dt * 1.5)
-	queue_redraw()
+		lively = lively or _flash[id] > 0.0 or _shown[id] != target
+	if _pace.due(lively):
+		queue_redraw()
 
 func _draw() -> void:
 	UiKit.panel(self, Rect2(Vector2.ZERO, size), Color(0.08, 0.055, 0.04, 0.86), 0)

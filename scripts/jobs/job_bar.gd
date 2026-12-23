@@ -38,6 +38,8 @@ var font: Font
 var _hits: Array = []           ## {rect, kind, id}
 var _flash := {}                ## hit key -> time pressed
 var _t := 0.0
+var _press_t := -9.0            ## the last press on the panel (its flash fades every frame)
+var _pace := RedrawPace.new()
 ## Game-added buttons at the end of the tool row: {id, name, color, badge (String), pulse (bool)}.
 var extras: Array = []
 ## Water sub-row: the tool row swaps to Back / Seal / Drain / Slope (FluidTools engineering). The
@@ -86,7 +88,8 @@ func arm_job(job: String) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	queue_redraw()
+	if _pace.due(_t - _press_t < 0.4):
+		queue_redraw()
 
 # ---------------------------------------------------------------- input
 
@@ -101,6 +104,7 @@ func _gui_input(e: InputEvent) -> void:
 
 func _activate(h: Dictionary) -> void:
 	_flash[h.kind + h.id] = _t
+	_press_t = _t
 	match h.kind:
 		"tool":
 			set_tool(h.id)

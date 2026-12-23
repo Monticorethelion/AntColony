@@ -106,7 +106,11 @@ func _gui_input(e: InputEvent) -> void:
 					_deny("Need %s" % ", ".join(parts), Color(1, 0.6, 0.45))
 		accept_event()
 
+var _pace := RedrawPace.new()
+
 func _process(dt: float) -> void:
+	if not visible:
+		return
 	_t += dt
 	_note_t += dt
 	if _close_in > 0.0:
@@ -128,7 +132,13 @@ func _process(dt: float) -> void:
 	for k in _shake:
 		_shake[k] = maxf(0.0, _shake[k] - dt * 2.5)
 	close_button.position = Vector2(size.x - 102, _top() + 16 + _offset())
-	queue_redraw()
+	var lively := _open < 1.0 or not _pops.is_empty() or _note_t < 0.6
+	for k in _flash:
+		lively = lively or _flash[k] > 0.0
+	for k in _shake:
+		lively = lively or _shake[k] > 0.0
+	if _pace.due(lively):
+		queue_redraw()
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, _top())), Color(0, 0, 0, 0.35 * _open))
