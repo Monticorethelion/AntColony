@@ -69,7 +69,8 @@ static func _screen_reader_on() -> bool:
 		return false
 	var app: Object = Engine.get_singleton("AndroidRuntime").getApplicationContext()
 	var reader: Object = app.getSystemService("accessibility") if app != null else null
-	return reader != null and reader.isTouchExplorationEnabled() == true
+	var on: Variant = reader.isTouchExplorationEnabled() if reader != null else null
+	return (on is bool and on) or (on is int and on != 0)   # (Android hands a yes or no over as a number)
 
 static func mark_seen(id: String) -> void:
 	seen[id] = true
