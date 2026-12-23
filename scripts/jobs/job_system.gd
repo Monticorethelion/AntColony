@@ -898,6 +898,8 @@ var _reach_depot := Vector2i(-1, -1)
 func _recompute_reach() -> void:
 	_reach_dirty = false
 	_reach_t = time
+	if not (nav.is_walkable(depot) and world.is_solid(depot + Vector2i.DOWN)):
+		depot = _find_depot(Game.nest_cell)   # its floor was dug away, or the cell was filled in
 	var seen := {depot: true}
 	var q: Array[Vector2i] = [depot]
 	if not _reach_full and _reach_depot == depot and _reach.has(depot):
@@ -924,15 +926,7 @@ func _recompute_reach() -> void:
 	_reach_seeds.clear()
 	_reach_full = false
 	_reach_depot = depot
-	var i := 0
-	while i < q.size():
-		var c := q[i]
-		i += 1
-		for d in N8:
-			var n := c + d
-			if not seen.has(n) and nav.is_walkable(n):
-				seen[n] = true
-				q.append(n)
+	_spread(seen, q)
 	_reach = seen
 	_stranded.clear()
 	var ok := {}
@@ -957,6 +951,18 @@ func _recompute_reach() -> void:
 	for c in dig_marks:
 		if not rejected.has(c) and not ok.has(c):
 			_stranded[c] = true
+
+## Adds every walkable cell connected to the cells in q to `seen`.
+func _spread(seen: Dictionary, q: Array[Vector2i]) -> void:
+	var i := 0
+	while i < q.size():
+		var c := q[i]
+		i += 1
+		for d in N8:
+			var n := c + d
+			if not seen.has(n) and nav.is_walkable(n):
+				seen[n] = true
+				q.append(n)
 
 ## Nearest diggable frontier tile with room for another digger, by path length. {cell, stand} or {}.
 func find_dig_target(a: Ant, skip: Dictionary) -> Dictionary:
@@ -1307,15 +1313,28 @@ func deposit(a: Ant, res: String, amount: int) -> void:
 	Game.emit_event("deposit", {"ant": a, "res": res, "amount": amount, "cell": depot})
 	floater.emit("+%d %s" % [amount, res], WorldData.cell_to_pos(depot) + Vector2(0, -12), JobsDef.res_color(res).lightened(0.2), null)
 
+## The floor cell nearest the nest; where a wall splits the nest, on the side with the most ants.
 func _find_depot(nest: Vector2i) -> Vector2i:
 	var best := nest
 	var bd := INF
+	var most := 0
+	var crowd := {}   # cell -> ants on its side
 	for dy in range(-2, 8):
 		for dx in range(-6, 7):
 			var p := nest + Vector2i(dx, dy)
 			if nav.is_walkable(p) and world.is_solid(p + Vector2i.DOWN):
+				if not crowd.has(p):
+					var side := {p: true}
+					var q: Array[Vector2i] = [p]
+					_spread(side, q)
+					var n := 0
+					for a in ants:
+						n += int(side.has(a.cell))
+					for c in side:
+						crowd[c] = n
 				var d := Vector2(dx, dy).length_squared()
-				if d < bd:
+				if crowd[p] > most or (crowd[p] == most and d < bd):
+					most = crowd[p]
 					bd = d
 					best = p
 	return best
