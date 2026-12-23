@@ -191,10 +191,14 @@ void fragment() {
 }
 """
 
-func setup(wd: WorldData) -> void:
-	world = wd
+## Paint the shared textures now (the loading screen does, so the first world comes up sooner).
+static func warm() -> void:
 	if _shared_tex == null:
 		_shared_tex = TerrainTex.new()
+
+func setup(wd: WorldData) -> void:
+	world = wd
+	warm()
 	tex = _shared_tex
 	_tmp = Image.create(TEX, TEX, false, Image.FORMAT_RGBA8)
 	_tmp2 = Image.create(TEX, TEX, false, Image.FORMAT_RGBA8)

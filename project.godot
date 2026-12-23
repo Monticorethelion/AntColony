@@ -5,7 +5,7 @@ config_version=5
 
 config/name="Ant Colony"
 config/description="Dig an ant colony toward the center of the earth."
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/boot.tscn"
 run/max_fps=60
 boot_splash/bg_color=Color(0.06, 0.05, 0.05, 1)
 boot_splash/image="res://splash.png"
