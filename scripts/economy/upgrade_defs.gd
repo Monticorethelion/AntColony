@@ -183,8 +183,8 @@ static func dig_power_for(jaws: int, mand: int) -> float:
 	if mand > 5:
 		p *= pow(1.09, mand - 5)
 		# a colony that skipped Strong Jaws still bites deep rock at 60% of the planned pace, so the deep
-		# never becomes a wall (the Jaws are a speed-up, not a key)
-		p = maxf(p, 2.9 * pow(1.2, mand - 6))
+		# never becomes a wall (the Jaws are a speed-up, not a key); each Jaws level still adds a little there
+		p = maxf(p, 2.9 * pow(1.2, mand - 6) * pow(1.03, jaws))
 	return p
 
 ## Dig speed multiplier the jaws card shows for Strong Jaws level `lvl` (at the current Mandibles).
@@ -232,6 +232,8 @@ static func next_cost(id: String) -> Dictionary:
 	return cost(id, Game.level(id) + 1)
 
 static func desc(id: String, lvl: int) -> String:
+	if id == "jaws":
+		return "Dig %d%% faster" % roundi((jaws_power(lvl) / jaws_power(lvl - 1) - 1.0) * 100.0)
 	var arr: Array = DEFS[id].desc
 	if lvl > int(DEFS[id].max) and EXTRA.has(id):
 		var ex: Array = EXTRA[id]["desc"]
