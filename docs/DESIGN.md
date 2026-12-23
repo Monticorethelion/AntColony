@@ -15,13 +15,23 @@ above yields, and each band below the surface has its own threat with several wa
 - **Bite:** tap the dig face to bite a tile; hold to drill (a bite every 0.7 s, held drilling turns downward). Tap again
   as the timing ring closes for a PERFECT bite, which hits twice as hard and carries force into 2 more soft tiles. Rock
   above your Mandibles tier clanks TOO HARD and points you to the resource you're missing.
-- **Camera:** drag to pan, pinch to zoom. The camera follows the dig front, stays pinned while a finger holds a bite,
+- **Camera:** drag with two fingers to pan, pinch to zoom. One finger pans only while the Look tool is on; with Mark on
+  it paints dig marks. The camera follows the dig front, stays pinned while a finger holds a bite,
   and glides back to the front after menus. DIG FRONT and NEST buttons jump there; the corner minimap jumps on tap.
 - **Job cards** (bottom panel): Dig, Haul, Build, Guard, Idle with + / − counts. Jobs show as body tint, not badges.
   Haul and Guard can be planted on a spot as flags.
+- **Look:** a tap on an ant picks it and shows what it is doing; a tap on bare rock still bites.
 - **Menu:** Shop, Evolve, Brood, Water tools, Build, Settings.
+- **Back and pause:** Android Back closes the open sheet, then puts an armed job or tool away, then opens the pause card.
+  Settings has a Pause button, and leaving the app pauses. The pause card says that quitting ends the run.
+- **Screen shapes:** the page is 720x1280 and grows taller or wider to fill the screen, so UI is placed from the real
+  edges (`main.gd` `_layout()`, run again on every resize or fold), below the camera cutout. Sheets sit on the bottom edge.
+- **Touch and text sizes:** 84 units is 48 dp on a normal phone; buttons are at least that with their hit margin.
+  Text the player needs is 20 units or more.
 - **One message at a time:** a message line (`MsgLine`) with priorities, and at most 3 world labels at once
-  (`WorldLabels`: threat callout, then bite prompt, then hints). Any open sheet hides world labels.
+  (`WorldLabels`: threat callout, then bite prompt, then hints). Any open sheet hides world labels. An instruction for the
+  tool you just picked goes ahead of older messages; only a newer alarm beats it. Sheets say inside the sheet why
+  something can't be bought. A ring in the world carries the threat's icon instead of repeating the chip's words.
 
 ## The colony
 
@@ -88,6 +98,8 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
 
 - **Speed:** default Relaxed (75% of the old speed) through `Engine.time_scale`; Menu > Settings has Slow 55%,
   Relaxed 75%, Fast 100%. Saved in `user://settings.cfg`.
+- **Other switches in Settings:** sound, vibration (a buzz on a PERFECT bite and on a breakthrough), and screen shake,
+  which also covers lightning flashes.
 - **Guide:** 13 first-time tips, each shown once, the first time its mechanic matters; the world nearly freezes while a
   tip is up and one tap closes it. Calm tips are 12 s apart and wait for menus; urgent ones (storm, raider, flood) jump
   the queue. "Tips off" on the card or in Settings; Settings also replays all tips.
@@ -122,7 +134,8 @@ Systems talk through `Game`, `WorldData` and their signals.
   The Android export needs `textures/vram_compression/import_etc2_astc=true`, or it fails with an empty error list.
 - **Smoke test:** `godot --headless --path . -- --quit=120`.
 - **Screenshots:** `tools/shoot.sh <scene> <out dir> <frames> [--autoplay]` (xvfb + opengl3; the headless viewport is
-  1280 wide, so input needs xvfb). Dev aids: `--cam-cell=x,y`, `--cam-zoom=z`, `--storm-at=s`, `--dev-bore`.
+  1280 wide, so input needs xvfb). Dev aids: `--cam-cell=x,y`, `--cam-zoom=z`, `--storm-at=s`, `--dev-bore`,
+  `--safe-top=units` (pretend there is a camera cutout).
 - **Pacing bot:** `godot --headless --fixed-fps 60 --path . -- --pacing-bot --quit=60000` (no cheats;
   `--pacing-lazy` for a lazy player). Autoplay and the bot run at full speed and skip tips.
 - **Between test runs** clear `user://settings.cfg`, since seen tips persist.

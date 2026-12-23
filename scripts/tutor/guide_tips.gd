@@ -46,7 +46,7 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return EconUpgrades.can_buy("mandibles"),
 		false, func() -> Vector2: return m.bar.button_center("extra", "menu"))
 	g.add_tip("look",
-		"Drag to survey our domain, pinch to zoom. DIG FRONT returns you to the tunnel, and NEST brings you home to Mother.",
+		"Drag with two fingers to survey our domain, pinch to zoom. DIG FRONT returns you to the tunnel, and NEST brings you home to Mother.",
 		func() -> bool: return m.hud._jump_shown or (m.nest_btn.visible and m.time > 20.0),
 		false, none)
 	g.add_tip("ore",

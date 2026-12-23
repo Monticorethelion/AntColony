@@ -119,6 +119,8 @@ var water_play: FluidWaterPlay       ## cisterns + gardens (rain is food), lakes
 var _rain_sugg := false              ## the rain-cistern ghost was offered for this pick of the Drain tool
 var guide: SliceGuide                ## the Queen: short first-time tips (scripts/tutor)
 var settings: SliceSettings          ## Menu > Settings: tips on/off, replay tips, game speed
+var pause: SlicePause                ## the pause card (Back, Settings, app in the background)
+const SHAKE := 0.6                   ## how much of the full screen shake the game uses
 const DRIFT_AFTER := 7.0             ## hands-off seconds before the camera drifts to working ants
 const CREW_SIZE := 5
 
@@ -130,6 +132,9 @@ func _ready() -> void:
 	GameSettings.frozen = false
 	GameSettings.override_speed = 1.0 if (Game.autoplay or OS.get_cmdline_user_args().has("--pacing-bot")) else -1.0
 	GameSettings.apply_speed()
+	GameSettings.apply_sound()
+	get_tree().paused = false
+	get_tree().quit_on_go_back = false   # Android's Back closes what is open, then pauses (_go_back)
 	_measure()
 	WorldLabels.setup(self)   # the one alert lane: every world text label asks it before drawing
 	JobsBar.use_compact()   # clean screen: slim bottom panel (sizes below read JobsBar.PANEL_H)
@@ -309,7 +314,7 @@ func _ready() -> void:
 	fx = DigFx.new()
 	add_child(fx)
 	fx.setup(world)
-	fx.shake_scale = 0.6
+	fx.shake_scale = SHAKE if GameSettings.motion else 0.0
 	# the player's own mandible: tap the dig face to strike it (dig piece)
 	strike = DigStrike.new()
 	add_child(strike)
@@ -317,6 +322,8 @@ func _ready() -> void:
 	strike.allow = func() -> bool:
 		return not input.blocked and _tap_quiet <= 0.0 and bar.armed_job == "" and (bar.tool == JobsDef.TOOL_DIG or bar.tool == JobsDef.TOOL_LOOK)
 	strike.screen_ok = func(p: Vector2) -> bool:
+		if bar.tool == JobsDef.TOOL_LOOK and _creature_at(p):
+			return false   # Look is for looking: a tap on an ant or a raider inspects it instead of biting past it
 		return p.y > TOP_H and p.y < view_size.y - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not hud.jump_hit(p) and not hud.panel_rect.has_point(p) and not nest_btn.hit(p) and not (minimap != null and minimap.get_global_rect().grow(6).has_point(p)) and not water_tools.icon_rect().grow(6).has_point(p)
 	strike.sealed = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or (water_play != null and water_play.lake_wall(c))
 	strike.on_strike = func(c: Vector2i) -> void:
@@ -339,6 +346,9 @@ func _ready() -> void:
 				MsgLine.say("Too hard! Mandibles %s needs %d more %s: %s" % [EconDraw.roman(Game.level("mandibles") + 1), int(miss.get(r, 0)), r,
 					"bite the ringed vein" if _need_spot.x >= 0 else ("follow the green arrow" if _need_far.x >= 0 else "dig the side walls")], MsgLine.HIGH, 3.5, Color(0.75, 1, 0.6), "info"))
 	strike.struck.connect(_on_ghost_bite)
+	strike.struck.connect(func(_c: Vector2i, _b: bool, perfect: bool) -> void:
+		if perfect:
+			GameSettings.buzz(25))
 	# water to play with: cisterns + gardens, and lakes the player chooses to break into. Added after the
 	# strike so its _input sees a touch first (it holds the first bite into a lake for a confirming tap)
 	water_play = FluidWaterPlay.new()
@@ -547,6 +557,7 @@ func _ready() -> void:
 		if e is InputEventScreenTouch or e is InputEventScreenDrag or e is InputEventMouseButton:
 			_hands_off = 0.0)
 	var guard := TapGuard.new()   # last child: its _unhandled_input runs before JobsInput / FluidTools see a touch
+	guard.name = "TapGuard"
 	guard.m = self
 	add_child(guard)
 	if Game.autoplay:
@@ -614,6 +625,7 @@ func _layout() -> void:
 	strike.hint_top = TOP_H + 88.0
 	strike.hint_bottom = floor_y - 72.0
 	tree.top = safe_top
+	settings.top = TOP_H
 	strike.hold_rect = Rect2(24, TOP_H + 40.0, w - 70.0, floor_y - TOP_H - 100.0)   # the held view never moves (_tick_pin)
 
 ## The part of the view where something is comfortably in sight (no need to fly the camera to it).
@@ -648,6 +660,66 @@ func _setup_guide() -> void:
 	add_child(sl)
 	settings = SliceSettings.new()
 	sl.add_child(settings)
+	WorldLabels.modal_checks.append(settings.is_open)
+	MsgLine.add_hold(settings.is_open)
+	var pl := CanvasLayer.new()
+	pl.layer = 30
+	add_child(pl)
+	pause = SlicePause.new()
+	pl.add_child(pause)
+	pause.opened.connect(_let_go)
+	settings.pause_asked.connect(pause.open)
+
+## Every finger lifts, as far as the game knows: the pause card swallows the real releases.
+func _let_go() -> void:
+	strike._own = -1
+	input._touches.clear()
+	input._painting = false
+	var guard := get_node_or_null("TapGuard") as TapGuard
+	if guard != null:
+		guard._held = -1
+		guard._eat.clear()
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			_go_back()
+		NOTIFICATION_APPLICATION_PAUSED:   # a call, the home button: come back to a colony that waited
+			if pause != null and not Game.autoplay:
+				pause.open()
+
+## Android's Back: closes the topmost thing that is open; with nothing open it pauses (and there, resumes).
+func _go_back() -> void:
+	if pause == null:
+		return
+	var td := ThreatDirector.inst
+	if pause.is_open():
+		pause.resume()
+	elif guide.showing():
+		guide.dismiss()
+	elif settings.is_open():
+		settings.close()
+	elif sheet.visible:
+		sheet.close()
+	elif tree.is_shown():
+		tree.close()
+	elif econ.shop.is_open():
+		econ.shop.close()
+	elif menu.is_open():
+		menu.close()
+	elif td != null and td.go_back():
+		pass
+	elif bar.armed_job != "" or bar.is_water_tool():
+		bar.set_water_mode(false)
+	elif js.selected != null:
+		js.select(null)
+	else:
+		pause.open()
+
+## Is there an ant or a raider right under this screen point?
+func _creature_at(p: Vector2) -> bool:
+	var wp := get_viewport().get_canvas_transform().affine_inverse() * p
+	return js.ant_near(wp, 34.0 / cam.zoom.x) != null or js.raider_near_pos(wp, 60.0 / cam.zoom.x) != null
 
 # ------------------------------------------------------------------ hooks between pieces
 
@@ -775,6 +847,7 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 func _on_breakthrough(at: Vector2) -> void:
 	fx.hitstop = maxf(fx.hitstop, 0.2)
 	fx.punch(0.85, Vector2(0, 7))
+	GameSettings.buzz(60)
 	fx.quiet = 2.4
 	fx.sfx.play("fanfare", 1.0, 0.0)
 	fx.sfx.play("crunch", 0.55, 0.0)
@@ -1001,6 +1074,7 @@ func _process(delta: float) -> void:
 	cam.drag_enabled = false   # JobsInput owns one-finger panning (the economy/shop may re-enable it)
 	_tick_pin()
 	input.blocked = menu.is_open() or tree.is_shown() or sheet.visible or econ.shop.is_open() or guide.showing() or settings.is_open()
+	fx.shake_scale = SHAKE if GameSettings.motion else 0.0
 	_badge_t -= delta
 	if _badge_t <= 0.0:
 		_badge_t = 0.4
@@ -1028,7 +1102,7 @@ func _process(delta: float) -> void:
 	if _banner_t > 3.2 and banner.visible:
 		banner.visible = false
 	var base := Color(1, 1, 1).lerp(Color(0.78, 0.82, 0.9), weather.cloud)
-	_mod.color = base.lerp(Color(1.15, 1.15, 1.25), weather.flash * 0.6)
+	_mod.color = base.lerp(Color(1.15, 1.15, 1.25), weather.flash * 0.6 if GameSettings.motion else 0.0)
 	overlay.queue_redraw()
 
 func _tick_brood_queue() -> void:

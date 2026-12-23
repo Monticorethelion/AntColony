@@ -236,3 +236,11 @@ Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labe
 - "BITE: +resource" prompts (and the "this way" arrow) rest 100 s between showings instead of 50 s: half as often.
 - The Queen's first tip (biting) now also explains PERFECT: tap again as the ring closes and the bite hits twice as hard. No separate tip, so tutorials stay few.
 - Her voice now matches the approved story picks (Monti, 2026-12-19): she calls the player "Right Mandible", her daughters call her "Mother", "you are my jaws" stays, and she has no name yet.
+
+## UI review fixes (2026-12-22)
+- **Real screen edges:** HUD, buttons, sheets and the bite area are placed from the actual screen (cutout, tall phones, foldables open and closed) and move when it folds. Bites used to be refused in parts of tall and wide screens.
+- **Sheets:** Menu, Brood, Evolve and Settings anchor and centre properly; Brood, Build and Shop say inside the sheet why something can't be bought.
+- **Touch and text:** tools, job + and -, NEST, DIG FRONT and the threat chip reach 48 dp with their margins; the job bar's text is 20 units or more.
+- **Fewer collisions:** a tool's instruction shows at once; layer names, padlocks, threat rings and the EXTEND SHAFT tag step around each other; threat cards fit their text; Build says which threat each build answers.
+- **Back and pause:** Android Back closes sheets, then puts tools away, then pauses, instead of quitting. New pause card, also shown when you leave the app.
+- **Settings:** sound, vibration, and screen shake with lightning flashes. With Look on, a tap on an ant picks the ant.

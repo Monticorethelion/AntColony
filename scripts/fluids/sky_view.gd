@@ -42,7 +42,7 @@ func _draw() -> void:
 	var ts := Tiles.TILE_SIZE
 	var w := world.width * ts
 	var c := weather.cloud if weather else 0.0
-	var f := weather.flash if weather else 0.0
+	var f := weather.flash if weather and GameSettings.motion else 0.0
 	var top := CLEAR_TOP.lerp(STORM_TOP, c).lerp(Color("d8e2f0"), f * 0.6)
 	var low := CLEAR_LOW.lerp(STORM_LOW, c).lerp(Color("eef2ff"), f * 0.6)
 	var y0 := -900.0

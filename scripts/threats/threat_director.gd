@@ -509,6 +509,18 @@ func open_sheet() -> void:
 func close_sheet() -> void:
 	_sheet = false
 
+## Android's Back: put away the card, the Build sheet or the build being placed. False when none is up.
+func go_back() -> bool:
+	if _card != null:
+		_card = null
+	elif _sheet:
+		close_sheet()
+	elif _arm != "":
+		disarm()
+	else:
+		return false
+	return true
+
 func is_busy() -> bool:
 	return _sheet or _card != null or _arm != ""
 
