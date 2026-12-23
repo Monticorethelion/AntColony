@@ -530,12 +530,14 @@ func _ready() -> void:
 	Game.event.connect(_on_event)
 	Game.upgrade_bought.connect(_on_upgrade)
 	world.tile_dug.connect(_on_dug)
-	# opening orders: a few diggers and haulers, the rest idle; Mark tool armed for the first drag
+	# opening orders: a few diggers and haulers, the rest idle; Look is on, so the first drag looks around
 	for i in 4:
 		js.assign_nearest(JobsDef.DIG)
 	for i in 3:
 		js.assign_nearest(JobsDef.HAUL)
-	bar.set_tool(JobsDef.TOOL_DIG)
+	if Game.autoplay:
+		bar.hand = JobsDef.TOOL_DIG   # the scripted run paints its first shaft
+	bar.set_tool(bar.hand)
 	banner.visible = false   # no big card at the start: the world and the first hint get the screen
 	# big moments own the screen: the message line waits while any of these is up
 	if minimap != null:   # the corner minimap owns the top-right: the line centres left of it, the gauge starts under it
@@ -665,7 +667,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 					get_tree().create_timer(1.0).timeout.connect(func() -> void:
 						if _cam_goal.x < 0.0 and input._touches.is_empty():
 							bar.set_water_mode(false)
-							bar.set_tool(JobsDef.TOOL_DIG)
+							bar.set_tool(bar.hand)
 							quiet_taps(0.6)   # a second tap on the seal / cistern must not become a bite
 							_glide_to(back, cam.zoom.x, 1.6))
 			elif str(data.get("tool", "")) == "drain":
@@ -676,7 +678,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 					get_tree().create_timer(1.2).timeout.connect(func() -> void:
 						if _cam_goal.x < 0.0 and input._touches.is_empty():
 							bar.set_water_mode(false)
-							bar.set_tool(JobsDef.TOOL_DIG)
+							bar.set_tool(bar.hand)
 							quiet_taps(0.6)   # a second tap on the seal / cistern must not become a bite
 							_glide_to(back2, cam.zoom.x, 1.6))
 		"fluid_removed":
@@ -843,6 +845,7 @@ func _on_menu(id: String) -> void:
 			settings.open()
 
 func _on_tool_changed() -> void:
+	input.rally_back = bar.hand
 	match bar.tool:
 		"w_seal":
 			water_tools.set_tool("seal")
@@ -1810,8 +1813,8 @@ func _tick_return(delta: float) -> void:
 	if _stg_prev and not stg:
 		_return_t = maxf(_return_t, 0.3)   # (the tour itself ends at the dig front: _stage_home)
 		# the bite is the verb: whatever tool was up before the purchase, the jaws are ready again
-		if bar.armed_job == "" and not bar.is_water_tool() and bar.tool != JobsDef.TOOL_DIG:
-			bar.set_tool(JobsDef.TOOL_DIG)
+		if bar.armed_job == "" and not bar.is_water_tool() and bar.tool != bar.hand:
+			bar.set_tool(bar.hand)
 	_ui_prev = ui
 	_stg_prev = stg
 	_wm_prev = wm

@@ -232,7 +232,10 @@ func _tap(p: Vector2) -> void:
 		if r != null:
 			js.select(r)
 			return
-		js.select(js.ant_near(wp, ANT_PICK_PX / cam.zoom.x))
+		var near := js.ant_near(wp, ANT_PICK_PX / cam.zoom.x)
+		js.select(near)
+		if near == null:
+			mark_vein(WorldData.pos_to_cell(wp))   # a tap on a vein claims it with Look too
 
 ## Armed Haul / Guard + a tap on the ground: plant that job's flag (snapped to a reachable floor).
 func _place_job_flag(job: String, fc: Vector2i) -> void:
