@@ -5,8 +5,9 @@ class_name GameSettings
 ##   speed      game speed preset (index into SPEEDS)
 ##   sound      sound effects on or off
 ##   vibration  short buzzes on a PERFECT bite and on breakthroughs
-##   large      larger text in messages, tips, help and threat cards
-##   motion     screen shake and lightning flashes (off for players they make uncomfortable)
+##   large      larger text everywhere: small sizes grow most, headings hardly (see fs())
+##   motion     shake, flashes, pulsing marks, sliding sheets and camera glides (off for players they
+##              make uncomfortable: marks hold still, sheets and the camera are there at once)
 ## The game speed is applied through Engine.time_scale; the guide freezes the world through it too, so
 ## both go through apply_speed().
 
@@ -86,9 +87,24 @@ static func toggle(id: String) -> void:
 			large = not large
 	save()
 
-## How much bigger the text meant for reading is drawn.
+## What text meant for reading (messages, tips, cards) gains on top of fs().
 static func text_k() -> float:
-	return 1.25 if large else 1.0
+	return 1.1 if large else 1.0
+
+## The size a text is really drawn (and measured) at: with larger text on, sizes up to 20 grow by a
+## fifth, and the gain fades out toward 34, which is big enough as it is.
+static func fs(size: int) -> int:
+	if not large or size >= 34:
+		return size
+	return roundi(size * 1.2) if size <= 20 else roundi(24.0 + (size - 20) * 10.0 / 14.0)
+
+## sin(x) for pulsing marks, or 0 (the middle of the pulse) with motion off.
+static func wave(x: float) -> float:
+	return sin(x) if motion else 0.0
+
+## How far a sheet moves this frame on its way in or out: all the way at once with motion off.
+static func slide(step: float) -> float:
+	return step if motion else 1.0
 
 ## Break a text into lines no wider than w.
 static func wrap(text: String, fs: int, w: float) -> Array[String]:

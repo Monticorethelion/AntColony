@@ -40,7 +40,7 @@ func _ready() -> void:
 	brood_button.text = "Brood"
 	brood_button.icon = "brood"
 	brood_button.fill = Color("3a2c1c")
-	brood_button.accent = Color("f0dcb0")
+	brood_button.accent = UiColors.CREAM
 	brood_button.position = Vector2(366, 1164)
 	brood_button.size = Vector2(334, 100)
 	add_child(brood_button)
@@ -64,7 +64,7 @@ func _ready() -> void:
 
 var _toast_view: ToastView
 
-func toast(msg: String, col := Color(1, 0.9, 0.6), dur := 3.0) -> void:
+func toast(msg: String, col := UiColors.SHINE, dur := 3.0) -> void:
 	_toast = msg
 	_toast_t = 0.0
 	_toast_col = col
@@ -101,7 +101,7 @@ func _process(dt: float) -> void:
 
 func _draw() -> void:
 	# bottom bar backing
-	UiKit.panel(self, Rect2(0, 1146, 720, 140), Color(0.07, 0.05, 0.04, 0.82), 0)
+	UiKit.panel(self, Rect2(0, 1146, 720, 140), Color(UiColors.SHEET, 0.82), 0)
 	draw_line(Vector2(0, 1146), Vector2(720, 1146), Color(0.85, 0.6, 0.3, 0.4), 2)
 	if goal != "" and not goal_hidden and not Castes.is_unlocked(goal):
 		_draw_goal()
@@ -111,7 +111,7 @@ func _draw() -> void:
 			var d := Castes.info(it["caste"])
 			var acc: Color = d["accent"]
 			var r := Rect2(20, 1064, 680, 70)
-			UiKit.panel(self, r, Color(0.1, 0.07, 0.05, 0.92), 35, acc, 3)
+			UiKit.panel(self, r, Color(UiColors.SHEET, 0.92), 35, acc, 3)
 			AntArt.draw_badge(self, r.position + Vector2(36, 35), it["caste"], 20)
 			var stage: String = "Egg being laid" if it["lay"] < 1.0 else BroodChamber.STAGES[BroodChamber.stage_of(it["t"])][0]
 			if it["t"] >= BroodChamber.HATCH_AT:
@@ -134,7 +134,7 @@ func _draw_toast(ci: CanvasItem) -> void:
 		while fs > 20 and UiKit.text_width(_toast, fs, true) + 60 > 696.0:
 			fs -= 1
 		var w := minf(UiKit.text_width(_toast, fs, true) + 60, 700.0)
-		UiKit.panel(ci, Rect2(360 - w * 0.5, y, w, 64), Color(0.08, 0.06, 0.04, 0.92 * a), 32, Color(_toast_col, a), 3, 8)
+		UiKit.panel(ci, Rect2(360 - w * 0.5, y, w, 64), Color(UiColors.SHEET, 0.92 * a), 32, Color(_toast_col, a), 3, 8)
 		UiKit.text(ci, Vector2(360 - w * 0.5, y + 32 + fs * 0.36), _toast, fs, Color(_toast_col, a), HORIZONTAL_ALIGNMENT_CENTER, w, true)
 
 ## "Saving for: Shield Head  [iron 4/8] [clay 6/4]" - turns gold and pulses READY when affordable.
@@ -142,28 +142,28 @@ func _draw_goal() -> void:
 	var r := goal_rect()
 	var acc: Color = Castes.info(Castes.caste_of(goal))["accent"]
 	var ready := _goal_ready_t >= 0.0
-	var pulse := 0.5 + 0.5 * sin(_t * 6.0) if ready else 0.0
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 6.0) if ready else 0.0
 	var pop := 1.0 - clampf(_goal_ready_t / 0.35, 0.0, 1.0) if ready else 0.0
 	var rr := r.grow(6.0 * pop)
-	UiKit.panel(self, rr, Color(0.1, 0.07, 0.05, 0.92).lerp(Color(acc, 1).darkened(0.55), 0.5 * pulse), 33, Color(acc, 0.55 + 0.45 * pulse) if ready else Color(acc, 0.45), 3 if ready else 2)
+	UiKit.panel(self, rr, Color(UiColors.SHEET, 0.92).lerp(Color(acc, 1).darkened(0.55), 0.5 * pulse), 33, Color(acc, 0.55 + 0.45 * pulse) if ready else Color(acc, 0.45), 3 if ready else 2)
 	if Castes.is_trait(goal):
 		EvoGlyphs.draw(self, str(Castes.TRAITS[goal]["glyph"]), rr.position + Vector2(34, rr.size.y * 0.5), 34, acc)
 	else:
 		AntArt.draw_badge(self, rr.position + Vector2(34, rr.size.y * 0.5), goal, 20)
-	UiKit.text(self, rr.position + Vector2(62, 28), "SAVING FOR" if not ready else "READY!", 18, acc if not ready else Color(1, 0.9, 0.5), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, rr.position + Vector2(62, 28), "SAVING FOR" if not ready else "READY!", 18, acc if not ready else UiColors.HONEY, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	UiKit.text(self, rr.position + Vector2(62, 54), Castes.display_name(goal), 24, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var x := rr.position.x + 250
 	var cost := Castes.cost(goal)
 	for res in cost:
 		x += _goal_chip(Vector2(x, rr.position.y + 12), res, int(cost[res])) + 10
 	if ready:
-		UiKit.text(self, Vector2(rr.end.x - 150, rr.position.y + 44), "Evolve!", 26, Color(1, 0.9, 0.5, 0.7 + 0.3 * pulse), HORIZONTAL_ALIGNMENT_CENTER, 140, true, 5)
+		UiKit.text(self, Vector2(rr.end.x - 150, rr.position.y + 44), "Evolve!", 26, Color(UiColors.HONEY, 0.7 + 0.3 * pulse), HORIZONTAL_ALIGNMENT_CENTER, 140, true, 5)
 	else:
 		# where to get what is missing: the biome that pays double for it (Crews sends workers there)
 		for res in Castes.shortfall(cost):
 			var b := BiomeYield.best_biome_for(res)
 			if b != null:
-				UiKit.text(self, Vector2(x + 4, rr.position.y + 28), "x2 in", 18, Color(0.85, 0.78, 0.68), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+				UiKit.text(self, Vector2(x + 4, rr.position.y + 28), "x2 in", 18, UiColors.MUTED, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 				var bn := b.name.get_slice(" ", 0)
 				var room := rr.end.x - x - 12.0
 				var bfs := 22
@@ -177,7 +177,7 @@ func _goal_chip(p: Vector2, res: String, need: int) -> float:
 	var ok := have >= need
 	var label := "%d/%d" % [have, need]
 	var w := 50.0 + UiKit.text_width(label, 22, true)
-	UiKit.panel(self, Rect2(p, Vector2(w, 42)), Color(0.16, 0.12, 0.09, 0.95) if ok else Color(0.3, 0.1, 0.07, 0.95), 21, Color(0.6, 0.95, 0.5, 0.8) if ok else Color(1, 0.45, 0.35, 0.8), 2)
+	UiKit.panel(self, Rect2(p, Vector2(w, 42)), Color(UiColors.RAISED, 0.95) if ok else Color(0.3, 0.1, 0.07, 0.95), 21, Color(UiColors.GAIN, 0.8) if ok else Color(UiColors.ALARM, 0.8), 2)
 	UiKit.res_icon(self, res, p + Vector2(21, 21), 28)
-	UiKit.text(self, p + Vector2(40, 29), label, 22, Color(0.8, 1, 0.75) if ok else Color(1, 0.75, 0.66), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, p + Vector2(40, 29), label, 22, Color(0.8, 1, 0.75) if ok else UiColors.PEACH, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	return w

@@ -17,20 +17,28 @@ above yields, and each band below the surface has its own threat with several wa
   above your Mandibles tier clanks TOO HARD and points you to the resource you're missing.
 - **Camera:** drag with two fingers to pan, pinch to zoom. One finger pans only while the Look tool is on; with Mark on
   it paints dig marks. The camera follows the dig front, stays pinned while a finger holds a bite,
-  and glides back to the front after menus. DIG FRONT and NEST buttons jump there; the corner minimap jumps on tap.
+  and glides back to the front after menus. Dig front and Nest buttons jump there; the corner minimap jumps on tap.
 - **Job cards** (bottom panel): Dig, Haul, Wall, Guard, Idle with + / − counts (hold to repeat). Jobs show as body tint,
   not badges. Haul and Guard can be planted on a spot as flags.
 - **Undo:** after a mark, wall or clear stroke, an Undo button stands above the panel for a few seconds (`SliceUndo`).
 - **Top bar:** a tap on a resource says what it is and where to find it; a tap on the goal line opens the Shop (`TopBarTaps`).
+  A tap on a padlock on the depth strip names the layer and the Mandibles it needs (`StripTaps`).
 - **Look:** a tap on an ant picks it and shows what it is doing; a tap on bare rock still bites.
 - **Menu:** Shop, Evolve, Brood, Water tools, Build, Settings.
 - **Back and pause:** Android Back closes the open sheet, then puts an armed job or tool away, then opens the pause card.
-  Settings has a Pause button, and leaving the app pauses. The pause card says that quitting ends the run, and Quit asks
-  twice. So does an either-or trait in Evolve, which can't be undone.
+  Settings has a Pause button, and leaving the app pauses. The pause card opens Help and Settings and comes back
+  after them. It says that quitting ends the run, and Quit asks twice. So does an either-or trait in Evolve, which can't be undone.
 - **Screen shapes:** the page is 720x1280 and grows taller or wider to fill the screen, so UI is placed from the real
-  edges (`main.gd` `_layout()`, run again on every resize or fold), below the camera cutout. Sheets sit on the bottom edge.
+  edges (`main.gd` `_layout()`, run again on every resize or fold), below the camera cutout; the bottom panel stays clear
+  of what the phone keeps at the lower edge. Sheets sit on the bottom edge and all close with the same X, top right.
+- **Prices:** every sheet shows them as have/need, and a refusal says where the missing resource comes from
+  (`TopBarTaps.where()`). Brood shows growth and the seconds left to the hatch.
 - **Touch and text sizes:** 84 units is 48 dp on a normal phone; buttons are at least that with their hit margin.
-  Text the player needs is 20 units or more.
+  Text the player needs is 20 units or more, and grows with Settings > Larger text (`GameSettings.fs()`). Lines that must
+  stay on one line shrink to their room (`EconDraw.fit()`).
+- **Colours and drawing:** interface colours come from `UiColors`, one name per meaning; panels, buttons and text are drawn
+  by `EconDraw` (`UiKit` adds chips and baseline text). Many small plain shapes go out as one draw call with `ShapeBatch`;
+  parts that show nothing, or change slowly, redraw through `RedrawPace`.
 - **One message at a time:** a message line (`MsgLine`) with priorities, and at most 3 world labels at once
   (`WorldLabels`: threat callout, then bite prompt, then hints). Any open sheet hides world labels. An instruction for the
   tool you just picked goes ahead of older messages; only a newer alarm beats it. Sheets say inside the sheet why
@@ -87,6 +95,10 @@ while a card or the Build sheet is open. Builds are placed from Menu > Build: va
 
 An Iron Smelter build turns spare iron into the stone or clay the next gate needs.
 
+- **From the danger to its answer:** the chip on the left names the threat, and its Answers button opens the card. BUILD and
+  SHOP rows on the card open the Build sheet or the Shop. The Build sheet says which threat each build answers, what is
+  missing and where to find it.
+
 ## Water
 
 - Mass-conserving cellular water with pressure levelling. Storms come on a timer and escalate (longer, heavier, roof seep
@@ -101,10 +113,12 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
 
 - **Speed:** default Relaxed (75% of the old speed) through `Engine.time_scale`; Menu > Settings has Slow 55%,
   Relaxed 75%, Fast 100%. Saved in `user://settings.cfg`.
-- **Other switches in Settings:** sound, vibration (a buzz on a PERFECT bite and on a breakthrough), and screen shake,
-  which also covers lightning flashes. "Larger text" makes messages, tips, Help and threat cards 25% bigger
-  (`GameSettings.text_k()`).
-- **Help** (Settings > Help, `SliceHelp`): every tip can be read again, plus the card of every threat met so far.
+- **Other switches in Settings:** sound, vibration (a buzz on a PERFECT bite and on a breakthrough), and Motion: off, it
+  stops shake, lightning flashes, pulsing marks, sliding sheets and camera glides (`GameSettings.wave()`, `slide()`).
+  "Larger text" makes small print a fifth bigger on every screen, larger text less.
+- **Frame rate:** capped at 60; 20 while the pause card is up.
+- **Help** (Settings or the pause card, `SliceHelp`): every tip can be read again, a Tools tab explains building, water
+  tools, slopes, resources and moving ants, and every threat met so far has its card.
 - **Guide:** 13 first-time tips, each shown once, the first time its mechanic matters; the world nearly freezes while a
   tip is up and one tap closes it. Calm tips are 12 s apart and wait for menus; urgent ones (storm, raider, flood) jump
   the queue. "Tips off" on the card or in Settings; Settings also replays all tips.
@@ -140,7 +154,7 @@ Systems talk through `Game`, `WorldData` and their signals.
 - **Smoke test:** `godot --headless --path . -- --quit=120`.
 - **Screenshots:** `tools/shoot.sh <scene> <out dir> <frames> [--autoplay]` (xvfb + opengl3; the headless viewport is
   1280 wide, so input needs xvfb). Dev aids: `--cam-cell=x,y`, `--cam-zoom=z`, `--storm-at=s`, `--dev-bore`,
-  `--safe-top=units` (pretend there is a camera cutout).
+  `--safe-top=units`, `--safe-bottom=units` (pretend there are cutouts).
 - **Pacing bot:** `godot --headless --fixed-fps 60 --path . -- --pacing-bot --quit=60000` (no cheats;
   `--pacing-lazy` for a lazy player). Autoplay and the bot run at full speed and skip tips.
 - **Between test runs** clear `user://settings.cfg`, since seen tips persist.

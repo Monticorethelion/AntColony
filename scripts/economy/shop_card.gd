@@ -164,13 +164,13 @@ func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
 	var border := Color("4a3626")
 	if can:
-		border = UiColors.GOLD.lerp(Color("fff0b0"), 0.5 + 0.5 * sin(_time * 5.0))
-	EconDraw.panel(self, r, Color("3a2b1e") if can else Color("2a1f17"), 18, border, 3 if can else 2, 8)
+		border = UiColors.GOLD.lerp(UiColors.SHINE, 0.5 + 0.5 * GameSettings.wave(_time * 5.0))
+	EconDraw.panel(self, r, Color("3a2b1e") if can else UiColors.RAISED, 18, border, 3 if can else 2, 8)
 	var nt := _time - _nudge_t
 	if nt < 1.6:
-		var na := (0.5 + 0.5 * sin(nt * 14.0)) * (1.0 - nt / 1.6)
-		EconDraw.panel(self, r.grow(4.0), Color(0, 0, 0, 0), 20, Color(1, 0.9, 0.5, na), 4)
-	EconDraw.panel(self, Rect2(14, 14, 132, 132), Color("1a120c"), 14, Color(1, 1, 1, 0.05), 1)
+		var na := (0.5 + 0.5 * GameSettings.wave(nt * 14.0)) * (1.0 - nt / 1.6)
+		EconDraw.panel(self, r.grow(4.0), Color(0, 0, 0, 0), 20, Color(UiColors.HONEY, na), 4)
+	EconDraw.panel(self, Rect2(14, 14, 132, 132), UiColors.SHEET, 14, Color(1, 1, 1, 0.05), 1)
 	var ia := 0.55 if maxed else 1.0
 	EconUpgradeIcons.draw(self, id, Vector2(80, 82), 104.0, maxi(nxt, 1), ia)
 	# title + tier
@@ -185,7 +185,7 @@ func _draw() -> void:
 	EconDraw.text(self, Vector2(162 + slide, 30), title, 28, UiColors.TEXT, 4)
 	if id == "brood":
 		if lvl > 0:
-			EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width("x%d" % lvl, 22), 30), "x%d" % lvl, 22, Color(0.8, 0.75, 0.65), 3)
+			EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width("x%d" % lvl, 22), 30), "x%d" % lvl, 22, UiColors.MUTED, 3)
 	else:
 		# a long tier ladder (the deep world's Mandibles VI .. XV) shows a window of 6 pips round the level
 		var mx := EconUpgrades.max_level(id)
@@ -199,7 +199,9 @@ func _draw() -> void:
 				draw_circle(pc, 9, EconLockOverlay.tier_color(i + 1))
 			else:
 				draw_arc(pc, 8, 0, TAU, 20, Color(1, 1, 1, 0.5), 2.0, true)
-	EconDraw.text(self, Vector2(162 + slide, 62), EconUpgrades.desc(id, nxt), 22, Color("d4c3a6"), 3, Color(0, 0, 0, 0.6), EconDraw.font())
+	var desc := EconUpgrades.desc(id, nxt)
+	var room := (buy_rect().position.x if buy_rect().position.y < 76.0 else w) - 174.0
+	EconDraw.text(self, Vector2(162 + slide, 62), desc, EconDraw.fit(desc, 22, room, 17, EconDraw.font()), UiColors.MUTED, 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	if not maxed and not just:
 		_draw_preview(Vector2(162 + slide, 94), buy_rect().position.x - 12)
 	var br := buy_rect()
@@ -211,14 +213,14 @@ func _draw() -> void:
 	elif maxed:
 		EconDraw.text(self, Vector2(162, 126), "Fully upgraded", 22, UiColors.GOOD, 3)
 		EconDraw.panel(self, br, Color(0.2, 0.3, 0.15, 0.6), 16, UiColors.GOOD, 2)
-		EconDraw.text_c(self, br.get_center(), "Max", 28, Color("c9f0b0"), 4)
+		EconDraw.text_c(self, br.get_center(), "Max", 28, UiColors.MINT, 4)
 	elif not EconUpgrades.is_open(id):
 		# sold once the colony is deep enough: say which Mandibles opens it
 		var nm := EconUpgrades.tier_name(EconUpgrades.needs_mandibles(id))
 		if EconUpgrades.held_why(id) != "":
 			nm = "Dig deeper"
 		_draw_costs(EconUpgrades.next_cost(id), Vector2(162, 128), br.position.x - 10)
-		EconDraw.panel(self, br, Color("2a221c"), 16, Color("5a4636"), 2)
+		EconDraw.panel(self, br, UiColors.RAISED, 16, Color("5a4636"), 2)
 		EconDraw.lock(self, br.get_center() + Vector2(0, -16), 22.0, EconLockOverlay.tier_color(EconUpgrades.needs_mandibles(id)))
 		EconDraw.text_c(self, br.get_center() + Vector2(0, 16), nm.replace("Mandibles", "Mand."), 20, Color("c8b8a4"), 3)
 	else:
@@ -238,7 +240,7 @@ func _draw() -> void:
 		var tw := EconDraw.text_width(st, fs)
 		var sw := minf(tw + 20, 150.0)
 		draw_set_transform(Vector2(80, 82), -0.2, Vector2(sc, sc))
-		EconDraw.panel(self, Rect2(-sw * 0.5, -22, sw, 44), Color(0.12, 0.3, 0.1, 0.92 * a), 10, Color(0.6, 1, 0.5, a), 3)
+		EconDraw.panel(self, Rect2(-sw * 0.5, -22, sw, 44), Color(0.12, 0.3, 0.1, 0.92 * a), 10, Color(UiColors.GAIN, a), 3)
 		EconDraw.text_c(self, Vector2.ZERO, st, fs, Color(0.85, 1, 0.75, a), 4, Color(0, 0, 0, 0.8 * a))
 		draw_set_transform(Vector2.ZERO)
 	for s in _sparks:
@@ -288,22 +290,25 @@ func _draw_preview(at: Vector2, max_x: float) -> void:
 				x += 26
 		"jaws":
 			# relative to the colony's own base speed (a game may start Game.dig_power elsewhere)
-			EconDraw.text(self, at, "Dig speed x%s -> x%s" % [_num(EconUpgrades.jaws_power(lvl - 1)), _num(EconUpgrades.jaws_power(lvl))], 21, gold, 3)
+			_stat(at, "Dig speed x%s -> x%s" % [_num(EconUpgrades.jaws_power(lvl - 1)), _num(EconUpgrades.jaws_power(lvl))], gold, max_x)
 		"loads":
-			EconDraw.text(self, at, "Carry %d -> %d per trip" % [Game.carry_capacity, 1 + lvl], 21, gold, 3)
+			_stat(at, "Carry %d -> %d per trip" % [Game.carry_capacity, 1 + lvl], gold, max_x)
 		"brood":
-			EconDraw.text(self, at, "+%d workers for the colony" % EconUpgrades.BROOD_COUNT, 21, gold, 3)
+			_stat(at, "+%d workers for the colony" % EconUpgrades.BROOD_COUNT, gold, max_x)
 		"lanterns":
-			EconDraw.text(self, at, "Lamps, vault beacons, dig +25%", 20, EconUpgradeIcons.lantern_col(lvl), 3)
+			_stat(at, "Lamps, vault beacons, dig +25%", EconUpgradeIcons.lantern_col(lvl), max_x)
 		"pumps":
-			EconDraw.text(self, at, "Drains %s water / s at the front" % _num(EconUpgrades.pump_rate(lvl)), 21, UiColors.WATER, 3)
+			_stat(at, "Drains %s water / s at the front" % _num(EconUpgrades.pump_rate(lvl)), UiColors.WATER, max_x)
 		"nursery":
-			EconDraw.text(self, at, "Hatch speed x%s -> x%s" % [_num(EconUpgrades.nursery_boost(lvl - 1)), _num(EconUpgrades.nursery_boost(lvl))], 21, gold, 3)
+			_stat(at, "Hatch speed x%s -> x%s" % [_num(EconUpgrades.nursery_boost(lvl - 1)), _num(EconUpgrades.nursery_boost(lvl))], gold, max_x)
 		"armour":
-			EconDraw.text(self, at, "Raiders routed faster" if lvl < 3 else "No more raids on the nest", 21, gold, 3)
+			_stat(at, "Raiders routed faster" if lvl < 3 else "No more raids on the nest", gold, max_x)
 
 static func _num(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, roundf(v)) else "%.1f" % v
+
+func _stat(at: Vector2, s: String, col: Color, max_x: float) -> void:
+	EconDraw.text(self, at, s, EconDraw.fit(s, 21, max_x - at.x), col, 3)
 
 func _draw_costs(cost: Dictionary, at: Vector2, max_x: float) -> void:
 	var x := at.x
@@ -329,11 +334,11 @@ func _draw_costs(cost: Dictionary, at: Vector2, max_x: float) -> void:
 		var chip := Rect2(x, at.y - 21, cw, 42)
 		var bg := Color(0.2, 0.32, 0.14, 0.75) if ok else Color(0.35, 0.12, 0.08, 0.6)
 		if not ok and dt < 0.8:
-			bg = bg.lerp(Color(0.9, 0.2, 0.15, 0.9), (0.5 + 0.5 * sin(dt * 30.0)) * (1.0 - dt / 0.8))
+			bg = bg.lerp(Color(0.9, 0.2, 0.15, 0.9), (0.5 + 0.5 * GameSettings.wave(dt * 30.0)) * (1.0 - dt / 0.8))
 		EconDraw.panel(self, chip, bg, 12, Color(EconIcons.color(k), 0.5), 1)
 		draw_circle(Vector2(x + 19, at.y), 16, EconIcons.color(k).darkened(0.55))
 		EconIcons.draw(self, k, Vector2(x + 19, at.y), 30.0)
-		EconDraw.text(self, Vector2(x + 36, at.y), s, fs, Color("b8f09a") if ok else Color("ffb0a0"), 3)
+		EconDraw.text(self, Vector2(x + 36, at.y), s, fs, UiColors.MINT if ok else UiColors.PEACH, 3)
 		x += cw + (8 if fs == 22 else 6)
 
 func _draw_buy(br: Rect2, can: bool) -> void:
@@ -341,9 +346,9 @@ func _draw_buy(br: Rect2, can: bool) -> void:
 	var r := Rect2(br.position + off, br.size)
 	if can:
 		EconDraw.panel(self, Rect2(br.position + Vector2(0, 6), br.size), Color("2b5a1c"), 16)
-		EconDraw.panel(self, r, Color("5cb83a") if not _down else Color("4a9a2e"), 16, Color("b8f09a"), 2)
+		EconDraw.panel(self, r, Color("5cb83a") if not _down else Color("4a9a2e"), 16, UiColors.MINT, 2)
 		EconDraw.panel(self, Rect2(r.position + Vector2(6, 5), Vector2(r.size.x - 12, r.size.y * 0.38)), Color(1, 1, 1, 0.16), 10)
 		EconDraw.text_c(self, r.get_center(), "Buy", 32, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
 	else:
 		EconDraw.panel(self, r, Color("3a2e26"), 16, Color("5a4636"), 2)
-		EconDraw.text_c(self, r.get_center(), "Need more", 24, Color("cbbba6"), 3)
+		EconDraw.text_c(self, r.get_center(), "Need more", EconDraw.fit("Need more", 24, r.size.x - 20.0), UiColors.MUTED, 3)

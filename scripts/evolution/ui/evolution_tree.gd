@@ -18,7 +18,7 @@ const PANEL := Rect2(16, 772, 688, 496)
 const DESIGN := Vector2(720, 1280)   ## the layout below is drawn for this size: _fit places it on the real screen
 const SPREAD := [0.12, 0.4, 0.7, 0.9]   ## share of a tall screen's spare height above each row of nodes
 const STATE_TAG := {"unlocked": "EVOLVED", "ready": "READY TO EVOLVE", "short": "NEEDS RESOURCES", "locked": "LOCKED", "excluded": "PATH CLOSED"}
-const STATE_COL := {"unlocked": Color(0.55, 0.88, 0.45), "ready": Color(1, 0.8, 0.3), "short": UiColors.BAD, "locked": Color(0.62, 0.57, 0.52), "excluded": Color(0.5, 0.46, 0.43)}
+const STATE_COL := {"unlocked": UiColors.GOOD, "ready": UiColors.GOLD, "short": UiColors.BAD, "locked": Color(0.62, 0.57, 0.52), "excluded": UiColors.DIM}
 
 var selected := "soldier"
 var last_unlocked := ""     ## most recent unlock since the tree was opened (for a toast on close)
@@ -238,7 +238,7 @@ func _process(dt: float) -> void:
 	_sure_t = maxf(_sure_t - dt, 0.0)
 	_sel_t = minf(1.0, _sel_t + dt * 4.0)
 	_branch_t = minf(1.0, _branch_t + dt * 3.5)
-	_open = move_toward(_open, 1.0 if _opening else 0.0, dt / 0.28)
+	_open = move_toward(_open, 1.0 if _opening else 0.0, GameSettings.slide(dt / 0.28))
 	if _open <= 0.0 and not _opening:
 		visible = false
 	# reach full opacity fast so the world/HUD never ghosts through the tree as a double image
@@ -249,7 +249,7 @@ func _process(dt: float) -> void:
 	if prev < 0.45 and _unlock_t >= 0.45:
 		_burst(_pos[_unlock_id], Castes.info(Castes.caste_of(_unlock_id))["accent"])
 		if not Castes.is_trait(_unlock_id):
-			_burst(_pos[_unlock_id], Color(1, 0.95, 0.75))
+			_burst(_pos[_unlock_id], UiColors.TEXT)
 	for i in range(_parts.size() - 1, -1, -1):
 		var p := _parts[i]
 		p["v"] *= 0.94
@@ -267,18 +267,18 @@ func _burst(c: Vector2, col: Color) -> void:
 	for k in 36:
 		var a := TAU * k / 36.0 + randf() * 0.2
 		_parts.append({"p": c, "v": Vector2.from_angle(a) * randf_range(140, 360), "life": randf_range(0.4, 0.9),
-			"c": col if k % 3 else Color(1, 0.95, 0.7), "s": randf_range(3, 6)})
+			"c": col if k % 3 else UiColors.SHINE, "s": randf_range(3, 6)})
 
 # --- drawing -----------------------------------------------------------------------------
 
 ## The page's own background: drawn once per screen size.
 func _draw_back() -> void:
 	var full := _full()
-	_back.draw_rect(full, Color(0.05, 0.035, 0.03))
+	_back.draw_rect(full, UiColors.EDGE)
 	for y in ceili(full.size.y / 96.0) + 1:
 		for x in ceili(full.size.x / 120.0) + 1:
 			var c := full.position + Vector2(x * 120 + (60 if y % 2 else 0), y * 96 + 40)
-			_back.draw_arc(c, 44, 0, TAU, 6, Color(0.6, 0.4, 0.2, 0.05), 2)
+			_back.draw_arc(c, 44, 0, TAU, 6, Color(UiColors.BRASS, 0.05), 2)
 
 ## True while the page covers the whole screen: nothing under it can be seen.
 func covers() -> bool:
@@ -291,8 +291,8 @@ func _draw() -> void:
 	var ta := 1.0
 	if _unlock_id != "" and _unlock_t < 2.2:
 		ta = 1.0 - clampf((_unlock_t - 0.4) * 8.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 4.0, 0.0, 1.0)
-	UiKit.text(self, Vector2(40, 74 + top), "Evolution", 44, Color(1, 0.86, 0.55, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
-	UiKit.text(self, Vector2(42, 112 + top), _subtitle(), 22 if _hint_res() == "" else 21, Color(0.85, 0.78, 0.68, ta))
+	UiKit.text(self, Vector2(40, 74 + top), "Evolution", 44, Color(UiColors.HONEY, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
+	UiKit.text(self, Vector2(42, 112 + top), _subtitle(), EconDraw.fit(_subtitle(), 22, close_button.position.x - 54.0), Color(UiColors.MUTED, ta))
 	var ids := _visible_ids()
 	_path_backdrop()
 	for id in ids:
@@ -316,7 +316,7 @@ func _draw() -> void:
 		a = 1.0 if a > 0.15 else a / 0.15
 		draw_set_transform(Vector2(330, 80 + top), 0.0, Vector2(s, s))
 		var mw := UiKit.text_width(msg, 30, true) + 56
-		UiKit.panel(self, Rect2(-mw * 0.5, -30, mw, 58), Color(0.08, 0.05, 0.04, a), 29, Color(acc, a), 3, 10)
+		UiKit.panel(self, Rect2(-mw * 0.5, -30, mw, 58), Color(UiColors.SHEET, a), 29, Color(acc, a), 3, 10)
 		UiKit.text(self, Vector2(-340, 10), msg, 30, Color(acc.lightened(0.3), a), HORIZONTAL_ALIGNMENT_CENTER, 680, true, 8)
 		draw_set_transform(Vector2.ZERO)
 	for p in _parts:
@@ -358,11 +358,11 @@ func _fork_caption() -> void:
 		return
 	var taken := Castes.is_unlocked(tr[1]) or Castes.is_unlocked(tr[2])
 	var y: float = _rows[3]
-	draw_circle(Vector2(360, y), 26, Color(0.08, 0.06, 0.05, k))
-	draw_arc(Vector2(360, y), 26, 0, TAU, 32, Color(1, 0.85, 0.5, 0.6 * k), 2, true)
-	UiKit.text(self, Vector2(330, y + 8), "OR", 22, Color(1, 0.9, 0.7, k), HORIZONTAL_ALIGNMENT_CENTER, 60, true)
+	draw_circle(Vector2(360, y), 26, Color(UiColors.SHEET, k))
+	draw_arc(Vector2(360, y), 26, 0, TAU, 32, Color(UiColors.HONEY, 0.6 * k), 2, true)
+	UiKit.text(self, Vector2(330, y + 8), "OR", 22, Color(UiColors.SHINE, k), HORIZONTAL_ALIGNMENT_CENTER, 60, true)
 	var cap := "PATH CHOSEN" if taken else "CHOOSE ONE, FOR GOOD"
-	UiKit.text(self, Vector2(200, y - 58), cap, 22, Color(1, 0.85, 0.5, 0.8 * k), HORIZONTAL_ALIGNMENT_CENTER, 320, true)
+	UiKit.text(self, Vector2(200, y - 58), cap, 22, Color(UiColors.HONEY, 0.8 * k), HORIZONTAL_ALIGNMENT_CENTER, 320, true)
 
 ## Big shockwave + flash when a caste evolves (traits get the smaller burst).
 func _unlock_wave() -> void:
@@ -398,7 +398,7 @@ func _branch(par: String, id: String) -> void:
 		draw_polyline(pts, acc.darkened(0.15), 6, true)
 		for k in 2:
 			var u := fmod(_t * 0.5 + k / 2.0, 1.0)
-			draw_circle(_bez(a, b, u), 4, Color(1, 0.95, 0.75, 0.9))
+			draw_circle(_bez(a, b, u), 4, Color(UiColors.TEXT, 0.9))
 		return
 	var col := Color(acc, 0.8) if st == "ready" else (Color(acc, 0.4) if st == "short" else Color(0.42, 0.38, 0.34, 0.45))
 	if st == "excluded":
@@ -413,7 +413,7 @@ func _branch(par: String, id: String) -> void:
 		for i in 17:
 			sub.append(_bez(a, b, f * i / 16.0))
 		draw_polyline(sub, Color(acc, 0.3), 20, true)
-		draw_polyline(sub, Color(1, 0.95, 0.75), 6, true)
+		draw_polyline(sub, UiColors.TEXT, 6, true)
 		draw_circle(_bez(a, b, f), 11, UiColors.TEXT)
 
 ## Pop-in, unlock swell and selection halo shared by both node kinds. Returns [scale, reveal].
@@ -440,10 +440,10 @@ func _ring(id: String, c: Vector2, r: float, acc: Color) -> void:
 		"unlocked":
 			draw_arc(c, r, 0, TAU, 48, acc, 5, true)
 		"ready":
-			var pulse := 0.5 + 0.5 * sin(_t * 4.0)
-			draw_arc(c, r, 0, TAU, 48, Color(1, 0.82, 0.32, 0.55 + 0.45 * pulse), 5, true)
+			var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 4.0)
+			draw_arc(c, r, 0, TAU, 48, Color(UiColors.GOLD, 0.55 + 0.45 * pulse), 5, true)
 			var bc := c + Vector2(r * 0.72, -r * 0.72)
-			draw_circle(bc, 15, Color(1, 0.8, 0.3))
+			draw_circle(bc, 15, UiColors.GOLD)
 			draw_line(bc - Vector2(7, 0), bc + Vector2(7, 0), Color(0.25, 0.12, 0.02), 4)
 			draw_line(bc - Vector2(0, 7), bc + Vector2(0, 7), Color(0.25, 0.12, 0.02), 4)
 		"short":
@@ -454,7 +454,7 @@ func _ring(id: String, c: Vector2, r: float, acc: Color) -> void:
 		"excluded":
 			# path not taken: dim ring struck through
 			draw_arc(c, r, 0, TAU, 48, Color(0.3, 0.27, 0.25), 3, true)
-			draw_line(c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(r * 0.6, r * 0.6), Color(0.55, 0.5, 0.46, 0.8), 4, true)
+			draw_line(c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(r * 0.6, r * 0.6), Color(UiColors.DIM, 0.8), 4, true)
 		_:
 			draw_arc(c, r, 0, TAU, 48, Color(0.36, 0.33, 0.3), 3, true)
 			UiKit.lock_icon(self, c + Vector2(r * 0.68, -r * 0.62), 24, Color(0.68, 0.63, 0.56))
@@ -473,7 +473,7 @@ func _caste_node(id: String) -> void:
 	var r := CASTE_R * s
 	_halo(id, c, r)
 	draw_circle(c + Vector2(0, 6), r + 4, Color(0, 0, 0, 0.45))
-	draw_circle(c, r, Color(0.1, 0.075, 0.06).lerp(col.darkened(0.6), 0.35 + 0.65 * reveal))
+	draw_circle(c, r, UiColors.SHEET.lerp(col.darkened(0.6), 0.35 + 0.65 * reveal))
 	draw_circle(c + Vector2(0, -r * 0.3), r * 0.7, Color(1, 1, 1, 0.05))
 	var art: Dictionary = d["art"]
 	var span := AntArt.span_x(art)
@@ -483,7 +483,7 @@ func _caste_node(id: String) -> void:
 	var sil := col.darkened(0.6)
 	AntArt.draw_caste(self, ground, ps, id, _t + c.x, reveal, sil)
 	if reveal < 0.7:
-		draw_circle(c, r - 2, Color(0.06, 0.045, 0.035, (0.7 - reveal) * 0.9))
+		draw_circle(c, r - 2, Color(UiColors.EDGE, (0.7 - reveal) * 0.9))
 	_ring(id, c, r, acc)
 	var name_col := UiColors.TEXT if st != "locked" else Color(0.62, 0.57, 0.52)
 	if id == "worker":
@@ -518,8 +518,8 @@ func _trait_node(id: String) -> void:
 	var r := TRAIT_R * s
 	_halo(id, c, r)
 	draw_circle(c + Vector2(0, 5), r + 3, Color(0, 0, 0, 0.45))
-	draw_circle(c, r, Color(0.1, 0.075, 0.06).lerp((d["color"] as Color).darkened(0.45), reveal))
-	var gcol := Color(0.5, 0.46, 0.42).lerp(acc.lightened(0.25), reveal)
+	draw_circle(c, r, UiColors.SHEET.lerp((d["color"] as Color).darkened(0.45), reveal))
+	var gcol := UiColors.DIM.lerp(acc.lightened(0.25), reveal)
 	EvoGlyphs.draw(self, Castes.TRAITS[id]["glyph"], c, r * 1.15, gcol)
 	_ring(id, c, r, acc)
 	var name_col := UiColors.TEXT if st != "locked" and st != "excluded" else Color(0.62, 0.57, 0.52)
@@ -545,10 +545,10 @@ func _detail() -> void:
 	var st := Castes.ui_state(id)
 	var acc: Color = d["accent"]
 	var slide := (1.0 - UiKit.ease_out_back(_sel_t)) * 30.0
-	UiKit.panel(self, Rect2(PANEL.position + Vector2(0, _py), PANEL.size), Color(0.1, 0.075, 0.06, 0.98), 26, Color(acc, 0.7), 3, 12)
+	UiKit.panel(self, Rect2(PANEL.position + Vector2(0, _py), PANEL.size), Color(UiColors.SHEET, 0.98), 26, Color(acc, 0.7), 3, 12)
 	# portrait box
 	var pb := Rect2(34, 794 + _py, 244, 176)
-	UiKit.panel(self, pb, Color(0.05, 0.035, 0.03), 18, Color(acc, 0.35), 2)
+	UiKit.panel(self, pb, UiColors.EDGE, 18, Color(acc, 0.35), 2)
 	for k in 5:
 		draw_circle(pb.get_center() + Vector2(0, 20), 100.0 - k * 16.0, Color(acc, 0.04))
 	draw_line(Vector2(pb.position.x + 14, pb.end.y - 30), Vector2(pb.end.x - 14, pb.end.y - 30), Color(acc, 0.3), 2)
@@ -561,7 +561,7 @@ func _detail() -> void:
 	var walk := _t * 7.0 if Castes.is_unlocked(caste) else -1.0
 	AntArt.draw_caste(self, Vector2(pb.get_center().x - ps * (span.x + span.y) * 0.5 + slide, pb.end.y - 30), ps, caste, _t, reveal, (d["color"] as Color).darkened(0.6), walk)
 	if Castes.is_trait(id):
-		draw_circle(pb.position + Vector2(36, 36), 26, Color(0.08, 0.06, 0.05, 0.95))
+		draw_circle(pb.position + Vector2(36, 36), 26, Color(UiColors.SHEET, 0.95))
 		draw_arc(pb.position + Vector2(36, 36), 26, 0, TAU, 32, acc, 3, true)
 		EvoGlyphs.draw(self, Castes.TRAITS[id]["glyph"], pb.position + Vector2(36, 36), 30, acc.lightened(0.25))
 	if st == "locked":
@@ -577,7 +577,7 @@ func _detail() -> void:
 	UiKit.panel(self, Rect2(298, 842 + _py, tw, 36), Color(tag_col, 0.18), 18, tag_col, 2)
 	UiKit.text(self, Vector2(312, 868 + _py), tag, 22, tag_col, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	UiKit.text(self, Vector2(312 + tw, 868 + _py), tier_txt, 22, Color(0.75, 0.68, 0.6), HORIZONTAL_ALIGNMENT_LEFT, 380 - tw, false)
-	UiKit.para(self, Vector2(298, 906 + _py), Castes.role(id), 22, Color(0.88, 0.82, 0.74), 396, 3)
+	UiKit.para(self, Vector2(298, 906 + _py), Castes.role(id), 22, UiColors.CREAM, 396, 3)
 	# stat bars: caste stats with this node's gain previewed in bright green
 	var have := Castes.stats_of(caste)
 	var nxt := Castes.stats_of(caste, id if Castes.is_trait(id) else "")
@@ -585,21 +585,21 @@ func _detail() -> void:
 	for i in Castes.STAT_KEYS.size():
 		var k := Castes.STAT_KEYS[i]
 		var y := y0 + i * 27.0
-		UiKit.text(self, Vector2(38, y + 8), Castes.STAT_LABEL[k], 22, Color(0.85, 0.78, 0.68))
+		UiKit.text(self, Vector2(38, y + 8), Castes.STAT_LABEL[k], 22, UiColors.MUTED)
 		var bar := Rect2(118, y - 6, 200, 16)
 		UiKit.panel(self, bar, Color(0, 0, 0, 0.55), 8)
 		var grow := clampf(_sel_t * 1.4, 0.0, 1.0)
 		var f0 := clampf(float(have[k]) / Castes.STAT_MAX[k], 0.0, 1.0) * grow
 		var f1 := clampf(float(nxt[k]) / Castes.STAT_MAX[k], 0.0, 1.0) * grow
 		if f1 > f0 + 0.001:
-			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f1), bar.size.y)), Color(0.55, 1.0, 0.45, 0.6 + 0.3 * sin(_t * 5.0)), 8)
+			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f1), bar.size.y)), Color(0.55, 1.0, 0.45, 0.6 + 0.3 * GameSettings.wave(_t * 5.0)), 8)
 		if f0 > 0.0:
 			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f0), bar.size.y)), acc if Castes.is_unlocked(caste) else acc.darkened(0.25), 8)
 		var base := clampf(float(Castes.info("worker")["stats"][k]) / Castes.STAT_MAX[k], 0.0, 1.0)
 		draw_line(Vector2(bar.position.x + bar.size.x * base, y - 9), Vector2(bar.position.x + bar.size.x * base, y + 13), Color(1, 1, 1, 0.7), 2)
 		var v: float = float(nxt[k])
 		var wv := float(Castes.info("worker")["stats"][k])
-		var vcol := Color(0.6, 0.95, 0.5) if v > wv + 0.01 else (UiColors.BAD if v < wv - 0.01 else Color(0.85, 0.8, 0.72))
+		var vcol := UiColors.GAIN if v > wv + 0.01 else (UiColors.BAD if v < wv - 0.01 else UiColors.MUTED)
 		var txt := ("x%.1f" % v) if k != "carry" else str(int(v))
 		if k == "swim" and v < 0.05:
 			txt = "can't"
@@ -610,11 +610,11 @@ func _detail() -> void:
 	var unlocked := Castes.is_unlocked(id)
 	var heading := "COST" if not unlocked else ("BROOD COST" if not Castes.is_trait(id) else "ACTIVE")
 	var cost: Dictionary = Castes.cost(id) if not unlocked else (Castes.brood_cost(id) if not Castes.is_trait(id) else {})
-	UiKit.text(self, Vector2(430, 1004 + _py), heading, 22, Color(acc, 0.95), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	UiKit.text(self, Vector2(430, (1010 if GameSettings.large else 1004) + _py), heading, 22, Color(acc, 0.95), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var x := 430.0
-	var y := 1018.0 + _py
+	var y := (1022.0 if GameSettings.large else 1018.0) + _py
 	if cost.is_empty():
-		UiKit.para(self, Vector2(430, 1046 + _py), "Every %s has it" % d["name"].to_lower() if Castes.is_trait(id) else "Free", 22, Color(0.85, 0.8, 0.72), 250, 2)
+		UiKit.para(self, Vector2(430, 1046 + _py), "Every %s has it" % d["name"].to_lower() if Castes.is_trait(id) else "Free", 22, UiColors.MUTED, 250, 2)
 	for res in cost:
 		var w := 52.0 + UiKit.text_width("%d/%d" % [mini(Game.get_res(res), 999), cost[res]], 24, true)
 		if x + w > 690:

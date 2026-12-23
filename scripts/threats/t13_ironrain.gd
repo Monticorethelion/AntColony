@@ -73,7 +73,7 @@ func setup(m: Node) -> void:
 		_draw_mold, "Under a drip: turns the drops into iron", band_tier)
 
 func accent() -> Color:
-	return Color("ff9a3a")
+	return UiColors.LAVA
 
 func urgency() -> float:
 	if resolved or phase < 2:
@@ -107,9 +107,9 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_rect(Rect2(c + Vector2(-0.42, -0.44) * s, Vector2(0.84, 0.16) * s), Color(0.35, 0.18, 0.12))
 	ci.draw_circle(c + Vector2(0, -0.22) * s, s * 0.07, UiColors.AMBER)
 	var d := c + Vector2(0, 0.14) * s
-	ci.draw_circle(d, s * 0.2, Color(1.0, 0.55, 0.15))
-	ci.draw_colored_polygon(PackedVector2Array([d + Vector2(-0.17, -0.1) * s, d + Vector2(0.17, -0.1) * s, d + Vector2(0, -0.36) * s]), Color(1.0, 0.55, 0.15))
-	ci.draw_circle(d + Vector2(-0.05, -0.04) * s, s * 0.07, Color(1.0, 0.95, 0.7))
+	ci.draw_circle(d, s * 0.2, UiColors.LAVA)
+	ci.draw_colored_polygon(PackedVector2Array([d + Vector2(-0.17, -0.1) * s, d + Vector2(0.17, -0.1) * s, d + Vector2(0, -0.36) * s]), UiColors.LAVA)
+	ci.draw_circle(d + Vector2(-0.05, -0.04) * s, s * 0.07, UiColors.SHINE)
 
 func ironhide() -> int:
 	return Game.level("ironhide")
@@ -140,15 +140,15 @@ func _place_mold(c: Vector2i) -> Variant:
 
 func _awning_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_line(c + Vector2(-0.42, -0.05) * s, c + Vector2(0.42, -0.2) * s, Color("c0c4cc"), maxf(3.0, s * 0.12))
-	ci.draw_line(c + Vector2(-0.3, -0.04) * s, c + Vector2(-0.3, 0.36) * s, Color("8a6a3a"), maxf(2.0, s * 0.06))
-	ci.draw_line(c + Vector2(0.3, -0.16) * s, c + Vector2(0.3, 0.36) * s, Color("8a6a3a"), maxf(2.0, s * 0.06))
-	ci.draw_circle(c + Vector2(0, -0.36) * s, s * 0.08, Color(1.0, 0.55, 0.15))
+	ci.draw_line(c + Vector2(-0.3, -0.04) * s, c + Vector2(-0.3, 0.36) * s, UiColors.BRASS, maxf(2.0, s * 0.06))
+	ci.draw_line(c + Vector2(0.3, -0.16) * s, c + Vector2(0.3, 0.36) * s, UiColors.BRASS, maxf(2.0, s * 0.06))
+	ci.draw_circle(c + Vector2(0, -0.36) * s, s * 0.08, UiColors.LAVA)
 
 func _mold_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var r := Rect2(c + Vector2(-0.36, -0.06) * s, Vector2(0.72, 0.32) * s)
 	ci.draw_rect(r, Color("4a4a52"))
-	ci.draw_rect(Rect2(r.position + Vector2(0.06, 0.04) * s, Vector2(0.6, 0.14) * s), Color(1.0, 0.55, 0.15))
-	ci.draw_circle(c + Vector2(0, -0.3) * s, s * 0.08, Color(1.0, 0.55, 0.15))
+	ci.draw_rect(Rect2(r.position + Vector2(0.06, 0.04) * s, Vector2(0.6, 0.14) * s), UiColors.LAVA)
+	ci.draw_circle(c + Vector2(0, -0.3) * s, s * 0.08, UiColors.LAVA)
 
 func _draw_awning(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var a := 0.6 if bool(data.get("ghost", false)) else 1.0
@@ -163,7 +163,7 @@ func _draw_awning(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	ci.draw_line(l + Vector2(0, -1.5), r + Vector2(0, -1.5), Color(1, 1, 1, 0.5 * a), 1.0)
 	for sx: float in [-AWN_HALF * T * 0.8, AWN_HALF * T * 0.8]:
 		var top := l.lerp(r, (sx + (AWN_HALF + 0.5) * T) / ((AWN_HALF * 2 + 1) * T))
-		ci.draw_line(top, Vector2(top.x, p.y + T * 0.5), Color(Color("8a6a3a"), a), 2.0)
+		ci.draw_line(top, Vector2(top.x, p.y + T * 0.5), Color(UiColors.BRASS, a), 2.0)
 
 func _draw_mold(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var a := 0.6 if bool(data.get("ghost", false)) else 1.0
@@ -174,7 +174,7 @@ func _draw_mold(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	ci.draw_rect(r, Color(Color("9a9aa4"), a), false, 1.0)
 	var fill := clampf(float(int(data.get("n", 0)) % 5) / 5.0, 0.0, 1.0)
 	if fill > 0.0:
-		ci.draw_rect(Rect2(r.position + Vector2(2, r.size.y * (1.0 - fill * 0.8) - 1), Vector2((r.size.x - 4), r.size.y * fill * 0.8)), Color(1.0, 0.55, 0.15, a))
+		ci.draw_rect(Rect2(r.position + Vector2(2, r.size.y * (1.0 - fill * 0.8) - 1), Vector2((r.size.x - 4), r.size.y * fill * 0.8)), Color(UiColors.LAVA, a))
 
 # ------------------------------------------------------------------ tick
 
@@ -319,7 +319,7 @@ func _tick_drops(delta: float) -> void:
 	drops = keep
 
 func _burn(a: Ant, p: Vector2) -> void:
-	_splash(p, Color(1.0, 0.6, 0.2), 8)
+	_splash(p, UiColors.LAVA, 8)
 	var lv := ironhide()
 	if lv >= 2:
 		CThreatKit.floater(main, "rolls off", p + Vector2(0, -10), Color("d0d4dc"))
@@ -345,7 +345,7 @@ func _land(d: Dictionary) -> void:
 	var p := Vector2(float(d.x), float(d.stop))
 	match str(d.what):
 		"awning":
-			_splash(p, Color(0.95, 0.9, 0.8), 5)
+			_splash(p, UiColors.CREAM, 5)
 			CThreatKit.sfx(main, "puff", 1.5, -10.0)
 		"mold":
 			caught += 1
@@ -359,7 +359,7 @@ func _land(d: Dictionary) -> void:
 				_told_mold = true
 				MsgLine.say("The Ingot Mold catches the iron rain: +2 iron a drop", MsgLine.HIGH, 3.0, Color("ffb070"), "iron")
 		_:
-			_splash(p, Color(1.0, 0.55, 0.15), 7)
+			_splash(p, UiColors.LAVA, 7)
 			var c := WorldData.pos_to_cell(p - Vector2(0, T * 0.5))
 			slag[c] = SLAG_T
 
@@ -393,14 +393,14 @@ func _draw() -> void:
 			continue
 		var d: Dictionary = drips[c]
 		var k := clampf((float(d.t) - float(d.next)) / BEAD_T, 0.0, 1.0)
-		var flick := 0.85 + 0.15 * sin(_t * 9.0 + c.x)
+		var flick := 0.85 + 0.15 * GameSettings.wave(_t * 9.0 + c.x)
 		CThreatKit.glow(self, top + Vector2(0, 1), 10.0 + 12.0 * k, Color(1.0, 0.45, 0.1, (0.55 + 0.4 * k) * flick), 4)
 		draw_colored_polygon(PackedVector2Array([top + Vector2(-5, 0), top + Vector2(5, 0), top + Vector2(0, 4.0 + 3.0 * k)]), Color(0.75, 0.3, 0.1))
 		draw_circle(top + Vector2(0, 3.0 + 5.0 * k), 2.0 + 3.0 * k, Color(1.0, 0.65 + 0.3 * k, 0.25 + 0.55 * k))
 		var fall := 0.12 + 0.4 * k
 		var floor_y := (float(d.get("fy", c.y + 5)) + 1.0) * T
-		draw_dashed_line(top + Vector2(0, 10), Vector2(top.x, floor_y - 2.0), Color(1.0, 0.6, 0.2, fall * 0.6), 1.0, 4.0)
-		draw_line(Vector2(top.x - 4, floor_y - 1), Vector2(top.x + 4, floor_y - 1), Color(1.0, 0.55, 0.2, fall), 1.5)
+		draw_dashed_line(top + Vector2(0, 10), Vector2(top.x, floor_y - 2.0), Color(UiColors.LAVA, fall * 0.6), 1.0, 4.0)
+		draw_line(Vector2(top.x - 4, floor_y - 1), Vector2(top.x + 4, floor_y - 1), Color(UiColors.LAVA, fall), 1.5)
 	for c: Vector2i in slag:
 		var p := WorldData.cell_to_pos(c) + Vector2(0, T * 0.35)
 		if not v.has_point(p):
@@ -416,14 +416,14 @@ func _draw_over() -> void:
 		var p := Vector2(float(d.x), float(d.y))
 		if not v.has_point(p):
 			continue
-		o.draw_line(p - Vector2(0, 9), p, Color(1.0, 0.6, 0.2, 0.7), 2.5)
-		o.draw_circle(p, 3.0, Color(1.0, 0.92, 0.6))
+		o.draw_line(p - Vector2(0, 9), p, Color(UiColors.LAVA, 0.7), 2.5)
+		o.draw_circle(p, 3.0, UiColors.SHINE)
 	for a in _stunned:
 		if is_instance_valid(a) and v.has_point(a.position):
 			o.draw_circle(a.position, 8.0, Color(1.0, 0.4, 0.1, 0.25))
 			for i in 2:
 				var ph := fmod(_t * 1.5 + i * 0.5, 1.0)
-				o.draw_circle(a.position + Vector2(sin(_t * 4.0 + i) * 3.0, -6.0 - ph * 12.0), 1.5 + ph * 2.5, Color(0.6, 0.55, 0.5, 0.5 * (1.0 - ph)))
+				o.draw_circle(a.position + Vector2(sin(_t * 4.0 + i) * 3.0, -6.0 - ph * 12.0), 1.5 + ph * 2.5, Color(UiColors.DIM, 0.5 * (1.0 - ph)))
 	for s in sparks:
 		var k := float(s.t) / 0.7
 		o.draw_circle(s.p, 1.4, Color(s.col as Color, 1.0 - k))

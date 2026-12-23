@@ -65,7 +65,7 @@ func _draw() -> void:
 			draw_circle(trail[k], 4.0 + 7.0 * a, Color(col, 0.22 * a))
 		var p := _at(f, _ease(u))
 		var s := 34.0 + 22.0 * sin(u * PI)
-		draw_circle(p, s * 0.62, Color(0.06, 0.04, 0.03, 0.75))
+		draw_circle(p, s * 0.62, Color(UiColors.EDGE, 0.75))
 		draw_arc(p, s * 0.62, 0, TAU, 28, Color(col, 0.9), 3, true)
 		UiKit.res_icon(self, f["res"], p, s * 0.8)
 	for pp in _pops:

@@ -785,11 +785,11 @@ func _draw() -> void:
 			draw_door(self, p.a, p.b, p.out, p.deploy, p.dent, p.flash, time, 1.0)
 		elif is_instance_valid(p.ant):
 			# on its way: a dashed outline shows where the door will lock
-			draw_door(self, p.a, p.b, p.out, 1.0, 0.0, 0.0, time, 0.3 + 0.15 * sin(time * 6.0))
+			draw_door(self, p.a, p.b, p.out, 1.0, 0.0, 0.0, time, 0.3 + 0.15 * GameSettings.wave(time * 6.0))
 	if placing != null:
 		var sg := suggested_cut()
 		if sg.has("cells") and post_of(placing).get("cells", []) != sg.cells:
-			draw_door(self, sg.a, sg.b, sg.out, 1.0, 0.0, 0.0, time, 0.35 + 0.25 * sin(time * 5.0))
+			draw_door(self, sg.a, sg.b, sg.out, 1.0, 0.0, 0.0, time, 0.35 + 0.25 * GameSettings.wave(time * 5.0))
 		if is_instance_valid(placing):
 			var pr := 13.0 + sin(time * 6.0) * 1.5
 			draw_arc(placing.position, pr, 0, TAU, 32, Color(1, 0.85, 0.4, 0.9), 2.0, true)

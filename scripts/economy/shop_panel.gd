@@ -124,7 +124,7 @@ func _process(delta: float) -> void:
 	if _close_at > 0.0 and _time >= _close_at:
 		_close_at = -1.0
 		close()
-	_open = move_toward(_open, _target, delta / (0.3 if _target > 0.5 else 0.2))
+	_open = move_toward(_open, _target, GameSettings.slide(delta / (0.3 if _target > 0.5 else 0.2)))
 	if _open <= 0.0 and _target <= 0.0 and visible:
 		visible = false
 		_set_cam_drag(true)
@@ -176,20 +176,16 @@ func _draw() -> void:
 			no_at = c.denied_where()
 			no_t = c.denied_age()
 	if no == "" or no_at == "":
-		EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "Colony upgrades", 34, Color("f2d9a8"), 5)
+		EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "Colony upgrades", 34, UiColors.CREAM, 5)
 	if no != "":   # the refusal takes the title's place, so the card it is about stays readable
 		var da := clampf((EconShopCard.DENY_T - no_t) / 0.3, 0.0, 1.0)
-		var fs := 23
-		while fs > 20 and EconDraw.text_width(no, fs) > sr.size.x - 172.0:
-			fs -= 1
+		var fs := EconDraw.fit(no, 23, sr.size.x - 176.0)
 		var ny := sr.position.y + (44.0 if no_at != "" else 92.0)
 		if no_at != "":   # and where to find it
-			var ws := 22
-			while ws > 19 and EconDraw.text_width(no_at, ws) > sr.size.x - 140.0:
-				ws -= 1
+			var ws := EconDraw.fit(no_at, 22, sr.size.x - 140.0)
 			EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 86), no_at, ws, Color(UiColors.TEXT, da), 3)
 		EconDraw.panel(self, Rect2(sr.position.x + 20, ny - 19, EconDraw.text_width(no, fs) + 54.0, 38), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(UiColors.BAD, da), 2)
-		EconDraw.lock(self, Vector2(sr.position.x + 42, ny), 20.0, Color(1, 0.75, 0.65, da))
+		EconDraw.lock(self, Vector2(sr.position.x + 42, ny), 20.0, Color(UiColors.PEACH, da))
 		EconDraw.text(self, Vector2(sr.position.x + 62, ny), no, fs, Color(UiColors.TEXT, da), 4, Color(0, 0, 0, 0.7 * da))
 	else:
 		EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", 22,
@@ -203,13 +199,13 @@ func _draw_hints(ci: CanvasItem) -> void:
 	if _scroll_max <= 0.0:
 		return
 	var r := Rect2(_clip.position, _clip.size)
-	var a := 0.5 + 0.5 * sin(_time * 4.0)
+	var a := 0.5 + 0.5 * GameSettings.wave(_time * 4.0)
 	if _scroll < _scroll_max - 2.0:
 		var y := r.end.y
 		for k in 6:
-			ci.draw_rect(Rect2(r.position.x + 6, y - 8.0 * (k + 1), r.size.x - 12, 8), Color(0.11, 0.08, 0.06, 0.16 * (6 - k)))
+			ci.draw_rect(Rect2(r.position.x + 6, y - 8.0 * (k + 1), r.size.x - 12, 8), Color(UiColors.SHEET, 0.16 * (6 - k)))
 		var c := Vector2(r.get_center().x, y - 20)
-		ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-18, -8), c + Vector2(18, -8), c + Vector2(0, 8)]), Color(0.95, 0.8, 0.5, 0.6 + 0.4 * a))
+		ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-18, -8), c + Vector2(18, -8), c + Vector2(0, 8)]), Color(UiColors.HONEY, 0.6 + 0.4 * a))
 	if _scroll > 2.0:
 		var c2 := Vector2(r.get_center().x, r.position.y + 14)
-		ci.draw_colored_polygon(PackedVector2Array([c2 + Vector2(-18, 8), c2 + Vector2(18, 8), c2 + Vector2(0, -8)]), Color(0.95, 0.8, 0.5, 0.6 + 0.4 * a))
+		ci.draw_colored_polygon(PackedVector2Array([c2 + Vector2(-18, 8), c2 + Vector2(18, 8), c2 + Vector2(0, -8)]), Color(UiColors.HONEY, 0.6 + 0.4 * a))

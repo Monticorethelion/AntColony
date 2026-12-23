@@ -23,14 +23,14 @@ static func heatshield(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0)
 	ci.draw_polyline(sh + PackedVector2Array([sh[0]]), Color(0.7, 0.92, 1.0, a), _w(s))
 	var fl := PackedVector2Array([c + Vector2(0, -0.26) * s, c + Vector2(0.14, 0.02) * s, c + Vector2(0.06, 0.2) * s,
 		c + Vector2(-0.06, 0.2) * s, c + Vector2(-0.14, 0.02) * s])
-	ci.draw_colored_polygon(fl, Color(1.0, 0.55, 0.15, a))
+	ci.draw_colored_polygon(fl, Color(UiColors.LAVA, a))
 	for k in mini(lvl, 2):
 		var y := (0.0 + 0.16 * k) * s
 		var pts := PackedVector2Array()
 		for i in 7:
 			var x := (-0.26 + i * 0.087) * s
 			pts.append(c + Vector2(x, y + sin(i * 1.4) * s * 0.04))
-		ci.draw_polyline(pts, Color(0.75, 0.95, 1.0, a), _w(s, 0.06))
+		ci.draw_polyline(pts, Color(UiColors.ICE, a), _w(s, 0.06))
 
 ## A pressure gauge with a bore hole letting it out.
 static func relief(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
@@ -38,10 +38,10 @@ static func relief(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> 
 	ci.draw_arc(c, s * 0.38, 0, TAU, 32, Color(0.75, 0.85, 1.0, a), _w(s))
 	ci.draw_arc(c, s * 0.28, PI * 0.8, PI * 2.2, 20, Color(0.45, 0.85, 1.0, a), _w(s, 0.07))
 	var ang := PI * (1.6 - 0.35 * lvl)
-	ci.draw_line(c, c + Vector2(cos(ang), sin(ang)) * s * 0.3, Color(1, 0.4, 0.3, a), _w(s, 0.06))
+	ci.draw_line(c, c + Vector2(cos(ang), sin(ang)) * s * 0.3, Color(UiColors.ALARM, a), _w(s, 0.06))
 	ci.draw_circle(c, s * 0.05, Color(1, 1, 1, a))
 	for i in 3:
-		ci.draw_circle(c + Vector2(0.2 + 0.08 * i, -0.36 - 0.06 * i) * s, s * (0.04 + 0.015 * i), Color(0.8, 0.9, 1.0, 0.8 * a))
+		ci.draw_circle(c + Vector2(0.2 + 0.08 * i, -0.36 - 0.06 * i) * s, s * (0.04 + 0.015 * i), Color(UiColors.ICE, 0.8 * a))
 
 ## An ant's back plate with a molten drop sliding off it.
 static func ironhide(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
@@ -50,8 +50,8 @@ static func ironhide(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -
 	for k in lvl:
 		ci.draw_line(c + Vector2(-0.2 + 0.2 * k, 0.02) * s, c + Vector2(-0.14 + 0.2 * k, -0.08) * s, Color(1, 1, 1, 0.7 * a), _w(s, 0.03))
 	var d := c + Vector2(0.3, -0.3) * s
-	ci.draw_circle(d, s * 0.1, Color(1.0, 0.5, 0.15, a))
-	ci.draw_colored_polygon(PackedVector2Array([d + Vector2(-0.08, -0.04) * s, d + Vector2(0.08, -0.04) * s, d + Vector2(0, -0.22) * s]), Color(1.0, 0.5, 0.15, a))
+	ci.draw_circle(d, s * 0.1, Color(UiColors.LAVA, a))
+	ci.draw_colored_polygon(PackedVector2Array([d + Vector2(-0.08, -0.04) * s, d + Vector2(0.08, -0.04) * s, d + Vector2(0, -0.22) * s]), Color(UiColors.LAVA, a))
 
 ## A compass needle pointing true.
 static func compass(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0) -> void:
@@ -71,4 +71,4 @@ static func quakesense(ci: CanvasItem, c: Vector2, s: float, lvl: int, a := 1.0)
 		c + Vector2(0.04, 0.24) * s, c + Vector2(0.12, -0.06) * s, c + Vector2(0.36, -0.06) * s])
 	ci.draw_polyline(pts, Color(UiColors.AMBER, a), _w(s, 0.06))
 	if lvl >= 1:
-		ci.draw_arc(c, s * 0.4, 0, TAU, 32, Color(1.0, 0.8, 0.4, a), _w(s))
+		ci.draw_arc(c, s * 0.4, 0, TAU, 32, Color(UiColors.HONEY, a), _w(s))

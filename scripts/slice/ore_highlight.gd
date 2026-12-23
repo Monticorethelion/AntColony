@@ -6,10 +6,10 @@ extends Node2D
 ## Ore still sealed behind the cave roof, under fog or behind the frontier veil is left alone.
 
 const COL := {
-	Tiles.ORE_IRON: Color(1.0, 0.5, 0.3),
-	Tiles.ORE_AMBER: Color(1.0, 0.78, 0.22),
+	Tiles.ORE_IRON: UiColors.BAD,
+	Tiles.ORE_AMBER: UiColors.GOLD,
 	Tiles.ORE_SUGAR: UiColors.TEXT,
-	Tiles.ROOT: Color(0.95, 0.8, 0.5),
+	Tiles.ROOT: UiColors.HONEY,
 }
 const TS := float(Tiles.TILE_SIZE)
 const N4: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
@@ -74,7 +74,7 @@ func _draw() -> void:
 		var mask: int = e[2]
 		var ph: float = e[3]
 		var is_root: bool = e[4] == Tiles.ROOT
-		var k := 0.5 + 0.5 * sin(_t * 2.6 + ph)
+		var k := 0.5 + 0.5 * GameSettings.wave(_t * 2.6 + ph)
 		var r := Rect2(Vector2(c) * TS, Vector2(TS, TS))
 		if is_root:
 			draw_rect(r.grow(-1.0), Color(col, (0.16 + 0.12 * k) * 0.55))
@@ -100,7 +100,7 @@ func _draw() -> void:
 		draw_circle(ctr, 4.5, Color(col, 0.1 + 0.08 * k))
 		var h := (c.x * 31 + c.y * 17) % 9
 		var p := r.position + Vector2(3.5 + (h % 3) * 2.5, 3.5 + (h / 3) * 2.5)
-		var kk := 0.5 + 0.5 * sin(_t * 3.0 + ph)
+		var kk := 0.5 + 0.5 * GameSettings.wave(_t * 3.0 + ph)
 		var s := 0.8 + 1.6 * kk * kk
 		var sc := Color(col.lightened(0.6), 0.35 + 0.6 * kk)
 		draw_line(p - Vector2(s, 0), p + Vector2(s, 0), sc, 1.0)

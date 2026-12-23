@@ -195,7 +195,7 @@ func _gen_clay() -> Image:
 		for x in ATLAS:
 			var nv := n.get_pixel(x, y).r
 			# wavy sediment layers: integer frequency keeps it seamless over the atlas
-			var layer := 0.5 + 0.5 * sin(TAU * (float(y) * 5.0 / ATLAS + nv * 0.9))
+			var layer := 0.5 + 0.5 * GameSettings.wave(TAU * (float(y) * 5.0 / ATLAS + nv * 0.9))
 			var v := layer * 0.55 + f.get_pixel(x, y).r * 0.25 + nv * 0.2
 			pc.set_px(x, y, _ramp(Color("6c3a26"), Color("94573a"), Color("b97a52"), v))
 	for i in 140:
@@ -587,7 +587,7 @@ func _gen_rust_clay() -> Image:
 	for y in ATLAS:
 		for x in ATLAS:
 			var nv := n.get_pixel(x, y).r
-			var lam := 0.5 + 0.5 * sin(TAU * (float(y) * 6.0 / ATLAS + nv * 0.8))
+			var lam := 0.5 + 0.5 * GameSettings.wave(TAU * (float(y) * 6.0 / ATLAS + nv * 0.8))
 			var v := 0.74 + (nv - 0.5) * 0.05 + lam * 0.05
 			pc.set_px(x, y, Color(v, v * 0.84, v * 0.7))
 	return pc.to_image()

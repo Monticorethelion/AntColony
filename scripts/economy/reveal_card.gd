@@ -63,7 +63,7 @@ func _draw() -> void:
 	var items := _items()
 	var rows := _chip_rows(items, size.x - 32.0 - 44.0)
 	var lr := Rect2(16, y + drop, size.x - 32, H + (rows.size() - 1) * 48.0)
-	EconDraw.panel(self, lr, Color(0.07, 0.045, 0.03, 0.93 * a), 22, Color(col, a), 3, 10)
+	EconDraw.panel(self, lr, Color(UiColors.EDGE, 0.93 * a), 22, Color(col, a), 3, 10)
 	# shine sweeping across once
 	var sx := lerpf(lr.position.x - 80.0, lr.end.x + 80.0, clampf(age / 0.7, 0.0, 1.0))
 	if age < 0.7:
@@ -85,7 +85,7 @@ func _draw() -> void:
 	var x := lr.position.x + 22
 	var y := lr.end.y - 34 - (rows.size() - 1) * 48.0
 	if not items.is_empty():   # the numbers are what lies in the ground, not what is in store
-		EconDraw.text(self, Vector2(x, y), "In here:", 22, Color(0.95, 0.86, 0.72, a), 3)
+		EconDraw.text(self, Vector2(x, y), "In here:", 22, Color(UiColors.CREAM, a), 3)
 		x += EconDraw.text_width("In here:", 22) + 14.0
 	var i := 0
 	for row: Array in rows:
@@ -140,7 +140,7 @@ func _chip(at: Vector2, res: String, s: String, lock_tier: int, a: float, age: f
 	var tw := EconDraw.text_width(s, 22) if s != "" else -8.0
 	var w := _chip_w(s, locked) if s != "" else 44.0 + 50.0
 	var lc := EconLockOverlay.tier_color(lock_tier)
-	var bg := Color(0.16, 0.11, 0.08, 0.92 * a) if not locked else Color(0.2, 0.14, 0.05, 0.92 * a)
+	var bg := Color(UiColors.RAISED, 0.92 * a) if not locked else Color(0.2, 0.14, 0.05, 0.92 * a)
 	EconDraw.panel(self, Rect2(at.x, at.y - 20 * pop, w, 40 * pop), bg, 20, Color(lc if locked else EconIcons.color(res), 0.7 * a * k), 2)
 	var ic := Vector2(at.x + 21, at.y)
 	draw_circle(ic, 16 * pop, Color(EconIcons.color(res).darkened(0.55), a))

@@ -29,7 +29,7 @@ const SICK_FULL := 1.0
 const RECOVER := 0.07         ## sickness lost per second in clean air
 const VENT_R := 6.0
 const VENT_RATE := 0.9
-const ACC := Color("8af07a")
+const ACC := UiColors.GOOD
 
 var js: JobsSystem
 var gas := {}                 ## Vector2i -> density
@@ -272,7 +272,7 @@ func focus_cell() -> Vector2i:
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 40.0
 	ci.draw_circle(c + Vector2(0, -2) * k, 12 * k, Color("5ac06a"))
-	ci.draw_circle(c + Vector2(-4, -6) * k, 3 * k, Color("c8ffb0"))
+	ci.draw_circle(c + Vector2(-4, -6) * k, 3 * k, UiColors.MINT)
 	ci.draw_rect(Rect2(c + Vector2(-4, 8) * k, Vector2(8, 9) * k), Color("e8f0d0"))
 	for i in 5:
 		var a := -2.4 + i * 0.4
@@ -289,7 +289,7 @@ func _draw() -> void:
 		draw_rect(Rect2(p - Vector2(ts, ts) * 0.5, Vector2(ts, ts)), Color(0.45, 0.85, 0.35, a * 0.6))
 		if d > 0.05:   # billowing puffs spill a little past the cell, so the cloud reads as gas, not tiles
 			var wob := Vector2(sin(_t * 1.7 + c.x * 1.3), cos(_t * 1.3 + c.y * 0.9)) * 3.0
-			draw_circle(p + wob, ts * (0.55 + 0.35 * clampf(d, 0.0, 1.0)), Color(0.6, 1.0, 0.45, a * 0.55))
+			draw_circle(p + wob, ts * (0.55 + 0.35 * clampf(d, 0.0, 1.0)), Color(UiColors.GAIN, a * 0.55))
 			if (c.x + c.y) % 3 == 0:
 				draw_circle(p - wob, 1.1, Color(0.85, 1.0, 0.6, minf(1.0, d * 2.0)))
 	for bl in blooms:
@@ -304,7 +304,7 @@ func _draw() -> void:
 			draw_circle(cap + Vector2(-r * 0.3, -r * 0.3), r * 0.35, Color(0.85, 1.0, 0.7, 0.8))
 			for i in 6:
 				var ang := _t * 0.8 + i * 1.05
-				draw_circle(cap + Vector2(cos(ang), sin(ang)) * (r + 4.0 + 2.0 * sin(_t * 3.0 + i)), 0.9, Color(0.8, 1.0, 0.6, 0.8))
+				draw_circle(cap + Vector2(cos(ang), sin(ang)) * (r + 4.0 + 2.0 * sin(_t * 3.0 + i)), 0.9, Color(UiColors.MINT, 0.8))
 			draw_arc(cap, r + 9.0, -PI * 0.5, -PI * 0.5 + TAU * k, 24, Color(UiColors.BAD, 0.9), 1.6)
 		elif bl.state == "burst" or bl.state == "gone":
 			draw_arc(cap, 4.0, PI * 0.1, PI * 0.9, 8, Color(0.5, 0.6, 0.4, 0.8), 1.5)
@@ -313,7 +313,7 @@ func _draw() -> void:
 		if is_instance_valid(a) and float(sick[a]) > 0.25:
 			var k := clampf(float(sick[a]), 0.0, 1.0)
 			draw_circle(a.position, 7.0, Color(0.5, 1.0, 0.3, 0.18 * k))
-			draw_circle(a.position + Vector2(sin(_t * 5.0 + a.get_instance_id()) * 2.0, -9.0), 1.6, Color(0.6, 1.0, 0.4, 0.9 * k))
+			draw_circle(a.position + Vector2(sin(_t * 5.0 + a.get_instance_id()) * 2.0, -9.0), 1.6, Color(UiColors.GAIN, 0.9 * k))
 
 # ------------------------------------------------------------------ Vent shaft (build)
 
@@ -332,7 +332,7 @@ func _vent_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	var p := WorldData.cell_to_pos(c)
 	var ghost: bool = data.get("ghost", false)
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := (UiColors.GAIN if data.get("ok", true) else UiColors.ALARM) if ghost else Color.WHITE
 	var a := 0.6 if ghost else 1.0
 	if ghost:
 		ci.draw_arc(p, VENT_R * ts, 0, TAU, 40, Color(tint, 0.4), 1.0)
@@ -342,22 +342,22 @@ func _vent_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var spin := _t * (6.0 if float(data.get("pull", 0.0)) > 0.0 else 1.5)
 	for i in 4:
 		var ang := spin + i * PI * 0.5
-		ci.draw_line(p, p + Vector2(cos(ang), sin(ang)) * ts * 0.5, Color(Color("d8e0c8") * tint, a), 1.4)
+		ci.draw_line(p, p + Vector2(cos(ang), sin(ang)) * ts * 0.5, Color(UiColors.CREAM * tint, a), 1.4)
 	if not ghost and float(data.get("pull", 0.0)) > 0.0:
 		data.pull = maxf(0.0, float(data.pull) - 0.05)
 		for i in 5:   # updraft: spores sucked toward the grille
 			var k := fmod(_t * 1.4 + i * 0.2, 1.0)
 			var ang2 := i * 1.26 + _t
 			var q := p + Vector2(cos(ang2), sin(ang2)) * ts * 3.0 * (1.0 - k)
-			ci.draw_circle(q, 1.2, Color(0.7, 1.0, 0.5, 0.9 * (1.0 - k)))
+			ci.draw_circle(q, 1.2, Color(UiColors.GAIN, 0.9 * (1.0 - k)))
 
 func _vent_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 48.0
 	ci.draw_circle(c, 18 * k, Color("3a3a3a"))
-	ci.draw_arc(c, 18 * k, 0, TAU, 24, Color("c8d0b8"), 3 * k)
+	ci.draw_arc(c, 18 * k, 0, TAU, 24, UiColors.MUTED, 3 * k)
 	for i in 4:
 		var ang := 0.4 + i * PI * 0.5
-		ci.draw_line(c, c + Vector2(cos(ang), sin(ang)) * 15 * k, Color("e0e8d0"), 3 * k)
+		ci.draw_line(c, c + Vector2(cos(ang), sin(ang)) * 15 * k, UiColors.CREAM, 3 * k)
 	ci.draw_circle(c + Vector2(-13, -13) * k, 3 * k, ACC)
 	ci.draw_circle(c + Vector2(14, -10) * k, 2.5 * k, ACC)
 
@@ -391,7 +391,7 @@ func _curtain_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	var ghost: bool = data.get("ghost", false)
 	var cells: Array = (_span(c) if world.is_open(c) else [c]) if ghost else data.cells
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := (UiColors.GAIN if data.get("ok", true) else UiColors.ALARM) if ghost else Color.WHITE
 	var a := 0.6 if ghost else 0.92
 	for k: Vector2i in cells:
 		var p := WorldData.cell_to_pos(k)
@@ -403,11 +403,11 @@ func _curtain_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 			var x := r.position.x + 1.5 + i * 3.0
 			var sway := sin(_t * 2.0 + i + k.y) * 0.8
 			ci.draw_line(Vector2(x, r.position.y), Vector2(x + sway, r.end.y), Color(Color("dcbc72") * tint, a), 1.6)
-		ci.draw_line(Vector2(r.position.x, r.position.y + 1), Vector2(r.end.x, r.position.y + 1), Color(Color("8a6a3a") * tint, a), 1.6)
+		ci.draw_line(Vector2(r.position.x, r.position.y + 1), Vector2(r.end.x, r.position.y + 1), Color(UiColors.BRASS * tint, a), 1.6)
 
 func _curtain_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 48.0
-	ci.draw_line(c + Vector2(-18, -16) * k, c + Vector2(18, -16) * k, Color("8a6a3a"), 4 * k)
+	ci.draw_line(c + Vector2(-18, -16) * k, c + Vector2(18, -16) * k, UiColors.BRASS, 4 * k)
 	for i in 6:
 		var x := -15.0 + i * 6.0
 		ci.draw_line(c + Vector2(x, -16) * k, c + Vector2(x + sin(i) * 2.0, 17) * k, Color("dcbc72"), 3 * k)
@@ -418,7 +418,7 @@ func _filters_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) ->
 	ci.draw_circle(c, s * 0.3, Color(0.35, 0.22, 0.15, a))
 	ci.draw_rect(Rect2(c + Vector2(-s * 0.26, s * 0.02), Vector2(s * 0.52, s * 0.2)), Color(0.86, 0.74, 0.45, a))
 	for i in 4:
-		ci.draw_line(c + Vector2(-s * 0.2 + i * s * 0.13, s * 0.03), c + Vector2(-s * 0.2 + i * s * 0.13, s * 0.21), Color(0.55, 0.42, 0.22, a), maxf(1.0, s * 0.03))
+		ci.draw_line(c + Vector2(-s * 0.2 + i * s * 0.13, s * 0.03), c + Vector2(-s * 0.2 + i * s * 0.13, s * 0.21), Color(UiColors.BRASS, a), maxf(1.0, s * 0.03))
 	ci.draw_circle(c + Vector2(-s * 0.12, -s * 0.1), s * 0.06, Color(1, 1, 1, a))
 	ci.draw_circle(c + Vector2(s * 0.12, -s * 0.1), s * 0.06, Color(1, 1, 1, a))
 	for i in 5:

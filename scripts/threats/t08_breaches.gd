@@ -62,7 +62,7 @@ func _icon_bulk(ci: CanvasItem, c: Vector2, sz: float) -> void:
 	BThreatArt.bulkhead_icon(ci, c, sz)
 
 func accent() -> Color:
-	return Color("72c8ff")
+	return UiColors.STREAM
 
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	BThreatArt.breach_icon(ci, c, s)
@@ -320,19 +320,19 @@ func _draw_bulk(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	# the stretch of bore it braces: iron straps up and down the wall
 	var span := Rect2(Vector2(tgt.x - BULK_DX, tgt.y - BULK_DY) * TS, Vector2(BULK_DX * 2 + 1, BULK_DY * 2 + 1) * TS)
 	if d.get("ghost", false):
-		ci.draw_rect(span, Color(0.6, 1, 0.5, 0.1) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.1))
-		ci.draw_rect(span, Color(0.6, 1, 0.5, 0.6) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.6), false, 1.5)
+		ci.draw_rect(span, Color(UiColors.GAIN, 0.1) if d.get("ok", false) else Color(UiColors.ALARM, 0.1))
+		ci.draw_rect(span, Color(UiColors.GAIN, 0.6) if d.get("ok", false) else Color(UiColors.ALARM, 0.6), false, 1.5)
 	else:
 		for dy in [-BULK_DY, BULK_DY]:
 			var q := p + Vector2(0, dy * TS)
 			ci.draw_line(p, q, Color(0.55, 0.62, 0.68, 0.45), 2.0)
 			ci.draw_circle(q, 2.5, Color(0.7, 0.76, 0.82, 0.7))
-	ci.draw_circle(p, 10.5, Color(0.05, 0.06, 0.08, 0.8 * a))
+	ci.draw_circle(p, 10.5, Color(UiColors.SHEET, 0.8 * a))
 	ci.draw_circle(p, 9.0, Color(0.23, 0.25, 0.28, a))
 	ci.draw_circle(p, 7.2, Color(0.55, 0.62, 0.68, a))
 	for i in 8:
 		var ang := i * TAU / 8.0
-		ci.draw_circle(p + Vector2(cos(ang), sin(ang)) * 8.1, 1.0, Color(0.85, 0.88, 0.92, a))
+		ci.draw_circle(p + Vector2(cos(ang), sin(ang)) * 8.1, 1.0, Color(UiColors.ICE, a))
 	ci.draw_line(p + Vector2(-4.5, 0), p + Vector2(4.5, 0), Color(0.16, 0.19, 0.22, a), 2.0)
 	ci.draw_line(p + Vector2(0, -4.5), p + Vector2(0, 4.5), Color(0.16, 0.19, 0.22, a), 2.0)
 
@@ -366,12 +366,12 @@ func _draw() -> void:
 		for i in int(3 + 6 * k):
 			var a := rng.randf() * TAU
 			draw_line(p, p + Vector2(cos(a), sin(a)) * rng.randf_range(4, 9 + 6 * k), Color(0.6, 0.9, 1.0, 0.6), 1.0)
-		var bulge := Vector2(sd * (1.0 + 2.0 * k) * (0.7 + 0.3 * sin(t * 18.0)), 0)
-		draw_circle(p + Vector2(sd * TS * 0.5, 0) + bulge, 2.5 + 2.0 * k, Color(0.45, 0.8, 1.0, 0.8))
+		var bulge := Vector2(sd * (1.0 + 2.0 * k) * (0.7 + 0.3 * GameSettings.wave(t * 18.0)), 0)
+		draw_circle(p + Vector2(sd * TS * 0.5, 0) + bulge, 2.5 + 2.0 * k, Color(UiColors.STREAM, 0.8))
 		if _held_by.x >= 0:   # a bulkhead braces it: a green strap from the hatch to the weeping wall
 			var hp := WorldData.cell_to_pos(_held_by)
-			draw_line(hp, p, Color(0.6, 1.0, 0.5, 0.5 + 0.4 * sin(t * 8.0)), 3.0)
-			draw_arc(p, 14.0, 0, TAU, 24, Color(0.6, 1.0, 0.5, 0.9), 2.5)
+			draw_line(hp, p, Color(UiColors.GAIN, 0.5 + 0.4 * GameSettings.wave(t * 8.0)), 3.0)
+			draw_arc(p, 14.0, 0, TAU, 24, Color(UiColors.GAIN, 0.9), 2.5)
 		else:
 			warn_pin(p + Vector2(sd * TS * 0.5, -2), accent(), "", k)
 	if spring.x >= 0:
@@ -383,8 +383,8 @@ func _draw() -> void:
 			var a0 := p2 + Vector2(0, (i - 2) * 1.6)
 			var a1 := a0 + Vector2(dir * (22.0 + 6.0 * sin(ph)), 10.0 + i * 3.0)
 			var a2 := a1 + Vector2(dir * 8.0, 20.0)
-			draw_polyline(PackedVector2Array([a0, a1, a2]), Color(0.75, 0.93, 1.0, 0.8 - i * 0.1), 3.5 - i * 0.4)
-		draw_circle(p2, 7.5 + 1.5 * sin(t * 20.0), Color(0.85, 0.97, 1.0, 0.95))
+			draw_polyline(PackedVector2Array([a0, a1, a2]), Color(UiColors.ICE, 0.8 - i * 0.1), 3.5 - i * 0.4)
+		draw_circle(p2, 7.5 + 1.5 * sin(t * 20.0), Color(UiColors.ICE, 0.95))
 		draw_arc(p2, 11.0, 0, TAU, 24, Color(0.1, 0.2, 0.3, 0.8), 2.5)
 		if _diver != null and is_instance_valid(_diver):
 			var k2 := clampf(_diver_t / DIVER_PLUG, 0.0, 1.0)
@@ -395,7 +395,7 @@ func _draw() -> void:
 			draw_arc(p2, 11.0, -PI * 0.5, -PI * 0.5 + TAU * k2, 24, Color("72e2ff"), 2.5)
 			text_at("Diver plugging", p2 + Vector2(0, 20), Color("72e2ff"), 9)
 	for j: Dictionary in _jets:
-		draw_circle(j.p, 2.8, Color(0.75, 0.93, 1.0, 0.95 - float(j.t)))
+		draw_circle(j.p, 2.8, Color(UiColors.ICE, 0.95 - float(j.t)))
 	for d: Dictionary in _drips:
 		draw_circle(d.p, 1.3, Color(UiColors.WATER, 0.8))
 	draw_fx()

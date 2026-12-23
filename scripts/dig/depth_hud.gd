@@ -186,8 +186,8 @@ func _draw_tally(c: Control) -> void:
 	var keys := _tally.keys()
 	var w := 168.0 + 108.0 * keys.size()
 	var r := Rect2(tally_rect.position, Vector2(minf(w, tally_rect.size.x) , tally_rect.size.y))
-	EconDraw.panel(c, r, Color(0.1, 0.16, 0.06, 0.9 * a), 14, Color(0.65, 1, 0.45, 0.8 * a), 2, 5)
-	_txt(c, Vector2(r.position.x + 14, r.position.y + 38), "HAULED IN", int(24 * pop), Color(0.8, 1, 0.65, a))
+	EconDraw.panel(c, r, Color(0.1, 0.16, 0.06, 0.9 * a), 14, Color(UiColors.GAIN, 0.8 * a), 2, 5)
+	_txt(c, Vector2(r.position.x + 14, r.position.y + 38), "HAULED IN", int(24 * pop), Color(UiColors.MINT, a))
 	var x := r.position.x + 166.0
 	for k: String in keys:
 		var n := int(round(float(_tally[k]) * minf(age / 0.7, 1.0)))   # counts up
@@ -381,12 +381,12 @@ func _draw_hud() -> void:
 	_draw_tally(c)
 	if _jump_shown:
 		var jr := jump_rect.grow(-2.0 if _jump_down else 0.0)
-		var pulse := 0.5 + 0.5 * sin(_t * 5.0)
-		EconDraw.panel(c, jr, Color(0.11, 0.08, 0.06, 0.94), 18, Color(1, 0.8, 0.35, 0.6 + 0.4 * pulse), 3, 6)
+		var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 5.0)
+		EconDraw.panel(c, jr, Color(UiColors.SHEET, 0.94), 18, Color(UiColors.HONEY, 0.6 + 0.4 * pulse), 3, 6)
 		var below := (camera.get_viewport().canvas_transform * WorldData.cell_to_pos(front_cell())).y > camera.get_viewport_rect().size.y * 0.5
 		var d := 1.0 if below else -1.0
 		var ac := jr.position + Vector2(30, jr.size.y * 0.5)
-		c.draw_colored_polygon(PackedVector2Array([ac + Vector2(-12, -8 * d), ac + Vector2(12, -8 * d), ac + Vector2(0, 11 * d)]), Color(1, 0.85, 0.4))
+		c.draw_colored_polygon(PackedVector2Array([ac + Vector2(-12, -8 * d), ac + Vector2(12, -8 * d), ac + Vector2(0, 11 * d)]), UiColors.HONEY)
 		_txt(c, Vector2(jr.position.x + 52, jr.get_center().y + 8), "Dig front", 23, UiColors.TEXT)
 	# ---- readout panel: DUG <depth> (headline), stratum of the dig front, next lock below it
 	var panel := panel_rect
@@ -395,17 +395,17 @@ func _draw_hud() -> void:
 		_draw_gauge(c, cam_row)
 		_draw_reject(c)
 		return
-	EconDraw.panel(c, panel, Color(0.07, 0.05, 0.04, 0.88), 16, Color(1, 0.8, 0.45, 0.35 + 0.5 * pk), 2 + int(pk * 2.0), 6)
+	EconDraw.panel(c, panel, Color(UiColors.SHEET, 0.88), 16, Color(UiColors.HONEY, 0.35 + 0.5 * pk), 2 + int(pk * 2.0), 6)
 	var px := panel.position.x + 18
-	_txt(c, Vector2(px, panel.position.y + 30), "DUG DEPTH", 22, Color(0.85, 0.78, 0.66))
+	_txt(c, Vector2(px, panel.position.y + 30), "DUG DEPTH", 22, UiColors.MUTED)
 	var meters := Strata.meters(_shown_depth)
 	var big := "%.1f m" % meters
 	var fs := int((38 if compact else 50) + 14 * pk)
-	var hc := UiColors.TEXT.lerp(Color(1, 0.82, 0.35), pk)
+	var hc := UiColors.TEXT.lerp(UiColors.HONEY, pk)
 	_txt(c, Vector2(px, panel.position.y + (66 if compact else 80) + 4 * pk), big, fs, hc)
 	if _t - _pop_t < 1.6 and _gain > 0.04:
 		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)
-		_txt_r(c, Vector2(panel.end.x - 16, panel.position.y + 78 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 26, Color(0.6, 1, 0.5, ga))
+		_txt_r(c, Vector2(panel.end.x - 16, panel.position.y + 78 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 26, Color(UiColors.GAIN, ga))
 	# the stratum name follows the rolling headline, so name and number change together
 	var front_d := maxf(_shown_depth, 0.0)
 	var band_col: Color = Strata.BANDS[Strata.band_at(maxf(front_d, 0.0))][3]
@@ -417,7 +417,7 @@ func _draw_hud() -> void:
 		nl = next_lock(_deepest - 4)
 	var ly := panel.position.y + (120 if compact else 142)
 	if nl.is_empty():
-		_txt(c, Vector2(px, ly), "Nothing can stop you", 22, Color(0.6, 0.9, 0.6))
+		_txt(c, Vector2(px, ly), "Nothing can stop you", 22, UiColors.GOOD)
 	else:
 		var tier: int = nl[2]
 		var tc2: Color = TIER_COL[clampi(tier, 0, 3)]
@@ -430,7 +430,7 @@ func _draw_hud() -> void:
 func _draw_gauge(c: Control, cam_row: float) -> void:
 	# ---- strata gauge
 	var gx := gauge_x
-	c.draw_rect(Rect2(gx - 4, gauge_top - 4, gauge_w + 8, gauge_bottom - gauge_top + 8), Color(0.05, 0.04, 0.03, 0.8))
+	c.draw_rect(Rect2(gx - 4, gauge_top - 4, gauge_w + 8, gauge_bottom - gauge_top + 8), Color(UiColors.EDGE, 0.8))
 	for i in Strata.BANDS.size():
 		var y0 := _row_to_gauge(world.surface_y + Strata.BANDS[i][0])
 		var y1 := gauge_bottom if i + 1 >= Strata.BANDS.size() else _row_to_gauge(world.surface_y + Strata.BANDS[i + 1][0])
@@ -447,12 +447,12 @@ func _draw_gauge(c: Control, cam_row: float) -> void:
 		var yo := _row_to_gauge(_open_shown)
 		c.draw_rect(Rect2(gx, yo, gauge_w, gauge_bottom - yo), Color(0.02, 0.01, 0.01, 0.62))
 		var ok := _t - _open_pop_t < 3.2
-		var glow := 0.55 + 0.45 * sin(_t * 8.0) if ok else 0.0
-		c.draw_rect(Rect2(gx - 1, gauge_top, gauge_w + 2, yo - gauge_top), Color(1, 0.9, 0.5, 0.18 + 0.3 * glow), false, 2.0)
+		var glow := 0.55 + 0.45 * GameSettings.wave(_t * 8.0) if ok else 0.0
+		c.draw_rect(Rect2(gx - 1, gauge_top, gauge_w + 2, yo - gauge_top), Color(UiColors.HONEY, 0.18 + 0.3 * glow), false, 2.0)
 	# dug portion (surface -> deepest) as a bright inner track
 	var yd := _row_to_gauge(_deepest + 1)
-	c.draw_rect(Rect2(gx + gauge_w * 0.5 - 3, gauge_top, 6, yd - gauge_top), Color(0.08, 0.05, 0.03, 0.95))
-	c.draw_rect(Rect2(gx + gauge_w * 0.5 - 1, gauge_top, 2, yd - gauge_top), Color(1, 0.85, 0.5, 0.8))
+	c.draw_rect(Rect2(gx + gauge_w * 0.5 - 3, gauge_top, 6, yd - gauge_top), Color(UiColors.SHEET, 0.95))
+	c.draw_rect(Rect2(gx + gauge_w * 0.5 - 1, gauge_top, 2, yd - gauge_top), Color(UiColors.HONEY, 0.8))
 	# every locked material: a padlock in its tier colour at the depth it first appears
 	for l: Array in _locks:
 		var yl := _row_to_gauge(l[0])
@@ -471,19 +471,19 @@ func _draw_gauge(c: Control, cam_row: float) -> void:
 		# (slim HUD: kept below the reveal card that names the opened ground at the same moment)
 		var oy := clampf(_row_to_gauge(_open_shown), gauge_top + (200.0 if chip else 40.0), gauge_bottom - 10.0)
 		var tag := "+%.1f m OPEN" % _open_gain
-		var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+		var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(26)).x
 		var r := Rect2(gx - 30 - tw - 24, oy - 22, tw + 24, 40)
 		for k in 6:   # step up past DIG FRONT and anything else that owns its spot
 			if not WorldLabels.reserved_hit(r):
 				break
 			r.position.y -= 48.0
-		EconDraw.panel(c, r, Color(0.1, 0.07, 0.02, 0.9 * oa), 12, Color(1, 0.85, 0.4, oa), 2)
-		_txt(c, Vector2(r.position.x + 12, r.position.y + 29), tag, 26, Color(1, 0.9, 0.5, oa))
+		EconDraw.panel(c, r, Color(UiColors.SHEET, 0.9 * oa), 12, Color(UiColors.HONEY, oa), 2)
+		_txt(c, Vector2(r.position.x + 12, r.position.y + 29), tag, 26, Color(UiColors.HONEY, oa))
 
 func _draw_reject(c: Control) -> void:
 	# ---- the wall the diggers are bouncing off right now
 	if _t - _reject_t < 2.5 and _reject_row >= 0:
-		var pulse := 0.7 + 0.3 * sin(_t * 6.0)
+		var pulse := 0.7 + 0.3 * GameSettings.wave(_t * 6.0)
 		var fade := clampf((2.5 - (_t - _reject_t)) / 0.5, 0.0, 1.0)
 		var tier2 := _reject_tier
 		if tier2 > Game.dig_tier:
@@ -495,16 +495,16 @@ func _draw_chip(c: Control, r: Rect2, pk: float) -> void:
 	var cy := r.get_center().y
 	c.draw_line(Vector2(r.position.x - 4, r.position.y + 10), Vector2(r.position.x - 4, r.end.y - 10), Color(1, 0.85, 0.6, 0.15), 2.0)
 	var ac := Vector2(r.position.x + 14, cy)
-	var col := Color(1, 0.82, 0.4).lerp(Color.WHITE, pk * 0.6)
+	var col := UiColors.HONEY.lerp(Color.WHITE, pk * 0.6)
 	c.draw_line(ac + Vector2(0, -12), ac + Vector2(0, 6), col, 4.0)
 	c.draw_colored_polygon(PackedVector2Array([ac + Vector2(-9, 3), ac + Vector2(9, 3), ac + Vector2(0, 14)]), col)
 	var big := "%.1f m" % Strata.meters(_shown_depth)
 	var fs := int(28 + 4 * pk)
-	var hc := UiColors.TEXT.lerp(Color(1, 0.82, 0.35), pk)
+	var hc := UiColors.TEXT.lerp(UiColors.HONEY, pk)
 	_txt(c, Vector2(r.position.x + 30, cy + fs * 0.36), big, fs, hc)
 	if _t - _pop_t < 1.6 and _gain > 0.04:
 		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)
-		_txt(c, Vector2(r.position.x + 36 + _font.get_string_size(big, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, cy + 8 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 22, Color(0.6, 1, 0.5, ga))
+		_txt(c, Vector2(r.position.x + 36 + _font.get_string_size(big, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x, cy + 8 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 22, Color(UiColors.GAIN, ga))
 
 ## Optional (Rect2 screen) -> Rect2: what a band tag there would sit on, or an empty rect when it is clear.
 var tag_avoid := Callable()
@@ -527,7 +527,7 @@ func _strata_marks(c: Control) -> void:
 		var tag := "%s  %.1f m" % [String(Strata.BANDS[i][1]).to_upper(), Strata.meters(Strata.BANDS[i][0])]
 		var tx := 16.0
 		var ty := y + 26.0
-		var tw0 := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		var tw0 := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22)).x
 		if tag_avoid.is_valid():
 			# never under a button or through a padlock: just above the rule, else beside what is in the way
 			var hit: Rect2 = tag_avoid.call(Rect2(tx - 4, ty - 24, tw0 + 8, 30))
@@ -563,11 +563,11 @@ func _strata_marks(c: Control) -> void:
 		c.draw_line(Vector2(0, y2), Vector2(gauge_x - 20, y2), Color(tc, 0.55), 2.0)
 		var gtag := "NEEDS MANDIBLES %s" % _roman(tier)
 		# hugs the left edge, just above the layer: clear of the central shaft where the digging happens
-		var tw := _font.get_string_size(gtag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+		var tw := _font.get_string_size(gtag, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22)).x
 		var r := Rect2(8, y2 - 38, tw + 44, 34)
 		if not WorldLabels.ask("gate:%d" % row, WorldLabels.HINT, r):
 			continue
-		c.draw_rect(r, Color(0.06, 0.04, 0.03, 0.78))
+		c.draw_rect(r, Color(UiColors.EDGE, 0.78))
 		c.draw_rect(r, Color(tc, 0.9), false, 2.0)
 		_lock(c, Vector2(r.position.x + 18, r.position.y + 15), tc)
 		_txt(c, Vector2(r.position.x + 34, r.position.y + 25), gtag, 22, tc.lightened(0.4))
@@ -590,14 +590,14 @@ func _world_line(c: Control, row: int, need: int, a: float) -> void:
 		x += 30
 	var tag := "NEEDS MANDIBLES %s" % _roman(need)
 	# tag hugs the gauge on the right, under the line: clear of the nest heaps and their "+N" pops
-	var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 60
+	var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22)).x + 60
 	var r := Rect2(gauge_x - 30 - tw, y + 8, tw, 36)
 	if not WorldLabels.ask("bounce", WorldLabels.TUTOR, r):
 		return
 	c.draw_rect(r, Color(0.2, 0.06, 0.02, 0.85 * a))
 	c.draw_rect(r, Color(col, a), false, 2.0)
 	_lock(c, Vector2(r.position.x + 22, r.position.y + 18), Color(col, a))
-	_txt(c, Vector2(r.position.x + 42, r.position.y + 26), tag, 22, Color(1, 0.9, 0.8, a))
+	_txt(c, Vector2(r.position.x + 42, r.position.y + 26), tag, 22, Color(UiColors.TEXT, a))
 
 func _lock(c: Control, p: Vector2, col: Color) -> void:
 	c.draw_rect(Rect2(p + Vector2(-9, -3), Vector2(18, 14)), col)
@@ -605,9 +605,10 @@ func _lock(c: Control, p: Vector2, col: Color) -> void:
 	c.draw_rect(Rect2(p + Vector2(-1.5, 1), Vector2(3, 6)), Color(0.15, 0.03, 0.02))
 
 func _txt(c: Control, p: Vector2, s: String, size: int, col: Color) -> void:
+	size = GameSettings.fs(size)
 	c.draw_string_outline(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0, 0, 0, 0.8))
 	c.draw_string(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 func _txt_r(c: Control, p: Vector2, s: String, size: int, col: Color) -> void:
-	var w := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var w := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(size)).x
 	_txt(c, p - Vector2(w, 0), s, size, col)

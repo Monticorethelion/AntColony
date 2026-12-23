@@ -224,7 +224,7 @@ func _process(delta: float) -> void:
 	if weather != null and weather.is_raining() and count() > 0 and not (mouth_sealed.is_valid() and mouth_sealed.call()):
 		if room() < 3.0 and not _full_said:
 			_full_said = true
-			MsgLine.say("Cisterns full! Seal the nest mouth, or the rain floods in", MsgLine.ALARM, 3.5, Color("ff9a7a"), "storm")
+			MsgLine.say("Cisterns full! Seal the nest mouth, or the rain floods in", MsgLine.ALARM, 3.5, UiColors.BAD, "storm")
 	elif weather != null and not weather.is_raining():
 		_full_said = false
 	for k in _confirmed.keys():   # a wall the player chose to break has opened: the lake pours in
@@ -374,8 +374,8 @@ func _draw_cistern(c: Vector2i, i: int) -> void:
 			draw_circle(p, 1.3, Color(UiColors.WATER, 0.9 * strength))
 	# the tank: a clay-lined cistern in the rock, water level, and the garden on its shelf
 	var shell := tank.grow(2.0)
-	draw_rect(shell, Color("2a1d14"))
-	draw_rect(tank, Color("120e0c"))
+	draw_rect(shell, UiColors.RAISED)
+	draw_rect(tank, UiColors.SHEET)
 	var inner := tank.grow(-1.5)
 	var lvl := inner.size.y * 0.72 * fill
 	if lvl > 0.3:
@@ -387,7 +387,7 @@ func _draw_cistern(c: Vector2i, i: int) -> void:
 			var ix := wr.position.x + 3.0 if (d.y == 0 and d.x > 0) else (wr.end.x - 3.0 if d.y == 0 else wr.get_center().x)
 			for k in 2:
 				var ph := fposmod(_t * 1.6 + k * 0.5, 1.0)
-				draw_arc(Vector2(ix, wy), 1.5 + ph * 5.0, PI, TAU, 10, Color(0.85, 0.95, 1.0, (1.0 - ph) * strength), 1.0)
+				draw_arc(Vector2(ix, wy), 1.5 + ph * 5.0, PI, TAU, 10, Color(UiColors.ICE, (1.0 - ph) * strength), 1.0)
 	# fungus garden: caps along the shelf at the top of the tank, bigger the longer it has been watered
 	var g: float = _grow.get(i, 0.0)
 	var sip: float = _sip.get(i, 0.0)
@@ -397,13 +397,13 @@ func _draw_cistern(c: Vector2i, i: int) -> void:
 		var x := inner.position.x + inner.size.x * (0.14 + 0.24 * k)
 		var hgt := 1.5 + (3.0 + (k % 2) * 1.5) * g
 		var bob := sin(_t * 2.0 + k) * 0.3 * sip
-		draw_line(Vector2(x, shelf_y), Vector2(x, shelf_y - hgt), Color(0.85, 0.82, 0.7), 1.0)
-		var capc := Color(0.55, 0.85, 0.42).lerp(Color(0.85, 1.0, 0.6), sip * (0.5 + 0.5 * sin(_t * 4.0 + k)))
+		draw_line(Vector2(x, shelf_y), Vector2(x, shelf_y - hgt), UiColors.MUTED, 1.0)
+		var capc := UiColors.GOOD.lerp(Color(0.85, 1.0, 0.6), sip * (0.5 + 0.5 * GameSettings.wave(_t * 4.0 + k)))
 		if g < 0.05:
 			capc = Color(0.45, 0.4, 0.3)
 		draw_circle(Vector2(x, shelf_y - hgt + bob), 1.2 + 1.6 * g, capc)
 	var full := fill > 0.97
-	draw_rect(shell, Color(UiColors.BAD, 0.65 + 0.3 * sin(_t * 5.0)) if full else Color("8a6a4a"), false, 1.2)
+	draw_rect(shell, Color(UiColors.BAD, 0.65 + 0.3 * GameSettings.wave(_t * 5.0)) if full else UiColors.BRASS, false, 1.2)
 	# the grate (a tilted catch grate across a shaft, running down into the pipe; or flush with a floor)
 	if d.y == 0:
 		var hi_x := grate.position.x if d.x > 0 else grate.end.x
@@ -434,7 +434,7 @@ func _draw_damp() -> void:
 	for c in _damp:
 		var r := Rect2(Vector2(c) * ts, Vector2(ts, ts))
 		var armed := c == _armed
-		var pulse := 0.5 + 0.5 * sin(_t * (9.0 if armed else 3.0))
+		var pulse := 0.5 + 0.5 * GameSettings.wave(_t * (9.0 if armed else 3.0))
 		draw_rect(r, Color(0.25, 0.55, 0.9, (0.22 if not armed else 0.35) + 0.15 * pulse))
 		for k in 3:
 			var ph := fposmod(_t * 0.7 + k * 0.33 + c.x * 0.17, 1.0)
@@ -449,13 +449,13 @@ func _draw_card() -> void:
 		return
 	var sp: Vector2 = get_viewport().get_canvas_transform() * WorldData.cell_to_pos(_armed)
 	var r := room()
-	var lines: Array = [["WATER BEHIND THE ROCK", 24, Color(0.75, 0.92, 1.0)],
+	var lines: Array = [["WATER BEHIND THE ROCK", 24, UiColors.ICE],
 		["~%d water will pour in" % roundi(_armed_spill), 22, Color(1, 1, 1, 0.95)]]
 	if count() == 0:
-		lines.append(["No cistern: it floods the bore", 22, Color(1.0, 0.75, 0.6)])
+		lines.append(["No cistern: it floods the bore", 22, UiColors.PEACH])
 	else:
-		lines.append(["Cisterns take %d of it" % roundi(minf(r, _armed_spill)), 22, Color(0.75, 1.0, 0.7) if r >= _armed_spill else Color(1.0, 0.85, 0.6)])
-	lines.append(["TAP AGAIN TO BREAK IN", 22, Color(1.0, 0.86, 0.4)])
+		lines.append(["Cisterns take %d of it" % roundi(minf(r, _armed_spill)), 22, UiColors.MINT if r >= _armed_spill else Color(1.0, 0.85, 0.6)])
+	lines.append(["TAP AGAIN TO BREAK IN", 22, UiColors.HONEY])
 	var w := 0.0
 	for l in lines:
 		w = maxf(w, EconDraw.text_width(l[0], l[1]))
@@ -465,7 +465,7 @@ func _draw_card() -> void:
 		pos.y = sp.y + 40.0
 	pos.x = clampf(pos.x, 10.0, _card.size.x - size.x - 10.0)
 	pos.y = clampf(pos.y, top_y + 60.0, bottom_y - size.y)
-	var k := 0.5 + 0.5 * sin(_t * 6.0)
+	var k := 0.5 + 0.5 * GameSettings.wave(_t * 6.0)
 	EconDraw.panel(_card, Rect2(pos, size), Color(0.04, 0.12, 0.22, 0.94), 16, Color(UiColors.WATER, 0.7 + 0.3 * k), 3)
 	var y := pos.y + 26.0
 	for l in lines:
@@ -474,4 +474,4 @@ func _draw_card() -> void:
 	# the countdown ring for the confirm, and a pointer to the wall
 	var tip := Vector2(clampf(sp.x, pos.x + 20.0, pos.x + size.x - 20.0), pos.y + size.y if pos.y < sp.y else pos.y)
 	_card.draw_line(tip, sp, Color(0.6, 0.9, 1.0, 0.8), 2.0)
-	_card.draw_arc(sp, 22.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - _armed_t / CONFIRM_T), 28, Color(1.0, 0.86, 0.4, 0.9), 3.0)
+	_card.draw_arc(sp, 22.0, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - _armed_t / CONFIRM_T), 28, Color(UiColors.HONEY, 0.9), 3.0)

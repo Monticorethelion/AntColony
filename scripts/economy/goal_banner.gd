@@ -319,10 +319,10 @@ func _draw() -> void:
 	var hot: bool = kind == "ready" or kind == "break" or kind == "reach"
 	var border := Color(0.85, 0.65, 0.35, 0.45)
 	if hot:
-		border = UiColors.GOLD.lerp(Color.WHITE, 0.5 + 0.5 * sin(_time * 6.0))
+		border = UiColors.GOLD.lerp(Color.WHITE, 0.5 + 0.5 * GameSettings.wave(_time * 6.0))
 	if showing_done:
 		border = UiColors.GOOD
-	var bg := Color(0.07, 0.05, 0.035, 0.88)
+	var bg := Color(UiColors.SHEET, 0.88)
 	if showing_done:
 		bg = bg.lerp(Color("2f5a22"), 0.6 * exp(-(_time - _done_t) * 2.0) + 0.25)
 	EconDraw.panel(self, r, bg, 18, border, 2, 6)
@@ -331,7 +331,7 @@ func _draw() -> void:
 		draw_circle(ic, 18, UiColors.GOOD)
 		draw_polyline(PackedVector2Array([ic + Vector2(-9, 0), ic + Vector2(-2, 8), ic + Vector2(10, -8)]), Color(0.08, 0.12, 0.05), 5.0)
 	elif kind == "break" or kind == "reach":
-		EconDraw.lock(self, ic, 30.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * sin(_time * 8.0))
+		EconDraw.lock(self, ic, 30.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * GameSettings.wave(_time * 8.0))
 	else:
 		_draw_flag(ic, hot)
 	var text: String = g.get("done", "Done!") if showing_done else g.text
@@ -342,13 +342,13 @@ func _draw() -> void:
 		for k: String in g.cost:
 			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
 	elif g.has("detail") and not showing_done:
-		EconDraw.text(self, Vector2(x, by), g.detail, 24, Color(1, 0.9, 0.75), 3)
+		EconDraw.text(self, Vector2(x, by), g.detail, 24, UiColors.TEXT, 3)
 	elif showing_done and g.get("kind", "") == "need" and g.has("cost"):
 		# all the chips, now green: what was collected
 		for k: String in g.cost:
 			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
 	elif showing_done and g.has("done_detail"):
-		EconDraw.text(self, Vector2(x, by), g.done_detail, 24, Color("c9f0b0"), 3)
+		EconDraw.text(self, Vector2(x, by), g.done_detail, 24, UiColors.MINT, 3)
 	# thin progress bar along the bottom edge
 	var bar := Rect2(r.position.x + 16, r.end.y - 9, r.size.x - 32, 5)
 	draw_rect(bar, Color(0, 0, 0, 0.5))
@@ -365,19 +365,19 @@ func _chip(at: Vector2, res: String, need: int) -> float:
 	var s := "%s %d/%d" % [EconIcons.LABEL.get(res, res), mini(have, 999), need]
 	var tw := EconDraw.text_width(s, 22)
 	var w := 46.0 + tw + 12.0
-	var bg := Color(0.2, 0.34, 0.14, 0.85) if ok else Color(0.16, 0.11, 0.08, 0.9)
+	var bg := Color(0.2, 0.34, 0.14, 0.85) if ok else Color(UiColors.RAISED, 0.9)
 	if pop > 0.01:
 		bg = bg.lerp(EconIcons.color(res).darkened(0.2), pop * 0.7)
 	EconDraw.panel(self, Rect2(at.x, at.y - 19 - pop * 3.0, w, 38), bg, 19, Color(EconIcons.color(res), 0.6), 2)
 	var ic := Vector2(at.x + 20, at.y - pop * 3.0)
 	draw_circle(ic, 16, EconIcons.color(res).darkened(0.55))
 	EconIcons.draw(self, res, ic, 26.0 * (1.0 + 0.35 * pop))
-	EconDraw.text(self, Vector2(at.x + 42, at.y - pop * 3.0), s, 22, Color("b8f09a") if ok else UiColors.TEXT, 3)
+	EconDraw.text(self, Vector2(at.x + 42, at.y - pop * 3.0), s, 22, UiColors.MINT if ok else UiColors.TEXT, 3)
 	return w
 
 func _draw_flag(c: Vector2, ready: bool) -> void:
 	var col := UiColors.GOLD if ready else Color("e0a44a")
-	draw_line(c + Vector2(-9, 16), c + Vector2(-9, -16), Color(0.9, 0.85, 0.75), 3.0)
+	draw_line(c + Vector2(-9, 16), c + Vector2(-9, -16), UiColors.CREAM, 3.0)
 	var wave := sin(_time * 4.0) * 2.0
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -16), c + Vector2(12, -12 + wave), c + Vector2(-8, -3)]), col)
 
@@ -409,7 +409,7 @@ func _draw_pointer() -> void:
 	var ty := INF if absf(dir.y) < 0.001 else (safe.size.y * 0.5) / absf(dir.y)
 	var at := ctr + dir * minf(tx, ty) - dir * bob * 0.6
 	var side := Vector2(-dir.y, dir.x)
-	draw_circle(at - dir * 14.0, 30.0, Color(0.07, 0.05, 0.035, 0.85 * _arrow_a))
+	draw_circle(at - dir * 14.0, 30.0, Color(UiColors.SHEET, 0.85 * _arrow_a))
 	draw_arc(at - dir * 14.0, 30.0, 0, TAU, 32, Color(col, _arrow_a), 2.5)
 	var tri := PackedVector2Array([at + dir * 6.0, at - dir * 24.0 + side * 15.0, at - dir * 24.0 - side * 15.0])
 	draw_colored_polygon(tri, Color(col, _arrow_a))
@@ -431,7 +431,7 @@ func _draw_compact() -> void:
 		draw_circle(ic, 15, UiColors.GOOD)
 		draw_polyline(PackedVector2Array([ic + Vector2(-7, 0), ic + Vector2(-2, 6), ic + Vector2(8, -6)]), Color(0.08, 0.12, 0.05), 4.0)
 	elif kind == "break" or kind == "reach":
-		EconDraw.lock(self, ic, 26.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * sin(_time * 8.0))
+		EconDraw.lock(self, ic, 26.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * GameSettings.wave(_time * 8.0))
 	else:
 		_draw_flag(ic, kind == "ready")
 	# chips first (right-aligned), then the text gets what is left
@@ -468,7 +468,7 @@ func _draw_compact() -> void:
 	var hot := kind == "ready" or kind == "break" or kind == "reach"
 	var tc := UiColors.TEXT
 	if hot and not showing_done:
-		tc = Color(1, 0.86, 0.45).lerp(Color.WHITE, 0.35 + 0.35 * sin(_time * 5.0))
+		tc = UiColors.HONEY.lerp(Color.WHITE, 0.35 + 0.35 * GameSettings.wave(_time * 5.0))
 	EconDraw.text(self, Vector2(x0, cy + slide), text, fs, tc, 4)
 	var x := r.end.x - chips_w
 	for k: String in chips:
@@ -498,7 +498,7 @@ func _mini_chip(at: Vector2, res: String, need: int, tight := false) -> float:
 	var pop := exp(-pt * 8.0) if pt < 1.0 else 0.0
 	var s := "%d/%d" % [mini(have, 999), need]
 	var w := _mini_chip_w(res, need, tight)
-	var bg := Color(0.2, 0.34, 0.14, 0.85) if ok else Color(0.16, 0.11, 0.08, 0.9)
+	var bg := Color(0.2, 0.34, 0.14, 0.85) if ok else Color(UiColors.RAISED, 0.9)
 	if pop > 0.01:
 		bg = bg.lerp(EconIcons.color(res).darkened(0.2), pop * 0.7)
 	EconDraw.panel(self, Rect2(at.x, at.y - 17, w, 34), bg, 17, Color(EconIcons.color(res), 0.6), 2)
@@ -506,5 +506,5 @@ func _mini_chip(at: Vector2, res: String, need: int, tight := false) -> float:
 	var ic := Vector2(at.x + ir + 3.0, at.y)
 	draw_circle(ic, ir, EconIcons.color(res).darkened(0.55))
 	EconIcons.draw(self, res, ic, (19.0 if tight else 22.0) * (1.0 + 0.35 * pop))
-	EconDraw.text(self, Vector2(at.x + (30.0 if tight else 36.0), at.y), s, 20 if tight else 22, Color("b8f09a") if ok else UiColors.TEXT, 3)
+	EconDraw.text(self, Vector2(at.x + (30.0 if tight else 36.0), at.y), s, 20 if tight else 22, UiColors.MINT if ok else UiColors.TEXT, 3)
 	return w

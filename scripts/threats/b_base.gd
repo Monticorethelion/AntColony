@@ -257,13 +257,13 @@ func text_at(s: String, p: Vector2, col: Color, size := FONT_PX) -> void:
 
 ## A warning pin over a spot: pulsing ring, a "!" badge and an optional label under it.
 func warn_pin(p: Vector2, col: Color, label := "", urgent := 0.0) -> void:
-	var pulse := 0.5 + 0.5 * sin(t * (6.0 + urgent * 10.0))
+	var pulse := 0.5 + 0.5 * GameSettings.wave(t * (6.0 + urgent * 10.0))
 	draw_arc(p, 10.0 + pulse * 4.0, 0, TAU, 24, Color(col, 0.55 + 0.4 * pulse), 2.0)
 	var b := p + Vector2(0, -24)
 	draw_circle(b, 8.0, Color(0, 0, 0, 0.7))
 	draw_circle(b, 6.6, col)
-	draw_rect(Rect2(b + Vector2(-1.1, -4.2), Vector2(2.2, 5.0)), Color(0.1, 0.05, 0.02))
-	draw_rect(Rect2(b + Vector2(-1.1, 1.8), Vector2(2.2, 2.0)), Color(0.1, 0.05, 0.02))
+	draw_rect(Rect2(b + Vector2(-1.1, -4.2), Vector2(2.2, 5.0)), UiColors.SHEET)
+	draw_rect(Rect2(b + Vector2(-1.1, 1.8), Vector2(2.2, 2.0)), UiColors.SHEET)
 	if label != "":
 		text_at(label, b + Vector2(0, -16), col, 9)
 

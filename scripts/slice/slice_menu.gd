@@ -10,7 +10,7 @@ signal chosen(id: String)
 
 const IDS: Array[String] = ["shop", "evolve", "brood", "water", "build", "settings"]   # build: ThreatDirector's Build sheet
 const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools", "build": "Build", "settings": "Settings"}
-const COLS := {"shop": UiColors.GOLD, "evolve": UiColors.BAD, "brood": Color("f0dcb0"), "water": Color("6fc3ff"), "build": Color("86d46b"), "settings": UiColors.LILAC}
+const COLS := {"shop": UiColors.GOLD, "evolve": UiColors.BAD, "brood": UiColors.CREAM, "water": UiColors.STREAM, "build": Color("86d46b"), "settings": UiColors.LILAC}
 const BTN_H := 112.0
 const MAX_W := 960.0             ## on a very wide screen the sheet stops growing and sits in the middle
 const GAP := 12.0
@@ -103,7 +103,7 @@ func _gui_input(e: InputEvent) -> void:
 
 func _process(dt: float) -> void:
 	_t += dt
-	_open = move_toward(_open, _target, dt * 6.0)
+	_open = move_toward(_open, _target, GameSettings.slide(dt * 6.0))
 	if _open <= 0.0 and _target <= 0.0:
 		visible = false
 	if _pace.due(_open != _target):
@@ -115,7 +115,7 @@ func _draw() -> void:
 	var r := sheet_rect()
 	var off := (1.0 - k) * 60.0
 	draw_set_transform(Vector2(0, off))
-	EconDraw.panel(self, r, Color(0.08, 0.06, 0.05, 0.96 * k), 22, Color(1, 0.82, 0.5, 0.6 * k), 3, 8)
+	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.96 * k), 22, Color(UiColors.HONEY, 0.6 * k), 3, 8)
 	EconDraw.text(self, Vector2(r.position.x + 22, r.position.y + 46), "Colony", 30, Color(UiColors.TEXT, k), 4)
 	EconDraw.close_x(self, _x_rect(), k)
 	for id in IDS:
@@ -124,7 +124,7 @@ func _draw() -> void:
 		var d: Dictionary = info.get(id, {})
 		var hot: bool = d.get("badge", false)
 		var fl := clampf(1.0 - (_t - float(_flash.get(id, -9.0))) / 0.25, 0.0, 1.0)
-		var fill := Color(col, 0.14 + (0.1 * (0.5 + 0.5 * sin(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.3), fl)
+		var fill := Color(col, 0.14 + (0.1 * (0.5 + 0.5 * GameSettings.wave(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.3), fl)
 		fill.a *= k
 		EconDraw.panel(self, b, fill, 18, Color(col, (0.95 if hot else 0.5) * k), 3 if hot else 2)
 		_icon(id, b.position + Vector2(44, b.size.y * 0.5), col, k)
@@ -139,7 +139,7 @@ func _draw() -> void:
 		if hot:
 			var bc := Vector2(b.end.x - 18, b.position.y + 18)
 			draw_circle(bc, 14 + 2 * sin(_t * 5.0), Color(col, k))
-			EconDraw.text_c(self, bc, "!", 22, Color(0.15, 0.08, 0.02, k), 0)
+			EconDraw.text_c(self, bc, "!", 22, Color(UiColors.INK, k), 0)
 	draw_set_transform(Vector2.ZERO)
 
 func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
@@ -168,7 +168,7 @@ func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
 			for i in 8:
 				var ang := TAU * i / 8.0
 				draw_line(c + Vector2.from_angle(ang) * 12.0, c + Vector2.from_angle(ang) * 22.0, col, 8.0)
-			draw_circle(c, 7, Color(0.08, 0.06, 0.05, a))
+			draw_circle(c, 7, Color(UiColors.SHEET, a))
 		"build":   # a brick wall
 			for row in 3:
 				var y0 := -19.0 + row * 13.0

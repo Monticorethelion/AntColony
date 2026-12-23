@@ -76,14 +76,14 @@ func _gui_input(e: InputEvent) -> void:
 				if crews.ore_left(id) == 0:
 					denied.emit("%s is mined out" % Biomes.by_id(id).name, UiColors.BAD)
 				elif crews.crew_count(id) > 0:
-					denied.emit("A crew is already hauling there", Color(1, 0.85, 0.5))
+					denied.emit("A crew is already hauling there", UiColors.HONEY)
 				else:
 					send.emit(id)
 		accept_event()
 
 func _process(dt: float) -> void:
 	_t += dt
-	_open = move_toward(_open, 1.0 if _opening else 0.0, dt / 0.28)
+	_open = move_toward(_open, 1.0 if _opening else 0.0, GameSettings.slide(dt / 0.28))
 	if _open <= 0.0 and not _opening:
 		visible = false
 	for k in _flash:
@@ -103,10 +103,10 @@ static func buys(res: String) -> Array[String]:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, TOP)), Color(0, 0, 0, 0.35 * _open))
 	draw_set_transform(Vector2(0, _offset()))
-	UiKit.panel(self, Rect2(0, TOP, size.x, 1280 - TOP + 40), Color(0.1, 0.075, 0.06, 0.98), 30, Color(0.9, 0.65, 0.35, 0.7), 3, 14)
+	UiKit.panel(self, Rect2(0, TOP, size.x, 1280 - TOP + 40), Color(UiColors.SHEET, 0.98), 30, Color(0.9, 0.65, 0.35, 0.7), 3, 14)
 	UiKit.panel(self, Rect2(size.x * 0.5 - 40, TOP + 10, 80, 8), Color(1, 1, 1, 0.2), 4)
-	UiKit.text(self, Vector2(32, TOP + 62), "DIG SITES", 34, Color(1, 0.86, 0.55), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
-	UiKit.text(self, Vector2(32, TOP + 98), "Every biome is rich in its own resource.", 22, Color(0.85, 0.78, 0.68))
+	UiKit.text(self, Vector2(32, TOP + 62), "DIG SITES", 34, UiColors.HONEY, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
+	UiKit.text(self, Vector2(32, TOP + 98), "Every biome is rich in its own resource.", 22, UiColors.MUTED)
 	var ids := _ids()
 	for i in ids.size():
 		_row(ids[i], row_rect(i), button_rect(i))
@@ -119,14 +119,14 @@ func _row(id: String, r: Rect2, br: Rect2) -> void:
 	var left := crews.ore_left(id)
 	var working := crews.crew_count(id) > 0
 	var fl: float = _flash.get(id, 0.0)
-	UiKit.panel(self, r, Color(0.15, 0.11, 0.08).lerp(Color(b.accent, 1), fl * 0.3), 20, Color(b.accent, 0.8), 3)
+	UiKit.panel(self, r, UiColors.RAISED.lerp(Color(b.accent, 1), fl * 0.3), 20, Color(b.accent, 0.8), 3)
 	# swatch of the biome's materials
 	var sw := Rect2(r.position + Vector2(16, 22), Vector2(116, 116))
 	UiKit.panel(self, sw.grow(3), Color(0, 0, 0, 0.6), 14)
 	for k in 4:
 		var q := Rect2(sw.position + Vector2((k % 2) * 58, (k / 2) * 58), Vector2(58, 58))
 		draw_rect(q, b.tile_color(b.swatch[k] if k < b.swatch.size() else Tiles.SOIL))
-	draw_circle(sw.get_center(), 34, Color(0.06, 0.04, 0.03, 0.85))
+	draw_circle(sw.get_center(), 34, Color(UiColors.EDGE, 0.85))
 	draw_arc(sw.get_center(), 34, 0, TAU, 32, Color(EconIcons.color(res), 0.9), 3, true)
 	UiKit.res_icon(self, res, sw.get_center(), 46)
 	var x := r.position.x + 150
@@ -140,15 +140,15 @@ func _row(id: String, r: Rect2, br: Rect2) -> void:
 	for k in mini(2, bl.size()):
 		names.append(Castes.display_name(bl[k]))
 	var btxt := "Buys: " + (", ".join(names) if not names.is_empty() else "trade goods")
-	UiKit.text(self, Vector2(x, r.position.y + 110), btxt, 22, Color(0.85, 0.78, 0.68))
+	UiKit.text(self, Vector2(x, r.position.y + 110), btxt, 22, UiColors.MUTED)
 	# deposit gauge: what is left in the walls
 	var g := Rect2(x, r.position.y + 128, 300, 12)
 	UiKit.panel(self, g, Color(0, 0, 0, 0.55), 6)
 	UiKit.panel(self, Rect2(g.position, Vector2(maxf(12.0, g.size.x * float(left) / maxf(1.0, crews.ore_total(id))), g.size.y)), Color(EconIcons.color(res), 0.9 if left > 0 else 0.0), 6)
 	# button
 	var en := left > 0 and not working
-	var fill := Color("5a3416") if en else Color(0.14, 0.11, 0.09)
-	var pulse := 0.5 + 0.5 * sin(_t * 4.0)
+	var fill := Color("5a3416") if en else UiColors.RAISED
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 4.0)
 	UiKit.panel(self, Rect2(br.position + Vector2(0, 6), br.size), fill.darkened(0.5), 20)
 	UiKit.panel(self, br, fill, 20, Color(b.accent, 0.6 + 0.4 * pulse) if en else Color(0.4, 0.36, 0.32), 3)
 	var label := "Send crew" if en else ("Hauling..." if working else "Mined out")

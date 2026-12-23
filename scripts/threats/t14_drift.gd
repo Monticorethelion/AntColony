@@ -115,23 +115,23 @@ func _place_beacon(c: Vector2i) -> Variant:
 	return {}
 
 func _beacon_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
-	ci.draw_line(c + Vector2(0, 0.4) * s, c + Vector2(0, -0.2) * s, Color("8a6a3a"), maxf(2.0, s * 0.08))
-	ci.draw_circle(c + Vector2(0, -0.24) * s, s * 0.14, Color(0.7, 1.0, 0.45))
+	ci.draw_line(c + Vector2(0, 0.4) * s, c + Vector2(0, -0.2) * s, UiColors.BRASS, maxf(2.0, s * 0.08))
+	ci.draw_circle(c + Vector2(0, -0.24) * s, s * 0.14, UiColors.GAIN)
 	for k in 2:
-		ci.draw_arc(c + Vector2(0, -0.24) * s, s * (0.24 + 0.12 * k), 0, TAU, 20, Color(0.7, 1.0, 0.45, 0.6 - 0.25 * k), maxf(1.5, s * 0.04))
+		ci.draw_arc(c + Vector2(0, -0.24) * s, s * (0.24 + 0.12 * k), 0, TAU, 20, Color(UiColors.GAIN, 0.6 - 0.25 * k), maxf(1.5, s * 0.04))
 
 func _draw_beacon(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var a := 0.6 if bool(data.get("ghost", false)) else 1.0
 	var p := WorldData.cell_to_pos(c)
 	var T := float(CThreatKit.T)
 	var kp := clampf(1.0 - (_t - float(_kept_pop.get(c, -10.0))) / 0.8, 0.0, 1.0)
-	ci.draw_circle(p, BEACON_R * T, Color(0.6, 1.0, 0.4, (0.04 + 0.08 * kp) * a))
+	ci.draw_circle(p, BEACON_R * T, Color(UiColors.GAIN, (0.04 + 0.08 * kp) * a))
 	for k in 2:
 		var ph := fmod(_t * 0.5 + k * 0.5, 1.0)
-		ci.draw_arc(p, BEACON_R * T * ph, 0, TAU, 40, Color(0.7, 1.0, 0.45, 0.35 * (1.0 - ph) * a), 1.5)
-	ci.draw_arc(p, BEACON_R * T, 0, TAU, 48, Color(0.7, 1.0, 0.45, (0.25 + 0.5 * kp) * a), 1.2)
-	ci.draw_line(p + Vector2(0, 6), p + Vector2(0, -4), Color(Color("8a6a3a"), a), 2.0)
-	ci.draw_circle(p + Vector2(0, -5), 3.0 + 0.6 * sin(_t * 4.0), Color(0.75, 1.0, 0.5, a))
+		ci.draw_arc(p, BEACON_R * T * ph, 0, TAU, 40, Color(UiColors.GAIN, 0.35 * (1.0 - ph) * a), 1.5)
+	ci.draw_arc(p, BEACON_R * T, 0, TAU, 48, Color(UiColors.GAIN, (0.25 + 0.5 * kp) * a), 1.2)
+	ci.draw_line(p + Vector2(0, 6), p + Vector2(0, -4), Color(UiColors.BRASS, a), 2.0)
+	ci.draw_circle(p + Vector2(0, -5), 3.0 + 0.6 * sin(_t * 4.0), Color(UiColors.MINT, a))
 
 # ------------------------------------------------------------------ the drift (ColonyNav.path_hook)
 
@@ -244,7 +244,7 @@ func tick(delta: float) -> void:
 	if phase == 0 and f.y >= _gate - 60 and f.y < _last:
 		phase = 1
 		ThreatDirector.announce(self)
-		MsgLine.say("The Lodestone hums: in its magnetic storms ants lose their way", MsgLine.HIGH, 3.6, Color("b8c4e8"), "info")
+		MsgLine.say("The Lodestone hums: in its magnetic storms ants lose their way", MsgLine.HIGH, 3.6, UiColors.LILAC, "info")
 	if phase <= 1 and _in_band(f):
 		phase = 2
 	if phase >= 2:
@@ -254,7 +254,7 @@ func tick(delta: float) -> void:
 				if clock <= 0.0:
 					stage = 1
 					clock = WARN_T
-					MsgLine.say("A magnetic storm is building: ants will lose their way", MsgLine.HIGH, 3.0, Color("b8c4e8"), "info")
+					MsgLine.say("A magnetic storm is building: ants will lose their way", MsgLine.HIGH, 3.0, UiColors.LILAC, "info")
 					CThreatKit.sfx(main, "chime", 0.5, -4.0)
 			1:
 				if clock <= 0.0:
@@ -287,7 +287,7 @@ func _storm_over() -> void:
 	dbg = {}
 	handled = compass() >= 1 or not _beacons.is_empty() or detours <= 2
 	if detours > 2:
-		MsgLine.say("The storm passed: %d ants lost their way. Beacons, a Compass or Carriers keep them on course" % detours, MsgLine.HIGH, 4.0, Color("b8c4e8"), "info")
+		MsgLine.say("The storm passed: %d ants lost their way. Beacons, a Compass or Carriers keep them on course" % detours, MsgLine.HIGH, 4.0, UiColors.LILAC, "info")
 	elif not resolved:
 		resolved = true
 		Game.add_res("iron", 12)
@@ -322,7 +322,7 @@ func _draw() -> void:
 			continue
 		var p: Vector2 = a.position + Vector2(0, -14)
 		draw_circle(p, 6.0, Color(0.1, 0.1, 0.18, 0.7))
-		draw_string(ThemeDB.fallback_font, p + Vector2(-3.5, 4.5), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.85, 0.9, 1.0))
+		draw_string(ThemeDB.fallback_font, p + Vector2(-3.5, 4.5), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiColors.ICE)
 		var ang := _t * 6.0
 		draw_arc(p, 8.0, ang, ang + PI * 1.2, 12, Color(0.75, 0.82, 1.0, 0.8), 1.2)
 	# carriers / tunnel-sense diggers in the storm: a steady little needle over them (immune)

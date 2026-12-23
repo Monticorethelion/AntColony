@@ -90,7 +90,7 @@ func _gui_input(e: InputEvent) -> void:
 				_flash[id] = 1.0
 				if Castes.is_unlocked(id) and brood != null and brood.free_slot() < 0:
 					_shake[id] = 1.0
-					_deny("All brood niches are full: wait for a hatch", Color(1, 0.75, 0.45))
+					_deny("All brood niches are full: wait for a hatch", UiColors.PEACH)
 				elif Castes.is_unlocked(id) and Game.can_afford(Castes.brood_cost(id)):
 					_since_choice = 0.0
 					_note_t = 99.0
@@ -127,7 +127,7 @@ func _process(dt: float) -> void:
 	for p in _pops:
 		p["t"] += dt
 	_pops = _pops.filter(func(p): return p["t"] < 0.8)
-	_open = move_toward(_open, 1.0 if _opening else 0.0, dt / 0.3)
+	_open = move_toward(_open, 1.0 if _opening else 0.0, GameSettings.slide(dt / 0.3))
 	if _open <= 0.0 and not _opening:
 		visible = false
 	for k in _flash:
@@ -148,15 +148,15 @@ func _draw() -> void:
 	var oy := _offset()
 	var TOP := _top()
 	draw_set_transform(Vector2(0, oy))
-	UiKit.panel(self, Rect2(0, TOP, size.x, H + 40), Color(0.1, 0.075, 0.06, 0.98), 30, Color(0.9, 0.65, 0.35, 0.7), 3, 14)
+	UiKit.panel(self, Rect2(0, TOP, size.x, H + 40), Color(UiColors.SHEET, 0.98), 30, Color(0.9, 0.65, 0.35, 0.7), 3, 14)
 	UiKit.panel(self, Rect2(size.x * 0.5 - 40, TOP + 10, 80, 8), Color(1, 1, 1, 0.2), 4)
 	if _note_t < NOTE_T:
 		var na := clampf((NOTE_T - _note_t) / 0.3, 0.0, 1.0)
 		UiKit.text(self, Vector2(32, TOP + 62), _note, 25, Color(_note_col, na), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
-		UiKit.text(self, Vector2(32, TOP + 98), _note_at, 21, Color(UiColors.TEXT, na))
+		UiKit.text(self, Vector2(32, TOP + 98), _note_at, EconDraw.fit(_note_at, 21, close_button.position.x - 44.0), Color(UiColors.TEXT, na))
 	else:
-		UiKit.text(self, Vector2(32, TOP + 62), "Brood chamber", 36, Color(1, 0.86, 0.55), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
-		UiKit.text(self, Vector2(32, TOP + 98), _status(), 22, Color(0.85, 0.78, 0.68))
+		UiKit.text(self, Vector2(32, TOP + 62), "Brood chamber", 36, UiColors.HONEY, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
+		UiKit.text(self, Vector2(32, TOP + 98), _status(), EconDraw.fit(_status(), 22, close_button.position.x - 44.0), UiColors.MUTED)
 	for i in Castes.ORDER.size():
 		_card(Castes.ORDER[i], card_rect(i))
 	# life-cycle strip: egg, larva, pupa, adult with drawn chevrons between
@@ -165,7 +165,7 @@ func _draw() -> void:
 	for i in 4:
 		var x := (size.x - 720.0) * 0.5 + 44.0 + i * 170.0
 		_stage_icon(i, Vector2(x + 18, y - 8))
-		UiKit.text(self, Vector2(x + 42, y), labels[i], 22, Color(0.85, 0.78, 0.68), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		UiKit.text(self, Vector2(x + 42, y), labels[i], 22, UiColors.MUTED, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		if i < 3:
 			var cx := x + 140.0
 			draw_polyline(PackedVector2Array([Vector2(cx - 6, y - 18), Vector2(cx + 4, y - 8), Vector2(cx - 6, y + 2)]), Color(0.9, 0.65, 0.35), 4, true)
@@ -199,7 +199,7 @@ func _stage_icon(i: int, c: Vector2) -> void:
 				var a := PI * 0.2 + k * 0.32 * PI
 				draw_circle(c + Vector2(cos(a), sin(a)) * 7.0, 5.0 - absf(k - 2) * 0.6, cream.darkened(0.06 * (k % 2)))
 		2:
-			draw_colored_polygon(AntArt.ellipse_pts(c, 14, 8, -0.1, 18), Color(0.92, 0.84, 0.66))
+			draw_colored_polygon(AntArt.ellipse_pts(c, 14, 8, -0.1, 18), UiColors.CREAM)
 			draw_arc(c, 6, -PI * 0.8, -PI * 0.2, 6, Color(0.5, 0.35, 0.2), 2)
 		_:
 			AntArt.draw_caste(self, c + Vector2(-8, 8), 9.0, "worker", _t, 1.0)
@@ -212,17 +212,17 @@ func _card(id: String, r: Rect2) -> void:
 	var unlocked := Castes.is_unlocked(id)
 	var afford := Game.can_afford(Castes.brood_cost(id))
 	var fl: float = _flash.get(id, 0.0)
-	var fill := Color(0.16, 0.12, 0.09) if unlocked else Color(0.08, 0.06, 0.05)
+	var fill := UiColors.RAISED if unlocked else UiColors.SHEET
 	UiKit.panel(self, r, fill.lerp(Color(acc, 1), fl * 0.4), 18, Color(acc, 0.85) if unlocked else Color(0.35, 0.32, 0.3), 3 if unlocked else 2)
 	var art: Dictionary = d["art"]
 	var span := AntArt.span_x(art)
 	var ps := 24.0
 	var ground := Vector2(r.get_center().x - ps * (span.x + span.y) * 0.5, r.position.y + 100)
 	AntArt.draw_caste(self, ground, ps, id, _t + r.position.x, 1.0 if unlocked else 0.4, (d["color"] as Color).darkened(0.65))
-	UiKit.text(self, Vector2(r.position.x, r.position.y + 140), d["name"], 24, UiColors.TEXT if unlocked else Color(0.55, 0.5, 0.45), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, true)
+	UiKit.text(self, Vector2(r.position.x, r.position.y + 140), d["name"], 24, UiColors.TEXT if unlocked else UiColors.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, true)
 	if not unlocked:
-		UiKit.lock_icon(self, Vector2(r.get_center().x, r.position.y + 190), 40, Color(0.55, 0.5, 0.45))
-		UiKit.text(self, Vector2(r.position.x, r.position.y + 244), "Locked", 22, Color(0.55, 0.5, 0.45), HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		UiKit.lock_icon(self, Vector2(r.get_center().x, r.position.y + 190), 40, UiColors.DIM)
+		UiKit.text(self, Vector2(r.position.x, r.position.y + 244), "Locked", 22, UiColors.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 		return
 	var y := r.position.y + 158
 	var cost := Castes.brood_cost(id)
@@ -247,4 +247,4 @@ func _card(id: String, r: Rect2) -> void:
 		UiKit.panel(self, Rect2(r.end.x - 52, r.position.y + 8, 44, 32), Color(acc, 0.9), 16)
 		UiKit.text(self, Vector2(r.end.x - 52, r.position.y + 32), "x%d" % n, 22, Color(0.12, 0.06, 0.02), HORIZONTAL_ALIGNMENT_CENTER, 44, true)
 	if not afford:
-		UiKit.text(self, Vector2(r.position.x, r.end.y - 12), "Need more", 22, UiColors.BAD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		UiKit.text(self, Vector2(r.position.x, r.end.y - 12), "Need more", EconDraw.fit("Need more", 22, r.size.x - 8.0), UiColors.BAD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)

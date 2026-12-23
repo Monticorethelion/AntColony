@@ -128,8 +128,8 @@ func _draw() -> void:
 		# crisp metal flecks: dark-backed bright chips that glint in turn
 		for j in 3:
 			var q := p0 + Vector2(2.0 + float((h >> (j * 4)) % 7), 2.0 + float((h >> (j * 4 + 2)) % 7))
-			var tw := 0.55 + 0.45 * sin(_time * 3.0 + float(j * 2 + h % 13))
-			draw_rect(Rect2(q + Vector2(0.6, 0.6), Vector2(3, 3)), Color(0.16, 0.07, 0.04, 0.8))
+			var tw := 0.55 + 0.45 * GameSettings.wave(_time * 3.0 + float(j * 2 + h % 13))
+			draw_rect(Rect2(q + Vector2(0.6, 0.6), Vector2(3, 3)), Color(UiColors.INK, 0.8))
 			draw_rect(Rect2(q, Vector2(3, 3)), Color(0.86, 0.6, 0.48).lerp(UiColors.TEXT, tw))
 	for c in _locked:
 		if frontier.is_hidden(c):
@@ -137,12 +137,12 @@ func _draw() -> void:
 		var p := WorldData.cell_to_pos(c)
 		var tcol := EconLockOverlay.tier_color(Tiles.tier(world.get_tile(c)))
 		var h := TerrainTex._hash(c)
-		var pulse := 0.5 + 0.5 * sin(_time * 2.6 + float(h % 31) * 0.3)
+		var pulse := 0.5 + 0.5 * GameSettings.wave(_time * 2.6 + float(h % 31) * 0.3)
 		var tr := Rect2(Vector2(c) * ts, Vector2(ts, ts))
 		draw_rect(tr, Color(tcol.lightened(0.3), 0.10 + 0.14 * pulse))
 		var ph := fmod(_time * 0.6 + float(h % 53) / 53.0, 1.0)
 		if ph < 0.25:
-			_star(p + Vector2(float(h % 9) - 4.0, float((h >> 4) % 9) - 4.0), 3.0 + 6.0 * sin(ph / 0.25 * PI), Color(1, 0.95, 0.7, 0.9))
+			_star(p + Vector2(float(h % 9) - 4.0, float((h >> 4) % 9) - 4.0), 3.0 + 6.0 * sin(ph / 0.25 * PI), Color(UiColors.SHINE, 0.9))
 	for c in _badges:
 		if frontier.is_hidden(c):
 			continue

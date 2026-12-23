@@ -130,14 +130,14 @@ signal threat_asked(t: BandThreat)
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
 	var p := _panel()
-	EconDraw.panel(self, p, Color(0.08, 0.06, 0.05, 1.0), 24, Color(ACCENT, 0.7), 3, 10)
+	EconDraw.panel(self, p, Color(UiColors.SHEET, 1.0), 24, Color(ACCENT, 0.7), 3, 10)
 	EconDraw.text(self, p.position + Vector2(28, 50), "Help", 36, UiColors.TEXT, 5)
 	EconDraw.close_x(self, _x_rect())
 	for i in TABS.size():
 		var r := _tab_rect(i)
 		var sel := i == _tab
 		EconDraw.panel(self, r, Color(ACCENT, 0.95) if sel else Color(1, 1, 1, 0.07), 18, Color(ACCENT, 0.5), 0 if sel else 2)
-		EconDraw.text_c(self, r.get_center(), TABS[i], 25, Color(0.16, 0.09, 0.02) if sel else UiColors.TEXT, 0 if sel else 3)
+		EconDraw.text_c(self, r.get_center(), TABS[i], 25, UiColors.INK if sel else UiColors.TEXT, 0 if sel else 3)
 	if _tab < 3:
 		var b := Rect2(p.position.x + 28.0, _tab_rect(0).end.y + 18.0, p.size.x - 56.0, _box_h(p.size.x))
 		EconDraw.panel(self, b, Color(1, 1, 1, 0.05), 18)
@@ -150,13 +150,13 @@ func _draw() -> void:
 	else:
 		var met := _met()
 		if met.is_empty():
-			EconDraw.text_c(self, Vector2(p.get_center().x, _tile_rect(0).end.y), "None met yet. Each layer has its own.", 24, Color(1, 0.88, 0.74), 3)
+			EconDraw.text_c(self, Vector2(p.get_center().x, _tile_rect(0).end.y), "None met yet. Each layer has its own.", 24, UiColors.SHINE, 3)
 		for i in met.size():
 			var t: BandThreat = ThreatDirector.inst.threats[met[i]]
 			_tile(_tile_rect(i), t.title, false, t)
 	var d := _done_rect()
 	EconDraw.panel(self, d, UiColors.GOLD, 18)
-	EconDraw.text_c(self, d.get_center(), "Back", 28, Color(0.16, 0.09, 0.02), 0)
+	EconDraw.text_c(self, d.get_center(), "Back", 28, UiColors.INK, 0)
 
 func _tile(r: Rect2, title: String, sel: bool, t: BandThreat) -> void:
 	EconDraw.panel(self, r, Color(1, 1, 1, 0.16 if sel else 0.06), 16, Color(ACCENT, 0.9) if sel else Color(1, 1, 1, 0.25), 3 if sel else 2)

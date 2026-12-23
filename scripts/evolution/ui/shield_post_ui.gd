@@ -98,7 +98,7 @@ func _draw() -> void:
 			if n == 0 and p.routs > 0:
 				txt = "PLUG: %d routed" % p.routs
 		var hot := n > 0
-		_chip(sp + Vector2(0, 24 if (p.out as Vector2).y < 0.0 else -24), txt, Color("ffd27a") if hot else acc, 1.0 + (0.05 * sin(_t * 9.0) if hot else 0.0), false, hot)
+		_chip(sp + Vector2(0, 24 if (p.out as Vector2).y < 0.0 else -24), txt, UiColors.HONEY if hot else acc, 1.0 + (0.05 * sin(_t * 9.0) if hot else 0.0), false, hot)
 	# placing: label the suggested door and show the banner
 	if posts.placing != null:
 		var sg := posts.suggested_cut()
@@ -109,7 +109,7 @@ func _draw() -> void:
 		if sg.has("cells") and not taken:
 			var mid2: Vector2 = (sg.a + sg.b) * 0.5
 			var sp2 := posts.screen_of(mid2 + (sg.out as Vector2) * 22.0)
-			_chip(sp2 + Vector2(0, -18 if (sg.out as Vector2).y < 0.0 else 18), "Raiders come in here", Color("ffd27a"), 1.0 + 0.04 * sin(_t * 6.0), false)
+			_chip(sp2 + Vector2(0, -18 if (sg.out as Vector2).y < 0.0 else 18), "Raiders come in here", UiColors.HONEY, 1.0 + 0.04 * sin(_t * 6.0), false)
 	if _show > 0.01:
 		_draw_banner(acc)
 	for m in _marks:
@@ -128,7 +128,7 @@ func _draw() -> void:
 		var tw := UiKit.text_width(w.s, 40, true)
 		sp3.x = clampf(sp3.x, tw * 0.5 * sc + 10.0, size.x - tw * 0.5 * sc - 10.0)
 		draw_set_transform(sp3, -0.08, Vector2(sc, sc))
-		UiKit.text(self, Vector2(-tw * 0.5, 0), w.s, 40, Color(1, 0.93, 0.6, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 8)
+		UiKit.text(self, Vector2(-tw * 0.5, 0), w.s, 40, Color(UiColors.SHINE, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 8)
 		draw_set_transform(Vector2.ZERO)
 
 func _chip(c: Vector2, label: String, col: Color, sc: float, tap_hint: bool, hot := false) -> void:
@@ -140,7 +140,7 @@ func _chip(c: Vector2, label: String, col: Color, sc: float, tap_hint: bool, hot
 	c.y = clampf(c.y, posts.top_px + 30.0, size.y - posts.bottom_px - 30.0)
 	draw_set_transform(c, 0.0, Vector2(sc, sc))
 	var r := Rect2(Vector2(-w * 0.5, -h * 0.5), Vector2(w, h))
-	UiKit.panel(self, r, Color(0.1, 0.05, 0.04, 0.92), h * 0.5, col, 3 if not hot else 4, 4)
+	UiKit.panel(self, r, Color(UiColors.SHEET, 0.92), h * 0.5, col, 3 if not hot else 4, 4)
 	var ic := Vector2(r.position.x + h * 0.5, 0)
 	draw_circle(ic, h * 0.36, Color(col, 0.25))
 	EvoGlyphs.draw(self, "shield", ic, h * 0.62, col.lightened(0.2))
@@ -157,7 +157,7 @@ func _draw_banner(acc: Color) -> void:
 	r.position.y -= (1.0 - e) * 40.0
 	modulate.a = 1.0
 	var a := clampf(_show * 1.5, 0.0, 1.0)
-	UiKit.panel(self, r, Color(0.09, 0.05, 0.04, 0.95 * a), 24, Color(acc, a), 3, 10)
+	UiKit.panel(self, r, Color(UiColors.SHEET, 0.95 * a), 24, Color(acc, a), 3, 10)
 	var ic := r.position + Vector2(58, 58)
 	draw_circle(ic, 38, Color(acc, 0.22 * a))
 	EvoGlyphs.draw(self, "shield", ic, 54, Color(acc.lightened(0.2), a))
@@ -165,13 +165,13 @@ func _draw_banner(acc: Color) -> void:
 	UiKit.text(self, r.position + Vector2(112, 48), "MOVE THE PLUG" if moving else "PLUG A TUNNEL", 30, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var bad := _bad != "" and _t - _bad_t < 2.4
 	var sub := _bad if bad else "Tap a narrow tunnel to block it"
-	UiKit.text(self, r.position + Vector2(112, 84), sub, 22, Color(1, 0.6, 0.48, a) if bad else Color(acc.lightened(0.35), a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 126)
+	UiKit.text(self, r.position + Vector2(112, 84), sub, 22, Color(UiColors.BAD, a) if bad else Color(acc.lightened(0.35), a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 126)
 	if not bad and not moving:
-		UiKit.text(self, r.position + Vector2(24, r.size.y - 36), "Raiders pile up outside it", 22, Color(1, 0.9, 0.78, 0.75 * a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 260)
+		UiKit.text(self, r.position + Vector2(24, r.size.y - 36), "Raiders pile up outside it", 22, Color(UiColors.TEXT, 0.75 * a), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 260)
 	var b := _buttons()
 	for k in b:
 		var br: Rect2 = b[k]
 		br.position.y -= (1.0 - e) * 40.0
 		var col := Color("c9b8b0") if k == "cancel" else acc
-		UiKit.panel(self, br, Color(0.16, 0.1, 0.08, a), 18, Color(col, a), 3)
+		UiKit.panel(self, br, Color(UiColors.RAISED, a), 18, Color(col, a), 3)
 		UiKit.text(self, Vector2(br.position.x, br.position.y + br.size.y * 0.5 + 9), "Cancel" if k == "cancel" else "Stand down", 24, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_CENTER, br.size.x, true)

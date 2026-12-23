@@ -189,4 +189,4 @@ func _draw_pop(res: String, pop: Dictionary, _i: int) -> void:
 	# keep the whole number on screen when the heap sits at the screen edge
 	var hw := EconDraw.text_width(txt, fs) * 0.5 + 8.0
 	at.x = clampf(at.x, hw, size.x - hw) if size.x > hw * 2.0 else at.x
-	EconDraw.text_c(self, at, txt, fs, col, 5, Color(0.08, 0.04, 0.02, 0.9 * a))
+	EconDraw.text_c(self, at, txt, fs, col, 5, Color(UiColors.EDGE, 0.9 * a))

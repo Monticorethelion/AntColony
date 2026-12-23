@@ -152,10 +152,10 @@ func _on_bought(id: String) -> void:
 		"nursery":
 			var n := 3 if Game.level("nursery") >= 3 else 2
 			Game.emit_event("spawn_ants", {"count": n})
-			MsgLine.say("Royal Nursery: eggs hatch x%s faster, %d more workers" % [EconShopCard._num(EconUpgrades.nursery_boost(Game.level("nursery"))), n], MsgLine.HIGH, 3.0, Color("f0dcb0"), "up")
+			MsgLine.say("Royal Nursery: eggs hatch x%s faster, %d more workers" % [EconShopCard._num(EconUpgrades.nursery_boost(Game.level("nursery"))), n], MsgLine.HIGH, 3.0, UiColors.CREAM, "up")
 		"armour":
 			var lv := Game.level("armour")
-			MsgLine.say("Iron gate on the nest: raiders give up" if lv >= 3 else "Chitin Armour %s: guards beat raiders faster" % EconDraw.roman(lv), MsgLine.HIGH, 3.0, Color("ffb08a"), "check")
+			MsgLine.say("Iron gate on the nest: raiders give up" if lv >= 3 else "Chitin Armour %s: guards beat raiders faster" % EconDraw.roman(lv), MsgLine.HIGH, 3.0, UiColors.PEACH, "check")
 
 ## A lantern tier bought: light every tier owned that is not lit yet.
 func _light_up() -> void:
@@ -343,7 +343,7 @@ func _tick_armour(delta: float) -> void:
 		if _raider_t > 2.5 and (rd.state == JobsRaider.S.ADVANCE or rd.state == JobsRaider.S.EMERGE or rd.state == JobsRaider.S.FIGHT):
 			rd.state = JobsRaider.S.LEAVE
 			rd.call("_set_course", rd.burrow)
-			MsgLine.say("The iron gate turns the raider back", MsgLine.NORMAL, 2.4, Color("ffb08a"), "check")
+			MsgLine.say("The iron gate turns the raider back", MsgLine.NORMAL, 2.4, UiColors.PEACH, "check")
 		return
 	if rd.state == JobsRaider.S.FIGHT:
 		var n := 0
@@ -448,7 +448,7 @@ func heart_reached() -> void:
 func _close_end() -> void:
 	_end_closing = true
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	MsgLine.say("Keep digging: open every hidden vault", MsgLine.NORMAL, 3.0, Color("ffd27a"), "check")
+	MsgLine.say("Keep digging: open every hidden vault", MsgLine.NORMAL, 3.0, UiColors.HONEY, "check")
 
 func _ui_input(e: InputEvent) -> void:
 	if not _end_shown or _end_closing:
@@ -469,7 +469,7 @@ func _draw_ui() -> void:
 			var top: float = top_h + 6.0 - (1.0 - clampf(t / 0.25, 0.0, 1.0)) * 18.0
 			var r := Rect2(12, top, right - 12.0, 84)
 			var acc: Color = _card.accent
-			EconDraw.panel(c, r, Color(0.07, 0.05, 0.04, 0.93 * a), 16, Color(acc, 0.9 * a), 3, 6)
+			EconDraw.panel(c, r, Color(UiColors.SHEET, 0.93 * a), 16, Color(acc, 0.9 * a), 3, 6)
 			c.draw_rect(Rect2(r.position + Vector2(10, 12), Vector2(6, r.size.y - 24)), Color(acc, a))
 			var fs := 27
 			while fs > 20 and EconDraw.text_width(str(_card.title), fs) > r.size.x - 44.0:
@@ -481,16 +481,16 @@ func _draw_ui() -> void:
 			EconDraw.text(c, r.position + Vector2(28, 62), str(_card.line), fs2, Color(UiColors.TEXT, a), 3, Color(0, 0, 0, a))
 	if _end_a > 0.0:
 		var a2 := _end_a
-		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.04, 0.02, 0.0, 0.45 * a2))
+		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(UiColors.EDGE, 0.45 * a2))
 		var r2 := Rect2(40, 330, w - 80, 520)
 		var gold := UiColors.AMBER
-		EconDraw.panel(c, r2, Color(0.09, 0.06, 0.03, 0.96 * a2), 28, Color(gold, a2), 4, 12)
+		EconDraw.panel(c, r2, Color(UiColors.SHEET, 0.96 * a2), 28, Color(gold, a2), 4, 12)
 		var cx := w * 0.5
-		var pulse := 0.5 + 0.5 * sin(clock * 3.0)
+		var pulse := 0.5 + 0.5 * GameSettings.wave(clock * 3.0)
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 44.0 + 6.0 * pulse, Color(UiColors.AMBER, 0.25 * a2))
-		c.draw_circle(Vector2(cx, r2.position.y + 92), 30.0, Color(1, 0.78, 0.35, a2))
-		c.draw_circle(Vector2(cx, r2.position.y + 92), 18.0, Color(1, 0.95, 0.75, a2))
-		EconDraw.text_c(c, Vector2(cx, r2.position.y + 178), "THE HEART OF THE EARTH", 36, Color(1, 0.86, 0.5, a2), 6, Color(0, 0, 0, a2))
+		c.draw_circle(Vector2(cx, r2.position.y + 92), 30.0, Color(UiColors.GOLD, a2))
+		c.draw_circle(Vector2(cx, r2.position.y + 92), 18.0, Color(UiColors.TEXT, a2))
+		EconDraw.text_c(c, Vector2(cx, r2.position.y + 178), "THE HEART OF THE EARTH", 36, Color(UiColors.HONEY, a2), 6, Color(0, 0, 0, a2))
 		EconDraw.text_c(c, Vector2(cx, r2.position.y + 222), "Your colony dug to the centre of the world", 24, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
 		var tm := float(_stats.get("time", 0.0))
 		var lines := ["Depth  %.1f m" % float(_stats.get("depth", 0.0)),
@@ -498,9 +498,9 @@ func _draw_ui() -> void:
 			"Ants  %d      Upgrades  %d" % [int(_stats.get("ants", 0)), int(_stats.get("ups", 0))],
 			"Vaults opened  %d / %d" % [int(_stats.get("vaults", 0)), int(_stats.get("vault_n", 0))]]
 		for i in lines.size():
-			EconDraw.text_c(c, Vector2(cx, r2.position.y + 282 + i * 40), lines[i], 26, Color(0.8, 1, 0.7, a2), 4, Color(0, 0, 0, a2))
+			EconDraw.text_c(c, Vector2(cx, r2.position.y + 282 + i * 40), lines[i], 26, Color(UiColors.MINT, a2), 4, Color(0, 0, 0, a2))
 		if _heart_t > 4.2:
-			EconDraw.text_c(c, Vector2(cx, r2.end.y - 34), "Tap to keep digging", 24, Color(1, 0.86, 0.5, a2 * (0.6 + 0.4 * pulse)), 4, Color(0, 0, 0, a2))
+			EconDraw.text_c(c, Vector2(cx, r2.end.y - 34), "Tap to keep digging", 24, Color(UiColors.HONEY, a2 * (0.6 + 0.4 * pulse)), 4, Color(0, 0, 0, a2))
 
 # ------------------------------------------------------------------ world drawing (lamps, pump, beacons, heart)
 
@@ -526,8 +526,8 @@ func _draw() -> void:
 			# a wall lamp: an iron bracket out of the rock, the bulb hanging from it
 			var wall := p + Vector2(side * 3.5, -4.0)
 			var tip := p + Vector2(-side * 1.0, -4.0)
-			draw_line(wall, tip, Color(0.16, 0.11, 0.08), 1.6)
-			draw_line(tip, tip + Vector2(0, 2.0 * s), Color(0.16, 0.11, 0.08), 1.0)
+			draw_line(wall, tip, UiColors.RAISED, 1.6)
+			draw_line(tip, tip + Vector2(0, 2.0 * s), UiColors.RAISED, 1.0)
 			draw_circle(p, 2.9 * s, Color(0.12, 0.08, 0.05))
 			draw_circle(p, 2.1 * s, col.lightened(0.45))
 			continue
@@ -538,15 +538,15 @@ func _draw() -> void:
 			var lb := foot + Vector2(0, -3.0 * s)
 			draw_rect(Rect2(lb - Vector2(2.6, 2.8) * s, Vector2(5.2, 5.6) * s), Color(0.12, 0.08, 0.05))
 			draw_rect(Rect2(lb - Vector2(1.6, 1.8) * s, Vector2(3.2, 3.6) * s), col.lightened(0.45))
-			draw_line(lb + Vector2(-1.4, -3.4) * s, lb + Vector2(1.4, -3.4) * s, Color(0.16, 0.11, 0.08), 1.2)
+			draw_line(lb + Vector2(-1.4, -3.4) * s, lb + Vector2(1.4, -3.4) * s, UiColors.RAISED, 1.2)
 			continue
 		var tall := 5.0 + float(hv % 5)   # posts of different heights
-		draw_line(foot, foot + Vector2(0, -(tall - 2.0) * s), Color(0.16, 0.11, 0.08), 1.6)
-		draw_line(foot + Vector2(-2.2, 0), foot + Vector2(2.2, 0), Color(0.16, 0.11, 0.08), 1.4)
+		draw_line(foot, foot + Vector2(0, -(tall - 2.0) * s), UiColors.RAISED, 1.6)
+		draw_line(foot + Vector2(-2.2, 0), foot + Vector2(2.2, 0), UiColors.RAISED, 1.4)
 		var b := foot + Vector2(0, -tall * s)
 		draw_circle(b, 2.9 * s, Color(0.12, 0.08, 0.05))
 		draw_circle(b, 2.1 * s, col.lightened(0.45))
-		draw_line(b + Vector2(0, -2.9 * s), b + Vector2(0, -4.0 * s), Color(0.16, 0.11, 0.08), 1.2)
+		draw_line(b + Vector2(0, -2.9 * s), b + Vector2(0, -4.0 * s), UiColors.RAISED, 1.2)
 	# the pump on the bore wall: an iron box, a hose to the front, spray while it works
 	if Game.level("pumps") > 0 and m._front.x >= 0:
 		var pp := _pump_pos()
@@ -554,21 +554,21 @@ func _draw() -> void:
 			var fp := WorldData.cell_to_pos(m._front) + Vector2(0, 4)
 			draw_line(pp + Vector2(0, 4), fp, Color(0.2, 0.15, 0.12), 1.8)
 			draw_rect(Rect2(pp + Vector2(-4, -5), Vector2(8, 10)), Color(0.12, 0.08, 0.06))
-			draw_rect(Rect2(pp + Vector2(-3, -4), Vector2(6, 8)), Color(0.55, 0.38, 0.28))
+			draw_rect(Rect2(pp + Vector2(-3, -4), Vector2(6, 8)), UiColors.BRASS)
 			var k := sin(clock * (14.0 if _pump_flow > 0.05 else 2.0))
 			draw_line(pp + Vector2(0, -5), pp + Vector2(5, -8 + 2.0 * k), Color(0.2, 0.15, 0.12), 1.6)
 			draw_circle(pp + Vector2(0, 0), 1.4, UiColors.WATER if _pump_flow > 0.05 else Color(0.4, 0.3, 0.25))
 			for d in _drops:
 				draw_circle(d.p, 1.3, Color(UiColors.WATER, 1.0 - d.t / 0.6))
 	# vault beacons: a pulsing ring through the rock round each sealed vault in a lit layer
-	var pa := 0.5 + 0.5 * sin(clock * 3.0)
+	var pa := 0.5 + 0.5 * GameSettings.wave(clock * 3.0)
 	for c in _beacons:
 		var wp := WorldData.cell_to_pos(c)
 		if not v.grow(60.0).has_point(wp):
 			continue
 		var heart := c == Vector2i(SliceDeepBands.HEART_C)
 		var rad := (90.0 if heart else 52.0) + 6.0 * pa
-		var col := UiColors.AMBER if heart else Color(1, 0.92, 0.6)
+		var col := UiColors.AMBER if heart else UiColors.SHINE
 		draw_arc(wp, rad, 0, TAU, 48, Color(col, 0.25 + 0.3 * pa), 2.5)
 		draw_arc(wp, rad * 0.75, 0, TAU, 40, Color(col, 0.12 + 0.15 * pa), 1.5)
 	# the opened Heart keeps glowing: golden motes rise out of it
@@ -580,4 +580,4 @@ func _draw() -> void:
 				var h2 := fposmod(sin(i * 78.233) * 12345.678, 1.0)
 				var k2 := fposmod(h2 + clock * (0.08 + 0.05 * h1), 1.0)
 				var p2 := hc + Vector2((h1 - 0.5) * SliceDeepBands.HEART_R.x * 2.0 * Tiles.TILE_SIZE, (0.6 - k2 * 1.6) * SliceDeepBands.HEART_R.y * Tiles.TILE_SIZE)
-				draw_circle(p2, 1.6 + h1 * 1.4, Color(1, 0.85, 0.4, 0.8 * (1.0 - k2)))
+				draw_circle(p2, 1.6 + h1 * 1.4, Color(UiColors.HONEY, 0.8 * (1.0 - k2)))

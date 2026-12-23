@@ -144,7 +144,7 @@ static func announce(t: BandThreat) -> void:
 	inst.known[t.band_tier] = true
 	inst._card_q.append(t)
 
-static func say(text: String, pri := MsgLine.HIGH, col := Color("ffb08a"), icon := "info", secs := 3.0) -> void:
+static func say(text: String, pri := MsgLine.HIGH, col := UiColors.PEACH, icon := "info", secs := 3.0) -> void:
 	MsgLine.say(text, pri, secs, col, icon)
 
 static func slow(a: Ant, key: String, speed_k := 1.0, dig_k := 1.0) -> void:
@@ -289,7 +289,7 @@ func _process(dt: float) -> void:
 		_focus_hold -= dt
 		m._hands_off = 0.0
 		m._return_t = -1.0
-	_sheet_a = move_toward(_sheet_a, 1.0 if _sheet else 0.0, dt * 6.0)
+	_sheet_a = move_toward(_sheet_a, 1.0 if _sheet else 0.0, GameSettings.slide(dt * 6.0))
 	if _arm != "" and (m.menu.is_open() or m.econ.shop.is_open()):
 		disarm()
 	if _arm != "" or _sheet:   # picking / placing: the camera stays where the player put it (no glide back)
@@ -430,17 +430,17 @@ func _draw_card(c: Control) -> void:
 	var lay := _card_layout(t, r.size.x)
 	var tk: float = lay.k
 	var acc := t.accent()
-	EconDraw.panel(c, r, Color(0.08, 0.05, 0.04, 0.97 * k), 24, Color(acc, k), 4, 12)
+	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.97 * k), 24, Color(acc, k), 4, 12)
 	c.draw_circle(r.position + Vector2(56, 58), 36, Color(acc, 0.22 * k))
 	t.draw_icon(c, r.position + Vector2(56, 58), 50)
 	EconDraw.text(c, r.position + Vector2(104, 40), "THREAT" if _met.has(t) else "NEW THREAT", 21, Color(acc.lightened(0.3), k), 3)
 	EconDraw.text(c, r.position + Vector2(104, 76), t.title, 36, Color(UiColors.TEXT, k), 5)
 	var y := r.position.y + 128.0
 	for l: String in lay.blurb:
-		EconDraw.text(c, Vector2(r.position.x + 36, y), l, int(25 * tk), Color(1, 0.9, 0.78, k), 4)
+		EconDraw.text(c, Vector2(r.position.x + 36, y), l, int(25 * tk), Color(UiColors.TEXT, k), 4)
 		y += 32.0 * tk
 	y += 8.0
-	EconDraw.text(c, Vector2(r.position.x + 36, y), "Ways to answer it:", 23, Color(0.8, 1, 0.7, k), 3)
+	EconDraw.text(c, Vector2(r.position.x + 36, y), "Ways to answer it:", 23, Color(UiColors.MINT, k), 3)
 	y += 30.0
 	for row: Dictionary in lay.rows:
 		var a: Dictionary = row.a
@@ -457,11 +457,11 @@ func _draw_card(c: Control) -> void:
 			c.draw_polyline(PackedVector2Array([ch + Vector2(-6, -11), ch + Vector2(5, 0), ch + Vector2(-6, 11)]), Color(kc.lightened(0.4), k), 4.0, true)
 		y += 40.0
 		for l: String in row.lines:
-			EconDraw.text(c, Vector2(tr.end.x + 12, y + 8), l, int(21 * tk), Color(0.9, 0.86, 0.8, k), 3)
+			EconDraw.text(c, Vector2(tr.end.x + 12, y + 8), l, int(21 * tk), Color(UiColors.CREAM, k), 3)
 			y += 26.0 * tk
 		y += 8.0
 	var sr := _card_show_rect(r)
-	var pulse := 0.6 + 0.4 * sin(_t * 4.0)
+	var pulse := 0.6 + 0.4 * GameSettings.wave(_t * 4.0)
 	EconDraw.panel(c, sr, Color(acc, 0.28 * k), 18, Color(acc, (0.7 + 0.3 * pulse) * k), 3)
 	EconDraw.text_c(c, sr.get_center() + Vector2(0, 1), "Show me", 27, Color(UiColors.TEXT, k), 4)
 	var orr := _card_ok_rect(r)
@@ -494,16 +494,16 @@ func _draw_chip(c: Control) -> void:
 	WorldLabels.reserve(_chip_hit().merge(_answers_hit()))   # (no world label sits on the chip)
 	var acc := t.accent()
 	var u := clampf(t.urgency(), 0.0, 1.0)
-	var pulse := 0.5 + 0.5 * sin(_t * (3.0 + 5.0 * u))
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * (3.0 + 5.0 * u))
 	var txt := t.status()
 	var tw := EconDraw.text_width(txt, 22)
 	var pill := Rect2(r.position.x + 30, r.position.y + 10, 54 + tw, 44)
-	EconDraw.panel(c, pill, Color(0.07, 0.05, 0.04, 0.85), 22, Color(acc, 0.55 + 0.45 * u * pulse), 2)
+	EconDraw.panel(c, pill, Color(UiColors.SHEET, 0.85), 22, Color(acc, 0.55 + 0.45 * u * pulse), 2)
 	EconDraw.text(c, Vector2(pill.position.x + 42, pill.get_center().y), txt, 22, UiColors.TEXT, 3)
-	EconDraw.panel(c, r, Color(0.1, 0.06, 0.05, 0.95), 32, Color(acc, 0.7 + 0.3 * pulse * u), 3, 4)
+	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.95), 32, Color(acc, 0.7 + 0.3 * pulse * u), 3, 4)
 	t.draw_icon(c, r.get_center(), 40)
 	var ar := _answers_rect()
-	EconDraw.panel(c, ar, Color(0.07, 0.05, 0.04, 0.9), 22, Color(UiColors.GOLD, 0.85), 2)
+	EconDraw.panel(c, ar, Color(UiColors.SHEET, 0.9), 22, Color(UiColors.GOLD, 0.85), 2)
 	EconDraw.text_c(c, ar.get_center(), "Answers", 22, UiColors.GOLD, 3)
 
 ## Beside the chip: opens the threat's card (what it is, and what stops it).
@@ -632,7 +632,7 @@ func _draw_sheet(c: Control) -> void:
 	c.draw_rect(Rect2(0, 0, c.size.x, c.size.y - JobsBar.PANEL_H), Color(0, 0, 0, 0.35 * k))
 	var r := _sheet_rect()
 	c.draw_set_transform(Vector2(0, (1.0 - k) * 60.0))
-	EconDraw.panel(c, r, Color(0.08, 0.06, 0.05, 0.96 * k), 22, Color(0.55, 0.85, 0.45, 0.6 * k), 3, 8)
+	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.96 * k), 22, Color(UiColors.GOOD, 0.6 * k), 3, 8)
 	EconDraw.close_x(c, _sheet_x(), k)
 	if _t - _note_t < NOTE_T:   # why the last tap did nothing, and where to find it (the message line waits behind this sheet)
 		var fs := 24
@@ -657,7 +657,7 @@ func _draw_sheet(c: Control) -> void:
 			continue   # (only whole rows are drawn: the list scrolls by a finger drag)
 		var ok := true
 		var afford := Game.can_afford(d.cost)
-		var bc: Color = KIND_COL.build if ok and afford else Color(0.6, 0.55, 0.5)
+		var bc: Color = KIND_COL.build if ok and afford else UiColors.DIM
 		EconDraw.panel(c, rr, Color(bc, (0.14 if ok else 0.06) * k), 18, Color(bc, (0.8 if ok and afford else 0.35) * k), 2)
 		var ic := rr.position + Vector2(50, rr.size.y * 0.5)
 		c.draw_circle(ic, 34, Color(0, 0, 0, 0.35 * k))
@@ -668,7 +668,7 @@ func _draw_sheet(c: Control) -> void:
 		var sub := str(d.desc) if ok else "Unlocks when its threat appears"
 		if live:
 			EconDraw.text(c, rr.position + Vector2(100, 82), "Answers: %s" % bt.title, 20, Color(bt.accent().lightened(0.25), k), 3)
-		EconDraw.text(c, rr.position + Vector2(100, 55 if live else 70), sub, 20, Color(0.85, 0.85, 0.78, (0.9 if ok else 0.5) * k), 3)
+		EconDraw.text(c, rr.position + Vector2(100, 55 if live else 70), sub, 20, Color(UiColors.CREAM, (0.9 if ok else 0.5) * k), 3)
 		# cost chips, right-aligned
 		var x := rr.end.x - 14
 		var keys: Array = d.cost.keys()
@@ -697,13 +697,13 @@ func _draw_icon(c: CanvasItem, icon: Variant, at: Vector2, s: float, a := 1.0) -
 func _draw_bar(c: Control) -> void:
 	var d: Dictionary = BUILDS[_arm]
 	var b := _bar_rect()
-	EconDraw.panel(c, b, Color(0.07, 0.06, 0.04, 0.93), 20, Color(KIND_COL.build, 0.85), 3, 6)
+	EconDraw.panel(c, b, Color(UiColors.SHEET, 0.93), 20, Color(KIND_COL.build, 0.85), 3, 6)
 	_draw_icon(c, d.icon, b.position + Vector2(46, 44), 46)
 	EconDraw.text(c, b.position + Vector2(86, 28), str(d.label), 25, UiColors.TEXT, 4)
 	var line := ("Tap a green spot to preview it" if not _valid.is_empty() else ("No good spot yet: it goes where the trouble is" if _scan_found_wide and not _scan_wide else "Looking for a spot...")) if _ghost.x < 0 else ("Tap it again to build" if _ghost_why == "" else _ghost_why)
-	EconDraw.text(c, b.position + Vector2(86, 62), line, 21, Color(0.85, 1, 0.7) if _ghost_why == "" else Color(1, 0.6, 0.5), 3)
+	EconDraw.text(c, b.position + Vector2(86, 62), line, 21, Color(0.85, 1, 0.7) if _ghost_why == "" else UiColors.BAD, 3)
 	var x := _x_rect()
-	EconDraw.panel(c, x.grow(-8), Color(0.3, 0.12, 0.1, 0.9), 16, Color(1, 0.6, 0.5, 0.8), 2)
+	EconDraw.panel(c, x.grow(-8), Color(0.3, 0.12, 0.1, 0.9), 16, Color(UiColors.BAD, 0.8), 2)
 	c.draw_line(x.get_center() + Vector2(-14, -14), x.get_center() + Vector2(14, 14), Color.WHITE, 5)
 	c.draw_line(x.get_center() + Vector2(14, -14), x.get_center() + Vector2(-14, 14), Color.WHITE, 5)
 	# cost, left of the X
@@ -781,7 +781,7 @@ func _draw_world() -> void:
 		var ok := _ghost_why == ""
 		BUILDS[_arm].draw.call(c, _ghost, {"ghost": true, "ok": ok})
 		var p := WorldData.cell_to_pos(_ghost)
-		var col := Color(0.55, 1, 0.45, 0.6 + 0.3 * sin(_t * 6.0)) if ok else Color(1, 0.4, 0.3, 0.8)
+		var col := Color(0.55, 1, 0.45, 0.6 + 0.3 * GameSettings.wave(_t * 6.0)) if ok else Color(UiColors.ALARM, 0.8)
 		c.draw_arc(p, 16.0, 0, TAU, 24, col, 1.6)
 
 func _draw_ui() -> void:
@@ -846,7 +846,7 @@ func _draw_marker(c: Control) -> void:
 		return
 	var acc := t.accent()
 	var u := clampf(t.urgency(), 0.0, 1.0)
-	var pulse := 0.5 + 0.5 * sin(_t * (4.0 + 6.0 * u))
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * (4.0 + 6.0 * u))
 	var sp := to_screen(WorldData.cell_to_pos(f))
 	# (the world area minus a margin for the ring; the NEST / DIG FRONT buttons are reserved rects)
 	var la := WorldLabels.area()
@@ -922,7 +922,7 @@ func _repeats(t: BandThreat, lbl: String) -> bool:
 
 ## The chip's round icon, small, on the marker in the world.
 func _badge(c: Control, t: BandThreat, at: Vector2) -> void:
-	c.draw_circle(at, 25.0, Color(0.1, 0.06, 0.05, 0.92))
+	c.draw_circle(at, 25.0, Color(UiColors.SHEET, 0.92))
 	c.draw_arc(at, 25.0, 0, TAU, 32, Color(t.accent(), 0.95), 3.0, true)
 	t.draw_icon(c, at, 32)
 
@@ -1033,9 +1033,9 @@ func _draw_valid(c: Node2D) -> void:
 	if _arm == "" or _valid.is_empty():
 		return
 	var ts := float(Tiles.TILE_SIZE)
-	var pulse := 0.5 + 0.5 * sin(_t * 4.0)
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 4.0)
 	var fill := Color(0.45, 1.0, 0.4, 0.16 + 0.1 * pulse)
-	var line := Color(0.6, 1.0, 0.5, 0.55 + 0.3 * pulse)
+	var line := Color(UiColors.GAIN, 0.55 + 0.3 * pulse)
 	if _valid.size() > 160:   # a whole open cave is valid: soft dots, not a wall of squares
 		for v: Vector2i in _valid:
 			c.draw_circle(WorldData.cell_to_pos(v), 2.6, line)

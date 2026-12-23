@@ -140,7 +140,6 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false   # Android's Back closes what is open, then pauses (_go_back)
 	_measure()
 	WorldLabels.setup(self)   # the one alert lane: every world text label asks it before drawing
-	JobsBar.use_compact()   # clean screen: slim bottom panel (sizes below read JobsBar.PANEL_H)
 	Strata.BANDS = SliceWorld.BANDS.duplicate(true)
 	EconGoal.shop_hint = "tap to open Shop"
 	EconLockOverlay.skip_roots = true
@@ -347,7 +346,7 @@ func _ready() -> void:
 				_tick_need_spot()
 				var r: String = _need_res if _need_res != "" else str(miss.keys()[0])
 				MsgLine.say("Too hard! Mandibles %s needs %d more %s: %s" % [EconDraw.roman(Game.level("mandibles") + 1), int(miss.get(r, 0)), r,
-					"bite the ringed vein" if _need_spot.x >= 0 else ("follow the green arrow" if _need_far.x >= 0 else "dig the side walls")], MsgLine.HIGH, 3.5, Color(0.75, 1, 0.6), "info"))
+					"bite the ringed vein" if _need_spot.x >= 0 else ("follow the green arrow" if _need_far.x >= 0 else "dig the side walls")], MsgLine.HIGH, 3.5, UiColors.MINT, "info"))
 	strike.struck.connect(_on_ghost_bite)
 	strike.struck.connect(func(_c: Vector2i, _b: bool, perfect: bool) -> void:
 		if perfect:
@@ -473,7 +472,7 @@ func _ready() -> void:
 	jover.setup(js)
 	jover.input = input
 	js.toast.connect(func(text: String, kind: int) -> void:
-		var cols := [Color("e8e2c8"), UiColors.BAD, UiColors.GOOD]
+		var cols := [UiColors.CREAM, UiColors.BAD, UiColors.GOOD]
 		econ.toast.show_toast(text, "info" if kind == 0 else ("lock" if kind == 1 else "check"), cols[clampi(kind, 0, 2)], 2.2))
 
 	var top_ui := CanvasLayer.new()
@@ -591,15 +590,22 @@ func _ready() -> void:
 func _measure() -> void:
 	view_size = get_viewport().get_visible_rect().size
 	safe_top = 0.0
+	var safe_bottom := 0.0
 	if OS.has_feature("mobile"):   # (on a PC the "safe area" is the desktop without its taskbar)
 		var win := DisplayServer.window_get_size()
 		if win.x > 0:
-			safe_top = DisplayServer.get_display_safe_area().position.y * view_size.x / float(win.x)
-	for arg in OS.get_cmdline_user_args():   # dev aid: --safe-top=60 pretends there is a cutout
+			var safe := DisplayServer.get_display_safe_area()
+			safe_top = safe.position.y * view_size.x / float(win.x)
+			safe_bottom = (win.y - safe.end.y) * view_size.x / float(win.x)
+	for arg in OS.get_cmdline_user_args():   # dev aid: --safe-top=60 --safe-bottom=40 pretend there are cutouts
 		if arg.begins_with("--safe-top="):
 			safe_top = float(arg.trim_prefix("--safe-top="))
+		elif arg.begins_with("--safe-bottom="):
+			safe_bottom = float(arg.trim_prefix("--safe-bottom="))
 	safe_top = clampf(safe_top, 0.0, 140.0)
 	TOP_H = BAR_H + safe_top
+	JobsBar.inset = clampf(safe_bottom, 0.0, 100.0)
+	JobsBar.use_compact()   # clean screen: slim bottom panel (the layout reads JobsBar.PANEL_H)
 
 ## Every fixed piece of UI takes its place from the real screen here: at the start, and again whenever
 ## the screen changes shape.
@@ -607,6 +613,7 @@ func _layout() -> void:
 	_measure()
 	var w := view_size.x
 	var floor_y := view_size.y - JobsBar.PANEL_H   # top of the bottom panel
+	bar.offset_top = -JobsBar.PANEL_H
 	late.top_h = TOP_H
 	# the top bar: resources, then the goal line with the dig depth at its right end
 	var row_y := safe_top + RES_H
@@ -636,10 +643,10 @@ func _layout() -> void:
 	hud.marks_bottom = floor_y - 10.0
 	hud.view_top = TOP_H + 20.0
 	# over the bottom panel: NEST and DIG FRONT on the right, the flood chip on the left one row up
-	hud.jump_rect = Rect2(w - 238.0, floor_y - 88.0, 196, 72)
+	hud.jump_rect = Rect2(w - 238.0, floor_y - 96.0, 196, 84)
 	nest_btn.rect = Rect2(hud.jump_rect.position - Vector2(hud.jump_rect.size.x + 12, 0), hud.jump_rect.size)
 	water_tools.set_screen_margins(TOP_H, JobsBar.PANEL_H)
-	water_tools.status_rect = Rect2(12, floor_y - 158.0, 64, 64)
+	water_tools.status_rect = Rect2(12, floor_y - 170.0, 64, 64)
 	water_play.top_y = TOP_H
 	water_play.bottom_y = floor_y
 	strike.hint_top = TOP_H + 88.0
@@ -769,7 +776,7 @@ func _hatch(caste: String, cell: Vector2i) -> Ant:
 	js.adopt(a)
 	var nm := Castes.display_name(caste)
 	if caste == "worker":
-		MsgLine.say("A new worker hatched", MsgLine.LOW, 1.6, Color("f0dcb0"), "up")
+		MsgLine.say("A new worker hatched", MsgLine.LOW, 1.6, UiColors.CREAM, "up")
 	else:
 		var bred: String = JobsSystem.CASTE_JOB.get(caste, "")
 		econ.toast.show_toast(("A %s hatched and joins the %s crew" % [nm.to_lower(), JobsDef.NAME[bred].to_lower()]) if bred != "" else ("A %s hatched! Give it a job" % nm.to_lower()), "up", Castes.info(caste)["accent"], 2.6, true)
@@ -803,7 +810,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 			if js.ants.size() + _pending_workers + brood_pending() < maxi(_peak_roster, REPLACE_BELOW):
 				_pending_workers += 1
 				if _pending_workers == 1:
-					econ.toast.show_toast("The queen lays eggs to replace lost workers", "info", Color("ffd27a"), 2.6)
+					econ.toast.show_toast("The queen lays eggs to replace lost workers", "info", UiColors.HONEY, 2.6)
 		"storm_start":
 			storms.begin(maxi(_storms, 1))
 			claim_major(float(data.get("duration", 20.0)) + 6.0)
@@ -844,7 +851,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 							_glide_to(back2, cam.zoom.x, 1.6))
 		"fluid_removed":
 			fx.sfx.play("crunch", 1.3, -8.0)
-			econ.toast.show_toast("%s removed" % str(data.get("tool", "")).capitalize(), "info", Color("e8e2c8"), 1.6)
+			econ.toast.show_toast("%s removed" % str(data.get("tool", "")).capitalize(), "info", UiColors.CREAM, 1.6)
 
 ## The storm is over: what it cost, or (a prepared colony) the dry-colony moment with what it earned.
 func _storm_report(caught: float) -> void:
@@ -862,7 +869,7 @@ func _storm_report(caught: float) -> void:
 			parts.append("%d food spoiled" % int(r.food))
 		if int(r.ants) > 0:
 			parts.append("%d ant%s swept away" % [int(r.ants), "" if int(r.ants) == 1 else "s"])
-		MsgLine.say("Storm %d cost: %s. Cisterns and slopes in the galleries keep it out" % [int(r.n), ", ".join(parts)], MsgLine.HIGH, 4.5, Color("ffb08a"), "storm")
+		MsgLine.say("Storm %d cost: %s. Cisterns and slopes in the galleries keep it out" % [int(r.n), ", ".join(parts)], MsgLine.HIGH, 4.5, UiColors.PEACH, "storm")
 	elif _harm.is_empty() and caught < 2.0:
 		econ.toast.show_toast("The storm has passed", "check", UiColors.GOOD, 2.0)
 
@@ -1350,7 +1357,7 @@ func _tick_camera(delta: float) -> void:
 		_cam_goal = Vector2(-1, -1)
 		return
 	_cam_goal_t -= delta
-	var k := minf(delta * 3.0, 1.0)
+	var k := minf(GameSettings.slide(delta * 3.0), 1.0)
 	cam.position = cam.position.lerp(_cam_goal, k)
 	cam.set_zoom_level(lerpf(cam.zoom.x, _cam_goal_zoom, k))
 	cam.clamp_to_bounds()
@@ -1590,7 +1597,7 @@ class TapGuard extends Node:
 				_held = -1
 				get_viewport().set_input_as_handled()
 				var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
-				m.strike._pop_text(wp, "NO TUNNEL HERE", Color(0.85, 0.82, 0.75))
+				m.strike._pop_text(wp, "NO TUNNEL HERE", UiColors.CREAM)
 		elif e is InputEventScreenDrag:
 			if _eat.has(e.index):
 				get_viewport().set_input_as_handled()
@@ -1646,13 +1653,13 @@ func _tick_hint(coach: String, hidden: bool) -> void:
 		MsgLine.new_front()
 	_mode_hint_t -= get_process_delta_time()
 	var text := coach
-	var col := Color(1, 0.84, 0.45)
+	var col := UiColors.HONEY
 	var storm := coach.begins_with("Storm") or coach.begins_with("Rain")
 	if storm:
 		col = UiColors.WATER
 	if bar.armed_job != "" or bar.is_water_tool() or bar.tool == JobsDef.TOOL_FLAG or (coach == "" and _mode_hint_t > 0.0):
 		text = jhud.mode_hint()
-		col = JobsDef.COLOR[bar.armed_job] if bar.armed_job != "" else (JobsBar.WATER_COLOR if bar.is_water_tool() else Color(0.9, 0.86, 0.78))
+		col = JobsDef.COLOR[bar.armed_job] if bar.armed_job != "" else (JobsBar.WATER_COLOR if bar.is_water_tool() else UiColors.CREAM)
 		if storm:
 			text = coach   # the storm warning beats a tool reminder
 			col = UiColors.WATER
@@ -1660,7 +1667,7 @@ func _tick_hint(coach: String, hidden: bool) -> void:
 	if fresh and not storm:
 		text = jhud.mode_hint()
 		if bar.armed_job == "" and not bar.is_water_tool():
-			col = Color(0.95, 0.9, 0.8)
+			col = UiColors.CREAM
 	MsgLine.hint("" if hidden else text, col, storm, fresh)
 
 func _draw_overlay() -> void:
@@ -1678,7 +1685,7 @@ func _draw_overlay() -> void:
 			var k := fmod(time * 0.8, 1.0)
 			var y0 := a0.y
 			while y0 < a1.y:
-				c.draw_line(Vector2(a0.x, y0), Vector2(a0.x, minf(y0 + 10.0, a1.y)), Color(1, 0.85, 0.4, 0.7), 4.0)
+				c.draw_line(Vector2(a0.x, y0), Vector2(a0.x, minf(y0 + 10.0, a1.y)), Color(UiColors.HONEY, 0.7), 4.0)
 				y0 += 20.0
 			c.draw_circle(a0.lerp(a1, k), 16, Color(1, 1, 1, 0.25))
 			c.draw_arc(a0.lerp(a1, k), 16, 0, TAU, 24, Color(1, 1, 1, 0.8), 3.0)
@@ -1686,7 +1693,7 @@ func _draw_overlay() -> void:
 		if tgt.x > 0.0 and tgt.y > TOP_H + 56.0:   # never point into (or draw over) the top bar
 			var bob := sin(time * 6.0) * 6.0
 			var tip := tgt + Vector2(0, -50 + bob)
-			var col := Color(1, 0.85, 0.35, 0.95)
+			var col := Color(UiColors.HONEY, 0.95)
 			c.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-16, -22), tip + Vector2(16, -22)]), col)
 			c.draw_line(tip + Vector2(0, -20), tip + Vector2(0, -44), col, 7.0)
 	_draw_ghost(c)
@@ -1696,16 +1703,16 @@ func _draw_overlay() -> void:
 		var a := minf(t * 6.0, 1.0) * clampf((2.6 - t) / 0.45, 0.0, 1.0)
 		var sc := 1.0 + 0.6 * exp(-t * 9.0) * cos(t * 26.0)
 		var y2 := 420.0
-		c.draw_rect(Rect2(0, y2 - 70, w, 150), Color(0.05, 0.03, 0.02, 0.45 * a))
-		EconDraw.text_c(c, Vector2(w * 0.5, y2 - 6), _caption[0], int(72 * sc), Color(1, 0.86, 0.38, a), 12, Color(0.18, 0.07, 0.0, a))
+		c.draw_rect(Rect2(0, y2 - 70, w, 150), Color(UiColors.EDGE, 0.45 * a))
+		EconDraw.text_c(c, Vector2(w * 0.5, y2 - 6), _caption[0], int(72 * sc), Color(UiColors.HONEY, a), 12, Color(UiColors.INK, a))
 		EconDraw.text_c(c, Vector2(w * 0.5, y2 + 50), _caption[1], 30, Color(UiColors.TEXT, a), 6, Color(0, 0, 0, a))
 	if _end_t >= 0.0 and _end_t < 7.0:
 		var a2 := clampf(_end_t * 3.0, 0.0, 1.0) * clampf((7.0 - _end_t) / 0.6, 0.0, 1.0)
 		var r2 := Rect2(40, 400, w - 80, 220)
-		EconDraw.panel(c, r2, Color(0.08, 0.05, 0.04, 0.95 * a2), 24, Color(_end_card[2], a2), 4, 10)
-		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 66), _end_card[0], 36, Color(1, 0.86, 0.5, a2), 6, Color(0, 0, 0, a2))
+		EconDraw.panel(c, r2, Color(UiColors.SHEET, 0.95 * a2), 24, Color(_end_card[2], a2), 4, 10)
+		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 66), _end_card[0], 36, Color(UiColors.HONEY, a2), 6, Color(0, 0, 0, a2))
 		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 116), _end_card[1], 26, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
-		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 160), "Dug %.1f m in %d:%02d" % [Strata.meters(hud.dig_depth()), int(time) / 60, int(time) % 60], 26, Color(0.75, 1, 0.65, a2), 4, Color(0, 0, 0, a2))
+		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 160), "Dug %.1f m in %d:%02d" % [Strata.meters(hud.dig_depth()), int(time) / 60, int(time) % 60], 26, Color(UiColors.MINT, a2), 4, Color(0, 0, 0, a2))
 
 # ------------------------------------------------------------------ the deep world (map builder)
 
@@ -1833,7 +1840,7 @@ func _tick_presence(delta: float) -> void:
 	if absf(want - _depth_k) > 0.002:
 		_depth_k = move_toward(_depth_k, want, delta * 0.8)
 		colony.set_contrast(_depth_k)
-		terrain.modulate = Color(1, 1, 1).lerp(Color(0.8, 0.76, 0.76), _depth_k)
+		terrain.modulate = Color(1, 1, 1).lerp(UiColors.MUTED, _depth_k)
 		terrain.glints.modulate.a = lerpf(1.0, 0.45, _depth_k)
 		ore_hl.modulate = Color(1, 1, 1, lerpf(1.0, 0.6, _depth_k))
 		calm.strength = _depth_k
@@ -2122,7 +2129,7 @@ func _on_ghost_bite(c: Vector2i, _broke: bool, _perfect: bool) -> void:
 	_ghost.clear()
 	_depth_t = time
 	fx.sfx.play("chime", 1.2, -4.0)
-	MsgLine.say("Shaft extended: the diggers follow you down", MsgLine.NORMAL, 2.4, Color(1, 0.86, 0.45), "info")
+	MsgLine.say("Shaft extended: the diggers follow you down", MsgLine.NORMAL, 2.4, UiColors.HONEY, "info")
 
 ## EXTEND SHAFT: a pulsing ghost of the next stretch of shaft under the stalled bore, with a tag.
 func _draw_ghost(c: Control) -> void:
@@ -2131,7 +2138,7 @@ func _draw_ghost(c: Control) -> void:
 	var xf := get_viewport().get_canvas_transform()
 	var z := xf.get_scale().x
 	var ts := Tiles.TILE_SIZE * z
-	var pulse := 0.5 + 0.5 * sin(time * 5.0)
+	var pulse := 0.5 + 0.5 * GameSettings.wave(time * 5.0)
 	var top := Vector2(INF, INF)
 	var low := -INF
 	# clipped to the world view: never over the top bar, the bottom panel or the NEST / DIG FRONT buttons
@@ -2152,8 +2159,8 @@ func _draw_ghost(c: Control) -> void:
 				hidden = true
 		if hidden:
 			continue
-		c.draw_rect(r, Color(1, 0.85, 0.4, 0.10 + 0.14 * pulse))
-		c.draw_rect(r, Color(1, 0.88, 0.45, 0.55 + 0.4 * pulse), false, 2.0)
+		c.draw_rect(r, Color(UiColors.HONEY, 0.10 + 0.14 * pulse))
+		c.draw_rect(r, Color(UiColors.HONEY, 0.55 + 0.4 * pulse), false, 2.0)
 		if sp.y < top.y or (sp.y == top.y and sp.x < top.x):
 			top = sp
 		low = maxf(low, sp.y + ts)
@@ -2173,8 +2180,8 @@ func _draw_ghost(c: Control) -> void:
 	if not WorldLabels.ask("ghost", WorldLabels.TUTOR, box):
 		return
 	lp = box.position + Vector2(12, box.size.y * 0.5)
-	c.draw_rect(box, Color(0.08, 0.05, 0.03, 0.85))
-	c.draw_rect(box, Color(1, 0.85, 0.4, 0.6 + 0.4 * pulse), false, 2.0)
+	c.draw_rect(box, Color(UiColors.SHEET, 0.85))
+	c.draw_rect(box, Color(UiColors.HONEY, 0.6 + 0.4 * pulse), false, 2.0)
 	EconDraw.text(c, lp, lbl, fs, UiColors.TEXT, 3)
 
 ## Seal taps snap to a real tunnel mouth: a tap on open ground (the sky over the nest mouth, a wide hall)
@@ -2210,7 +2217,7 @@ func _draw_need_far(c: Control) -> void:
 		return
 	if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
 		return
-	var col := Color(0.75, 1, 0.6)
+	var col := UiColors.MINT
 	var sp := get_viewport().get_canvas_transform() * WorldData.cell_to_pos(_need_far)
 	var la := WorldLabels.area()
 	var vr := Rect2(40, la.position.y + 60.0, view_size.x - 140.0, la.end.y - la.position.y - 230.0)
@@ -2239,7 +2246,7 @@ func _draw_need_far(c: Control) -> void:
 	if not WorldLabels.ask("need", WorldLabels.HINT, box):
 		return
 	_need_seen_t += get_process_delta_time()
-	EconDraw.panel(c, box, Color(0.06, 0.08, 0.04, 0.88), 12, Color(col, 0.8), 2)
+	EconDraw.panel(c, box, Color(UiColors.SHEET, 0.88), 12, Color(col, 0.8), 2)
 	EconDraw.text(c, box.position + Vector2(12, 27), lbl, fs, col.lightened(0.3), 3)
 
 ## The "+stone this way" / "BITE: +stone" hint is help, not a fixture: it goes once the player has
@@ -2325,7 +2332,7 @@ func _draw_need_spot(c: Control) -> void:
 	if not WorldLabels.view_area().has_point(sp):
 		return
 	var k := fmod(time * 1.3, 1.0)
-	var col := Color(0.75, 1, 0.6)
+	var col := UiColors.MINT
 	c.draw_arc(sp, 18.0 + 22.0 * k, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), 3.0)
 	c.draw_arc(sp, 18.0, 0, TAU, 32, Color(col, 0.95), 3.0)
 	var lbl := "BITE: +" + _need_res
@@ -2336,5 +2343,5 @@ func _draw_need_spot(c: Control) -> void:
 	if not WorldLabels.ask("need", WorldLabels.TUTOR, box):
 		return
 	_need_seen_t += get_process_delta_time() * 0.5   # (a bite prompt in reach stays up longer)
-	c.draw_rect(box, Color(0.06, 0.08, 0.04, 0.82))
+	c.draw_rect(box, Color(UiColors.SHEET, 0.82))
 	EconDraw.text(c, box.position + Vector2(10, 25), lbl, fs, col.lightened(0.3), 3)

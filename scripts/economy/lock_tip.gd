@@ -132,7 +132,7 @@ func _need_line() -> Array:
 		return ["Needs %s (after %s)" % [nm, EconUpgrades.tier_name(Game.level("mandibles") + 1)], Color(1, 0.85, 0.7)]
 	var miss := EconUpgrades.missing(EconUpgrades.cost("mandibles", _tier))
 	if miss.is_empty():
-		return ["%s is ready to buy!" % nm, Color("b8f09a")]
+		return ["%s is ready to buy!" % nm, UiColors.MINT]
 	var parts: Array[String] = []
 	for k: String in miss:
 		parts.append("%d %s" % [miss[k], str(EconIcons.LABEL.get(k, k)).to_lower()])
@@ -143,7 +143,7 @@ func _draw() -> void:
 	var a := clampf(age / 0.12, 0.0, 1.0)
 	var col := EconLockOverlay.tier_color(_tier)
 	var r := Rect2(Vector2.ZERO, size)
-	EconDraw.panel(self, r, Color(0.08, 0.055, 0.04, 0.96 * a), 20, Color(col, a), 3, 10)
+	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.96 * a), 20, Color(col, a), 3, 10)
 	# pointer toward the tapped spot
 	var sp := get_viewport().get_canvas_transform() * _world_pos - position
 	var tipx := clampf(sp.x, 30.0, W - 30.0)

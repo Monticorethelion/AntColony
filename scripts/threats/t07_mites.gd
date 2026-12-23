@@ -73,11 +73,11 @@ func _icon_pit(ci: CanvasItem, c: Vector2, sz: float) -> void:
 func _place_larder(c: Vector2i) -> Variant:
 	if larder_why(c) != "":
 		return null
-	fx("ring", WorldData.cell_to_pos(c), Color(0.6, 1, 0.5), 0.8, "", 20.0)
+	fx("ring", WorldData.cell_to_pos(c), UiColors.GAIN, 0.8, "", 20.0)
 	return {"y": c.y}
 
 func accent() -> Color:
-	return Color("e8dcc0")
+	return UiColors.CREAM
 
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	BThreatArt.mites_icon(ci, c, s)
@@ -243,7 +243,7 @@ func _wave_over() -> void:
 		say("Mites beaten: only %d food lost. Bone meal feeds the gardens (+%d fungus)" % [stolen, meal], MsgLine.HIGH, 3.4, UiColors.GOOD, "check")
 		sfx("chime", 1.0, -4.0)
 	else:
-		say("The mites got away with %d food. Seal a larder, dig pits or post guards" % stolen, MsgLine.HIGH, 3.6, Color("ffb08a"), "info")
+		say("The mites got away with %d food. Seal a larder, dig pits or post guards" % stolen, MsgLine.HIGH, 3.6, UiColors.PEACH, "info")
 	vault = Vector2i(-1, -1)
 	_vault_open = Vector2i(-1, -1)
 
@@ -257,7 +257,7 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 	_clock = _rng.randf_range(GAP.x, GAP.y)
 	var p := WorldData.cell_to_pos(c)
 	Game.add_res("stone", 6)
-	floater("Vault cracked! +6 stone", p + Vector2(0, -16), Color("e8dcc0"))
+	floater("Vault cracked! +6 stone", p + Vector2(0, -16), UiColors.CREAM)
 	fx("burst", p, accent(), 0.8, "", 22.0)
 	say("Vault cracked before it hatched: no swarm this time", MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 	sfx("chime", 1.2, -4.0)
@@ -297,7 +297,7 @@ func _tick_mites(delta: float) -> void:
 				mt.t = 0.0
 				mt.pit = pc
 				_pits[pc] = int(_pits.get(pc, 0)) + 1
-				floater("caught!", WorldData.cell_to_pos(pc) + Vector2(0, -10), Color("e8dcc0"))
+				floater("caught!", WorldData.cell_to_pos(pc) + Vector2(0, -10), UiColors.CREAM)
 				sfx("thunk", 1.6, -8.0)
 		if mt.state == "fallen":
 			mt.p = Vector2(mt.p).lerp(WorldData.cell_to_pos(mt.pit) + Vector2(0, 3), minf(1.0, delta * 8.0))
@@ -373,7 +373,7 @@ func _turn_back(mt: Dictionary, why: String) -> void:
 	if why == "sealed" and fmod(t, 1.0) < 0.5:
 		floater("sealed!", Vector2(mt.p) + Vector2(0, -10), UiColors.GOOD)
 	elif why == "scent":
-		fx("ring", Vector2(mt.p), Color(0.6, 1, 0.5), 0.6, "", 8.0)
+		fx("ring", Vector2(mt.p), UiColors.GAIN, 0.6, "", 8.0)
 	elif why == "walled" and not _gave_up_said:
 		_gave_up_said = true
 		say("The mites find no way through and turn back", MsgLine.NORMAL, 2.6, UiColors.GOOD, "check")
@@ -432,7 +432,7 @@ func _place_pit(c: Vector2i) -> Variant:
 	if pit_why(c) != "":
 		return null
 	_pits[c] = 0
-	fx("ring", WorldData.cell_to_pos(c), Color("e8dcc0"), 0.7, "", 12.0)
+	fx("ring", WorldData.cell_to_pos(c), UiColors.CREAM, 0.7, "", 12.0)
 	return {"n": 0}
 
 func _pit_cells() -> Array:
@@ -448,26 +448,26 @@ func _draw_larder(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 		a = 0.55
 	var pot := Color(0.72, 0.66, 0.53, a)
 	ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-8, 0), p + Vector2(8, 0), p + Vector2(10, -12), p + Vector2(-10, -12)]), pot)
-	ci.draw_rect(Rect2(p + Vector2(-11, -16), Vector2(22, 4)), Color(0.54, 0.42, 0.23, a))
-	ci.draw_rect(Rect2(p + Vector2(-2, -19), Vector2(4, 3)), Color(0.54, 0.42, 0.23, a))
+	ci.draw_rect(Rect2(p + Vector2(-11, -16), Vector2(22, 4)), Color(UiColors.BRASS, a))
+	ci.draw_rect(Rect2(p + Vector2(-2, -19), Vector2(4, 3)), Color(UiColors.BRASS, a))
 	ci.draw_circle(p + Vector2(0, -6), 3.0, Color(UiColors.TEXT, a))
 	if d.get("ghost", false):
 		var s := stash()
 		if s.x >= 0:
-			ci.draw_arc(WorldData.cell_to_pos(s), 8.0 * TS, 0, TAU, 32, Color(0.6, 1, 0.5, 0.35) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.35), 1.5)
+			ci.draw_arc(WorldData.cell_to_pos(s), 8.0 * TS, 0, TAU, 32, Color(UiColors.GAIN, 0.35) if d.get("ok", false) else Color(UiColors.ALARM, 0.35), 1.5)
 	elif absi(c.y - stash().y) <= LARDER_RANGE:
-		ci.draw_arc(p + Vector2(0, -8), 15.0 + sin(t * 3.0), 0, TAU, 20, Color(0.6, 1, 0.5, 0.35), 1.2)
+		ci.draw_arc(p + Vector2(0, -8), 15.0 + sin(t * 3.0), 0, TAU, 20, Color(UiColors.GAIN, 0.35), 1.2)
 
 func _draw_pit(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	var p := WorldData.cell_to_pos(c) + Vector2(0, TS * 0.5)
 	var a := 0.55 if d.get("ghost", false) else 1.0
-	ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, -1), p + Vector2(9, -1), p + Vector2(6, 7), p + Vector2(-6, 7)]), Color(0.05, 0.03, 0.02, a))
+	ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, -1), p + Vector2(9, -1), p + Vector2(6, 7), p + Vector2(-6, 7)]), Color(UiColors.EDGE, a))
 	for x: float in [-4.0, 0.0, 4.0]:
-		ci.draw_colored_polygon(PackedVector2Array([p + Vector2(x - 1.5, 7), p + Vector2(x + 1.5, 7), p + Vector2(x, 2)]), Color(0.9, 0.86, 0.75, a))
-	ci.draw_line(p + Vector2(-11, -1), p + Vector2(11, -1), Color(0.55, 0.47, 0.35, a), 2.0)
+		ci.draw_colored_polygon(PackedVector2Array([p + Vector2(x - 1.5, 7), p + Vector2(x + 1.5, 7), p + Vector2(x, 2)]), Color(UiColors.CREAM, a))
+	ci.draw_line(p + Vector2(-11, -1), p + Vector2(11, -1), Color(UiColors.DIM, a), 2.0)
 	var n := int(_pits.get(c, 0))
 	if n > 0 and not d.get("ghost", false):
-		text_at_ci(ci, "%d" % n, p + Vector2(0, -8), Color("e8dcc0"))
+		text_at_ci(ci, "%d" % n, p + Vector2(0, -8), UiColors.CREAM)
 
 func text_at_ci(ci: CanvasItem, s: String, p: Vector2, col: Color) -> void:
 	var f := ThemeDB.fallback_font
@@ -485,20 +485,20 @@ func _draw() -> void:
 		var p := WorldData.cell_to_pos(vault)
 		var jit := Vector2(sin(t * 40.0), cos(t * 33.0)) * (0.6 + 1.6 * k)
 		# the fossil vault: a skull in the rock, glowing from inside
-		draw_circle(p, 13.0 + 4.0 * k, Color(1.0, 0.75, 0.45, 0.16 + 0.22 * k))
-		draw_circle(p + jit, 7.5, Color(0.1, 0.05, 0.02, 0.8))
-		draw_circle(p + jit, 6.5, Color("eee2c4"))
-		draw_rect(Rect2(p + jit + Vector2(-4.5, 4), Vector2(9, 4)), Color("eee2c4"))
+		draw_circle(p, 13.0 + 4.0 * k, Color(UiColors.PEACH, 0.16 + 0.22 * k))
+		draw_circle(p + jit, 7.5, Color(UiColors.SHEET, 0.8))
+		draw_circle(p + jit, 6.5, UiColors.CREAM)
+		draw_rect(Rect2(p + jit + Vector2(-4.5, 4), Vector2(9, 4)), UiColors.CREAM)
 		for i in 3:
-			draw_line(p + jit + Vector2(-3 + i * 3, 4), p + jit + Vector2(-3 + i * 3, 8), Color(0.15, 0.08, 0.04), 1.0)
-		draw_circle(p + jit + Vector2(-2.5, -0.5), 2.0, Color(0.15, 0.08, 0.04))
-		draw_circle(p + jit + Vector2(2.5, -0.5), 2.0, Color(0.15, 0.08, 0.04))
-		draw_circle(p + jit + Vector2(-2.5, -0.5), 0.8, Color(1.0, 0.5, 0.2, 0.5 + 0.5 * k))
-		draw_circle(p + jit + Vector2(2.5, -0.5), 0.8, Color(1.0, 0.5, 0.2, 0.5 + 0.5 * k))
+			draw_line(p + jit + Vector2(-3 + i * 3, 4), p + jit + Vector2(-3 + i * 3, 8), UiColors.INK, 1.0)
+		draw_circle(p + jit + Vector2(-2.5, -0.5), 2.0, UiColors.INK)
+		draw_circle(p + jit + Vector2(2.5, -0.5), 2.0, UiColors.INK)
+		draw_circle(p + jit + Vector2(-2.5, -0.5), 0.8, Color(UiColors.LAVA, 0.5 + 0.5 * k))
+		draw_circle(p + jit + Vector2(2.5, -0.5), 0.8, Color(UiColors.LAVA, 0.5 + 0.5 * k))
 		for i in int(3 + 6 * k):   # mites crawling over it
 			var ang := t * (2.0 + i * 0.3) + i
-			BThreatArt.mite(self, p + Vector2(cos(ang) * 7.0, sin(ang * 1.3) * 6.0), 1.6, Color("d0c8a0"), ang + PI * 0.5)
-		warn_pin(p + Vector2(0, -4), Color("ffb08a"), "BITE IT %ds" % ceili(maxf(0.0, _warn_t + WARN - t)), k)
+			BThreatArt.mite(self, p + Vector2(cos(ang) * 7.0, sin(ang * 1.3) * 6.0), 1.6, UiColors.MUTED, ang + PI * 0.5)
+		warn_pin(p + Vector2(0, -4), UiColors.PEACH, "BITE IT %ds" % ceili(maxf(0.0, _warn_t + WARN - t)), k)
 		# where they will run: a faint dotted trail to the stash
 		var s := WorldData.cell_to_pos(stash())
 		var n := int(p.distance_to(s) / 10.0)
@@ -511,18 +511,18 @@ func _draw() -> void:
 		var sp := WorldData.cell_to_pos(stash())
 		for k2 in 3:
 			var r := 5.5 * TS * (0.7 + 0.15 * k2) + sin(t * 2.0 + k2) * 2.0
-			draw_arc(sp, r, 0, TAU, 36, Color(0.6, 1, 0.5, 0.12 + 0.05 * k2), 1.2)
+			draw_arc(sp, r, 0, TAU, 36, Color(UiColors.GAIN, 0.12 + 0.05 * k2), 1.2)
 	for mt: Dictionary in mites:
-		var col := Color("d8d0b0")
+		var col := UiColors.MUTED
 		if int(mt.carry) > 0:
-			col = Color("f0e0b0")
-		draw_circle(mt.p, 4.2, Color(0.05, 0.03, 0.02, 0.55))
+			col = UiColors.CREAM
+		draw_circle(mt.p, 4.2, Color(UiColors.EDGE, 0.55))
 		BThreatArt.mite(self, mt.p, 3.0, col, float(mt.ang) + sin(float(mt.t) * 20.0) * 0.2)
 		if int(mt.carry) > 0:
 			draw_circle(Vector2(mt.p) + Vector2(0, -3), 1.8, JobsDef.res_color(str(mt.get("res", "sugar"))))
 	for e: Dictionary in _bite_fx:
 		var k3 := (t - float(e.t)) / 0.5
-		draw_arc(e.p, 4.0 + 8.0 * k3, 0, TAU, 12, Color(1, 0.5, 0.35, 1.0 - k3), 2.0)
+		draw_arc(e.p, 4.0 + 8.0 * k3, 0, TAU, 12, Color(UiColors.BAD, 1.0 - k3), 2.0)
 	draw_fx()
 
 # ------------------------------------------------------------------ pacing bot

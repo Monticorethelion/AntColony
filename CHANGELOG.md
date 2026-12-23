@@ -248,4 +248,10 @@ Biggest flaw: the screen is too cluttered once threats start (6–9 stacked labe
 - **Explanations:** Help page with every tip and every threat met; "Larger text" switch; resources and the goal line answer a tap; every tool says how it works when picked.
 - **Names:** the Build job is now Wall (Build is the menu for threat answers), the shop's Brood Chamber is More Workers, the Drain tool is Cistern like everything it makes.
 - **Less drawing:** HUD, sheets, brood room and sky redraw when they change (`RedrawPace`); the world is not drawn under the full-screen Evolve page.
-- **One palette** (`UiColors`) for interface colours.
+- **Threats:** an Answers button by the chip; BUILD and SHOP rows on the card open that sheet.
+- **What is missing:** have/need prices everywhere, with the place to find it; Brood shows time to the hatch; padlocks on the depth strip explain themselves; one X on every sheet.
+- **Help** also opens from the pause card and has a Tools tab. Tip cards no longer cover what they point at.
+- **Larger text** reaches every screen; **Motion** replaces the screen shake switch and also stops pulses, sliding sheets and camera glides.
+- **Lighter:** plants, brood room, ant marks and padlocks go out in one draw call each (`ShapeBatch`; about 1,100 draw calls a frame to 460 in normal play), empty parts don't redraw, standing ants don't search their ground again, 60 fps cap, 20 while paused.
+- **One set of colours** (`UiColors`) and one panel and text helper (`EconDraw`) for the interface.
+- **Boot splash** with the game's own icon and dark ground; the bottom panel keeps clear of the phone's lower edge.

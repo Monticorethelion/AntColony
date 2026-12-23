@@ -48,10 +48,10 @@ func _draw() -> void:
 	# the lift line: a taut thread up the shaft, a little pulley at the top of what is drawn
 	var top_y := base.y - TS * 7.0
 	# a warm lantern glow so the stash reads at a glance through the spoil around it
-	var pulse := 0.85 + 0.15 * sin(_time * 3.0)
+	var pulse := 0.85 + 0.15 * GameSettings.wave(_time * 3.0)
 	draw_circle(base + Vector2(0, -8), 17.0, Color(UiColors.AMBER, 0.10 * a * pulse))
-	draw_circle(base + Vector2(0, -8), 10.0, Color(1.0, 0.78, 0.3, 0.12 * a * pulse))
-	draw_line(Vector2(base.x + 8.0, base.y - 2.0), Vector2(base.x + 8.0, top_y), Color(0.95, 0.82, 0.55, 0.55 * a), 1.6)
+	draw_circle(base + Vector2(0, -8), 10.0, Color(UiColors.GOLD, 0.12 * a * pulse))
+	draw_line(Vector2(base.x + 8.0, base.y - 2.0), Vector2(base.x + 8.0, top_y), Color(UiColors.HONEY, 0.55 * a), 1.6)
 	draw_circle(Vector2(base.x + 8.0, top_y), 2.2, Color(0.85, 0.75, 0.55, 0.5 * a))
 	# a woven leaf mat with a small mound of pellets on it
 	var mat := PackedVector2Array([base + Vector2(-11, 0), base + Vector2(11, 0), base + Vector2(9, -2.5), base + Vector2(-9, -2.5)])
@@ -63,13 +63,13 @@ func _draw() -> void:
 		EconIcons.draw(self, str(h.res), p, 7.0, 0.0, a)
 	# a marker post with a pennant so the player can spot the stash on screen
 	var post := base + Vector2(-12, 0)
-	draw_line(post, post + Vector2(0, -22), Color(0.1, 0.06, 0.03, a), 3.2)
+	draw_line(post, post + Vector2(0, -22), Color(UiColors.SHEET, a), 3.2)
 	draw_line(post, post + Vector2(0, -22), Color(0.85, 0.7, 0.45, a), 1.8)
 	var wave := sin(_time * 4.0) * 1.5
 	var flag := PackedVector2Array([post + Vector2(0, -22), post + Vector2(12, -18.5 + wave), post + Vector2(0, -15)])
-	draw_colored_polygon(flag, Color(1.0, 0.8, 0.3, a))
+	draw_colored_polygon(flag, Color(UiColors.GOLD, a))
 	draw_polyline(PackedVector2Array([flag[0], flag[1], flag[2]]), Color(0.25, 0.12, 0.02, a), 1.0)
-	draw_circle(post + Vector2(0, -23), 2.6, Color(1.0, 0.9, 0.55, a * pulse))
+	draw_circle(post + Vector2(0, -23), 2.6, Color(UiColors.SHINE, a * pulse))
 	for r in _rides:
 		var k := clampf((_time - float(r.t0)) / 1.4, 0.0, 1.0)
 		var p2 := Vector2(base.x + 8.0, lerpf(base.y - 6.0, top_y, k * k))

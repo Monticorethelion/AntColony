@@ -4,7 +4,7 @@ extends Control
 ## Sits over the bottom panel's left end, across from NEST and DIG FRONT.
 
 const SHOW := 7.0
-const H := 72.0
+const H := 84.0
 
 var js: JobsSystem
 var _cells: Array[Vector2i] = []
@@ -57,7 +57,7 @@ func _gui_input(e: InputEvent) -> void:
 		accept_event()
 
 func _draw() -> void:
-	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(0.14, 0.1, 0.07, 0.95) if not _down else Color(0.28, 0.2, 0.12, 0.95), 18, Color("f2a33a"), 3)
+	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(UiColors.RAISED, 0.95) if not _down else Color(0.28, 0.2, 0.12, 0.95), 18, Color("f2a33a"), 3)
 	# an arrow turning back
 	var c := Vector2(38, H * 0.5 + 2)
 	draw_arc(c, 12.0, -PI * 0.75, PI * 0.6, 20, Color("f2a33a"), 4.0, true)

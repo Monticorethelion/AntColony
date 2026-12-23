@@ -27,7 +27,7 @@ const SET_AGE := 20.0         ## s resin sits (thick) before it sets into amber
 const SET_MIN := 0.55
 const SLOW := 0.35
 const TRAY_PAY := 1.0         ## resin a tray turns into one amber
-const ACC := Color("ffb02e")
+const ACC := UiColors.AMBER
 
 var js: JobsSystem
 var resin := {}               ## Vector2i -> amount (0..1)
@@ -220,7 +220,7 @@ func _flow(dt: float) -> void:
 			world.set_tile(c, Tiles.ORE_AMBER)
 			_plugs += 1
 			plug_cells.append(c)
-			js.floater.emit("amber plug!", WorldData.cell_to_pos(c) + Vector2(0, -10), Color("ffcf6a"), null)
+			js.floater.emit("amber plug!", WorldData.cell_to_pos(c) + Vector2(0, -10), UiColors.HONEY, null)
 			if _plugs == 1 or _plugs % 4 == 0:
 				ThreatDirector.say("Resin set into an amber plug: Mark it, diggers break it for amber", MsgLine.HIGH, ACC, "amber", 3.2)
 
@@ -285,7 +285,7 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 40.0
 	ci.draw_circle(c + Vector2(0, 6) * k, 11 * k, ACC)
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -16) * k, c + Vector2(9, 2) * k, c + Vector2(-9, 2) * k]), ACC)
-	ci.draw_circle(c + Vector2(-4, 4) * k, 3 * k, Color(1, 0.95, 0.7, 0.9))
+	ci.draw_circle(c + Vector2(-4, 4) * k, 3 * k, Color(UiColors.SHINE, 0.9))
 
 # ------------------------------------------------------------------ world drawing
 
@@ -297,7 +297,7 @@ func _draw() -> void:
 		var p := WorldData.cell_to_pos(c)
 		var h := ts * clampf(a, 0.25, 1.0)
 		var setk := clampf(float(age.get(c, 0.0)) / SET_AGE, 0.0, 1.0)
-		var col := Color("ffb02e").lerp(Color("b86a10"), setk * 0.7)
+		var col := UiColors.AMBER.lerp(Color("b86a10"), setk * 0.7)
 		col.a = 0.8 + 0.2 * a
 		var falling := world.is_open(c + Vector2i(0, 1)) and float(resin.get(c + Vector2i(0, 1), 0.0)) < 0.9
 		var r := Rect2(p.x - ts * 0.5, p.y + ts * 0.5 - h, ts, h)
@@ -309,13 +309,13 @@ func _draw() -> void:
 		draw_rect(r, Color(0.35, 0.18, 0.02, 0.8), false, 1.0)
 		if warm and int(_t * 3.0 + c.x) % 3 == 0:
 			var wy := fmod(_t * 10.0 + c.x * 3.0, 10.0)
-			draw_line(p + Vector2(-2, -wy), p + Vector2(2, -wy - 3), Color(1, 0.8, 0.4, 0.35), 1.0)
+			draw_line(p + Vector2(-2, -wy), p + Vector2(2, -wy - 3), Color(UiColors.HONEY, 0.35), 1.0)
 		if setk > 0.5:   # setting: a crust creeps over it
 			draw_rect(r, Color(0.45, 0.25, 0.05, (setk - 0.5) * 0.8), false, 1.0)
 	for c: Vector2i in plug_cells:   # a set plug: a glossy amber lens with a crust ring, so it reads as resin
 		var p2 := WorldData.cell_to_pos(c)
 		draw_rect(Rect2(p2 - Vector2(ts, ts) * 0.5, Vector2(ts, ts)), Color(0.85, 0.5, 0.08, 0.55))
-		draw_circle(p2 + Vector2(-2, -2), 1.8, Color(1, 0.95, 0.7, 0.7))
+		draw_circle(p2 + Vector2(-2, -2), 1.8, Color(UiColors.SHINE, 0.7))
 		draw_rect(Rect2(p2 - Vector2(ts, ts) * 0.5, Vector2(ts, ts)), Color(0.5, 0.25, 0.03, 0.9), false, 1.2)
 	for s in seeps:
 		var wp := WorldData.cell_to_pos(s.wall)
@@ -326,21 +326,21 @@ func _draw() -> void:
 				# (sized to read at play zoom: a hot glowing weep in the wall, swelling beads and a
 				# pulsing double ring, growing as the ooze nears)
 				var k := clampf(float(s.t) / WARN, 0.0, 1.0)
-				var pul := 0.5 + 0.5 * sin(_t * (5.0 + 6.0 * k))
-				draw_circle(mid, 16 + 4 * pul, Color(1, 0.6, 0.12, 0.16 + 0.2 * k))
-				draw_line(wp, mid, Color(1, 0.72, 0.22, 0.5 + 0.4 * k), 2.0 + 2.0 * k)
+				var pul := 0.5 + 0.5 * GameSettings.wave(_t * (5.0 + 6.0 * k))
+				draw_circle(mid, 16 + 4 * pul, Color(UiColors.LAVA, 0.16 + 0.2 * k))
+				draw_line(wp, mid, Color(UiColors.AMBER, 0.5 + 0.4 * k), 2.0 + 2.0 * k)
 				for i in 5:
 					var bp := mid + Vector2(sin(i * 2.1 + _t) * 6.0, -6.0 + i * 3.0)
-					draw_circle(bp, 1.8 + 2.6 * k, Color(1, 0.72, 0.2, 0.95))
+					draw_circle(bp, 1.8 + 2.6 * k, Color(UiColors.AMBER, 0.95))
 				var dy := fmod(_t * 18.0, 18.0)
-				draw_circle(mid + Vector2(0, dy), 2.2, Color(1, 0.78, 0.3, 0.95))
-				draw_arc(mid, 18 + 3 * pul, 0, TAU, 28, Color(1, 0.72, 0.22, 0.6 + 0.4 * pul), 2.4)
-				draw_arc(mid, 26 + 6 * pul, 0, TAU, 28, Color(1, 0.6, 0.15, 0.35 * (1.0 - pul)), 2.0)
+				draw_circle(mid + Vector2(0, dy), 2.2, Color(UiColors.GOLD, 0.95))
+				draw_arc(mid, 18 + 3 * pul, 0, TAU, 28, Color(UiColors.AMBER, 0.6 + 0.4 * pul), 2.4)
+				draw_arc(mid, 26 + 6 * pul, 0, TAU, 28, Color(UiColors.LAVA, 0.35 * (1.0 - pul)), 2.0)
 			"ooze":
-				draw_circle(mid, 14 + 3 * sin(_t * 4.0), Color(1, 0.6, 0.1, 0.25))
+				draw_circle(mid, 14 + 3 * sin(_t * 4.0), Color(UiColors.LAVA, 0.25))
 				draw_line(wp, op, Color(UiColors.AMBER, 0.95), 5.0)
 				draw_circle(mid, 6.0, Color(1, 0.7, 0.15, 0.95))
-				draw_circle(mid + Vector2(-1.5, -1.5), 2.0, Color(1, 0.95, 0.7, 0.9))
+				draw_circle(mid + Vector2(-1.5, -1.5), 2.0, Color(UiColors.SHINE, 0.9))
 			"dry":
 				draw_circle(mid, 2.5, Color(0.6, 0.35, 0.1, 0.8))
 
@@ -365,7 +365,7 @@ func _tray_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	var p := WorldData.cell_to_pos(c)
 	var ghost: bool = data.get("ghost", false)
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := (UiColors.GAIN if data.get("ok", true) else UiColors.ALARM) if ghost else Color.WHITE
 	var a := 0.6 if ghost else 1.0
 	var y0 := p.y + ts * 0.5
 	var pts := PackedVector2Array([Vector2(p.x - ts * 0.75, y0 - ts * 0.55), Vector2(p.x + ts * 0.75, y0 - ts * 0.55),
@@ -374,14 +374,14 @@ func _tray_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var f := clampf(float(data.get("fill", 0.0)) / TRAY_PAY, 0.0, 1.0)
 	if f > 0.02:
 		var fy := y0 - ts * 0.5 * f
-		ci.draw_rect(Rect2(p.x - ts * 0.5 - 0.15 * ts * f, fy, ts + 0.3 * ts * f, y0 - fy - 1), Color(1, 0.7, 0.18, 0.95))
+		ci.draw_rect(Rect2(p.x - ts * 0.5 - 0.15 * ts * f, fy, ts + 0.3 * ts * f, y0 - fy - 1), Color(UiColors.AMBER, 0.95))
 	ci.draw_polyline(pts + PackedVector2Array([pts[0]]), Color(Color("d0a060") * tint, a), 1.2)
 	if not ghost and int(data.get("paid", 0)) > 0:
-		ci.draw_circle(p + Vector2(0, -ts * 0.4), 1.6, Color(1, 0.8, 0.3, 0.6 + 0.4 * sin(_t * 4.0)))
+		ci.draw_circle(p + Vector2(0, -ts * 0.4), 1.6, Color(UiColors.GOLD, 0.6 + 0.4 * GameSettings.wave(_t * 4.0)))
 
 func _tray_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 48.0
-	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-20, -4) * k, c + Vector2(20, -4) * k, c + Vector2(13, 14) * k, c + Vector2(-13, 14) * k]), Color("8a6038"))
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-20, -4) * k, c + Vector2(20, -4) * k, c + Vector2(13, 14) * k, c + Vector2(-13, 14) * k]), UiColors.BRASS)
 	ci.draw_rect(Rect2(c + Vector2(-15, 0) * k, Vector2(30, 9) * k), ACC)
 	ci.draw_circle(c + Vector2(0, -14) * k, 4 * k, ACC)
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -22) * k, c + Vector2(3.5, -14) * k, c + Vector2(-3.5, -14) * k]), ACC)

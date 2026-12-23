@@ -169,21 +169,21 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, size.y - bottom)), Color(0, 0, 0, 0.28 * k))
 	var r := card_rect()
 	draw_set_transform(Vector2(0, (1.0 - k) * 40.0))
-	EconDraw.panel(self, r, Color(0.09, 0.065, 0.045, 0.97 * k), 22, Color(ACCENT, 0.75 * k), 3, 10)
+	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.97 * k), 22, Color(ACCENT, 0.75 * k), 3, 10)
 	var pc := r.position + Vector2(PAD + 56, PAD + 62)
 	_portrait(pc, 52.0, k)
 	var tx := r.position.x + PAD + 130
 	EconDraw.text(self, Vector2(tx, r.position.y + PAD + 18), PERSONA.to_upper(), 26, Color(ACCENT, k), 4)
-	EconDraw.text(self, Vector2(tx + EconDraw.text_width(PERSONA.to_upper(), 26) + 14, r.position.y + PAD + 20), ROLE, 21, Color(1, 0.86, 0.6, 0.75 * k), 3)
+	EconDraw.text(self, Vector2(tx + EconDraw.text_width(PERSONA.to_upper(), 26) + 14, r.position.y + PAD + 20), ROLE, 21, Color(UiColors.SHINE, 0.75 * k), 3)
 	var y := r.position.y + PAD + 40.0 + _fs() * 0.5 + 10.0
 	for l in _lines:
 		EconDraw.text(self, Vector2(tx, y), l, _fs(), Color(UiColors.TEXT, k), 4)
 		y += _fs() + 8.0
 	var ready := _shown_t >= MIN_SHOW
 	var g := _got_rect()
-	var pulse := 0.5 + 0.5 * sin(_t * 4.0)
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 4.0)
 	EconDraw.panel(self, g, Color(ACCENT, (0.85 + 0.15 * pulse) * k if ready else 0.4 * k), 16)
-	EconDraw.text_c(self, g.get_center(), "Got it", 28, Color(0.16, 0.09, 0.02, k), 0)
+	EconDraw.text_c(self, g.get_center(), "Got it", 28, Color(UiColors.INK, k), 0)
 	var o := _off_rect()
 	EconDraw.panel(self, o, Color(1, 1, 1, 0.06 * k), 16, Color(1, 1, 1, 0.35 * k), 2)
 	EconDraw.text_c(self, o.get_center(), "Tips off", 24, Color(UiColors.TEXT, 0.85 * k), 2)
@@ -196,7 +196,7 @@ func _pointer(k: float) -> void:
 	if p.x <= 0.0:   # (-1, -1) or a button that isn't drawn
 		return
 	var col := Color(ACCENT, 0.95 * k)
-	var bob := sin(_t * 6.0) * 7.0
+	var bob := GameSettings.wave(_t * 6.0) * 7.0
 	var r := card_rect()
 	if p.y > r.end.y:   # below the card (the job panel, a sign): a pulsing ring on it (no room for an arrow)
 		var ph := fmod(_t * 1.2, 1.0)
@@ -214,15 +214,15 @@ func _portrait(c: Vector2, s: float, k: float) -> void:
 	draw_circle(c, s, Color(0.16, 0.08, 0.12, k))
 	var body := Color(0.5, 0.2, 0.18, k)
 	var dark := Color(0.2, 0.06, 0.1, k)
-	var gold := Color(1, 0.82, 0.35, k)
-	var breathe := 1.0 + sin(_t * 1.3) * 0.02
+	var gold := Color(UiColors.HONEY, k)
+	var breathe := 1.0 + GameSettings.wave(_t * 1.3) * 0.02
 	var hc := c + Vector2(0, 10)
 	# shed-wing stubs behind the head
 	for sd in [-1.0, 1.0]:
 		var w := PackedVector2Array([hc + Vector2(sd * 18, 4), hc + Vector2(sd * 46, -10), hc + Vector2(sd * 44, 8), hc + Vector2(sd * 22, 16)])
 		draw_colored_polygon(w, Color(0.85, 0.8, 0.95, 0.28 * k))
 	# antennae, long and swept back
-	var sway := sin(_t * 1.1) * 0.06
+	var sway := GameSettings.wave(_t * 1.1) * 0.06
 	for sd in [-1.0, 1.0]:
 		var base := hc + Vector2(sd * 13.0, -24.0)
 		var mid := base + Vector2(sd * 6.0, -20.0).rotated(sway * sd)
@@ -246,8 +246,8 @@ func _portrait(c: Vector2, s: float, k: float) -> void:
 	for sd in [-1.0, 1.0]:
 		var ec := hc + Vector2(sd * 17.0, -1.0)
 		draw_set_transform(ec, sd * 0.35, Vector2(0.75, 1.25 * blink))
-		draw_circle(Vector2.ZERO, 7.0, Color(0.08, 0.02, 0.03, k))
-		draw_circle(Vector2.ZERO, 4.0, Color(1, 0.62, 0.15, k))
+		draw_circle(Vector2.ZERO, 7.0, Color(UiColors.EDGE, k))
+		draw_circle(Vector2.ZERO, 4.0, Color(UiColors.LAVA, k))
 		draw_circle(Vector2(-1.5, -2.0), 1.8, Color(1, 1, 1, 0.85 * k))
 		draw_set_transform(Vector2.ZERO)
 	# the crest: three gold points on the brow, one gem that glints

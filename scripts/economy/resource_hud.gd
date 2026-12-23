@@ -103,7 +103,7 @@ static func fmt(n: int) -> String:
 
 func _draw() -> void:
 	var w := size.x
-	EconDraw.panel(self, Rect2(-20, -24, w + 40, top + bar_h + under_h + 24), Color(0.07, 0.05, 0.035, 0.92), 22,
+	EconDraw.panel(self, Rect2(-20, -24, w + 40, top + bar_h + under_h + 24), Color(UiColors.SHEET, 0.92), 22,
 		Color(0.85, 0.65, 0.35, 0.35), 2, 8)
 	if under_h > 0.0:
 		draw_line(Vector2(14, top + bar_h), Vector2(w - 14, top + bar_h), Color(1, 0.85, 0.6, 0.12), 2.0)
@@ -138,10 +138,10 @@ func _draw() -> void:
 		if pop > 0.02:
 			col = col.lerp(EconIcons.color(res).lightened(0.5), minf(pop * 2.5, 1.0))
 		if da < 0.5:
-			col = col.lerp(Color("ff6a50"), 1.0 - da / 0.5)
+			col = col.lerp(UiColors.ALARM, 1.0 - da / 0.5)
 		var ts := int(fs + pop * (6.0 if mini else 10.0))
 		EconDraw.text(self, Vector2(x + tx, top + bar_h * 0.5 - pop * 3.0), fmt(have), ts, col, 4)
 		if list.find(res) > 0:
-			draw_line(Vector2(x - 6, top + 16), Vector2(x - 6, top + bar_h - 16), Color(1, 0.9, 0.7, 0.08), 2.0)
+			draw_line(Vector2(x - 6, top + 16), Vector2(x - 6, top + bar_h - 16), Color(UiColors.SHINE, 0.08), 2.0)
 	if sw <= 0.0:
 		return

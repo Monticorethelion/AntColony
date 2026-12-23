@@ -63,7 +63,7 @@ func _draw() -> void:
 	var s := _is_sealed()
 	var eta: float = storm_in.call() if storm_in.is_valid() else -1.0
 	var threat := eta >= 0.0
-	var pulse := 0.5 + 0.5 * sin(_t * 6.0)
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 6.0)
 	_draw_badge(s, threat, pulse)
 	_strip_on = threat and strip_rect.size.x > 0.0
 	if _strip_on:
@@ -110,19 +110,19 @@ func _draw_strip(s: bool, eta: float, pulse: float) -> void:
 	if ct != "":   # rain into a cistern with room: good news, in blue
 		EconDraw.panel(self, r, Color(0.05, 0.16, 0.28, 0.97), 14, UiColors.WATER, 2)
 		var head2 := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
-		EconDraw.text(self, Vector2(r.position.x + 16.0, r.get_center().y), head2, 22, Color(0.75, 0.9, 1.0), 3)
-		EconDraw.text(self, Vector2(r.position.x + 28.0 + EconDraw.text_width(head2, 22), r.get_center().y), "cistern catching %s" % ct, 22, Color(0.85, 0.97, 1.0), 3)
+		EconDraw.text(self, Vector2(r.position.x + 16.0, r.get_center().y), head2, 22, UiColors.ICE, 3)
+		EconDraw.text(self, Vector2(r.position.x + 28.0 + EconDraw.text_width(head2, 22), r.get_center().y), "cistern catching %s" % ct, 22, UiColors.ICE, 3)
 		return
 	var ok := s and not _leaking()
 	var bg := Color(0.07, 0.2, 0.1, 0.97) if ok else Color(0.36 + 0.12 * pulse, 0.07, 0.05, 0.97)
-	var edge := Color(0.55, 0.95, 0.5) if ok else Color(1.0, 0.6, 0.5)
+	var edge := Color(0.55, 0.95, 0.5) if ok else UiColors.BAD
 	EconDraw.panel(self, r, bg, 14, edge, 2)
 	var head := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
 	var lk := s and _leaking()
 	var tail := ("another hole lets rain in: tap" if lk else "nest mouth SEALED") if s else "nest mouth OPEN: tap to seal"
 	EconDraw.lock(self, Vector2(r.position.x + 22.0, r.get_center().y), 22.0, edge, 0.0 if s else 1.0, false)
 	var x := r.position.x + 42.0
-	EconDraw.text(self, Vector2(x, r.get_center().y), head, 22, Color(0.75, 0.9, 1.0), 3)
+	EconDraw.text(self, Vector2(x, r.get_center().y), head, 22, UiColors.ICE, 3)
 	x += EconDraw.text_width(head, 22) + 12.0
 	EconDraw.text(self, Vector2(x, r.get_center().y), tail, 22, Color(0.8, 1.0, 0.75) if ok else UiColors.TEXT, 3)
 
@@ -132,7 +132,7 @@ func _draw_slim(s: bool, eta: float, pulse: float) -> void:
 	var ct := "" if s else _catch()
 	var ok := s and not _leaking()
 	var bg := Color(0.05, 0.16, 0.28, 0.95) if ct != "" else (Color(0.07, 0.2, 0.1, 0.95) if ok else Color(0.36 + 0.12 * pulse, 0.07, 0.05, 0.95))
-	var edge := UiColors.WATER if ct != "" else (Color(0.55, 0.95, 0.5) if ok else Color(1.0, 0.6, 0.5))
+	var edge := UiColors.WATER if ct != "" else (Color(0.55, 0.95, 0.5) if ok else UiColors.BAD)
 	EconDraw.panel(self, r, bg, 12, edge, 2)
 	var fs := 20
 	var head := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
@@ -145,6 +145,6 @@ func _draw_slim(s: bool, eta: float, pulse: float) -> void:
 		tail = "nest mouth OPEN: tap to seal"
 	EconDraw.lock(self, Vector2(r.position.x + 18.0, r.get_center().y), 18.0, edge, 0.0 if (s or ct != "") else 1.0, false)
 	var x := r.position.x + 36.0
-	EconDraw.text(self, Vector2(x, r.get_center().y), head, fs, Color(0.75, 0.9, 1.0), 3)
+	EconDraw.text(self, Vector2(x, r.get_center().y), head, fs, UiColors.ICE, 3)
 	x += EconDraw.text_width(head, fs) + 10.0
 	EconDraw.text(self, Vector2(x, r.get_center().y), tail, fs, Color(0.8, 1.0, 0.75) if ok else UiColors.TEXT, 3)

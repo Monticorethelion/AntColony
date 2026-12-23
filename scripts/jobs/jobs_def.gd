@@ -27,7 +27,7 @@ const TOOL_CANCEL := "cancel"
 const TOOLS: Array[String] = [TOOL_LOOK, TOOL_DIG, TOOL_BUILD, TOOL_FLAG, TOOL_CANCEL]
 const TOOL_NAME := {TOOL_LOOK: "Look", TOOL_DIG: "Mark", TOOL_BUILD: "Wall", TOOL_FLAG: "Rally", TOOL_CANCEL: "Clear"}
 const TOOL_COLOR := {
-	TOOL_LOOK: Color("d9d2c5"), TOOL_DIG: Color("f2a33a"), TOOL_BUILD: Color("86d46b"),
+	TOOL_LOOK: UiColors.CREAM, TOOL_DIG: Color("f2a33a"), TOOL_BUILD: Color("86d46b"),
 	TOOL_FLAG: Color("ec5f5f"), TOOL_CANCEL: Color("c9b8b0"),
 }
 
@@ -117,17 +117,7 @@ static func _z(ci: CanvasItem, c: Vector2, s: float, col: Color, w: float) -> vo
 
 ## Rounded rectangle helper (filled), used by HUD and bubbles.
 static func draw_round_rect(ci: CanvasItem, r: Rect2, rad: float, col: Color) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = col
-	sb.set_corner_radius_all(int(rad))
-	sb.anti_aliasing = true
-	ci.draw_style_box(sb, r)
+	EconDraw.panel(ci, r, col, rad)
 
 static func draw_round_frame(ci: CanvasItem, r: Rect2, rad: float, fill: Color, border: Color, bw: int) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(int(rad))
-	sb.anti_aliasing = true
-	ci.draw_style_box(sb, r)
+	EconDraw.panel(ci, r, fill, rad, border, bw)

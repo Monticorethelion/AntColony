@@ -113,7 +113,7 @@ func setup(wd: WorldData, s: FluidSim, wx: FluidWeather) -> void:
 		_layer = CanvasLayer.new()
 		_layer.layer = 10
 		add_child(_layer)
-		_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), Color(1.0, 0.55, 0.5))
+		_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), UiColors.BAD)
 		_toast_label = _toast.get_child(0)
 		_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
 		_tip_label = _tip.get_child(0)
@@ -180,7 +180,7 @@ func _build_ui() -> void:
 		bar.add_child(b)
 		_buttons[id] = b
 	_refresh_buttons()
-	_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), Color(1.0, 0.55, 0.5))
+	_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), UiColors.BAD)
 	_toast_label = _toast.get_child(0)
 	_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
 	_tip_label = _tip.get_child(0)
@@ -711,7 +711,7 @@ func _update_status(delta: float) -> void:
 	if status_rect.size.x <= 0.0 or _layer == null:
 		return
 	if _chip == null:
-		_chip = _bubble(Color(0.05, 0.14, 0.22, 0.9), Color(0.45, 0.75, 1.0))
+		_chip = _bubble(Color(0.05, 0.14, 0.22, 0.9), UiColors.STREAM)
 		_chip_label = _chip.get_child(0)
 		_chip_label.add_theme_font_size_override("font_size", 22)
 	if harm.is_valid():
@@ -753,13 +753,13 @@ func icon_rect() -> Rect2:
 
 func _draw_icon() -> void:
 	var c := Vector2(32, 32)
-	var pulse := 0.5 + 0.5 * sin(_icon_t * 5.0)
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_icon_t * 5.0)
 	var tag: String = _harm.get("tag", "")
 	if tag != "":
-		EconDraw.panel(_icon, Rect2(24, 12, _icon.size.x - 24, 40), Color(0.05, 0.12, 0.2, 0.88), 20, Color(0.45, 0.75, 1.0, 0.7), 2)
-		EconDraw.text(_icon, Vector2(66, 32), tag, 22, Color(0.82, 0.93, 1.0), 4)
+		EconDraw.panel(_icon, Rect2(24, 12, _icon.size.x - 24, 40), Color(0.05, 0.12, 0.2, 0.88), 20, Color(UiColors.STREAM, 0.7), 2)
+		EconDraw.text(_icon, Vector2(66, 32), tag, 22, UiColors.ICE, 4)
 	_icon.draw_circle(c, 29, Color(0.04, 0.12, 0.2, 0.95))
-	_icon.draw_arc(c, 29, 0, TAU, 32, Color(0.45, 0.78, 1.0).lerp(UiColors.BAD, pulse * 0.6), 3.0)
+	_icon.draw_arc(c, 29, 0, TAU, 32, UiColors.STREAM.lerp(UiColors.BAD, pulse * 0.6), 3.0)
 	# a water drop
 	var pts := PackedVector2Array()
 	for k in 17:
@@ -769,7 +769,7 @@ func _draw_icon() -> void:
 	_icon.draw_colored_polygon(pts, UiColors.WATER)
 	_icon.draw_circle(c + Vector2(-4, 6), 3.0, Color(0.9, 0.97, 1.0, 0.9))
 	# alarm badge
-	_icon.draw_circle(c + Vector2(19, -19), 10, Color(1.0, 0.45, 0.3, 0.75 + 0.25 * pulse))
+	_icon.draw_circle(c + Vector2(19, -19), 10, Color(UiColors.ALARM, 0.75 + 0.25 * pulse))
 	EconDraw.text_c(_icon, c + Vector2(19, -19), "!", 18, Color(0.15, 0.05, 0.02))
 
 func _update_chip() -> void:
@@ -840,7 +840,7 @@ func _update_drain_tags() -> void:
 			tag.text = ("+%.1f/s · " % flow if flow >= 0.1 else "") + ("%d/%d" % [roundi(fill * sim.tank_cap), roundi(sim.tank_cap)] if fill < 0.98 else "FULL")
 		else:
 			tag.text = ("%.1f/s" % flow if flow >= 0.1 else "idle") + (" · tank %d%%" % roundi(fill * 100.0) if fill < 0.98 else " · tank full")
-		tag.add_theme_color_override("font_color", Color(0.75, 0.93, 1.0) if fill < 0.98 else Color(1.0, 0.75, 0.5))
+		tag.add_theme_color_override("font_color", UiColors.ICE if fill < 0.98 else UiColors.PEACH)
 		tag.reset_size()
 		tag.position = sp - Vector2(tag.size.x * 0.5, tag.size.y)
 		tag.position.x = clampf(tag.position.x, 6.0, vp.x - tag.size.x - 6.0)
@@ -904,19 +904,19 @@ func _draw() -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	# seal preview: ghost planks across the passage, pulsing, with wall anchors
 	if not _preview.is_empty() and tool == "seal":
-		var pulse := 0.5 + 0.5 * sin(_preview_t * 7.0)
+		var pulse := 0.5 + 0.5 * GameSettings.wave(_preview_t * 7.0)
 		var r0 := Rect2(Vector2(_preview[0]) * ts, Vector2(ts, ts))
 		for p in _preview:
 			var r := Rect2(Vector2(p) * ts, Vector2(ts, ts))
 			r0 = r0.merge(r)
-			draw_rect(r, Color(0.95, 0.75, 0.45, 0.35 + 0.2 * pulse))
+			draw_rect(r, Color(UiColors.PEACH, 0.35 + 0.2 * pulse))
 			draw_line(r.position + Vector2(0, ts * 0.5), r.position + Vector2(ts, ts * 0.5), Color(0.4, 0.25, 0.1, 0.6), 1.0)
-		draw_rect(r0.grow(1.0), Color(1.0, 0.9, 0.6, 0.7 + 0.3 * pulse), false, 1.5)
+		draw_rect(r0.grow(1.0), Color(UiColors.SHINE, 0.7 + 0.3 * pulse), false, 1.5)
 		# anchors into the rock at both ends of the cut
 		var vert := _preview.size() > 1 and _preview[0].x == _preview[1].x
 		var a := r0.position
 		var b := r0.end
-		var col := Color(1.0, 0.9, 0.6, 0.9)
+		var col := Color(UiColors.SHINE, 0.9)
 		if vert or _preview.size() == 1:
 			draw_line(Vector2(a.x - 2, a.y), Vector2(b.x + 2, a.y), col, 2.5)
 			draw_line(Vector2(a.x - 2, b.y), Vector2(b.x + 2, b.y), col, 2.5)
@@ -931,7 +931,7 @@ func _draw() -> void:
 		else:
 			_draw_drain_preview()
 	if not _remove_prev.is_empty():
-		var pulse2 := 0.5 + 0.5 * sin(_preview_t * 8.0)
+		var pulse2 := 0.5 + 0.5 * GameSettings.wave(_preview_t * 8.0)
 		var red := Color(1.0, 0.3, 0.25)
 		for p in _remove_prev:
 			var r := Rect2(Vector2(p) * ts, Vector2(ts, ts))
@@ -943,7 +943,7 @@ func _draw() -> void:
 		var hp := WorldData.cell_to_pos(_hold_cell)
 		var k0 := clampf(_hold_t / HOLD_REMOVE, 0.0, 1.0)
 		draw_arc(hp, ts * 1.3, 0, TAU, 28, Color(0, 0, 0, 0.45), 3.0)
-		draw_arc(hp, ts * 1.3, -PI * 0.5, -PI * 0.5 + TAU * k0, 28, Color(1.0, 0.4, 0.3, 0.95), 2.5)
+		draw_arc(hp, ts * 1.3, -PI * 0.5, -PI * 0.5 + TAU * k0, 28, Color(UiColors.ALARM, 0.95), 2.5)
 	for f in _builds:
 		var k: float = f.t / 0.7
 		for p in f.cells:
@@ -953,7 +953,7 @@ func _draw() -> void:
 	for f in _fx:
 		var k: float = f.t / 0.6
 		var p := WorldData.cell_to_pos(f.cell)
-		var col := Color(0.6, 0.95, 1.0, 1.0 - k) if f.ok else Color(1.0, 0.35, 0.3, 1.0 - k)
+		var col := Color(0.6, 0.95, 1.0, 1.0 - k) if f.ok else Color(UiColors.ALARM, 1.0 - k)
 		draw_arc(p, ts * (0.6 + k * 1.6), 0, TAU, 24, col, 2.0)
 		if not f.ok:
 			draw_line(p - Vector2(4, 4), p + Vector2(4, 4), col, 2.0)
@@ -963,8 +963,8 @@ func _draw() -> void:
 ## outlined in the rock below, and a ring at the tap spot when the ghost snapped down.
 func _draw_drain_preview() -> void:
 	var ts := float(Tiles.TILE_SIZE)
-	var pulse := 0.5 + 0.5 * sin(_preview_t * 7.0)
-	var gold := Color(1.0, 0.92, 0.65, 0.95)
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_preview_t * 7.0)
+	var gold := Color(UiColors.SHINE, 0.95)
 	var c := _drain_prev
 	var x0 := c.x * ts
 	var fy := (c.y + 1) * ts
@@ -988,8 +988,8 @@ func _draw_drain_preview() -> void:
 ## Ghost shaft cistern: a catch grate across the shaft, a pipe into the side wall and the tank in the rock.
 func _draw_shaft_preview() -> void:
 	var ts := float(Tiles.TILE_SIZE)
-	var pulse := 0.5 + 0.5 * sin(_preview_t * 7.0)
-	var gold := Color(1.0, 0.92, 0.65, 0.95)
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_preview_t * 7.0)
+	var gold := Color(UiColors.SHINE, 0.95)
 	var r := FluidWaterPlay.shaft_rects(world, _drain_prev, _drain_side)
 	var grate: Rect2 = r[0]
 	var tank: Rect2 = r[1]
@@ -1009,7 +1009,7 @@ func _draw_shaft_preview() -> void:
 ## from it down to the ghost.
 func _draw_slope_preview() -> void:
 	var ts := float(Tiles.TILE_SIZE)
-	var pulse := 0.5 + 0.5 * sin(_preview_t * 7.0)
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_preview_t * 7.0)
 	var a: Vector2i = _slope_prev[0]
 	var b: Vector2i = _slope_prev[_slope_prev.size() - 1]
 	var hi := a.y * ts + ts * 0.2
@@ -1018,15 +1018,15 @@ func _draw_slope_preview() -> void:
 	var xr := (b.x + 1) * ts
 	var yl := hi if slope_dir > 0 else lo
 	var yr := lo if slope_dir > 0 else hi
-	var gold := Color(1.0, 0.92, 0.65, 0.95)
+	var gold := Color(UiColors.SHINE, 0.95)
 	# the build zone: the ghost and the tap spot, one big target
 	var tapc := WorldData.cell_to_pos(_slope_tap)
 	if _slope_tap.y < a.y - 1:
 		var top := tapc.y
 		var zone := Rect2(Vector2(minf(xl, tapc.x - ts) - 3.0, top - ts * 1.2), Vector2.ZERO)
 		zone.end = Vector2(maxf(xr, tapc.x + ts) + 3.0, lo + ts * 0.9)
-		draw_rect(zone, Color(1.0, 0.9, 0.6, 0.07 + 0.05 * pulse))
-		draw_rect(zone, Color(1.0, 0.9, 0.6, 0.35 + 0.25 * pulse), false, 1.2)
+		draw_rect(zone, Color(UiColors.SHINE, 0.07 + 0.05 * pulse))
+		draw_rect(zone, Color(UiColors.SHINE, 0.35 + 0.25 * pulse), false, 1.2)
 		draw_arc(tapc, ts * (0.9 + 0.15 * pulse), 0, TAU, 28, gold, 2.0)
 		draw_circle(tapc, 2.5, gold)
 		# arrow: the slope drops from the finger down to the floor it snaps to
@@ -1039,7 +1039,7 @@ func _draw_slope_preview() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(tapc.x, y1 + 3.0), Vector2(tapc.x - 4.0, y1 - 3.0), Vector2(tapc.x + 4.0, y1 - 3.0)]), gold)
 	# the ghost plank, full size and thickness
 	var th := 7.0
-	var wood := Color(0.95, 0.75, 0.45, 0.55 + 0.3 * pulse)
+	var wood := Color(UiColors.PEACH, 0.55 + 0.3 * pulse)
 	draw_colored_polygon(PackedVector2Array([Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, yr + th), Vector2(xl, yl + th)]), wood)
 	draw_polyline(PackedVector2Array([Vector2(xl, yl), Vector2(xr, yr), Vector2(xr, yr + th), Vector2(xl, yl + th), Vector2(xl, yl)]), gold, 1.5)
 	# the high end's back lip
@@ -1066,7 +1066,7 @@ func _draw_slope_preview() -> void:
 			var seg := _slope_path[k].distance_to(_slope_path[k - 1])
 			if acc + seg >= f:
 				var p := _slope_path[k - 1].lerp(_slope_path[k], (f - acc) / maxf(seg, 0.01))
-				draw_circle(p, 2.8, Color(0.75, 0.93, 1.0, 0.95))
+				draw_circle(p, 2.8, Color(UiColors.ICE, 0.95))
 				break
 			acc += seg
 	var e := _slope_path[_slope_path.size() - 1]

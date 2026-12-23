@@ -10,6 +10,7 @@ signal extra_pressed(id: String)   ## a game-added button in the tool row (e.g. 
 
 ## Height of the panel (static so the other pieces can lay out around it before it exists).
 static var PANEL_H := 290.0
+static var inset := 0.0           ## screen under the buttons that belongs to the phone (a rounded edge, a system bar)
 const MARGIN := 10.0
 const TOOL_H := 82.0
 const CARD_H := 178.0
@@ -30,6 +31,7 @@ const C_FS := 20                  ## smallest text on the panel
 static func use_compact(on := true) -> void:
 	compact = on
 	PANEL_H = (C_MARGIN * 3.0 + C_TOOL_H + C_CARD_H + 2.0) if on else 290.0
+	PANEL_H += inset
 
 var js: JobsSystem
 var tool := JobsDef.TOOL_LOOK   ## active designation tool ("" while a job is armed)
@@ -53,7 +55,7 @@ var water_mode := false
 var slope_dir := 1
 const WATER_TOOLS: Array[String] = ["w_back", "w_seal", "w_drain", "w_slope"]
 const WATER_NAME := {"w_back": "Back", "w_seal": "Seal", "w_drain": "Cistern", "w_slope": "Slope"}
-const WATER_COLOR := Color("6fc3ff")
+const WATER_COLOR := UiColors.STREAM
 
 func setup(sys: JobsSystem) -> void:
 	js = sys
@@ -170,7 +172,7 @@ func _draw() -> void:
 	_hits.clear()
 	var w := size.x
 	# panel
-	JobsDef.draw_round_rect(self, Rect2(0, 0, w, PANEL_H + 30), 22, Color(0.09, 0.07, 0.06, 0.96))
+	JobsDef.draw_round_rect(self, Rect2(0, 0, w, PANEL_H + 30), 22, Color(UiColors.SHEET, 0.96))
 	draw_line(Vector2(22, 1), Vector2(w - 22, 1), Color(1, 0.85, 0.6, 0.18), 2.0)
 	var n := JobsDef.TOOLS.size()
 	var mg := C_MARGIN if compact else MARGIN
@@ -228,7 +230,7 @@ func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	var col: Color = e.get("color", UiColors.GOLD)
 	var fl := _flash_k("extra" + str(e.id))
 	var hot: bool = e.get("pulse", false)
-	var fill := Color(col, 0.16 + (0.14 * (0.5 + 0.5 * sin(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.35), fl)
+	var fill := Color(col, 0.16 + (0.14 * (0.5 + 0.5 * GameSettings.wave(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.35), fl)
 	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 0.9 if hot else 0.55), 3 if hot else 2)
 	var c := r.position + Vector2(r.size.x * 0.5, 31 if compact else 30)
 	for k in 3:   # "menu" glyph: three bars
@@ -238,11 +240,11 @@ func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	if badge != "":
 		var bc := Vector2(r.end.x - 14, r.position.y + 14)
 		draw_circle(bc, 14 + 2 * sin(_t * 5.0), UiColors.GOLD)
-		_text_c(badge, bc + Vector2(0, 8), 22, Color(0.15, 0.08, 0.02))
+		_text_c(badge, bc + Vector2(0, 8), 22, UiColors.INK)
 
 func _draw_water_tool(r: Rect2, id: String) -> void:
 	var on := tool == id
-	var col := WATER_COLOR if id != "w_back" else Color("d9d2c5")
+	var col := WATER_COLOR if id != "w_back" else UiColors.CREAM
 	var fl := _flash_k("tool" + id)
 	var fill := (Color(col, 0.30) if on else Color(0.3, 0.6, 0.9, 0.08)).lerp(Color(1, 1, 1, 0.35), fl)
 	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.35), 3 if on else 2)
@@ -280,17 +282,17 @@ func _draw_card(r: Rect2, job: String) -> void:
 	var border := Color(col, 1.0 if on else 0.4)
 	var info := _card_info(job, cnt)
 	if info[1] and not on:   # needs attention: pulse the border
-		border = Color(info[2], 0.55 + 0.45 * sin(_t * 6.0))
+		border = Color(info[2], 0.55 + 0.45 * GameSettings.wave(_t * 6.0))
 	var top := Rect2(r.position, Vector2(r.size.x, 118))
 	_hits.append({"rect": top, "kind": "card", "id": job})
 	JobsDef.draw_round_frame(self, r, 16, fill, border, 4 if on or info[1] else 2)
 	JobsDef.draw_icon(self, job, r.position + Vector2(30, 30), 34, col)
 	var num := str(cnt)
-	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x
-	draw_string(font, Vector2(r.end.x - 14 - nw, r.position.y + 47), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 42, Color.WHITE)
+	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(42)).x
+	draw_string(font, Vector2(r.end.x - 14 - nw, r.position.y + 47), num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(42), Color.WHITE)
 	_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 80), 24, col.lightened(0.25))
 	var ifs := 22
-	while ifs > 15 and font.get_string_size(info[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ifs).x > r.size.x - 10:
+	while ifs > 15 and font.get_string_size(info[0], HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(ifs)).x > r.size.x - 10:
 		ifs -= 1
 	_text_c(info[0], Vector2(r.get_center().x, r.position.y + 108), ifs, info[2] if info[1] else (col.lightened(0.45) if info[2] == LIVE else Color(1, 1, 1, 0.55)))
 	# − / + buttons
@@ -317,12 +319,12 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 	var border := Color(col, 1.0 if on else 0.4)
 	var info := _card_info(job, cnt)
 	if info[1] and not on:
-		border = Color(info[2], 0.55 + 0.45 * sin(_t * 6.0))
+		border = Color(info[2], 0.55 + 0.45 * GameSettings.wave(_t * 6.0))
 	JobsDef.draw_round_frame(self, r, 14, fill, border, 4 if on or info[1] else 2)
 	JobsDef.draw_icon(self, job, r.position + Vector2(20, 22), 24, col)
 	var num := str(cnt)
-	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-	draw_string(font, Vector2(r.end.x - 10 - nw, r.position.y + 32), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color.WHITE)
+	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(30)).x
+	draw_string(font, Vector2(r.end.x - 10 - nw, r.position.y + 32), num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(30), Color.WHITE)
 	var ic: Color = info[2] if info[1] else (col.lightened(0.45) if info[2] == LIVE else Color(1, 1, 1, 0.75))
 	if job == JobsDef.IDLE:
 		# no buttons: the whole narrow card arms the job; its name and status stand under the count
@@ -333,7 +335,7 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 			_text_c(word, Vector2(r.get_center().x, y), _fit_fs(word, r.size.x - 8.0), ic)
 			y += 26.0
 		return
-	draw_string(font, Vector2(r.position.x + 37, r.position.y + 30), JobsDef.NAME[job], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, col.lightened(0.25))
+	draw_string(font, Vector2(r.position.x + 37, r.position.y + 30), JobsDef.NAME[job], HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22), col.lightened(0.25))
 	_hits.append({"rect": Rect2(r.position, Vector2(r.size.x, C_BAND_H)), "kind": "card", "id": job})
 	_text_c(info[0], Vector2(r.get_center().x, r.position.y + C_BAND_H - 7), _fit_fs(info[0], r.size.x - 8.0), ic)
 	# each half of the lower part is one button, out to the middle of the gap beside the card; the drawn
@@ -351,7 +353,7 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 ## Status text size: C_FS, a little smaller only when a rare long word would leave its card.
 func _fit_fs(s: String, w: float) -> int:
 	var fs := C_FS
-	while fs > 16 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+	while fs > 16 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x > w:
 		fs -= 1
 	return fs
 
@@ -413,11 +415,11 @@ func _card_info(job: String, cnt: int) -> Array:
 				# the marks left are rock: what the diggers need is more earth marked
 				if cnt > 0 and js.dig_nudge and fmod(_t, 4.0) < 2.5:
 					return ["mark earth!", true, warn]
-				return ["%d too hard" % s.hard, true, Color("ff6b6b")]
+				return ["%d too hard" % s.hard, true, UiColors.ALARM]
 			if s.stranded > 0 and (s.face == 0 or fmod(_t, 4.0) < 2.0):
-				return ["%d cut off" % s.stranded, true, Color("ff6b6b")]
+				return ["%d cut off" % s.stranded, true, UiColors.ALARM]
 			if s.live > 0 and s.face == 0 and s.no_path > 0:
-				return ["%d no path" % s.no_path, true, Color("ff6b6b")]
+				return ["%d no path" % s.no_path, true, UiColors.ALARM]
 			if s.live == 0:
 				if cnt > 0 and js.dig_nudge and not js.alerts_off:
 					return ["mark earth!", true, warn]
@@ -438,7 +440,7 @@ func _card_info(job: String, cnt: int) -> Array:
 					if not b.lost and b.carrier == null and js.water_at(b.cell) > 0.25:
 						soaked += 1
 			if soaked > 0 and n.call("brood") == 0:
-				return ["brood wet!", true, Color("ff6b6b")]
+				return ["brood wet!", true, UiColors.ALARM]
 			if n.call("brood") > 0:
 				return ["brood → flag" if js.haul_flag != JobsSystem.NO_CELL and js.water_at(js.haul_flag) < 0.05 else "saving brood", false, LIVE]
 			var p := js.unclaimed_pickups()
@@ -467,9 +469,9 @@ func _card_info(job: String, cnt: int) -> Array:
 		JobsDef.GUARD:
 			var threat := not js.alerts_off and js.raider_near(js.depot, 99.0) != null
 			if threat and cnt == 0:
-				return ["raider!", true, Color("ff6b6b")]
+				return ["raider!", true, UiColors.ALARM]
 			if n.call("fight") > 0:
-				return ["%d fighting" % n.call("fight"), true, Color("ff6b6b")]
+				return ["%d fighting" % n.call("fight"), true, UiColors.ALARM]
 			if n.call("charge") > 0:
 				return ["%d charging" % n.call("charge"), true, warn]
 			if cnt == 0:
@@ -485,9 +487,9 @@ func _card_info(job: String, cnt: int) -> Array:
 			if n.call("help") > 0:
 				return ["%d helping" % n.call("help"), false, LIVE]
 			var work := js.unclaimed_pickups() > 0 or not js.build_marks.is_empty() or js.dig_marks.size() > js.rejected.size()
-			return ["resting" if cnt > 0 else "none", cnt > 0 and work, Color("e8e2c8")]
+			return ["resting" if cnt > 0 else "none", cnt > 0 and work, UiColors.CREAM]
 	return ["", false, warn]
 
 func _text_c(s: String, p: Vector2, fs: int, col: Color) -> void:
-	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	draw_string(font, Vector2(p.x - w * 0.5, p.y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x
+	draw_string(font, Vector2(p.x - w * 0.5, p.y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs), col)

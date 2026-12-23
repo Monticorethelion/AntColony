@@ -73,7 +73,7 @@ func _draw_dig_marks(vis: Rect2) -> void:
 	var hatch_live := PackedVector2Array()
 	var hatch_wait := PackedVector2Array()
 	var xs := PackedVector2Array()
-	var pulse := 0.75 + 0.25 * sin(_t * 5.0)
+	var pulse := 0.75 + 0.25 * GameSettings.wave(_t * 5.0)
 	var cut := js.stranded()
 	var cut_x := PackedVector2Array()
 	for c in js.dig_marks:

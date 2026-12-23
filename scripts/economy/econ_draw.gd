@@ -19,13 +19,20 @@ static func bold() -> Font:
 static func text_width(s: String, size: int, f: Font = null) -> float:
 	if f == null:
 		f = bold()
-	return f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	return f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(size)).x
+
+## The largest size, from `size` down to `lo`, at which the text is no wider than w.
+static func fit(s: String, size: int, w: float, lo := 15, f: Font = null) -> int:
+	while size > lo and text_width(s, size, f) > w:
+		size -= 1
+	return size
 
 ## Draw text whose left edge is at pos.x and whose visual middle is at pos.y.
 static func text(ci: CanvasItem, pos: Vector2, s: String, size: int, col: Color, outline := 0,
 		ocol := Color(0, 0, 0, 0.85), f: Font = null) -> void:
 	if f == null:
 		f = bold()
+	size = GameSettings.fs(size)
 	var base := Vector2(pos.x, pos.y + (f.get_ascent(size) - f.get_descent(size)) * 0.5)
 	if outline > 0:
 		ci.draw_string_outline(f, base, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, outline, ocol)
@@ -54,7 +61,7 @@ static func panel(ci: CanvasItem, r: Rect2, col: Color, radius := 12.0, border :
 
 ## The close button in a sheet's top right corner, the same on every sheet.
 static func close_x(ci: CanvasItem, r: Rect2, k := 1.0, down := false) -> void:
-	panel(ci, r, Color(Color("2a1c12") if down else Color("3a2a1e"), k), 20, Color(Color("e8b04a"), 0.9 * k), 3)
+	panel(ci, r, Color(UiColors.RAISED if down else Color("3a2a1e"), k), 20, Color(Color("e8b04a"), 0.9 * k), 3)
 	var c := r.get_center()
 	var a := r.size.x * 0.27
 	ci.draw_line(c + Vector2(-a, -a), c + Vector2(a, a), Color(UiColors.TEXT, k), 6.0, true)

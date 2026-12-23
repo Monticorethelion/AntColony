@@ -42,7 +42,7 @@ func setup(wd: WorldData) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	_outline.modulate.a = 0.75 + 0.25 * sin(_t * 5.0)
+	_outline.modulate.a = 0.75 + 0.25 * GameSettings.wave(_t * 5.0)
 	_poll -= delta
 	if _poll > 0.0 or world == null:
 		return

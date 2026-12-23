@@ -29,7 +29,7 @@ var _t := 0.0
 var _pace := RedrawPace.new()
 var _clock := 0.0
 var _hint := ""
-var _hint_col := Color(1, 0.84, 0.45)
+var _hint_col := UiColors.HONEY
 var _hint_a := 0.0
 var _hint_urgent := false
 var _hint_front := false  ## the hint answers something the player just did: older messages wait behind it
@@ -54,7 +54,7 @@ static func say(text: String, pri := NORMAL, secs := 2.4, col := UiColors.GOLD, 
 ## urgent (e.g. "Rain! Seal the nest mouth"): LOW chatter is dropped instead of covering it.
 ## front (a job was just armed: what to tap now): it takes the line at once. What was already showing or
 ## queued waits and carries on afterwards; an ALARM, and anything said after it, still comes first.
-static func hint(text: String, col := Color(1, 0.84, 0.45), urgent := false, front := false) -> void:
+static func hint(text: String, col := UiColors.HONEY, urgent := false, front := false) -> void:
 	if active():
 		front = front and text != ""
 		if front and not _inst._hint_front:
@@ -225,7 +225,7 @@ func _pill(text: String, col: Color, icon: String, a: float, pop: float, loud: b
 	var bc := Color(col, a * (1.0 if loud else 0.55))
 	if a > 0.05:
 		WorldLabels.reserve(r.grow(4))   # (no world label / hint ever covers the message line)
-	EconDraw.panel(self, r, Color(0.08, 0.055, 0.04, (0.94 if loud else 0.82) * a), minf(h * 0.5, 25.0), bc, 3 if loud else 2, 8)
+	EconDraw.panel(self, r, Color(UiColors.SHEET, (0.94 if loud else 0.82) * a), minf(h * 0.5, 25.0), bc, 3 if loud else 2, 8)
 	var ic := Vector2(r.position.x + 32 * pop, cy)
 	_icon(icon, ic, bc, a)
 	var tc := Color(UiColors.TEXT, a) if loud else Color(col.lightened(0.35), a)
@@ -235,7 +235,7 @@ func _pill(text: String, col: Color, icon: String, a: float, pop: float, loud: b
 		ty += fs + 4
 
 func _icon(kind: String, ic: Vector2, bc: Color, a: float) -> void:
-	var ink := Color(0.1, 0.07, 0.05, a)
+	var ink := Color(UiColors.SHEET, a)
 	match kind:
 		"lock":
 			EconDraw.lock(self, ic, 26.0, bc)

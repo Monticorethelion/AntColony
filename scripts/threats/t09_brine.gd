@@ -53,7 +53,7 @@ func _icon_humid(ci: CanvasItem, c: Vector2, sz: float) -> void:
 
 
 func accent() -> Color:
-	return Color("e8c4c4")
+	return UiColors.MUTED
 
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	BThreatArt.thirst_icon(ci, c, s)
@@ -149,7 +149,7 @@ func _tick_thirst(dt: float) -> void:
 			fainted[a] = t + FAINT_T
 			faints += 1
 			set_mul(a, "thirst", 0.0)
-			floater("fainted!", a.position + Vector2(0, -12), Color("ff9a7a"))
+			floater("fainted!", a.position + Vector2(0, -12), UiColors.BAD)
 			if not _told:
 				_told = true
 				say("Ants faint from thirst! Water them: Humidifier, Carriers, or a pool", MsgLine.ALARM, 3.6, accent(), "lock")
@@ -238,16 +238,16 @@ func _draw_humid(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	var ghost: bool = d.get("ghost", false)
 	var a := 0.55 if ghost else 1.0
 	if ghost:
-		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, Color(0.6, 1, 0.5, 0.4) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.4), 1.5)
+		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, Color(UiColors.GAIN, 0.4) if d.get("ok", false) else Color(UiColors.ALARM, 0.4), 1.5)
 	else:
-		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, Color(UiColors.WATER, 0.14 + 0.05 * sin(t * 2.0)), 1.2)
-	ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, -7), p + Vector2(9, -7), p + Vector2(6, 0), p + Vector2(-6, 0)]), Color(0.54, 0.48, 0.42, a))
+		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, Color(UiColors.WATER, 0.14 + 0.05 * GameSettings.wave(t * 2.0)), 1.2)
+	ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, -7), p + Vector2(9, -7), p + Vector2(6, 0), p + Vector2(-6, 0)]), Color(UiColors.DIM, a))
 	ci.draw_rect(Rect2(p + Vector2(-8, -9), Vector2(16, 3)), Color(0.43, 0.69, 0.42, a))
 	if not ghost:
 		for k in 3:   # mist curling up
 			var ph := fmod(t * 0.6 + k * 0.33, 1.0)
 			var q := p + Vector2(-5 + k * 5 + sin(t * 2.0 + k) * 2.0, -10 - ph * 16.0)
-			ci.draw_circle(q, 2.5 + ph * 3.0, Color(0.85, 0.95, 1.0, 0.35 * (1.0 - ph)))
+			ci.draw_circle(q, 2.5 + ph * 3.0, Color(UiColors.ICE, 0.35 * (1.0 - ph)))
 
 # ------------------------------------------------------------------ drawing
 
@@ -268,22 +268,22 @@ func _draw() -> void:
 			# salt crust and a dizzy ring
 			for i in 4:
 				var q := a.position + Vector2(_hash(a, i) * 8.0 - 4.0, _hash(a, i + 5) * 5.0 - 3.0)
-				draw_rect(Rect2(q, Vector2(2, 2)), Color(0.96, 0.92, 0.92, 0.9))
+				draw_rect(Rect2(q, Vector2(2, 2)), Color(UiColors.TEXT, 0.9))
 			for i in 3:
 				var ang := t * 4.0 + i * TAU / 3.0
-				draw_circle(p + Vector2(cos(ang) * 6.0, sin(ang) * 2.0), 1.5, Color("fff2a0"))
+				draw_circle(p + Vector2(cos(ang) * 6.0, sin(ang) * 2.0), 1.5, UiColors.SHINE)
 			text_at("z", p + Vector2(6, -6 - fmod(t * 8.0, 6.0)), Color(1, 1, 1, 0.8), 8)
 			continue
 		if th < 0.35:
 			continue
 		# the drop: blue when watered, orange as it runs dry, it empties from the top
-		var col := Color(0.45, 0.8, 1.0).lerp(Color(1.0, 0.55, 0.3), clampf((th - 0.35) / 0.6, 0.0, 1.0))
+		var col := UiColors.STREAM.lerp(UiColors.BAD, clampf((th - 0.35) / 0.6, 0.0, 1.0))
 		BThreatArt.drop(self, p, 2.6, Color(0, 0, 0, 0.55))
 		BThreatArt.drop(self, p, 2.0, Color(col, 0.35))
 		var fill := 1.0 - th
 		draw_circle(p + Vector2(0, 0.6), 2.0 * clampf(fill * 1.4, 0.2, 1.0), col)
 		if th > 0.8 and fmod(t, 0.5) < 0.25:
-			draw_arc(p, 4.5, 0, TAU, 12, Color(1, 0.5, 0.3, 0.8), 1.0)
+			draw_arc(p, 4.5, 0, TAU, 12, Color(UiColors.BAD, 0.8), 1.0)
 	draw_fx()
 
 func _hash(a: Ant, i: int) -> float:

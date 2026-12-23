@@ -235,13 +235,13 @@ func _draw() -> void:
 
 func _draw_gallery(g: Rect2) -> void:
 	# packed-earth back wall, warmer than plain tunnel so the store reads as a built room
-	_b.draw_rect(g, Color("2e2015"))
+	_b.draw_rect(g, UiColors.RAISED)
 	_b.draw_rect(Rect2(g.position, Vector2(g.size.x, 4)), Color(0, 0, 0, 0.25))
 	for k in int(g.size.x / 9.0):
 		var x := g.position.x + 4.5 + k * 9.0
 		_b.draw_line(Vector2(x, g.position.y + 4), Vector2(x + 1.5, g.end.y - 2), Color(1, 0.85, 0.6, 0.035), 3.0)
 	# warm glow on the floor so heaps pop against the wall
-	_b.draw_rect(Rect2(g.position.x, g.end.y - 16, g.size.x, 16), Color(1, 0.7, 0.35, 0.05))
+	_b.draw_rect(Rect2(g.position.x, g.end.y - 16, g.size.x, 16), Color(UiColors.AMBER, 0.05))
 	_b.draw_rect(Rect2(g.position.x, g.end.y, g.size.x, 3), Color("5a3d24"))
 	_b.draw_rect(Rect2(g.position.x, g.end.y, g.size.x, 1), Color("7a5634"))
 

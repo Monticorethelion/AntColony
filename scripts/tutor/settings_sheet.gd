@@ -13,8 +13,8 @@ const TOGGLES := [
 	["tips", "The Queen's guidance", "Short tutorials, first time only"],
 	["sound", "Sound", "Bites, chimes and rumbles"],
 	["vibration", "Vibration", "A buzz on a PERFECT bite"],
-	["motion", "Screen shake", "Also lightning flashes"],
-	["large", "Larger text", "Messages, tips and threat cards"],
+	["motion", "Motion", "Shake, flashes, pulses, slides"],
+	["large", "Larger text", "Everywhere, small print most"],
 ]
 
 signal pause_asked
@@ -162,7 +162,7 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
 	var p := _panel()
-	EconDraw.panel(self, p, Color(0.08, 0.06, 0.05, 0.97), 24, Color(ACCENT, 0.7), 3, 10)
+	EconDraw.panel(self, p, Color(UiColors.SHEET, 0.97), 24, Color(ACCENT, 0.7), 3, 10)
 	EconDraw.text(self, p.position + Vector2(28, 50), "Settings", 36, UiColors.TEXT, 5)
 	EconDraw.close_x(self, _x_rect())
 	var rs := _rects()
@@ -188,22 +188,22 @@ func _draw() -> void:
 	var pr: Rect2 = rs.pause
 	EconDraw.panel(self, pr, _fl("pause", Color(1, 1, 1, 0.07)), 18, Color(1, 1, 1, 0.45), 2)
 	for k in 2:
-		draw_rect(Rect2(pr.get_center() + Vector2(-92 + k * 13, -12), Vector2(8, 24)), UiColors.TEXT)
+		draw_rect(Rect2(pr.get_center() + Vector2(-EconDraw.text_width("Pause game", 26) * 0.5 - 18.0 + k * 13, -12), Vector2(8, 24)), UiColors.TEXT)
 	EconDraw.text_c(self, pr.get_center() + Vector2(16, 0), "Pause game", 26, UiColors.TEXT, 3)
 	var cr: Rect2 = rs.close
 	EconDraw.panel(self, cr, _fl("close", UiColors.GOLD), 18)
-	EconDraw.text_c(self, cr.get_center(), "Done", 28, Color(0.16, 0.09, 0.02), 0)
+	EconDraw.text_c(self, cr.get_center(), "Done", 28, UiColors.INK, 0)
 
 func _draw_toggle(row: Rect2, id: String, title: String, sub: String) -> void:
 	var x := row.position.x + 12.0
 	var cy := row.get_center().y
 	var on := _is_on(id)
 	EconDraw.text(self, Vector2(x, cy - 15), title, 28, UiColors.TEXT, 4)
-	EconDraw.text(self, Vector2(x, cy + 18), sub, 21, Color(1, 0.88, 0.74, 0.8), 3)
+	EconDraw.text(self, Vector2(x, cy + 18), sub, 21, UiColors.MUTED, 3)
 	var tr := Rect2(row.end.x - 12.0 - 150.0, cy - 32.0, 150.0, 64.0)
 	EconDraw.panel(self, tr, _fl(id, Color("86d46b") if on else Color(0.3, 0.27, 0.25)), 32)
-	draw_circle(Vector2(tr.end.x - 32 if on else tr.position.x + 32, cy), 24, Color(1, 0.98, 0.94))
-	EconDraw.text_c(self, Vector2(tr.position.x + 56 if on else tr.end.x - 56, cy), "ON" if on else "OFF", 24, Color(0.1, 0.07, 0.04) if on else Color(1, 1, 1, 0.9), 0)
+	draw_circle(Vector2(tr.end.x - 32 if on else tr.position.x + 32, cy), 24, UiColors.TEXT)
+	EconDraw.text_c(self, Vector2(tr.position.x + 56 if on else tr.end.x - 56, cy), "ON" if on else "OFF", 24, UiColors.SHEET if on else Color(1, 1, 1, 0.9), 0)
 
 func _fl(id: String, c: Color) -> Color:
 	var k := clampf(1.0 - (_t - float(_flash.get(id, -9.0))) / 0.2, 0.0, 1.0)

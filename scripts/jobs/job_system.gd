@@ -299,7 +299,7 @@ func _tint(a: Ant) -> void:
 	var col: Color = JobsDef.COLOR.get(job, JobsDef.COLOR[JobsDef.IDLE])
 	var t := Color(1, 1, 1).lerp(Color(col.r * 1.5, col.g * 1.5, col.b * 1.5), k)
 	if self_running and b != null and b.warn and b.status != "":
-		t = t.lerp(Color(1.35, 0.75, 0.7), 0.35 + 0.25 * sin(time * 4.0))
+		t = t.lerp(Color(1.35, 0.75, 0.7), 0.35 + 0.25 * GameSettings.wave(time * 4.0))
 	ca.tint = t
 
 # ---------------------------------------------------------------- roster

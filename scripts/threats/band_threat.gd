@@ -67,8 +67,8 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var col := accent()
 	var pts := PackedVector2Array([c + Vector2(0, -s * 0.45), c + Vector2(s * 0.45, s * 0.38), c + Vector2(-s * 0.45, s * 0.38)])
 	ci.draw_colored_polygon(pts, col)
-	ci.draw_line(c + Vector2(0, -s * 0.15), c + Vector2(0, s * 0.12), Color(0.1, 0.05, 0.02), maxf(2.0, s * 0.09))
-	ci.draw_circle(c + Vector2(0, s * 0.26), maxf(1.5, s * 0.05), Color(0.1, 0.05, 0.02))
+	ci.draw_line(c + Vector2(0, -s * 0.15), c + Vector2(0, s * 0.12), UiColors.SHEET, maxf(2.0, s * 0.09))
+	ci.draw_circle(c + Vector2(0, s * 0.26), maxf(1.5, s * 0.05), UiColors.SHEET)
 
 ## Short label on the big on-screen marker over focus_cell() (with its countdown). Default: status().
 func marker_text() -> String:
