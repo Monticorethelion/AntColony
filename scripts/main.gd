@@ -90,6 +90,7 @@ var _deep_t := 0.0
 var _coach := 0
 var _coach_t := 0.0
 var _bounced := false      ## the player's jaws have rung off a gated layer
+var _bounced_at := -99.0   ## when they last did
 var _seal_nagged := false
 var _banner_t := 0.0
 var _badge_t := 0.0
@@ -307,6 +308,9 @@ func _ready() -> void:
 		js.planner.blocked = deep_flood.blocked
 	deep_flood.say = func(t: String) -> void: MsgLine.say(t, MsgLine.NORMAL, 3.0, UiColors.WATER, "storm")
 	water_tools.flood_focus.connect(func(c: Vector2i) -> void:
+		if str(_harm.get("tag", "")).begins_with("Rain on"):   # its answer in the hand (the line says where)
+			bar.set_water_mode(true)
+			bar.set_tool("w_drain")
 		if str(_harm.get("tag", "")).begins_with("Dig flooded") and deep_flood.dig_sump(c):
 			_harm = {}
 			MsgLine.clear("Water stops the dig")
@@ -338,6 +342,7 @@ func _ready() -> void:
 		_set_front(c, true))
 	strike.bounced.connect(func(_c: Vector2i) -> void:
 		_bounced = true
+		_bounced_at = time
 		# the jaws rang off a gate: say what the next Mandibles lacks and where to get it
 		if time - _bounce_said > 9.0 and not EconUpgrades.is_maxed("mandibles"):
 			var miss := EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
@@ -1247,6 +1252,8 @@ func _process(delta: float) -> void:
 	# world labels keep off the buttons and the minimap over the view
 	if nest_btn.visible:
 		WorldLabels.reserve(nest_btn.rect.grow(6))
+	if water_tools.icon_rect().has_area():
+		WorldLabels.reserve(water_tools.icon_rect().grow(6))
 	if hud._jump_shown:
 		WorldLabels.reserve(hud.jump_rect.grow(6))
 	if minimap != null and minimap.visible:
@@ -1969,12 +1976,13 @@ func _tick_presence(delta: float) -> void:
 ## What standing water is hurting right now: the brood, the food stores, ants, the dig front.
 func _flood_harm() -> Dictionary:
 	brood.speed = 1.0
+	var drip := {}   # (the mildest harm: named only when nothing is under water)
 	for res: String in ["sugar", "fungus"]:
-		if storms.drip_on.has(res):
-			return {"tag": "Rain on the %s" % res, "cell": econ.storage.drop_cell(res),
-				"text": "Rain drips through the thin roof onto the %s! A cistern in that gallery catches it (Menu > Water tools > Cistern)" % res}
+		if storms.drip_on.has(res) and drip.is_empty():
+			drip = {"tag": "Rain on the %s" % res, "cell": econ.storage.drop_cell(res),
+				"text": "Rain drips onto the %s. Tap the drop at the bottom left: a Cistern catches it" % res}
 	if sim.mass_underground() < 3.0:
-		return {}
+		return drip
 	# a flooded brood chamber stalls the brood (eggs and pupae stop growing until it is drained)
 	var r := SliceWorld.CHAMBER
 	var wet := 0
@@ -2011,7 +2019,7 @@ func _flood_harm() -> Dictionary:
 				var d := _front + Vector2i(dx, dy)
 				if world.is_open(d) and sim.water_at(d) > 0.45:
 					return {"tag": "Dig flooded: tap to drain", "cell": d, "text": "Water stops the dig. Tap the drop: the diggers cut a pit to drain it"}
-	return {}
+	return drip
 
 ## Floods stay quiet unless they matter: the icon shows while harm lasts, the line says it now and then.
 func _tick_harm() -> void:
@@ -2167,7 +2175,7 @@ var _bounce_said := -100.0
 ## Twice a second: the dig clock (when did the depth last grow?) and the EXTEND SHAFT offer.
 func _tick_flow_depth() -> void:
 	_tick_need_spot()
-	strike.hint_enabled = _ghost.is_empty() and not ThreatDirector.drill_unsafe()   # one "tap here" at a time: EXTEND SHAFT wins over TAP TO BITE (and no bite prompt into thick gas)
+	strike.hint_enabled = _ghost.is_empty() and _harm.is_empty() and not is_instance_valid(raider) and not ThreatDirector.drill_unsafe()   # one "tap here" at a time: EXTEND SHAFT wins over TAP TO BITE (and no bite prompt into thick gas, or while a flood or a raider needs the player)
 	var d: float = hud.dig_depth()
 	if d > _depth_best + 0.01:
 		_depth_best = d

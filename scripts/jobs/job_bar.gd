@@ -518,9 +518,9 @@ func _card_info(job: String, cnt: int) -> Array:
 			return ["%d on post" % n.call("post") if n.call("post") > 0 else "on post", threat, warn if threat else LIVE]
 		JobsDef.IDLE:
 			if js.self_running and cnt - n.call("wait") > 0:   # idle ants forage, carry and dig on their own
-				return ["%d busy" % (cnt - n.call("wait")), false, LIVE]
+				return [("%d help" if GameSettings.text_size == 2 else "%d helping") % (cnt - n.call("wait")), false, LIVE]
 			if n.call("help") > 0:
-				return ["%d busy" % n.call("help"), false, LIVE]
+				return [("%d help" if GameSettings.text_size == 2 else "%d helping") % n.call("help"), false, LIVE]
 			var work := js.unclaimed_pickups() > 0 or not js.build_marks.is_empty() or js.dig_marks.size() > js.rejected.size()
 			return ["resting" if cnt > 0 else "none", cnt > 0 and work, UiColors.CREAM]
 	return ["", false, warn]

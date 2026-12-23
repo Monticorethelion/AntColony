@@ -538,7 +538,8 @@ func _chip_rect() -> Rect2:
 
 func _draw_chip(c: Control) -> void:
 	var t := _chip_threat()
-	if t == null or _card != null or _sheet or WorldLabels.modal():
+	var told: bool = m.guide != null and m.guide._cur.get("id", "") == "threat"   # (the Queen points at this very sign)
+	if t == null or _card != null or _sheet or (WorldLabels.modal() and not told):
 		return
 	var r := _chip_rect()
 	WorldLabels.reserve(_chip_hit().merge(_answers_hit()))   # (no world label sits on the chip)

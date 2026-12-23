@@ -236,7 +236,10 @@ func _fit(text: String, max_w: float) -> Array:   ## [lines, font size]
 			best = i
 	while fs > MIN_FS and maxf(EconDraw.text_width(" ".join(words.slice(0, best)), fs), EconDraw.text_width(" ".join(words.slice(best)), fs)) > max_w:
 		fs -= 1
-	return [[" ".join(words.slice(0, best)), " ".join(words.slice(best))], fs]
+	var two := [" ".join(words.slice(0, best)), " ".join(words.slice(best))]
+	if two.any(func(l: String) -> bool: return EconDraw.text_width(l, fs) > max_w):   # a long one with large text: three lines
+		return [GameSettings.wrap(text, fs, max_w), fs]
+	return [two, fs]
 
 func _draw() -> void:
 	if not _cur.is_empty() and not _waits(_cur):
@@ -254,7 +257,7 @@ func _pill(text: String, col: Color, icon: String, a: float, pop: float, loud: b
 	var tw := 0.0
 	for l: String in lines:
 		tw = maxf(tw, EconDraw.text_width(l, fs))
-	var h := (H if lines.size() == 1 else H + fs + 4.0) * pop
+	var h := (H + (lines.size() - 1) * (fs + 4.0)) * pop
 	var w := minf((tw + 84.0) * pop, span - 16.0)
 	var cy := y + (h - H) * 0.5 - (1.0 - a) * 12.0
 	var r := Rect2(span * 0.5 - w * 0.5, cy - h * 0.5, w, h)

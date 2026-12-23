@@ -2,7 +2,7 @@ class_name EconLockTip
 extends Control
 ## Tooltip for tapping something the colony can't dig yet (a locked band / its padlock badge, a locked
 ## nodule, or the veiled ground beyond). Says what it is, which upgrade opens it and how close the colony
-## is, with a big OPEN UPGRADES button that jumps straight into the shop. Anchored to the tapped spot in
+## is, with a big OPEN SHOP button that jumps straight into the shop. Anchored to the tapped spot in
 ## the world; any other tap or 5 s closes it.
 
 signal open_shop
@@ -172,4 +172,4 @@ func _draw() -> void:
 	var off := Vector2(0, 3) if _down else Vector2.ZERO
 	EconDraw.panel(self, Rect2(br.position + Vector2(0, 5), br.size), Color(UiColors.EMBER, a), UiShape.CARD)
 	EconDraw.panel(self, Rect2(br.position + off, br.size), Color(col.darkened(0.15), a), UiShape.CARD, Color(col.lightened(0.4), a), 2)
-	EconDraw.text_c(self, br.get_center() + off, "OPEN UPGRADES", UiType.LABEL, Color(UiColors.INK, a), 0)
+	EconDraw.text_c(self, br.get_center() + off, "OPEN SHOP", UiType.LABEL, Color(UiColors.INK, a), 0)

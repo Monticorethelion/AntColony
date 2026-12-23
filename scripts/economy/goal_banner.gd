@@ -229,7 +229,7 @@ func compute() -> Dictionary:
 		var shown := mini(int(_shown), n)
 		return {"key": "break%d" % tier, "kind": "break", "text": "Smash into the %s!" % layer,
 			"prog": _shown / BREAK_N, "detail": "%d / %d tiles broken" % [shown, BREAK_N],
-			"short": "Smash the %s: %d/%d" % [layer, shown, BREAK_N],
+			"short": "Smash the %s: %d/%d tiles" % [layer, shown, BREAK_N],
 			"done": "%s%s broken open!" % [layer.left(1).to_upper(), layer.substr(1)],
 			"done_detail": "Haul the new finds up to the nest"}
 	if m < EconUpgrades.max_level("mandibles"):

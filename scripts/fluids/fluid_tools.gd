@@ -745,7 +745,7 @@ func _update_icon(delta: float) -> void:
 	_chip_t -= delta / maxf(Engine.time_scale, 0.001)   # real time: the Queen holds the world still to point at this very sign
 	if _chip_t <= 0.0:
 		_chip_t = 0.5
-		_harm = harm.call() if sim.mass_underground() >= 3.0 else {}
+		_harm = harm.call()
 	_icon_t += delta
 	_icon.visible = not _harm.is_empty()
 	if _icon.visible:
