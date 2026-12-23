@@ -799,6 +799,9 @@ func _notification(what: int) -> void:
 			_go_back()
 		NOTIFICATION_APPLICATION_PAUSED:   # a call, the home button: come back to a colony that waited
 			if pause != null and not Game.autoplay:
+				if settings.help.visible:   # (else they lie under the pause card, and Resume leaves them over the game)
+					settings.close()
+				settings.close()
 				pause.open()
 		NOTIFICATION_APPLICATION_RESUMED:   # the phone's text size or animations may have changed meanwhile
 			if settings != null and GameSettings.follow_phone():
