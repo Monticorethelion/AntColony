@@ -157,11 +157,11 @@ func _page_text() -> String:
 	if td != null and td._sheet:
 		return "Build. Threat answers and colony works. Tap above the list to close it."
 	if m.tree.is_shown():
-		return "Evolve"
+		return "Evolution"
 	if m.sheet.visible:
 		return "Brood chamber. Choose a caste for the queen to raise."
 	if m.econ.shop.is_open():
-		return "Shop"
+		return "Colony upgrades"
 	if m.menu.is_open():
 		return "Colony menu. Tap outside it to close it."
 	if m.storm_prompt.showing():
