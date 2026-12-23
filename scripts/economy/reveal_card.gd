@@ -60,7 +60,9 @@ func _draw() -> void:
 	var kin := clampf(age / 0.3, 0.0, 1.0)
 	var drop := -40.0 * pow(1.0 - kin, 3.0) + 8.0 * sin(kin * PI) * (1.0 - kin)
 	var col := EconLockOverlay.tier_color(_tier)
-	var lr := Rect2(16, y + drop, size.x - 32, H)
+	var items := _items()
+	var rows := _chip_rows(items, size.x - 32.0 - 44.0)
+	var lr := Rect2(16, y + drop, size.x - 32, H + (rows.size() - 1) * 48.0)
 	EconDraw.panel(self, lr, Color(0.07, 0.045, 0.03, 0.93 * a), 22, Color(col, a), 3, 10)
 	# shine sweeping across once
 	var sx := lerpf(lr.position.x - 80.0, lr.end.x + 80.0, clampf(age / 0.7, 0.0, 1.0))
@@ -81,30 +83,43 @@ func _draw() -> void:
 		Color(UiColors.TEXT, a), 5, Color(0, 0, 0, 0.85 * a))
 	# chips: what can be hauled out of here, then what is still locked
 	var x := lr.position.x + 22
-	var y := lr.end.y - 34
+	var y := lr.end.y - 34 - (rows.size() - 1) * 48.0
+	if not items.is_empty():   # the numbers are what lies in the ground, not what is in store
+		EconDraw.text(self, Vector2(x, y), "In here:", 22, Color(0.95, 0.86, 0.72, a), 3)
+		x += EconDraw.text_width("In here:", 22) + 14.0
+	var i := 0
+	for row: Array in rows:
+		for it: Array in row:
+			x += _chip(Vector2(x, y), it[0], it[1], it[2], a, age - 0.25 - i * 0.09) + 8
+			i += 1
+		x = lr.position.x + 22
+		y += 48.0
+
+## What the card lists: [res, label, tier it still needs (0 = can be hauled out)].
+func _items() -> Array:
+	var items: Array = []
 	var res: Dictionary = _summary.get("res", {})
 	var locked: Dictionary = _summary.get("locked", {}) ## res -> tier needed
-	var items: Array = [] ## [res, label, lock_tier]
 	for k: String in EconIcons.ORDER:
 		if res.has(k) and not SKIP.has(k):
 			items.append([k, "%s %d" % [EconIcons.LABEL[k], int(res[k]) * _drop_amount(k)], 0])
 	for k: String in EconIcons.ORDER:
 		if locked.has(k):
 			items.append([k, EconIcons.LABEL[k], int(locked[k])])
-	# drop the names (keep icon + amount) if the full chips don't fit on one row
-	var total := 0.0
+	return items
+
+## The chips, broken into rows that fit (the first one starts after "In here:").
+static func _chip_rows(items: Array, w: float) -> Array:
+	var rows: Array = [[]]
+	var x := EconDraw.text_width("In here:", 22) + 14.0
 	for it: Array in items:
-		total += _chip_w(it[1], it[2] > 0) + 8.0
-	var compact := total > lr.size.x - 150.0
-	if not items.is_empty():   # the numbers are what lies in the ground, not what is in store
-		EconDraw.text(self, Vector2(x, y), "In here:", 22, Color(0.95, 0.86, 0.72, a), 3)
-		x += EconDraw.text_width("In here:", 22) + 14.0
-	for i in items.size():
-		var it: Array = items[i]
-		var label: String = it[1]
-		if compact:
-			label = label.get_slice(" ", 1) if it[2] == 0 else ""
-		x += _chip(Vector2(x, y), it[0], label, it[2], a, age - 0.25 - i * 0.09) + 8
+		var cw := _chip_w(it[1], it[2] > 0)
+		if x + cw > w and x > 0.0:
+			rows.append([])
+			x = 0.0
+		rows[-1].append(it)
+		x += cw + 8.0
+	return rows
 
 static func _chip_w(s: String, locked: bool) -> float:
 	return 44.0 + EconDraw.text_width(s, 22) + (58.0 if locked else 12.0)

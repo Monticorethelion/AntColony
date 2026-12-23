@@ -201,8 +201,8 @@ func _refresh_button() -> void:
 			var miss := Castes.shortfall(Castes.cost(selected))
 			var parts: Array[String] = []
 			for k in miss:
-				parts.append("%d more %s" % [miss[k], ResIcons.label(k).to_lower()])
-			evolve_button.text = "Need %s" % ", ".join(parts)
+				parts.append("%d %s" % [miss[k], ResIcons.label(k).to_lower()])
+			evolve_button.text = "Need %s more" % ", ".join(parts)
 			evolve_button.enabled = false
 		_:
 			evolve_button.text = ("Gain %s" % nm) if is_tr else ("Evolve %s" % nm)
@@ -291,8 +291,8 @@ func _draw() -> void:
 	var ta := 1.0
 	if _unlock_id != "" and _unlock_t < 2.2:
 		ta = 1.0 - clampf((_unlock_t - 0.4) * 8.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 4.0, 0.0, 1.0)
-	UiKit.text(self, Vector2(40, 74 + top), "EVOLUTION", 44, Color(1, 0.86, 0.55, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
-	UiKit.text(self, Vector2(42, 112 + top), "Breed castes, then deepen them with traits", 22, Color(0.85, 0.78, 0.68, ta))
+	UiKit.text(self, Vector2(40, 74 + top), "Evolution", 44, Color(1, 0.86, 0.55, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
+	UiKit.text(self, Vector2(42, 112 + top), _subtitle(), 22 if _hint_res() == "" else 21, Color(0.85, 0.78, 0.68, ta))
 	var ids := _visible_ids()
 	_path_backdrop()
 	for id in ids:
@@ -322,6 +322,16 @@ func _draw() -> void:
 	for p in _parts:
 		draw_circle(p["p"], p["s"] * clampf(p["life"] * 2.0, 0.0, 1.0), Color(p["c"], clampf(p["life"] * 2.5, 0.0, 1.0)))
 	draw_set_transform(Vector2.ZERO)
+
+## The first thing the picked caste still lacks ("" when nothing).
+func _hint_res() -> String:
+	if Castes.ui_state(selected) != "short":
+		return ""
+	var miss := Castes.shortfall(Castes.cost(selected))
+	return "" if miss.is_empty() else str(miss.keys()[0])
+
+func _subtitle() -> String:
+	return "Breed castes, then deepen them with traits" if _hint_res() == "" else TopBarTaps.where(_hint_res())
 
 func _bez(a: Vector2, b: Vector2, u: float) -> Vector2:
 	var k := (b.y - a.y) * 0.5
@@ -591,6 +601,8 @@ func _detail() -> void:
 		var wv := float(Castes.info("worker")["stats"][k])
 		var vcol := Color(0.6, 0.95, 0.5) if v > wv + 0.01 else (UiColors.BAD if v < wv - 0.01 else Color(0.85, 0.8, 0.72))
 		var txt := ("x%.1f" % v) if k != "carry" else str(int(v))
+		if k == "swim" and v < 0.05:
+			txt = "can't"
 		if float(nxt[k]) > float(have[k]) + 0.001:
 			txt += " +"
 		UiKit.text(self, Vector2(326, y + 8), txt, 22, vcol, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
@@ -604,7 +616,7 @@ func _detail() -> void:
 	if cost.is_empty():
 		UiKit.para(self, Vector2(430, 1046 + _py), "Every %s has it" % d["name"].to_lower() if Castes.is_trait(id) else "Free", 22, Color(0.85, 0.8, 0.72), 250, 2)
 	for res in cost:
-		var w := 52.0 + UiKit.text_width(str(cost[res]), 24, true)
+		var w := 52.0 + UiKit.text_width("%d/%d" % [mini(Game.get_res(res), 999), cost[res]], 24, true)
 		if x + w > 690:
 			x = 430
 			y += 52

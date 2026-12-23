@@ -42,6 +42,7 @@ const HOLD_AFTER := 0.4          ## seconds a finger rests on + or - before it r
 const HOLD_EVERY := 0.13
 var _hold := {}                 ## the + or - under a resting finger
 var _hold_t := 0.0
+var busy := Callable()          ## () -> bool: a card or sheet owns the screen (it swallows the finger's release)
 var _press_t := -9.0            ## the last press on the panel (its flash fades every frame)
 var _pace := RedrawPace.new()
 ## Game-added buttons at the end of the tool row: {id, name, color, badge (String), pulse (bool)}.
@@ -92,6 +93,8 @@ func arm_job(job: String) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if not _hold.is_empty() and busy.is_valid() and busy.call():
+		_hold = {}
 	if not _hold.is_empty():   # a held + or - goes on moving ants
 		_hold_t -= delta
 		if _hold_t <= 0.0:

@@ -14,6 +14,7 @@ const COLS := {"shop": UiColors.GOLD, "evolve": UiColors.BAD, "brood": Color("f0
 const BTN_H := 112.0
 const MAX_W := 960.0             ## on a very wide screen the sheet stops growing and sits in the middle
 const GAP := 12.0
+const HEAD := 78.0                ## the title row, with the X
 
 var bottom := 290.0                ## height of the bar the sheet sits on
 var info := {}                     ## id -> {sub: String, badge: bool}
@@ -51,9 +52,13 @@ func toggle() -> void:
 
 func sheet_rect() -> Rect2:
 	var rows := (IDS.size() + 1) / 2
-	var h := BTN_H * rows + GAP * (rows + 1) + 46
+	var h := BTN_H * rows + GAP * (rows + 1) + HEAD
 	var w := minf(size.x - 28, MAX_W)
 	return Rect2((size.x - w) * 0.5, size.y - bottom - h - 8, w, h)
+
+func _x_rect() -> Rect2:
+	var r := sheet_rect()
+	return Rect2(r.end.x - 84, r.position.y + 10, 72, 72)
 
 func button_rect(id: String) -> Rect2:
 	var r := sheet_rect()
@@ -61,7 +66,7 @@ func button_rect(id: String) -> Rect2:
 	var col := i % 2
 	var row := i / 2
 	var bw := (r.size.x - GAP * 3.0) * 0.5   # the same margin on both sides and between the columns
-	return Rect2(r.position.x + GAP + col * (bw + GAP), r.position.y + 46 + GAP + row * (BTN_H + GAP), bw, BTN_H)
+	return Rect2(r.position.x + GAP + col * (bw + GAP), r.position.y + HEAD + GAP + row * (BTN_H + GAP), bw, BTN_H)
 
 func button_center(id: String) -> Vector2:
 	return global_position + button_rect(id).get_center()
@@ -111,7 +116,8 @@ func _draw() -> void:
 	var off := (1.0 - k) * 60.0
 	draw_set_transform(Vector2(0, off))
 	EconDraw.panel(self, r, Color(0.08, 0.06, 0.05, 0.96 * k), 22, Color(1, 0.82, 0.5, 0.6 * k), 3, 8)
-	EconDraw.text(self, Vector2(r.position.x + 22, r.position.y + 34), "Colony", 26, Color(UiColors.TEXT, k), 4)
+	EconDraw.text(self, Vector2(r.position.x + 22, r.position.y + 46), "Colony", 30, Color(UiColors.TEXT, k), 4)
+	EconDraw.close_x(self, _x_rect(), k)
 	for id in IDS:
 		var b := button_rect(id)
 		var col: Color = COLS[id]

@@ -46,13 +46,16 @@ func _draw() -> void:
 	var icon_w := 0.0
 	if icon != "":
 		icon_w = size.y * 0.62
-	var tw := UiKit.text_width(text, 30, true)
+	var fs := 30
+	while fs > 20 and UiKit.text_width(text, fs, true) > size.x - icon_w - 48.0:
+		fs -= 1
+	var tw := UiKit.text_width(text, fs, true)
 	var total := icon_w + (12.0 if icon != "" and text != "" else 0.0) + tw
 	var x := (size.x - total) * 0.5
 	if icon != "":
 		_icon(Vector2(x + icon_w * 0.5, size.y * 0.5), icon_w)
 	if text != "":
-		UiKit.text(self, Vector2(x + icon_w + (12.0 if icon != "" else 0.0), size.y * 0.5 + 11), text, 30, UiColors.TEXT if enabled else Color(0.8, 0.74, 0.67), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
+		UiKit.text(self, Vector2(x + icon_w + (12.0 if icon != "" else 0.0), size.y * 0.5 + 11), text, fs, UiColors.TEXT if enabled else Color(0.8, 0.74, 0.67), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
 	if badge != "" and enabled:
 		var bc := Vector2(size.x - 16, 14)
 		draw_circle(bc, 15 + 2 * sin(_t * 5.0), accent)

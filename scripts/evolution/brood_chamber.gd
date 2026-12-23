@@ -284,6 +284,11 @@ func _flakes(p: Vector2, n: int) -> void:
 func _clear_shell(slot: int) -> void:
 	_shells = _shells.filter(func(sh): return sh["slot"] != slot)
 
+## Real seconds until this egg is grown (at the game speed the player chose).
+func seconds_left(it: Dictionary) -> float:
+	var full := float(Castes.info(it["caste"])["brood_time"]) / (speed * boost * float(it.get("boost", 1.0)))
+	return ((1.0 - float(it["lay"])) * LAY_TIME + (1.0 - float(it["t"])) * full) / GameSettings.speed()
+
 ## Where the freshly hatched adult stands: on the floor just in front (door side) of its cocoon.
 func _out_pos(it: Dictionary) -> Vector2:
 	var rr := cocoon_r(it["caste"])

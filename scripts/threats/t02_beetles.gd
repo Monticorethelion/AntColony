@@ -389,7 +389,7 @@ func status() -> String:
 		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
 			out += 1
 	if out > 0:
-		return "Beetle raid! %s" % ("held at a gate" if not _held.is_empty() else "guards to it")
+		return "Beetle raid! %s" % ("held at a gate" if not _held.is_empty() else "Send guards")
 	if digging > 0:
 		var n := _dig_nest()
 		return "Beetles digging in: %d tiles left" % maxi(0, (n.path as Array).size() - int(n.dug))

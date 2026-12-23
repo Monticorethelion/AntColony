@@ -52,6 +52,14 @@ static func panel(ci: CanvasItem, r: Rect2, col: Color, radius := 12.0, border :
 	_box.shadow_offset = Vector2(0, shadow * 0.4)
 	_box.draw(ci.get_canvas_item(), r)
 
+## The close button in a sheet's top right corner, the same on every sheet.
+static func close_x(ci: CanvasItem, r: Rect2, k := 1.0, down := false) -> void:
+	panel(ci, r, Color(Color("2a1c12") if down else Color("3a2a1e"), k), 20, Color(Color("e8b04a"), 0.9 * k), 3)
+	var c := r.get_center()
+	var a := r.size.x * 0.27
+	ci.draw_line(c + Vector2(-a, -a), c + Vector2(a, a), Color(UiColors.TEXT, k), 6.0, true)
+	ci.draw_line(c + Vector2(a, -a), c + Vector2(-a, a), Color(UiColors.TEXT, k), 6.0, true)
+
 ## Small padlock glyph centred at c; `h` is the total height. open_t (0..1) lifts the shackle.
 static func lock(ci: CanvasItem, c: Vector2, h: float, body: Color, open_t := 0.0, outline := true) -> void:
 	var bw := h * 0.72

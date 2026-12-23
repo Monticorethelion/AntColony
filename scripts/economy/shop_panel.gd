@@ -167,29 +167,35 @@ func _draw() -> void:
 	var sr := sheet_rect()
 	EconDraw.panel(self, sr, Color("1d150f"), 28, Color("c08a4a"), 3, 16)
 	draw_rect(Rect2(sr.position.x + sr.size.x * 0.5 - 40, sr.position.y + 10, 80, 6), Color(1, 1, 1, 0.15))
-	EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "COLONY UPGRADES", 32, Color("f2d9a8"), 5)
 	var no := ""
+	var no_at := ""
 	var no_t := INF
 	for c: EconShopCard in cards.values():
 		if c.visible and c.denied_text() != "" and c.denied_age() < no_t:
 			no = c.denied_text()
+			no_at = c.denied_where()
 			no_t = c.denied_age()
-	if no != "":   # the refusal takes the subtitle's place, so the card it is about stays readable
+	if no == "" or no_at == "":
+		EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "Colony upgrades", 34, Color("f2d9a8"), 5)
+	if no != "":   # the refusal takes the title's place, so the card it is about stays readable
 		var da := clampf((EconShopCard.DENY_T - no_t) / 0.3, 0.0, 1.0)
 		var fs := 23
 		while fs > 20 and EconDraw.text_width(no, fs) > sr.size.x - 172.0:
 			fs -= 1
-		EconDraw.panel(self, Rect2(sr.position.x + 20, sr.position.y + 73, EconDraw.text_width(no, fs) + 54.0, 38), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(UiColors.BAD, da), 2)
-		EconDraw.lock(self, Vector2(sr.position.x + 42, sr.position.y + 92), 20.0, Color(1, 0.75, 0.65, da))
-		EconDraw.text(self, Vector2(sr.position.x + 62, sr.position.y + 92), no, fs, Color(UiColors.TEXT, da), 4, Color(0, 0, 0, 0.7 * da))
+		var ny := sr.position.y + (44.0 if no_at != "" else 92.0)
+		if no_at != "":   # and where to find it
+			var ws := 22
+			while ws > 19 and EconDraw.text_width(no_at, ws) > sr.size.x - 140.0:
+				ws -= 1
+			EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 86), no_at, ws, Color(UiColors.TEXT, da), 3)
+		EconDraw.panel(self, Rect2(sr.position.x + 20, ny - 19, EconDraw.text_width(no, fs) + 54.0, 38), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(UiColors.BAD, da), 2)
+		EconDraw.lock(self, Vector2(sr.position.x + 42, ny), 20.0, Color(1, 0.75, 0.65, da))
+		EconDraw.text(self, Vector2(sr.position.x + 62, ny), no, fs, Color(UiColors.TEXT, da), 4, Color(0, 0, 0, 0.7 * da))
 	else:
 		EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", 22,
 		Color(0.8, 0.72, 0.6), 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	var xr := _x_rect()
-	var xc := xr.get_center()
-	UiKit.panel(self, xr, Color("3a2a1e") if not _x_down else Color("2a1c12"), 22, Color("e8b04a", 0.9), 3)   # (the same X as on every other sheet)
-	draw_line(xc + Vector2(-22, -22), xc + Vector2(22, 22), UiColors.TEXT, 6.0, true)
-	draw_line(xc + Vector2(22, -22), xc + Vector2(-22, 22), UiColors.TEXT, 6.0, true)
+	EconDraw.close_x(self, xr, 1.0, _x_down)
 
 ## Scroll hints over the clipped list: a fade + chevron where more cards hide (drawn by the clip's
 ## sibling overlay so it sits over the cards).

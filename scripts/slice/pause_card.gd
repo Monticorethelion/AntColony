@@ -5,15 +5,17 @@ extends Control
 ## It pauses the whole scene tree, so it is the only thing that still runs and takes touches.
 
 signal opened
+signal page_asked(id: String)   ## "help" or "settings": it opens over the pause, and the pause comes back after it
 
 const W := 560.0
-const H := 372.0
+const H := 472.0
 const ACCENT := UiColors.GOLD
 
 var _down := ""          ## the button the finger went down on
 var _finger := -1
 var _sure := false       ## Quit was tapped once: the next tap quits
 var _t := 0.0
+var aside := false       ## Help or Settings is open over the pause
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -36,7 +38,18 @@ func open() -> void:
 	get_tree().paused = true
 	queue_redraw()
 
+## Another page takes the screen; the game stays paused under it until come_back() or resume().
+func step_aside() -> void:
+	aside = true
+	visible = false
+
+func come_back() -> void:
+	if aside:
+		aside = false
+		open()
+
 func resume() -> void:
+	aside = false
 	visible = false
 	get_tree().paused = false
 
@@ -48,7 +61,8 @@ func _rects() -> Dictionary:
 	var c := _card()
 	var bw := (c.size.x - 28.0 * 2.0 - 20.0) * 0.5
 	var y := c.end.y - 28.0 - 92.0
-	return {"quit": Rect2(c.position.x + 28.0, y, bw, 92), "resume": Rect2(c.position.x + 48.0 + bw, y, bw, 92)}
+	return {"help": Rect2(c.position.x + 28.0, y - 104.0, bw, 88), "settings": Rect2(c.position.x + 48.0 + bw, y - 104.0, bw, 88),
+		"quit": Rect2(c.position.x + 28.0, y, bw, 92), "resume": Rect2(c.position.x + 48.0 + bw, y, bw, 92)}
 
 func _hit(p: Vector2) -> String:
 	var rs := _rects()
@@ -75,8 +89,10 @@ func _input(e: InputEvent) -> void:
 					if _sure:
 						get_tree().quit()
 					_sure = true   # the first tap only asks: a run cannot be brought back
-				else:
+				elif id == "resume":
 					resume()
+				else:
+					page_asked.emit(id)
 				return
 		queue_redraw()
 	if e is InputEventScreenTouch or e is InputEventScreenDrag or e is InputEventMouse:
@@ -96,6 +112,10 @@ func _draw() -> void:
 	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 128), "Your colony is holding still.", 25, Color(UiColors.TEXT, 0.95 * k), 3)
 	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 166), "Quitting ends this run: runs are not saved.", 23, Color(1, 0.78, 0.6, k), 3)
 	var rs := _rects()
+	for id: String in ["help", "settings"]:
+		var hr: Rect2 = rs[id]
+		EconDraw.panel(self, hr, Color(1, 1, 1, (0.2 if _down == id else 0.07) * k), 18, Color(ACCENT if id == "help" else UiColors.LILAC, 0.75 * k), 2)
+		EconDraw.text_c(self, hr.get_center(), id.capitalize(), 28, Color(UiColors.TEXT, k), 3)
 	var q: Rect2 = rs.quit
 	if _sure:
 		EconDraw.panel(self, q, Color(0.62, 0.16, 0.1, (1.0 if _down == "quit" else 0.85) * k), 18, Color(1, 0.6, 0.48, k), 3)

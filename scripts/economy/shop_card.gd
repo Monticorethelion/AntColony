@@ -87,6 +87,7 @@ func _try_buy() -> void:
 	if EconUpgrades.is_maxed(id):
 		return
 	var cost := EconUpgrades.next_cost(id)
+	_deny_at = ""
 	if EconUpgrades.buy(id):
 		_buy_t0 = _time
 		for i in 22:
@@ -105,6 +106,7 @@ func _try_buy() -> void:
 		_deny_msg = deny_text(id, miss)
 		if EconDraw.text_width(_deny_msg, 21) > size.x - 160.0:
 			_deny_msg = deny_text(id, miss, true)
+		_deny_at = TopBarTaps.where(miss.keys()[0]) if not miss.is_empty() else ""
 		denied.emit(id, miss)
 
 ## "Mandibles I needs 11 more dirt & 6 more clay" (compact: "... needs 11 dirt & 6 clay")
@@ -123,6 +125,12 @@ static func deny_text(uid: String, missing: Dictionary, compact := false) -> Str
 ## What the last refused tap was missing, while it is news ("" = nothing), and how long ago that was.
 func denied_text() -> String:
 	return _deny_msg if _time - _deny_t0 < DENY_T else ""
+
+## ... and where the first of it is found.
+func denied_where() -> String:
+	return _deny_at if denied_text() != "" else ""
+
+var _deny_at := ""
 
 func denied_age() -> float:
 	return _time - _deny_t0
@@ -203,7 +211,7 @@ func _draw() -> void:
 	elif maxed:
 		EconDraw.text(self, Vector2(162, 126), "Fully upgraded", 22, UiColors.GOOD, 3)
 		EconDraw.panel(self, br, Color(0.2, 0.3, 0.15, 0.6), 16, UiColors.GOOD, 2)
-		EconDraw.text_c(self, br.get_center(), "MAX", 28, Color("c9f0b0"), 4)
+		EconDraw.text_c(self, br.get_center(), "Max", 28, Color("c9f0b0"), 4)
 	elif not EconUpgrades.is_open(id):
 		# sold once the colony is deep enough: say which Mandibles opens it
 		var nm := EconUpgrades.tier_name(EconUpgrades.needs_mandibles(id))
@@ -300,15 +308,24 @@ static func _num(v: float) -> String:
 func _draw_costs(cost: Dictionary, at: Vector2, max_x: float) -> void:
 	var x := at.x
 	var dt := _time - _deny_t0
+	# every price is written the same way: have/need, a little smaller when many share the row
+	var full := false
+	var fs := 22
+	while fs >= 20 and not full:
+		var need_w := 0.0
+		for k: String in cost:
+			need_w += 36.0 + EconDraw.text_width("%d/%d" % [mini(Game.get_res(k), 9999), int(cost[k])], fs) + (20.0 if fs == 22 else 12.0)
+		full = at.x + need_w <= max_x + 8.0
+		if not full:
+			fs -= 1
+	fs = maxi(fs, 20)
+	var pad := 12.0 if fs == 22 else 6.0
 	for k: String in cost:
 		var need: int = cost[k]
 		var have := Game.get_res(k)
 		var ok := have >= need
-		var s := "%d/%d" % [mini(have, 9999), need]
-		var cw := 36.0 + EconDraw.text_width(s, 22) + 12.0
-		if x + cw > max_x:
-			s = str(need)
-			cw = 36.0 + EconDraw.text_width(s, 22) + 12.0
+		var s := ("%d/%d" % [mini(have, 9999), need]) if full else str(need)
+		var cw := 36.0 + EconDraw.text_width(s, fs) + pad
 		var chip := Rect2(x, at.y - 21, cw, 42)
 		var bg := Color(0.2, 0.32, 0.14, 0.75) if ok else Color(0.35, 0.12, 0.08, 0.6)
 		if not ok and dt < 0.8:
@@ -316,8 +333,8 @@ func _draw_costs(cost: Dictionary, at: Vector2, max_x: float) -> void:
 		EconDraw.panel(self, chip, bg, 12, Color(EconIcons.color(k), 0.5), 1)
 		draw_circle(Vector2(x + 19, at.y), 16, EconIcons.color(k).darkened(0.55))
 		EconIcons.draw(self, k, Vector2(x + 19, at.y), 30.0)
-		EconDraw.text(self, Vector2(x + 36, at.y), s, 22, Color("b8f09a") if ok else Color("ffb0a0"), 3)
-		x += cw + 8
+		EconDraw.text(self, Vector2(x + 36, at.y), s, fs, Color("b8f09a") if ok else Color("ffb0a0"), 3)
+		x += cw + (8 if fs == 22 else 6)
 
 func _draw_buy(br: Rect2, can: bool) -> void:
 	var off := Vector2(0, 4) if _down else Vector2.ZERO
@@ -326,7 +343,7 @@ func _draw_buy(br: Rect2, can: bool) -> void:
 		EconDraw.panel(self, Rect2(br.position + Vector2(0, 6), br.size), Color("2b5a1c"), 16)
 		EconDraw.panel(self, r, Color("5cb83a") if not _down else Color("4a9a2e"), 16, Color("b8f09a"), 2)
 		EconDraw.panel(self, Rect2(r.position + Vector2(6, 5), Vector2(r.size.x - 12, r.size.y * 0.38)), Color(1, 1, 1, 0.16), 10)
-		EconDraw.text_c(self, r.get_center(), "BUY", 32, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
+		EconDraw.text_c(self, r.get_center(), "Buy", 32, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
 	else:
 		EconDraw.panel(self, r, Color("3a2e26"), 16, Color("5a4636"), 2)
 		EconDraw.text_c(self, r.get_center(), "Need more", 24, Color("cbbba6"), 3)

@@ -18,6 +18,7 @@ const TOGGLES := [
 ]
 
 signal pause_asked
+signal closed
 
 var help: SliceHelp        ## the Help page, over this sheet while it shows
 
@@ -49,8 +50,10 @@ func close() -> void:
 	if help != null and help.visible:   # Back leaves Help first
 		help.visible = false
 		return
-	_open = false
-	visible = false
+	if _open:
+		_open = false
+		visible = false
+		closed.emit()
 
 func is_open() -> bool:
 	return _open
@@ -82,6 +85,10 @@ func _rects() -> Dictionary:
 	out["pause"] = Rect2(x, y, bw, 84)
 	out["close"] = Rect2(x + bw + 16.0, y, bw, 84)
 	return out
+
+func _x_rect() -> Rect2:
+	var p := _panel()
+	return Rect2(p.end.x - 28.0 - 68.0, p.position.y + 12.0, 72, 72)
 
 func _is_on(id: String) -> bool:
 	match id:
@@ -115,6 +122,9 @@ func _input(e: InputEvent) -> void:
 			_tap(e.position)
 
 func _tap(p: Vector2) -> void:
+	if _x_rect().grow(6).has_point(p):
+		close()
+		return
 	var rs := _rects()
 	for id: String in rs:
 		if (rs[id] as Rect2).grow(6).has_point(p):
@@ -131,8 +141,8 @@ func _tap(p: Vector2) -> void:
 					help.top = top
 					help.open()
 				"pause":
-					close()
 					pause_asked.emit()
+					close()
 				"close":
 					close()
 				_:
@@ -154,6 +164,7 @@ func _draw() -> void:
 	var p := _panel()
 	EconDraw.panel(self, p, Color(0.08, 0.06, 0.05, 0.97), 24, Color(ACCENT, 0.7), 3, 10)
 	EconDraw.text(self, p.position + Vector2(28, 50), "Settings", 36, UiColors.TEXT, 5)
+	EconDraw.close_x(self, _x_rect())
 	var rs := _rects()
 	for t: Array in TOGGLES:
 		_draw_toggle(rs[t[0]], t[0], t[1], t[2])

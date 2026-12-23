@@ -56,7 +56,7 @@ static func res_icon(ci: CanvasItem, res: String, c: Vector2, size: float, alpha
 ## Resource chip: icon + amount. Red tint when short. Returns width used.
 static func cost_chip(ci: CanvasItem, pos: Vector2, res: String, amount: int, have: int, h := 44.0, alpha := 1.0) -> float:
 	var ok := have >= amount
-	var label := str(amount)
+	var label := "%d/%d" % [mini(have, 999), amount]
 	var w := 52.0 + text_width(label, 24, true)
 	var fill := Color(0.16, 0.12, 0.09, 0.95 * alpha) if ok else Color(0.35, 0.09, 0.07, 0.95 * alpha)
 	var bord := Color(EconIcons.color(res), 0.6 * alpha) if ok else Color(1.0, 0.4, 0.3, 0.9 * alpha)

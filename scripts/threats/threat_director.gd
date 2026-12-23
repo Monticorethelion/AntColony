@@ -57,6 +57,8 @@ const KIND_WHERE := {"upgrade": "Menu > Shop", "build": "Menu > Build", "caste":
 
 var _note := ""             ## the Build sheet's own line: why the last tap did nothing
 var _note_t := -9.0
+var _note_at := ""
+const NOTE_T := 4.0
 
 static var inst: ThreatDirector
 static var speed := 1.0     ## dev aid (--threat-speed=4): threats tick this much faster, for screenshots
@@ -379,9 +381,10 @@ func _card_layout_at(t: BandThreat, w: float, k: float) -> Dictionary:
 	for a: Dictionary in t.answers:
 		var how := str(a.get("how", ""))
 		var where := str(a.get("where", KIND_WHERE.get(str(a.get("kind", "")), "")))
-		var lines := _wrap(how + ((" (" + where + ")") if where != "" else ""), int(21 * k), w - 72 - 112)
-		rows.append({"a": a, "lines": lines})
-		h += 40.0 + lines.size() * 26.0 * k + 8.0
+		var lines := _wrap(how + ((" (" + where + ")") if where != "" else ""), int(21 * k), w - 72 - 112 - (24 if _row_leads(a) else 0))
+		var rh := 40.0 + lines.size() * 26.0 * k + 8.0
+		rows.append({"a": a, "lines": lines, "y": h - 18.0, "h": rh})   # (y: from the card's top, for a tap)
+		h += rh
 	h += 104.0   # the SHOW ME / GOT IT buttons
 	return {"blurb": blurb, "rows": rows, "h": h, "k": k}
 
@@ -398,6 +401,25 @@ func _card_show_rect(r: Rect2) -> Rect2:
 
 func _card_ok_rect(r: Rect2) -> Rect2:
 	return Rect2(r.get_center().x + 12, r.end.y - 94, r.size.x * 0.5 - 40, 72)
+
+## Tapping a BUILD or SHOP answer goes straight to where it is bought. -1: not on such a row.
+func _card_row_at(p: Vector2) -> int:
+	var r := _card_rect(_card)
+	var rows: Array = _card_layout(_card, r.size.x).rows
+	for i in rows.size():
+		if _row_leads(rows[i].a) and Rect2(r.position.x + 20, r.position.y + float(rows[i].y), r.size.x - 40, float(rows[i].h)).has_point(p):
+			return i
+	return -1
+
+func _row_leads(a: Dictionary) -> bool:
+	return (str(a.get("kind", "")) == "build" and not a.has("where")) or (str(a.get("kind", "")) == "upgrade" and not a.has("where"))
+
+func _follow_row(kind: String) -> void:
+	_card = null
+	if kind == "build":
+		open_sheet()
+	else:
+		m.econ.shop.open()
 
 func _draw_card(c: Control) -> void:
 	var t := _card
@@ -429,6 +451,10 @@ func _draw_card(c: Control) -> void:
 		EconDraw.panel(c, tr, Color(kc, 0.25 * k), 10, Color(kc, k), 2)
 		EconDraw.text_c(c, tr.get_center() + Vector2(0, 1), tag, 20, Color(kc.lightened(0.4), k), 3)
 		EconDraw.text(c, Vector2(tr.end.x + 12, y + 16), str(a.get("name", "")), 25, Color(UiColors.TEXT, k), 4)
+		if _row_leads(a):   # this answer is a tap away
+			EconDraw.panel(c, Rect2(r.position.x + 24, y - 8, r.size.x - 48, float(row.h) - 2), Color(kc, 0.07 * k), 14, Color(kc, 0.4 * k), 1)
+			var ch := Vector2(r.end.x - 46, y + float(row.h) * 0.5 - 8)
+			c.draw_polyline(PackedVector2Array([ch + Vector2(-6, -11), ch + Vector2(5, 0), ch + Vector2(-6, 11)]), Color(kc.lightened(0.4), k), 4.0, true)
 		y += 40.0
 		for l: String in row.lines:
 			EconDraw.text(c, Vector2(tr.end.x + 12, y + 8), l, int(21 * tk), Color(0.9, 0.86, 0.8, k), 3)
@@ -437,10 +463,10 @@ func _draw_card(c: Control) -> void:
 	var sr := _card_show_rect(r)
 	var pulse := 0.6 + 0.4 * sin(_t * 4.0)
 	EconDraw.panel(c, sr, Color(acc, 0.28 * k), 18, Color(acc, (0.7 + 0.3 * pulse) * k), 3)
-	EconDraw.text_c(c, sr.get_center() + Vector2(0, 1), "SHOW ME", 26, Color(UiColors.TEXT, k), 4)
+	EconDraw.text_c(c, sr.get_center() + Vector2(0, 1), "Show me", 27, Color(UiColors.TEXT, k), 4)
 	var orr := _card_ok_rect(r)
 	EconDraw.panel(c, orr, Color(0.2, 0.2, 0.2, 0.5 * k), 18, Color(1, 1, 1, 0.45 * k), 2)
-	EconDraw.text_c(c, orr.get_center() + Vector2(0, 1), "GOT IT", 26, Color(UiColors.TEXT, k), 4)
+	EconDraw.text_c(c, orr.get_center() + Vector2(0, 1), "Got it", 27, Color(UiColors.TEXT, k), 4)
 
 # ------------------------------------------------------------------ the threat chip (bottom-left)
 
@@ -465,7 +491,7 @@ func _draw_chip(c: Control) -> void:
 	if t == null or _card != null or _sheet or WorldLabels.modal():
 		return
 	var r := _chip_rect()
-	WorldLabels.reserve(_chip_hit())   # (no world label sits on the chip)
+	WorldLabels.reserve(_chip_hit().merge(_answers_hit()))   # (no world label sits on the chip)
 	var acc := t.accent()
 	var u := clampf(t.urgency(), 0.0, 1.0)
 	var pulse := 0.5 + 0.5 * sin(_t * (3.0 + 5.0 * u))
@@ -476,6 +502,23 @@ func _draw_chip(c: Control) -> void:
 	EconDraw.text(c, Vector2(pill.position.x + 42, pill.get_center().y), txt, 22, UiColors.TEXT, 3)
 	EconDraw.panel(c, r, Color(0.1, 0.06, 0.05, 0.95), 32, Color(acc, 0.7 + 0.3 * pulse * u), 3, 4)
 	t.draw_icon(c, r.get_center(), 40)
+	var ar := _answers_rect()
+	EconDraw.panel(c, ar, Color(0.07, 0.05, 0.04, 0.9), 22, Color(UiColors.GOLD, 0.85), 2)
+	EconDraw.text_c(c, ar.get_center(), "Answers", 22, UiColors.GOLD, 3)
+
+## Beside the chip: opens the threat's card (what it is, and what stops it).
+func _answers_rect() -> Rect2:
+	var r := _chip_rect()
+	var t := _chip_threat()
+	var tw := EconDraw.text_width(t.status() if t != null else "", 22)
+	return Rect2(r.position.x + 30 + 54 + tw + 12, r.position.y + 10, EconDraw.text_width("Answers", 22) + 36, 44)
+
+func _answers_hit() -> Rect2:
+	return _answers_rect().grow_individual(4, 20, 20, 20)
+
+## Where the chip stands, or (-1, -1) while there is none (the Queen's tip points at it).
+func chip_center() -> Vector2:
+	return _chip_rect().get_center() if _chip_threat() != null else Vector2(-1, -1)
 
 # ------------------------------------------------------------------ build sheet / placing
 
@@ -576,6 +619,10 @@ func _bar_rect() -> Rect2:
 	var vs := ui.size
 	return Rect2(14, vs.y - JobsBar.PANEL_H - 102.0, vs.x - 28, 88)
 
+func _sheet_x() -> Rect2:
+	var r := _sheet_rect()
+	return Rect2(r.end.x - 82, r.position.y + 6, 70, 70)
+
 func _x_rect() -> Rect2:
 	var b := _bar_rect()
 	return Rect2(b.end.x - 88, b.position.y + 4, 80, 80)
@@ -586,13 +633,15 @@ func _draw_sheet(c: Control) -> void:
 	var r := _sheet_rect()
 	c.draw_set_transform(Vector2(0, (1.0 - k) * 60.0))
 	EconDraw.panel(c, r, Color(0.08, 0.06, 0.05, 0.96 * k), 22, Color(0.55, 0.85, 0.45, 0.6 * k), 3, 8)
-	EconDraw.text(c, r.position + Vector2(22, 40), "Build", 30, Color(UiColors.TEXT, k), 4)
-	if _t - _note_t < 2.6:   # why the last tap did nothing (the message line waits behind this sheet)
-		var fs := 23
-		while fs > 20 and EconDraw.text_width(_note, fs) > r.size.x - 140.0:
+	EconDraw.close_x(c, _sheet_x(), k)
+	if _t - _note_t < NOTE_T:   # why the last tap did nothing, and where to find it (the message line waits behind this sheet)
+		var fs := 24
+		while fs > 20 and EconDraw.text_width(_note, fs) > r.size.x - 120.0:
 			fs -= 1
-		EconDraw.text(c, r.position + Vector2(118, 42), _note, fs, Color(1, 0.62, 0.5, k), 4)
+		EconDraw.text(c, r.position + Vector2(22, 28), _note, fs, Color(1, 0.62, 0.5, k), 4)
+		EconDraw.text(c, r.position + Vector2(22, 58), _note_at, 21, Color(UiColors.TEXT, k), 3)
 	else:
+		EconDraw.text(c, r.position + Vector2(22, 40), "Build", 34, Color(UiColors.TEXT, k), 4)
 		EconDraw.text(c, r.position + Vector2(118, 42), "answers to threats, and a smelter", 21, Color(0.75, 0.9, 0.65, k), 3)
 	var ids := _sheet_ids()
 	if ids.is_empty():
@@ -626,7 +675,7 @@ func _draw_sheet(c: Control) -> void:
 		keys.reverse()
 		for res: String in keys:
 			var n := int(d.cost[res])
-			var s := str(n)
+			var s := "%d/%d" % [mini(Game.get_res(res), 9999), n]
 			var cw := 44.0 + EconDraw.text_width(s, 22)
 			x -= cw
 			var have := Game.get_res(res) >= n
@@ -651,7 +700,7 @@ func _draw_bar(c: Control) -> void:
 	EconDraw.panel(c, b, Color(0.07, 0.06, 0.04, 0.93), 20, Color(KIND_COL.build, 0.85), 3, 6)
 	_draw_icon(c, d.icon, b.position + Vector2(46, 44), 46)
 	EconDraw.text(c, b.position + Vector2(86, 28), str(d.label), 25, UiColors.TEXT, 4)
-	var line := ("Tap a green spot to preview it" if not _valid.is_empty() else ("No good spot yet: it goes where the trouble is" if _scan_found_wide and not _scan_wide else "Looking for a spot...")) if _ghost.x < 0 else ("Tap the ghost again to build" if _ghost_why == "" else _ghost_why)
+	var line := ("Tap a green spot to preview it" if not _valid.is_empty() else ("No good spot yet: it goes where the trouble is" if _scan_found_wide and not _scan_wide else "Looking for a spot...")) if _ghost.x < 0 else ("Tap it again to build" if _ghost_why == "" else _ghost_why)
 	EconDraw.text(c, b.position + Vector2(86, 62), line, 21, Color(0.85, 1, 0.7) if _ghost_why == "" else Color(1, 0.6, 0.5), 3)
 	var x := _x_rect()
 	EconDraw.panel(c, x.grow(-8), Color(0.3, 0.12, 0.1, 0.9), 16, Color(1, 0.6, 0.5, 0.8), 2)
@@ -1052,7 +1101,7 @@ func _input(e: InputEvent) -> void:
 				_touch_moved = false
 				return
 			return
-		if _chip_threat() != null and _chip_hit().has_point(p):
+		if _chip_threat() != null and (_chip_hit().has_point(p) or _answers_hit().has_point(p)):
 			_own(e)
 			return
 		if _arrow_r.has_area() and _arrow_r.has_point(p):
@@ -1069,6 +1118,10 @@ func _input(e: InputEvent) -> void:
 			if fresh and _card_t > 0.6:
 				var ct := _card
 				var show := _card_show_rect(_card_rect(ct)).grow(6).has_point(p)
+				var ri := _card_row_at(p)
+				if ri >= 0:
+					_follow_row(str(ct.answers[ri].get("kind", "")))
+					return
 				_card = null
 				if show:
 					focus_threat(ct)
@@ -1079,7 +1132,7 @@ func _input(e: InputEvent) -> void:
 			_touch = -1
 			if moved or not mine:
 				return
-			if not _sheet_rect().has_point(p):
+			if not _sheet_rect().has_point(p) or _sheet_x().grow(8).has_point(p):
 				close_sheet()
 				return
 			var ids := _sheet_ids()
@@ -1089,6 +1142,7 @@ func _input(e: InputEvent) -> void:
 					if not Game.can_afford(BUILDS[id].cost):
 						var miss := EconUpgrades.missing(BUILDS[id].cost)
 						_note = "%s needs %s more" % [BUILDS[id].label, ", ".join(miss.keys().map(func(k): return "%d %s" % [miss[k], k]))]
+						_note_at = TopBarTaps.where(miss.keys()[0])
 						_note_t = _t
 					else:
 						arm(id)
@@ -1104,9 +1158,12 @@ func _input(e: InputEvent) -> void:
 					_try_place(_world_at(p))
 			return
 		var t := _chip_threat()
+		if t != null and _answers_hit().has_point(p):
+			show_card(t)
+			return
 		if t != null and (_chip_hit().has_point(p) or (_arrow_r.has_area() and _arrow_r.has_point(p))):
-			# the chip (icon or pill) and the edge arrow fly to the live threat; tapped again while the
-			# camera is already on it, the chip brings the threat's card back (its answers)
+			# the chip (icon or pill) and the edge arrow fly to the live threat; "Answers" beside it opens
+			# the threat's card, and so does the chip while the camera is already there
 			var fp := to_screen(WorldData.cell_to_pos(_where(t)))
 			var vc := Vector2(ui.size.x * 0.5, (m.TOP_H + ui.size.y - JobsBar.PANEL_H) * 0.5)
 			if _focus_hold > 0.0 and fp.distance_to(vc) < 220.0 and _chip_hit().has_point(p):

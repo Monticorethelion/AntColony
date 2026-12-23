@@ -104,6 +104,7 @@ var _depth_k := 0.0                  ## 0 near the surface .. 1 deep: calmer ter
 var _pres_t := 0.0
 var _harm := {}                      ## what flood water is hurting right now ({} = nothing)
 var _harm_said := ""
+var _long_stroke := false            ## a long drag painted marks: maybe the player wanted to look around
 var _harm_say_t := 0.0
 var _seal_back := Vector2(-1, -1)    ## where the seal glide came from (glides back once sealed)
 var deep_flood: FluidDeepFlood       ## the colony's sump response to a flooded dig front (deep water fixer)
@@ -326,7 +327,7 @@ func _ready() -> void:
 	strike.screen_ok = func(p: Vector2) -> bool:
 		if bar.tool == JobsDef.TOOL_LOOK and _creature_at(p):
 			return false   # Look is for looking: a tap on an ant or a raider inspects it instead of biting past it
-		return p.y > TOP_H and p.y < view_size.y - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not undo.hit(p) and not hud.jump_hit(p) and not hud.panel_rect.has_point(p) and not nest_btn.hit(p) and not (minimap != null and minimap.get_global_rect().grow(6).has_point(p)) and not water_tools.icon_rect().grow(6).has_point(p)
+		return p.y > TOP_H and p.y < view_size.y - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not hud.lock_hit(p) and not undo.hit(p) and not hud.jump_hit(p) and not hud.panel_rect.has_point(p) and not nest_btn.hit(p) and not (minimap != null and minimap.get_global_rect().grow(6).has_point(p)) and not water_tools.icon_rect().grow(6).has_point(p)
 	strike.sealed = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or (water_play != null and water_play.lake_wall(c))
 	strike.on_strike = func(c: Vector2i) -> void:
 		if not world.has_flag(c, WorldData.FLAG_DESIGNATED):
@@ -439,6 +440,9 @@ func _ready() -> void:
 	undo.js = js
 	ui.add_child(undo)
 	bar.mode_changed.connect(undo.put_away)
+	var locks := StripTaps.new()
+	locks.hud = hud
+	ui.add_child(locks)
 	top_taps = TopBarTaps.new()
 	top_taps.bar = econ.hud
 	top_taps.goal_tapped.connect(_on_goal_tap)
@@ -465,6 +469,7 @@ func _ready() -> void:
 	input.rally_once = true       # the Rally tool puts itself away after a flag, or 8 s unused (flow)
 	input.rally_timeout = 8.0
 	input.stroke_marked.connect(undo.offer)
+	input.stroke_marked.connect(func(c: Array[Vector2i]) -> void: _long_stroke = _long_stroke or c.size() > 12)
 	jover.setup(js)
 	jover.input = input
 	js.toast.connect(func(text: String, kind: int) -> void:
@@ -679,6 +684,7 @@ func _setup_guide() -> void:
 	settings.help.guide = guide
 	sl.add_child(settings.help)
 	settings.help.threat_asked.connect(func(t: BandThreat) -> void:
+		pause.resume()
 		settings.close()
 		ThreatDirector.inst.show_card(t))
 	WorldLabels.modal_checks.append(settings.is_open)
@@ -689,7 +695,19 @@ func _setup_guide() -> void:
 	pause = SlicePause.new()
 	pl.add_child(pause)
 	pause.opened.connect(_let_go)
-	settings.pause_asked.connect(pause.open)
+	settings.pause_asked.connect(func() -> void:
+		if not pause.aside:   # (from the pause card, closing Settings leads back there anyway)
+			pause.open())
+	settings.closed.connect(pause.come_back)
+	settings.process_mode = Node.PROCESS_MODE_ALWAYS
+	settings.help.process_mode = Node.PROCESS_MODE_ALWAYS
+	pause.page_asked.connect(func(id: String) -> void:
+		pause.step_aside()
+		settings.open()
+		if id == "help":
+			settings.help.top = settings.top
+			settings.help.open())
+	bar.busy = func() -> bool: return input.blocked or pause.is_open() or pause.aside or ThreatDirector.inst.card_showing() or ThreatDirector.inst._sheet
 
 ## Every finger lifts, as far as the game knows: the pause card swallows the real releases.
 func _let_go() -> void:
@@ -1385,8 +1403,9 @@ func _coach_text() -> Array:   ## [text, target screen point or Vector2(-1,-1)]
 	var coming := weather.state == FluidWeather.State.CLEAR and storm_clock > 0.0 and storm_clock < _warn_time() and not Game.autoplay
 	if (coming or weather.state != FluidWeather.State.CLEAR) and not _neck_sealed() and not Economy.is_staging():
 		var head := "Storm in %ds!" % ceili(storm_clock) if coming else "Rain!"
+		# (while the storm strip under the top bar is up it says all this already: one voice at a time)
 		if water_play.catching() and not (bar.water_mode and bar.tool == "w_seal"):
-			return ["%s Your cistern catches it: %s" % [head, water_play.fill_text()], Vector2(-1, -1)]
+			return ["" if seal_status.strip_on() else "%s Your cistern catches it: %s" % [head, water_play.fill_text()], Vector2(-1, -1)]
 		if bar.water_mode:
 			if bar.tool == "w_seal":
 				return ["%s Tap the nest mouth twice to seal it" % head, _cell_screen(Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE))]
@@ -1403,8 +1422,8 @@ func _coach_text() -> Array:   ## [text, target screen point or Vector2(-1,-1)]
 				return ["%s Cisterns full: pick Seal" % head, bar.button_center("tool", "w_seal")]
 			return ["%s Cistern = catch rain, Seal = keep out" % head, bar.button_center("tool", "w_drain")]
 		if water_play.count() > 0:
-			return ["%s Cisterns full: Menu > Water tools > Seal" % head, bar.button_center("extra", "menu")]
-		return ["%s Menu > Water tools: catch it (Cistern) or Seal" % head, bar.button_center("extra", "menu")]
+			return ["" if seal_status.strip_on() else "%s Cisterns full: Menu > Water tools > Seal" % head, bar.button_center("extra", "menu")]
+		return ["" if seal_status.strip_on() else "%s Menu > Water tools: catch it (Cistern) or Seal" % head, bar.button_center("extra", "menu")]
 	# storm 2+: the seal is not enough while a food store sits under a thin roof with no cistern
 	if (coming or weather.state != FluidWeather.State.CLEAR) and _storms + (1 if coming else 0) >= 2 and not Economy.is_staging():
 		var ex := storms.exposed_heaps()

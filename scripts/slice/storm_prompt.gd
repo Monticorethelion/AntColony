@@ -92,7 +92,7 @@ func _draw() -> void:
 	var b := _btn()
 	b.position.y += (1.0 - k) * 40.0
 	EconDraw.panel(self, b, Color(0.2, 0.5, 0.75, (0.85 + 0.15 * pulse) * k), 20, Color(0.75, 0.92, 1.0, k), 3, 6)
-	EconDraw.text_c(self, b.get_center() + Vector2(0, 1), "SEAL THE NEST MOUTH", 28, Color(1, 1, 1, k), 5)
+	EconDraw.text_c(self, b.get_center() + Vector2(0, 1), "Seal the nest mouth", 30, Color(1, 1, 1, k), 5)
 	var x2 := _x()
 	x2.position.y += (1.0 - k) * 40.0
 	EconDraw.panel(self, x2, Color(0.2, 0.2, 0.22, 0.8 * k), 18, Color(1, 1, 1, 0.4 * k), 2)

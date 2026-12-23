@@ -72,9 +72,9 @@ func focus_cell() -> Vector2i:
 func status() -> String:
 	if _crew_n == 0:
 		return ""
-	var s := "Thirst %d%%" % roundi(_avg * 100.0)
+	var s := "Ants %d%% thirsty" % roundi(_avg * 100.0)
 	if _jaw_drag > 0.05:
-		s += ", jaws -%d%%" % roundi(_jaw_drag * 100.0)
+		s += ", biting %d%% slower" % roundi(_jaw_drag * 100.0)
 	if not fainted.is_empty():
 		s += ", %d fainted" % fainted.size()
 	return s

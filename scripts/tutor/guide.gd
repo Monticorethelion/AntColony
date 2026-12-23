@@ -58,7 +58,16 @@ func showing() -> bool:
 
 func card_rect() -> Rect2:
 	var h := PAD * 2.0 + 40.0 + _lines.size() * (_fs() + 8.0) + 86.0
-	return Rect2(16, size.y - bottom - h - 14.0, size.x - 32, h)
+	var y := size.y - bottom - h - 14.0
+	var p := _target()
+	if p.y > y - 20.0 and p.y < size.y - bottom:   # what it talks about is down here too: stand above it
+		y = maxf(p.y - h - 60.0, 60.0)
+	return Rect2(16, y, size.x - 32, h)
+
+## The screen point the tip is about, or (-1, -1).
+func _target() -> Vector2:
+	var tgt: Callable = _cur.get("target", Callable())
+	return tgt.call() if tgt.is_valid() else Vector2(-1, -1)
 
 func _got_rect() -> Rect2:
 	var r := card_rect()
@@ -183,16 +192,13 @@ func _draw() -> void:
 
 ## A bobbing arrow at the thing the tip talks about (a job card's +, the Menu button, ...).
 func _pointer(k: float) -> void:
-	var tgt: Callable = _cur.get("target", Callable())
-	if not tgt.is_valid():
-		return
-	var p: Vector2 = tgt.call()
+	var p := _target()
 	if p.x <= 0.0:   # (-1, -1) or a button that isn't drawn
 		return
 	var col := Color(ACCENT, 0.95 * k)
 	var bob := sin(_t * 6.0) * 7.0
 	var r := card_rect()
-	if p.y > r.end.y:   # below the card (the job panel): a pulsing ring on the button (no room for an arrow)
+	if p.y > r.end.y:   # below the card (the job panel, a sign): a pulsing ring on it (no room for an arrow)
 		var ph := fmod(_t * 1.2, 1.0)
 		draw_arc(p, 34.0 + bob * 0.4, 0, TAU, 32, col, 5.0)
 		draw_arc(p, 34.0 + ph * 26.0, 0, TAU, 32, Color(col, col.a * (1.0 - ph)), 3.0)

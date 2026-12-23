@@ -578,6 +578,8 @@ func _draw_ui() -> void:
 		var gap := 26.0
 		var x0 := sp.x - gap * (MAX_ENERGY - 1) * 0.5
 		c.draw_rect(Rect2(x0 - 20, sp.y - 15, gap * (MAX_ENERGY - 1) + 40, 30), Color(0.05, 0.03, 0.02, 0.6 * a2))
+		if strikes < 25:   # (what the dots are, while they are new)
+			EconDraw.text_c(c, Vector2(sp.x, sp.y - 30), "Bite strength", 22, Color(UiColors.TEXT, a2), 4)
 		for k in MAX_ENERGY:
 			var p := Vector2(x0 + gap * k, sp.y)
 			var fill := clampf(energy - k, 0.0, 1.0)
@@ -601,7 +603,7 @@ func _draw_ui() -> void:
 		c.draw_string_outline(_font, sp2 - Vector2(tw * 0.5, 0), x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.1, 0.04, 0.0, a3))
 		c.draw_string(_font, sp2 - Vector2(tw * 0.5, 0), x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, a3))
 	# first-time hint: a pulsing finger ring on the live dig face
-	if _hint_cell.x >= 0 and strikes < 4 and (allow.is_null() or allow.call()):
+	if _hint_cell.x >= 0 and strikes < 4 and not show and (allow.is_null() or allow.call()):
 		var hp2 := xf * WorldData.cell_to_pos(_hint_cell)
 		var k2 := fmod(_time * 1.4, 1.0)
 		c.draw_arc(hp2, 22.0 + 26.0 * k2, 0, TAU, 32, Color(1, 0.9, 0.5, 0.9 * (1.0 - k2)), 4.0)

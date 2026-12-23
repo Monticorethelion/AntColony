@@ -15,6 +15,10 @@ var bar: EconHud
 var split_y := 0.0      ## resources above this line, the goal below it
 var _down := Vector2(-1, -1)
 
+## "Clay: red clay patches, ..."
+static func where(res: String) -> String:
+	return "%s: %s" % [EconIcons.LABEL.get(res, res), WHERE.get(res, "")]
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
@@ -39,4 +43,4 @@ func _tap(p: Vector2) -> void:
 			best = res
 	if best != "":
 		MsgLine.clear("%s: " % EconIcons.LABEL[best])
-		MsgLine.say("%s: %s" % [EconIcons.LABEL[best], WHERE.get(best, "")], MsgLine.HIGH, 4.0, EconIcons.color(best).lightened(0.25), best)
+		MsgLine.say(where(best), MsgLine.HIGH, 4.0, EconIcons.color(best).lightened(0.25), best)

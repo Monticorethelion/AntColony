@@ -65,7 +65,7 @@ func _draw() -> void:
 	draw_colored_polygon(PackedVector2Array([ic + Vector2(-20, 10), ic + Vector2(-12, -8), ic + Vector2(0, -14), ic + Vector2(12, -8), ic + Vector2(20, 10)]), col)
 	draw_circle(ic + Vector2(0, 6), 6.0, Color(0.12, 0.07, 0.04))
 	draw_rect(Rect2(ic + Vector2(-6, 6), Vector2(12, 4)), Color(0.12, 0.07, 0.04))
-	var lbl := "NEST"
+	var lbl := "Nest"
 	draw_string(_font, r.position + Vector2(64, r.size.y * 0.5 + 9), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, UiColors.TEXT)
 	var ax := r.end.x - 26
 	var ay := r.position.y + r.size.y * 0.5

@@ -351,6 +351,29 @@ func _row_to_gauge(row: float) -> float:
 		k = pow(k, gauge_pow)
 	return gauge_top + k * (gauge_bottom - gauge_top)
 
+## The padlock on the strip under a finger: [row, tile, tier], or [] when the tap is not on one.
+func _lock_at(p: Vector2) -> Array:
+	var best: Array = []
+	var bd := 40.0
+	if p.x > gauge_x - 46.0:
+		for l: Array in _locks:
+			var d := absf(_row_to_gauge(l[0]) - p.y)
+			if d < bd:
+				bd = d
+				best = l
+	return best
+
+func lock_hit(p: Vector2) -> bool:
+	return chip and not _lock_at(p).is_empty()
+
+## A tapped padlock names its rock and what opens it.
+func tap_lock(p: Vector2) -> bool:
+	var l := _lock_at(p) if chip else []
+	if l.is_empty():
+		return false
+	MsgLine.say("%s, %.1f m down: opens with %s" % [Strata.material_name(l[1]).capitalize(), Strata.meters(l[0] - world.surface_y), EconUpgrades.tier_name(l[2])], MsgLine.HIGH, 4.0, TIER_COL[clampi(l[2], 0, 3)].lightened(0.3), "lock")
+	return true
+
 func _draw_hud() -> void:
 	var c := _ctl
 	var cam_row := cam_depth() + world.surface_y
@@ -364,7 +387,7 @@ func _draw_hud() -> void:
 		var d := 1.0 if below else -1.0
 		var ac := jr.position + Vector2(30, jr.size.y * 0.5)
 		c.draw_colored_polygon(PackedVector2Array([ac + Vector2(-12, -8 * d), ac + Vector2(12, -8 * d), ac + Vector2(0, 11 * d)]), Color(1, 0.85, 0.4))
-		_txt(c, Vector2(jr.position.x + 52, jr.get_center().y + 8), "DIG FRONT", 22, UiColors.TEXT)
+		_txt(c, Vector2(jr.position.x + 52, jr.get_center().y + 8), "Dig front", 23, UiColors.TEXT)
 	# ---- readout panel: DUG <depth> (headline), stratum of the dig front, next lock below it
 	var panel := panel_rect
 	var pk := exp(-(_t - _pop_t) * 4.0)

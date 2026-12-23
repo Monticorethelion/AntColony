@@ -46,8 +46,8 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return EconUpgrades.can_buy("mandibles"),
 		false, func() -> Vector2: return m.bar.button_center("extra", "menu"))
 	g.add_tip("look",
-		"Drag with two fingers to survey our domain, pinch to zoom. DIG FRONT returns you to the tunnel, and NEST brings you home to Mother.",
-		func() -> bool: return m.hud._jump_shown or (m.nest_btn.visible and m.time > 20.0),
+		"One finger marks earth. Drag with two to survey our domain, pinch to zoom. Dig front returns you to the tunnel, and Nest brings you home to Mother.",
+		func() -> bool: return m.hud._jump_shown or (m.nest_btn.visible and m.time > 20.0) or m._long_stroke,
 		false, none)
 	g.add_tip("ore",
 		"Ore. Tap a glinting vein to claim all of it. Deeper rock needs harder jaws, and harder jaws need metal.",
@@ -66,6 +66,6 @@ static func install(g: SliceGuide, m: Node) -> void:
 		func() -> bool: return m.hud.dig_depth() > 28.0,
 		false, none)
 	g.add_tip("threat",
-		"Every layer down here fights back in its own way. The chip above names the danger, and Menu > Build holds our answers. Adapt, then advance.",
+		"Every layer down here fights back in its own way. This sign names the danger, and Menu > Build holds our answers. Adapt, then advance.",
 		func() -> bool: return ThreatDirector.inst != null and not ThreatDirector.inst.known.is_empty() and not ThreatDirector.inst.is_busy(),
-		false, none)
+		false, func() -> Vector2: return ThreatDirector.inst.chip_center())

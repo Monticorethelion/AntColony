@@ -7,17 +7,27 @@ const ACCENT := UiColors.GOLD
 const MAX_W := 700.0
 const TILE_H := 84.0
 const GAP := 10.0
-const TABS := ["Digging", "Colony", "Threats"]
+const TABS := ["Digging", "Colony", "Tools", "Threats"]
 ## tab -> [tip id, title]; the text is the Queen's own (guide_tips.gd)
 const TOPICS := [
 	[["bite", "Biting"], ["pips", "Bite strength"], ["hard", "Hard rock"], ["ore", "Ore veins"],
 		["mark", "Marking"], ["look", "Looking around"], ["depth", "How deep we are"], ["shop", "Upgrades"]],
 	[["crew", "The crew"], ["jobs", "Jobs"], ["evolve", "New castes"], ["storm", "Storms"],
 		["flood", "Flooding"], ["raider", "Raiders"], ["threat", "Threats"]],
+	[["build", "Building"], ["seal", "Sealing"], ["cistern", "Cisterns"], ["slope", "Slopes"],
+		["res", "Resources"], ["plus", "Moving ants"], ["back", "Back and pause"], ["wall", "Walls"]],
 ]
 const MORE := {
 	"pips": "The small dots beside your bite are your strength. A bite spends some, harder rock spends more, and they fill again while you rest.",
 	"mark": "With Mark on, drag over earth and my diggers will take it, as long as it touches a tunnel. A wrong stroke? Tap Undo, or rub it out with Clear.",
+	"build": "Menu > Build holds the answers to every threat you have met. Pick one and the good spots turn green: tap a spot to see it, tap it again to build it.",
+	"seal": "Menu > Water tools > Seal closes a tunnel from wall to wall. Tap to see it, tap again to build. A seal keeps rain out, and ants still find another way round.",
+	"cistern": "Menu > Water tools > Cistern digs a tank in a low tunnel floor for 6 dirt. The rain it catches feeds the gardens, and the gardens give sugar. When it is full, seal the mouth.",
+	"slope": "Menu > Water tools > Slope turns running water left or right along a tunnel. Tap Slope again to change its side.",
+	"res": "Tap a resource at the top to hear where it lies. Dirt, clay and stone pay for jaws. Sugar and fungus raise daughters. Iron and amber pay for the deep.",
+	"plus": "+ sends the nearest idle ant to a job, - calls one back. Hold either to move many. Tap the card itself, then an ant, to choose that very ant.",
+	"back": "Back closes what is open. With nothing open it pauses the game, and so does leaving the app.",
+	"wall": "Pick Wall and drag over open tunnel, then put ants on the Wall job. Each tile costs 1 dirt. Water and beetles stop at a wall, and so do you.",
 }
 
 var guide: SliceGuide
@@ -52,7 +62,7 @@ func _text() -> String:
 func _panel() -> Rect2:
 	var w := minf(size.x - 40.0, MAX_W)
 	var h := 92.0 + 80.0 + 18.0 + 28.0 + 84.0 + 28.0
-	if _tab < 2:
+	if _tab < 3:
 		h += _box_h(w) + 16.0 + 4.0 * (TILE_H + GAP)
 	else:
 		h += maxf(ceilf(_met().size() * 0.5), 2.0) * (TILE_H + GAP)
@@ -66,14 +76,18 @@ func _fs() -> int:
 
 func _tab_rect(i: int) -> Rect2:
 	var p := _panel()
-	var w := (p.size.x - 56.0 - 20.0) / 3.0
+	var w := (p.size.x - 56.0 - 30.0) / 4.0
 	return Rect2(p.position.x + 28.0 + i * (w + 10.0), p.position.y + 92.0, w, 80.0)
 
 func _tile_rect(i: int) -> Rect2:
 	var p := _panel()
-	var y := p.position.y + 92.0 + 80.0 + 18.0 + (_box_h(p.size.x) + 16.0 if _tab < 2 else 0.0)
+	var y := p.position.y + 92.0 + 80.0 + 18.0 + (_box_h(p.size.x) + 16.0 if _tab < 3 else 0.0)
 	var w := (p.size.x - 56.0 - GAP) * 0.5
 	return Rect2(p.position.x + 28.0 + (i % 2) * (w + GAP), y + (i / 2) * (TILE_H + GAP), w, TILE_H)
+
+func _x_rect() -> Rect2:
+	var p := _panel()
+	return Rect2(p.end.x - 28.0 - 68.0, p.position.y + 12.0, 72, 72)
 
 func _done_rect() -> Rect2:
 	var p := _panel()
@@ -91,15 +105,15 @@ func _gui_input(e: InputEvent) -> void:
 
 func _tap(a: Vector2, p: Vector2) -> void:
 	var on := func(r: Rect2) -> bool: return r.has_point(a) and r.has_point(p)
-	if on.call(_done_rect()) or (not _panel().has_point(a) and not _panel().has_point(p)):
+	if on.call(_done_rect()) or on.call(_x_rect().grow(6)) or (not _panel().has_point(a) and not _panel().has_point(p)):
 		visible = false
 		return
 	for i in TABS.size():
 		if on.call(_tab_rect(i)):
 			_tab = i
-			if i < 2:
+			if i < 3:
 				_pick = TOPICS[i][0][0]
-	if _tab < 2:
+	if _tab < 3:
 		for i in TOPICS[_tab].size():
 			if on.call(_tile_rect(i)):
 				_pick = TOPICS[_tab][i][0]
@@ -118,12 +132,13 @@ func _draw() -> void:
 	var p := _panel()
 	EconDraw.panel(self, p, Color(0.08, 0.06, 0.05, 1.0), 24, Color(ACCENT, 0.7), 3, 10)
 	EconDraw.text(self, p.position + Vector2(28, 50), "Help", 36, UiColors.TEXT, 5)
+	EconDraw.close_x(self, _x_rect())
 	for i in TABS.size():
 		var r := _tab_rect(i)
 		var sel := i == _tab
 		EconDraw.panel(self, r, Color(ACCENT, 0.95) if sel else Color(1, 1, 1, 0.07), 18, Color(ACCENT, 0.5), 0 if sel else 2)
 		EconDraw.text_c(self, r.get_center(), TABS[i], 25, Color(0.16, 0.09, 0.02) if sel else UiColors.TEXT, 0 if sel else 3)
-	if _tab < 2:
+	if _tab < 3:
 		var b := Rect2(p.position.x + 28.0, _tab_rect(0).end.y + 18.0, p.size.x - 56.0, _box_h(p.size.x))
 		EconDraw.panel(self, b, Color(1, 1, 1, 0.05), 18)
 		var y := b.position.y + 20.0 + _fs() * 0.5
@@ -141,7 +156,7 @@ func _draw() -> void:
 			_tile(_tile_rect(i), t.title, false, t)
 	var d := _done_rect()
 	EconDraw.panel(self, d, UiColors.GOLD, 18)
-	EconDraw.text_c(self, d.get_center(), "Back to Settings", 28, Color(0.16, 0.09, 0.02), 0)
+	EconDraw.text_c(self, d.get_center(), "Back", 28, Color(0.16, 0.09, 0.02), 0)
 
 func _tile(r: Rect2, title: String, sel: bool, t: BandThreat) -> void:
 	EconDraw.panel(self, r, Color(1, 1, 1, 0.16 if sel else 0.06), 16, Color(ACCENT, 0.9) if sel else Color(1, 1, 1, 0.25), 3 if sel else 2)
