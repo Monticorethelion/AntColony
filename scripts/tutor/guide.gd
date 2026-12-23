@@ -169,7 +169,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, size.y - bottom)), Color(0, 0, 0, 0.28 * k))
 	var r := card_rect()
 	draw_set_transform(Vector2(0, (1.0 - k) * 40.0 if GameSettings.motion else 0.0))
-	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.97 * k), 22, Color(ACCENT, 0.75 * k), 3, 10)
+	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.97 * k), UiShape.SHEET, Color(ACCENT, 0.75 * k), 3, 10)
 	var pc := r.position + Vector2(PAD + 56, PAD + 62)
 	_portrait(pc, 52.0, k)
 	var tx := r.position.x + PAD + 130
@@ -184,10 +184,10 @@ func _draw() -> void:
 	var ready := _shown_t >= MIN_SHOW
 	var g := _got_rect()
 	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 4.0)
-	EconDraw.panel(self, g, Color(ACCENT, (0.85 + 0.15 * pulse) * k if ready else 0.4 * k), 16)
+	EconDraw.panel(self, g, Color(ACCENT, (0.85 + 0.15 * pulse) * k if ready else 0.4 * k), UiShape.CARD)
 	EconDraw.text_c(self, g.get_center(), "Got it", UiType.LABEL, Color(UiColors.INK, k), 0)
 	var o := _off_rect()
-	EconDraw.panel(self, o, Color(1, 1, 1, 0.06 * k), 16, Color(1, 1, 1, 0.35 * k), 2)
+	EconDraw.panel(self, o, Color(1, 1, 1, 0.06 * k), UiShape.CARD, Color(1, 1, 1, 0.35 * k), 2)
 	EconDraw.text_c(self, o.get_center(), "Tips off", UiType.LEAD, Color(UiColors.TEXT, 0.85 * k), 2)
 	draw_set_transform(Vector2.ZERO)
 	_pointer(k)

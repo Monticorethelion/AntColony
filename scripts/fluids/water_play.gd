@@ -466,7 +466,7 @@ func _draw_card() -> void:
 	pos.x = clampf(pos.x, 10.0, _card.size.x - size.x - 10.0)
 	pos.y = clampf(pos.y, top_y + 60.0, bottom_y - size.y)
 	var k := 0.5 + 0.5 * GameSettings.wave(_t * 6.0)
-	EconDraw.panel(_card, Rect2(pos, size), Color(UiColors.WATER_BG, 0.94), 16, Color(UiColors.WATER, 0.7 + 0.3 * k), 3)
+	EconDraw.panel(_card, Rect2(pos, size), Color(UiColors.WATER_BG, 0.94), UiShape.CARD, Color(UiColors.WATER, 0.7 + 0.3 * k), 3)
 	var y := pos.y + 26.0
 	for l in lines:
 		EconDraw.text_c(_card, Vector2(pos.x + size.x * 0.5, y), l[0], l[1], l[2])

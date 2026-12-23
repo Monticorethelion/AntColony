@@ -697,10 +697,10 @@ func _draw_label(it: Dictionary) -> void:
 	var edge := (get_canvas_transform().affine_inverse() * Vector2(get_viewport_rect().size.x - 72.0 - w * 0.5, 0.0)).x - global_position.x
 	var top := Vector2(maxf(minf(g.x + 10.0, edge), g.x - w * 0.5 * s), floor_y - 14.0 - 92.0 * s)
 	draw_set_transform(top, 0.0, Vector2(s, s))
-	UiKit.panel(self, Rect2(-w * 0.5, -26, w, 46), Color(0.1, 0.07, 0.05, 0.88), 23, Castes.info(it["caste"])["accent"], 2)
+	UiKit.panel(self, Rect2(-w * 0.5, -26, w, 46), Color(0.1, 0.07, 0.05, 0.88), UiShape.PILL, Castes.info(it["caste"])["accent"], 2)
 	AntArt.draw_badge(self, Vector2(-w * 0.5 + 24, -3), it["caste"], 14)
 	UiKit.text(self, Vector2(-w * 0.5 + 44, 5), label, UiType.BODY, Color(1, 0.95, 0.85), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	var p: float = it["t"] if it["lay"] >= 1.0 else 0.0
-	UiKit.panel(self, Rect2(-w * 0.5 + 10, 24, w - 20, 8), Color(0, 0, 0, 0.6), 4)
-	UiKit.panel(self, Rect2(-w * 0.5 + 10, 24, (w - 20) * p, 8), Castes.info(it["caste"])["accent"], 4)
+	UiKit.panel(self, Rect2(-w * 0.5 + 10, 24, w - 20, 8), Color(0, 0, 0, 0.6), UiShape.PILL)
+	UiKit.panel(self, Rect2(-w * 0.5 + 10, 24, (w - 20) * p, 8), Castes.info(it["caste"])["accent"], UiShape.PILL)
 	draw_set_transform(Vector2.ZERO)

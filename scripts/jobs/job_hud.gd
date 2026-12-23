@@ -174,7 +174,7 @@ func _draw() -> void:
 # ---------------------------------------------------------------- top bar
 
 func _draw_top(w: float) -> void:
-	JobsDef.draw_round_rect(self, Rect2(8, 8, w - 16, 58), 16, Color(UiColors.SHEET, 0.9))
+	JobsDef.draw_round_rect(self, Rect2(8, 8, w - 16, 58), UiShape.CARD, Color(UiColors.SHEET, 0.9))
 	var x := 20.0
 	for r in SHOWN_RES:
 		var v := Game.get_res(r)
@@ -233,7 +233,7 @@ func _draw_ff() -> void:
 	var r := ff_rect().grow(-4)
 	var on := fast
 	var col := UiColors.HONEY if on else Color(1, 1, 1, 0.8)
-	JobsDef.draw_round_frame(self, r, 12, Color(UiColors.RAISED, 0.95) if on else Color(UiColors.RAISED, 0.95), Color(col, 0.9), 2)
+	JobsDef.draw_round_frame(self, r, UiShape.CHIP, Color(UiColors.RAISED, 0.95) if on else Color(UiColors.RAISED, 0.95), Color(col, 0.9), 2)
 	var c := r.get_center() + Vector2(-2, 0)
 	for k in 2:
 		var x := c.x - 14 + k * 15
@@ -305,9 +305,9 @@ func _draw_banner(w: float, y: float) -> float:
 		var alarm: bool = l[0] == "brood" and col == COL_ALARM
 		if alarm:
 			var f := 0.5 + 0.5 * GameSettings.wave(_t * 10.0)
-			JobsDef.draw_round_frame(self, r2.grow(2), 12, Color(UiColors.NO_BG, 0.75 + 0.2 * f), Color(UiColors.PEACH, 0.6 + 0.4 * f), 3)
+			JobsDef.draw_round_frame(self, r2.grow(2), UiShape.CHIP, Color(UiColors.NO_BG, 0.75 + 0.2 * f), Color(UiColors.PEACH, 0.6 + 0.4 * f), 3)
 		else:
-			JobsDef.draw_round_frame(self, r2, 12, Color(UiColors.SHEET, 0.9), Color(col, 0.6 * a), 2)
+			JobsDef.draw_round_frame(self, r2, UiShape.CHIP, Color(UiColors.SHEET, 0.9), Color(col, 0.6 * a), 2)
 		if float(l[3]) >= 0.0:
 			draw_rect(Rect2(r2.position.x + 12, r2.end.y - 6, (r2.size.x - 24) * clampf(l[3], 0.0, 1.0), 3), Color(col, 0.8))
 		_threat_icon(l[0], r2.position + Vector2(28, 22), col if not alarm else UiColors.TEXT)
@@ -364,7 +364,7 @@ func _draw_inspect(r: Rect2, o: Object) -> void:
 			JobsDef.GUARD: "Guard", JobsDef.IDLE: "Spare ant"}[job], js.ant_number(a)]
 		line = b.describe()
 		sub = _job_queue(job)
-	JobsDef.draw_round_frame(self, r, 16, Color(UiColors.SHEET, 0.95), Color(col, 0.9), 3)
+	JobsDef.draw_round_frame(self, r, UiShape.CARD, Color(UiColors.SHEET, 0.95), Color(col, 0.9), 3)
 	var ic := r.position + Vector2(44, r.size.y * 0.5)
 	draw_circle(ic, 30, Color(col, 0.18))
 	if job != "":
@@ -412,7 +412,7 @@ func _draw_hint(w: float, hy: float) -> void:
 		hc = UiColors.HONEY.lerp(Color.WHITE, 0.25 + 0.25 * GameSettings.wave(_t * 4.0))
 	var hw := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.BODY)).x
 	var hr := Rect2((w - hw) * 0.5 - 18, hy, hw + 36, 42)
-	JobsDef.draw_round_frame(self, hr, 21, Color(UiColors.SHEET, 0.9), Color(hc, 0.8), 2)
+	JobsDef.draw_round_frame(self, hr, UiShape.SHEET, Color(UiColors.SHEET, 0.9), Color(hc, 0.8), 2)
 	EconDraw.line(self, hr.position + Vector2(18, 29), hint, UiType.BODY, hc.lightened(0.2), -1, font)
 
 func _draw_toast(w: float, hy: float) -> void:
@@ -424,7 +424,7 @@ func _draw_toast(w: float, hy: float) -> void:
 		fs = UiType.SMALL
 		tw = font.get_string_size(_toast, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x
 	var r := Rect2((w - tw) * 0.5 - 18, hy - 4 * (1.0 - a), tw + 36, 42)
-	JobsDef.draw_round_frame(self, r, 21, Color(UiColors.SHEET, 0.95 * a), Color(col, a), 3)
+	JobsDef.draw_round_frame(self, r, UiShape.SHEET, Color(UiColors.SHEET, 0.95 * a), Color(col, a), 3)
 	EconDraw.line(self, r.position + Vector2(18, 29), _toast, fs, Color(col.lightened(0.15), a), -1, font)
 
 ## Greedy word wrap of one sentence into lines no wider than max_w at font size fs.
@@ -462,7 +462,7 @@ func _draw_result(w: float) -> void:
 	var h: float = 150.0 + rows.size() * 40.0 + lines.size() * 28.0 + 6.0 * res.story.size() + 60.0
 	var r := Rect2(36, clampf(640 - h * 0.5, top_reserved + 90.0, 400.0) - 30 * (1.0 - a), card_w, h)
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45 * a))
-	JobsDef.draw_round_frame(self, r, 22, Color(UiColors.SHEET, 0.97 * a), Color(col, a), 4)
+	JobsDef.draw_round_frame(self, r, UiShape.SHEET, Color(UiColors.SHEET, 0.97 * a), Color(col, a), 4)
 	var tw := font.get_string_size(res.title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.TITLE)).x
 	EconDraw.line(self, Vector2(r.get_center().x - tw * 0.5, r.position.y + 62), res.title, UiType.TITLE, Color(col, a), -1, font)
 	# three stars: brood safe / nobody lost / a lean crew (par)
@@ -507,7 +507,7 @@ func _last_sentence_lines(res: Dictionary) -> int:
 ## Lemmings-style level card: the goal and the threats, never the answer.
 func _draw_briefing(w: float) -> void:
 	var r := Rect2(36, 230, w - 72, 490)
-	JobsDef.draw_round_frame(self, r, 22, Color(UiColors.SHEET, 0.94), Color(COL_STORM, 0.9), 4)
+	JobsDef.draw_round_frame(self, r, UiShape.SHEET, Color(UiColors.SHEET, 0.94), Color(COL_STORM, 0.9), 4)
 	var title := "STORM NIGHT"
 	var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.TITLE)).x
 	EconDraw.line(self, Vector2(r.get_center().x - tw * 0.5, r.position.y + 60), title, UiType.TITLE, COL_STORM, -1, font)

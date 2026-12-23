@@ -56,7 +56,7 @@ func _gui_input(e: InputEvent) -> void:
 		accept_event()
 
 func _draw() -> void:
-	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(UiColors.RAISED, 0.95) if not _down else Color(UiColors.RAISED, 0.95), 18, UiColors.TRIM, 3)
+	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(UiColors.RAISED, 0.95) if not _down else Color(UiColors.RAISED, 0.95), UiShape.CARD, UiColors.TRIM, 3)
 	# an arrow turning back
 	var c := Vector2(38, H * 0.5 + 2)
 	draw_arc(c, 12.0, -PI * 0.75, PI * 0.6, 20, UiColors.TRIM, 4.0, true)

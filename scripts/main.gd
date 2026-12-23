@@ -642,6 +642,7 @@ static func minimap_left(w: float) -> float:
 ## Every fixed piece of UI takes its place from the real screen here: at the start, and again whenever
 ## the screen changes shape.
 func _layout() -> void:
+	_cover(Cover.NONE)   # (a picture of the world taken in the old shape no longer fits)
 	_measure()
 	var w := view_size.x
 	var floor_y := view_size.y - JobsBar.PANEL_H   # top of the bottom panel
@@ -1162,28 +1163,80 @@ func _physics_process(_dt: float) -> void:
 	# hit-stop: a hard break freezes the colony for a few frames while the shake lands
 	colony.set_process(fx.hitstop <= 0.0)
 
-var _covered := false
+enum Cover { NONE, SHEET, PAGE }
+var _covered := Cover.NONE
 var _under: Array[CanvasLayer] = []   ## layers put away while a full-screen page covers them
+var _still: SubViewport               ## one picture of the world, taken when a sheet covers most of it
+var _still_layer: CanvasLayer
 
-## Nothing under a page that fills the screen is drawn (the colony itself goes on).
-func _cover(on: bool) -> void:
+## What hides the world: a page that fills the screen, or a sheet that leaves it dimmed round the edges.
+func _cover_now() -> Cover:
+	if tree.covers():
+		return Cover.PAGE
+	return Cover.SHEET if econ.shop.settled() or settings.is_open() else Cover.NONE
+
+## Nothing under a page that fills the screen is drawn, and under a sheet one still picture of the world
+## stands in for it (the colony itself goes on). It spares the phone most of a frame's work.
+func _cover(on: Cover) -> void:
 	if on == _covered:
 		return
 	_covered = on
-	visible = not on
-	if on:
+	visible = true
+	for n in _under:
+		if is_instance_valid(n):
+			n.visible = true
+	_under.clear()
+	if on != Cover.SHEET:
+		_drop_still()
+	if on == Cover.PAGE:
+		visible = false
 		for n: CanvasLayer in find_children("*", "CanvasLayer", true, false):
 			if n.layer < 20 and n.visible:
 				n.visible = false
 				_under.append(n)
-	else:
-		for n in _under:
-			if is_instance_valid(n):
-				n.visible = true
-		_under.clear()
+	elif on == Cover.SHEET:
+		_take_still()
+
+func _take_still() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	_drop_still()
+	var vp := get_viewport()
+	var pic := SubViewport.new()
+	_still = pic
+	pic.world_2d = vp.world_2d
+	pic.size = DisplayServer.window_get_size()
+	pic.size_2d_override = Vector2i(view_size)
+	pic.size_2d_override_stretch = true
+	pic.disable_3d = true
+	pic.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(pic)
+	pic.canvas_transform = vp.canvas_transform
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	if _still != pic or _covered != Cover.SHEET:
+		return   # (closed again, or the screen changed shape, before the picture was there)
+	_still_layer = CanvasLayer.new()
+	_still_layer.layer = 1   # under every label and button, over the world
+	var r := TextureRect.new()
+	r.texture = pic.get_texture()
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.size = view_size
+	_still_layer.add_child(r)
+	add_child(_still_layer)
+	visible = false
+
+func _drop_still() -> void:
+	if _still_layer != null:
+		_still_layer.queue_free()
+		_still_layer = null
+	if _still != null:
+		_still.queue_free()
+		_still = null
 
 func _process(delta: float) -> void:
-	_cover(tree.covers())
+	_cover(_cover_now())
 	time += delta
 	if time - _bounce_said < 6.0 and EconUpgrades.can_buy("mandibles"):
 		MsgLine.clear("Too hard! Mandibles")   # the missing resource just came in
@@ -1757,7 +1810,7 @@ func _draw_overlay() -> void:
 	if _end_t >= 0.0 and _end_t < 7.0:
 		var a2 := clampf(_end_t * 3.0, 0.0, 1.0) * clampf((7.0 - _end_t) / 0.6, 0.0, 1.0)
 		var r2 := Rect2(40, 400, w - 80, 220)
-		EconDraw.panel(c, r2, Color(UiColors.SHEET, 0.95 * a2), 24, Color(_end_card[2], a2), 4, 10)
+		EconDraw.panel(c, r2, Color(UiColors.SHEET, 0.95 * a2), UiShape.SHEET, Color(_end_card[2], a2), 4, 10)
 		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 66), _end_card[0], UiType.TITLE, Color(UiColors.HONEY, a2), 6, Color(0, 0, 0, a2))
 		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 116), _end_card[1], UiType.LABEL, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
 		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 160), "Dug %.1f m in %d:%02d" % [Strata.meters(hud.dig_depth()), int(time) / 60, int(time) % 60], UiType.LABEL, Color(UiColors.MINT, a2), 4, Color(0, 0, 0, a2))
@@ -2293,7 +2346,7 @@ func _draw_need_far(c: Control) -> void:
 	if not WorldLabels.ask("need", WorldLabels.HINT, box):
 		return
 	_need_seen_t += get_process_delta_time()
-	EconDraw.panel(c, box, Color(UiColors.SHEET, 0.88), 12, Color(col, 0.8), 2)
+	EconDraw.panel(c, box, Color(UiColors.SHEET, 0.88), UiShape.CHIP, Color(col, 0.8), 2)
 	EconDraw.text(c, box.position + Vector2(12, 27), lbl, fs, col.lightened(0.3), 3)
 
 ## The "+stone this way" / "BITE: +stone" hint is help, not a fixture: it goes once the player has

@@ -63,7 +63,7 @@ func _draw() -> void:
 	var items := _items()
 	var rows := _chip_rows(items, size.x - 32.0 - 44.0)
 	var lr := Rect2(16, y + drop, size.x - 32, H + (rows.size() - 1) * 48.0)
-	EconDraw.panel(self, lr, Color(UiColors.EDGE, 0.93 * a), 22, Color(col, a), 3, 10)
+	EconDraw.panel(self, lr, Color(UiColors.EDGE, 0.93 * a), UiShape.SHEET, Color(col, a), 3, 10)
 	# shine sweeping across once
 	var sx := lerpf(lr.position.x - 80.0, lr.end.x + 80.0, clampf(age / 0.7, 0.0, 1.0))
 	if age < 0.7:
@@ -141,7 +141,7 @@ func _chip(at: Vector2, res: String, s: String, lock_tier: int, a: float, age: f
 	var w := _chip_w(s, locked) if s != "" else 44.0 + 50.0
 	var lc := EconLockOverlay.tier_color(lock_tier)
 	var bg := Color(UiColors.RAISED, 0.92 * a) if not locked else Color(UiColors.RAISED, 0.92 * a)
-	EconDraw.panel(self, Rect2(at.x, at.y - 20 * pop, w, 40 * pop), bg, 20, Color(lc if locked else EconIcons.color(res), 0.7 * a * k), 2)
+	EconDraw.panel(self, Rect2(at.x, at.y - 20 * pop, w, 40 * pop), bg, UiShape.CARD, Color(lc if locked else EconIcons.color(res), 0.7 * a * k), 2)
 	var ic := Vector2(at.x + 21, at.y)
 	draw_circle(ic, 16 * pop, Color(EconIcons.color(res).darkened(0.55), a))
 	EconIcons.draw(self, res, ic, 26.0 * pop, 0.0, a * k)

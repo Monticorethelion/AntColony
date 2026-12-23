@@ -40,9 +40,11 @@ above yields, and each band below the surface has its own threat with several wa
   text that must fit a box shrinks no further than `EconDraw.least()`, then wraps or loses its last part;
   Largest also draws the whole interface a quarter bigger (`zoom()`), so a page is 576 units wide there. Sizes have names
   (`UiType`). Lines that must stay on one line shrink to their room (`EconDraw.fit()`), but not below that floor.
-- **Colours and drawing:** interface colours come from `UiColors`, one name per meaning; panels, buttons and text are drawn
+- **Colours and drawing:** interface colours come from `UiColors`, one name per meaning, and corner sizes from `UiShape`
+  (thin bar, tag, card, sheet, round ends), which also holds the width where sheets and the bottom panel stop growing; panels, buttons and text are drawn
   by `EconDraw` (`UiKit` adds chips and baseline text). Many small plain shapes go out as one draw call with `ShapeBatch`;
-  parts that show nothing, or change slowly, redraw through `RedrawPace`.
+  parts that show nothing, or change slowly, redraw through `RedrawPace`. While the Shop or Settings is up, one still picture
+  stands in for the dimmed world (`_take_still()` in `main.gd`); the colony itself goes on.
 - **One message at a time:** a message line (`MsgLine`) with priorities, and at most 3 world labels at once
   (`WorldLabels`: threat callout, then bite prompt, then hints). Any open sheet hides world labels. An instruction for the
   tool you just picked goes ahead of older messages; only a newer alarm beats it. Sheets say inside the sheet why

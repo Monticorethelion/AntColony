@@ -24,11 +24,6 @@ static func para(ci: CanvasItem, pos: Vector2, s: String, size: int, col: Color,
 static func res_icon(ci: CanvasItem, res: String, c: Vector2, size: float, alpha := 1.0) -> void:
 	EconIcons.draw(ci, res, c, size * 0.92, 0.0, alpha)
 
-static func lock_icon(ci: CanvasItem, c: Vector2, s: float, col: Color) -> void:
-	ci.draw_arc(c + Vector2(0, -s * 0.15), s * 0.32, PI, TAU, 12, col, s * 0.12, true)
-	panel(ci, Rect2(c + Vector2(-s * 0.45, -s * 0.15), Vector2(s * 0.9, s * 0.7)), col, s * 0.12)
-	ci.draw_circle(c + Vector2(0, s * 0.17), s * 0.1, Color(0, 0, 0, 0.6))
-
 static func ease_out_back(t: float) -> float:
 	var c1 := 1.70158
 	var c3 := c1 + 1.0

@@ -1,6 +1,6 @@
 class_name UiColors
 ## The colours every sheet, label and message shares. One meaning each; use these instead of a new literal.
-## (Resource colours live in EconIcons.COLOR, job colours in JobsDef.COLOR, caste accents in Castes.)
+## (Resource colours live in EconIcons.COLOR, job colours by id in JobsDef.COLOR, caste accents in Castes.)
 
 const TEXT := Color(1, 0.95, 0.86)     ## anything to read
 const GOLD := Color("f2c544")          ## the main action, the goal, the Queen
@@ -47,3 +47,12 @@ const NO_BG := Color(0.38, 0.09, 0.07)          ## behind an amount that is miss
 const SEA := Color(0.2, 0.5, 0.75)              ## the button that answers a storm
 const HOT := Color(0.62, 0.16, 0.1)             ## a button that throws something away, asked twice
 const WATER_BG := Color(0.05, 0.16, 0.28)       ## behind water news and water tools
+const SLATE := Color(0.35, 0.45, 0.55)          ## frames of water tools at rest
+
+# The jobs, and the tools and marks that belong to them
+const DIG := Color("f2a33a")
+const HAUL := Color("4fc6e0")
+const GUARD := Color("ec5f5f")
+const SPARE := Color("b3aca3")
+const CLEAR := Color("c9b8b0")
+const CREWS := Color("e0734a")

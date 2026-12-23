@@ -325,7 +325,7 @@ func _draw() -> void:
 	var bg := Color(UiColors.SHEET, 0.88)
 	if showing_done:
 		bg = bg.lerp(UiColors.BUY_EDGE, 0.6 * exp(-(_time - _done_t) * 2.0) + 0.25)
-	EconDraw.panel(self, r, bg, 18, border, 2, 6)
+	EconDraw.panel(self, r, bg, UiShape.CARD, border, 2, 6)
 	var ic := Vector2(r.position.x + 36, r.position.y + 32 + slide)
 	if showing_done:
 		draw_circle(ic, 18, UiColors.GOOD)
@@ -368,7 +368,7 @@ func _chip(at: Vector2, res: String, need: int) -> float:
 	var bg := Color(UiColors.YES_BG, 0.85) if ok else Color(UiColors.RAISED, 0.9)
 	if pop > 0.01:
 		bg = bg.lerp(EconIcons.color(res).darkened(0.2), pop * 0.7)
-	EconDraw.panel(self, Rect2(at.x, at.y - 19 - pop * 3.0, w, 38), bg, 19, Color(EconIcons.color(res), 0.6), 2)
+	EconDraw.panel(self, Rect2(at.x, at.y - 19 - pop * 3.0, w, 38), bg, UiShape.PILL, Color(EconIcons.color(res), 0.6), 2)
 	var ic := Vector2(at.x + 20, at.y - pop * 3.0)
 	draw_circle(ic, 16, EconIcons.color(res).darkened(0.55))
 	EconIcons.draw(self, res, ic, 26.0 * (1.0 + 0.35 * pop))
@@ -503,7 +503,7 @@ func _mini_chip(at: Vector2, res: String, need: int, tight := false) -> float:
 	var bg := Color(UiColors.YES_BG, 0.85) if ok else Color(UiColors.RAISED, 0.9)
 	if pop > 0.01:
 		bg = bg.lerp(EconIcons.color(res).darkened(0.2), pop * 0.7)
-	EconDraw.panel(self, Rect2(at.x, at.y - 17, w, 34), bg, 17, Color(EconIcons.color(res), 0.6), 2)
+	EconDraw.panel(self, Rect2(at.x, at.y - 17, w, 34), bg, UiShape.PILL, Color(EconIcons.color(res), 0.6), 2)
 	var ir := 12.0 if tight else 14.0
 	var ic := Vector2(at.x + ir + 3.0, at.y)
 	draw_circle(ic, ir, EconIcons.color(res).darkened(0.55))

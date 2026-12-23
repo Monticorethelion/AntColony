@@ -138,7 +138,7 @@ func _style(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(3)
-	sb.set_corner_radius_all(16)
+	sb.set_corner_radius_all(int(UiShape.CARD))
 	sb.content_margin_left = 8
 	sb.content_margin_right = 8
 	return sb
@@ -152,7 +152,7 @@ func _build_ui() -> void:
 	var hud := Panel.new()
 	hud.position = Vector2(12, 12)
 	hud.size = Vector2(vp.x - 24, _hud_h - 12)
-	hud.add_theme_stylebox_override("panel", _style(Color(UiColors.WATER_BG, 0.78), Color(0.3, 0.5, 0.7, 0.6)))
+	hud.add_theme_stylebox_override("panel", _style(Color(UiColors.WATER_BG, 0.78), Color(UiColors.SLATE, 0.6)))
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layer.add_child(hud)
 	_status = _label(Vector2(28, 18), 30)
@@ -173,9 +173,9 @@ func _build_ui() -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.add_theme_font_size_override("font_size", 28)
 		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_stylebox_override("normal", _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55)))
-		b.add_theme_stylebox_override("hover", _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55)))
-		b.add_theme_stylebox_override("pressed", _style(Color(0.15, 0.35, 0.55, 0.95), UiColors.WATER))
+		b.add_theme_stylebox_override("normal", _style(Color(UiColors.WATER_BG, 0.92), UiColors.SLATE))
+		b.add_theme_stylebox_override("hover", _style(Color(UiColors.WATER_BG, 0.92), UiColors.SLATE))
+		b.add_theme_stylebox_override("pressed", _style(Color(UiColors.SEA, 0.95), UiColors.WATER))
 		b.pressed.connect(_on_button.bind(id))
 		bar.add_child(b)
 		_buttons[id] = b
@@ -272,7 +272,7 @@ func _refresh_buttons() -> void:
 			b.text = "Stop rain" if raining else "Storm"
 		else:
 			b.text = TOOL_TEXT[id]
-		var sb := _style(Color(0.15, 0.38, 0.6, 0.95), UiColors.WATER) if on else _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55))
+		var sb := _style(Color(UiColors.SEA, 0.95), UiColors.WATER) if on else _style(Color(UiColors.WATER_BG, 0.92), UiColors.SLATE)
 		b.add_theme_stylebox_override("normal", sb)
 		b.add_theme_stylebox_override("hover", sb)
 	if _hint:
@@ -763,7 +763,7 @@ func _draw_icon() -> void:
 	var pulse := 0.5 + 0.5 * GameSettings.wave(_icon_t * 5.0)
 	var tag: String = _harm.get("tag", "")
 	if tag != "":
-		EconDraw.panel(_icon, Rect2(24, 12, _icon.size.x - 24, 40), Color(UiColors.WATER_BG, 0.88), 20, Color(UiColors.STREAM, 0.7), 2)
+		EconDraw.panel(_icon, Rect2(24, 12, _icon.size.x - 24, 40), Color(UiColors.WATER_BG, 0.88), UiShape.PILL, Color(UiColors.STREAM, 0.7), 2)
 		EconDraw.text(_icon, Vector2(66, 32), tag, UiType.BODY, UiColors.ICE, 4)
 	_icon.draw_circle(c, 29, Color(UiColors.WATER_BG, 0.95))
 	_icon.draw_arc(c, 29, 0, TAU, 32, UiColors.STREAM.lerp(UiColors.BAD, pulse * 0.6), 3.0)

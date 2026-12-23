@@ -47,7 +47,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(UiColors.SHEET, 0.94), 22, Color(UiColors.STONE, 0.7), 3, 8)
+	EconDraw.panel(self, Rect2(Vector2.ZERO, size), Color(UiColors.SHEET, 0.94), UiShape.SHEET, Color(UiColors.STONE, 0.7), 3, 8)
 	for i in 3:
 		var r := seg_rect(i).grow(-7)
 		var on := i == mode
@@ -56,9 +56,9 @@ func _draw() -> void:
 			var ft := _time - _flash
 			var pop := 1.0 + 0.1 * exp(-ft * 8.0)
 			r = Rect2(r.get_center() - r.size * 0.5 * pop, r.size * pop)
-			EconDraw.panel(self, r, col.darkened(0.55), 16, col, 3)
+			EconDraw.panel(self, r, col.darkened(0.55), UiShape.CARD, col, 3)
 		elif i == _down:
-			EconDraw.panel(self, r, Color(1, 1, 1, 0.08), 16)
+			EconDraw.panel(self, r, Color(1, 1, 1, 0.08), UiShape.CARD)
 		var ic := r.get_center() + Vector2(0, -16)
 		var a := 1.0 if on else 0.55
 		_icon(i, ic, Color(col, a))

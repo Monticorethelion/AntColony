@@ -180,10 +180,11 @@ func _draw() -> void:
 	if js == null:
 		return
 	_hits.clear()
-	var w := size.x
+	var x0 := UiShape.margin(size.x)   # on a very wide screen the buttons keep together in the middle
+	var w := size.x - x0 * 2.0
 	# panel
-	JobsDef.draw_round_rect(self, Rect2(0, 0, w, PANEL_H + 30), 22, Color(UiColors.SHEET, 0.96))
-	draw_line(Vector2(22, 1), Vector2(w - 22, 1), Color(UiColors.HONEY, 0.18), 2.0)
+	JobsDef.draw_round_rect(self, Rect2(0, 0, size.x, PANEL_H + 30), UiShape.SHEET, Color(UiColors.SHEET, 0.96))
+	draw_line(Vector2(22, 1), Vector2(size.x - 22, 1), Color(UiColors.HONEY, 0.18), 2.0)
 	var n := JobsDef.TOOLS.size()
 	var mg := C_MARGIN if compact else MARGIN
 	var bw := (w - mg * (n + 1)) / n
@@ -196,7 +197,7 @@ func _draw() -> void:
 	var tn := row.size()
 	var tw := (w - mg * (tn + 1)) / tn
 	for i in tn:
-		var r := Rect2(mg + i * (tw + mg), y, tw, th)
+		var r := Rect2(x0 + mg + i * (tw + mg), y, tw, th)
 		if row[i] is Dictionary:
 			_hits.append({"rect": r, "kind": "extra", "id": row[i].id})
 			_draw_extra(r, row[i])
@@ -208,7 +209,7 @@ func _draw() -> void:
 		else:
 			_draw_tool(r, id)
 	y += th + mg
-	var cx := mg
+	var cx := x0 + mg
 	var idle_k := C_IDLE_K if w > 640.0 else 0.7
 	var unit := (w - mg * (n + 1)) / (n - 1 + idle_k)
 	for i in n:
@@ -218,12 +219,12 @@ func _draw() -> void:
 			_draw_card_compact(Rect2(cx, y, cw, C_CARD_H), job)
 			cx += cw + mg
 		else:
-			_draw_card(Rect2(mg + i * (bw + mg), y, bw, CARD_H), job)
+			_draw_card(Rect2(x0 + mg + i * (bw + mg), y, bw, CARD_H), job)
 	if _t > _point_until:
 		_point.clear()
 	for h: Dictionary in _hits:
 		if _point.has(h.kind + h.id):
-			JobsDef.draw_round_frame(self, (h.rect as Rect2).grow(-1.0), 16, Color(UiColors.HONEY, 0.12), Color(UiColors.HONEY, 0.75 + 0.25 * GameSettings.wave(_t * 6.0)), 5)
+			JobsDef.draw_round_frame(self, (h.rect as Rect2).grow(-1.0), UiShape.CARD, Color(UiColors.HONEY, 0.12), Color(UiColors.HONEY, 0.75 + 0.25 * GameSettings.wave(_t * 6.0)), 5)
 
 func _flash_k(key: String) -> float:
 	return clampf(1.0 - (_t - float(_flash.get(key, -9.0))) / 0.25, 0.0, 1.0)
@@ -234,7 +235,7 @@ func _draw_tool(r: Rect2, id: String) -> void:
 	var fl := _flash_k("tool" + id)
 	var fill := Color(col, 0.30) if on else Color(1, 1, 1, 0.05)
 	fill = fill.lerp(Color(1, 1, 1, 0.35), fl)
-	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.25), 3 if on else 2)
+	JobsDef.draw_round_frame(self, r, UiShape.CHIP, fill, Color(col, 1.0 if on else 0.25), 3 if on else 2)
 	var icon_col := col if on else Color(col, 0.75)
 	# the paint tools draw what they leave on the map (a hatched / dashed tile), not the job's icon,
 	# so "Mark" and the Dig card never read as the same thing twice
@@ -247,7 +248,7 @@ func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	var fl := _flash_k("extra" + str(e.id))
 	var hot: bool = e.get("pulse", false)
 	var fill := Color(col, 0.16 + (0.14 * (0.5 + 0.5 * GameSettings.wave(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.35), fl)
-	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 0.9 if hot else 0.55), 3 if hot else 2)
+	JobsDef.draw_round_frame(self, r, UiShape.CHIP, fill, Color(col, 0.9 if hot else 0.55), 3 if hot else 2)
 	var c := r.position + Vector2(r.size.x * 0.5, 31 if compact else 30)
 	for k in 3:   # "menu" glyph: three bars
 		draw_line(c + Vector2(-15, -10 + k * 10), c + Vector2(15, -10 + k * 10), col, 4.0)
@@ -262,8 +263,8 @@ func _draw_water_tool(r: Rect2, id: String) -> void:
 	var on := tool == id
 	var col := WATER_COLOR if id != "w_back" else UiColors.CREAM
 	var fl := _flash_k("tool" + id)
-	var fill := (Color(col, 0.30) if on else Color(0.3, 0.6, 0.9, 0.08)).lerp(Color(1, 1, 1, 0.35), fl)
-	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.35), 3 if on else 2)
+	var fill := (Color(col, 0.30) if on else Color(UiColors.STREAM, 0.08)).lerp(Color(1, 1, 1, 0.35), fl)
+	JobsDef.draw_round_frame(self, r, UiShape.CHIP, fill, Color(col, 1.0 if on else 0.35), 3 if on else 2)
 	var c := r.position + Vector2(r.size.x * 0.5, 31 if compact else 30)
 	var ic := col if on else Color(col, 0.8)
 	match id:
@@ -299,7 +300,7 @@ func _draw_card(r: Rect2, job: String) -> void:
 	var info := _card_info(job, cnt)
 	var top := Rect2(r.position, Vector2(r.size.x, 118))
 	_hits.append({"rect": top, "kind": "card", "id": job})
-	JobsDef.draw_round_frame(self, r, 16, fill, border, 4 if on else 2)
+	JobsDef.draw_round_frame(self, r, UiShape.CARD, fill, border, 4 if on else 2)
 	JobsDef.draw_icon(self, job, r.position + Vector2(30, 30), 34, col)
 	var num := str(cnt)
 	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.TITLE)).x
@@ -334,7 +335,7 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 	var fill := (Color(col, 0.28) if on else Color(1, 1, 1, 0.05)).lerp(Color(1, 1, 1, 0.3), fl)
 	var border := Color(col, 1.0 if on else 0.4)
 	var info := _card_info(job, cnt)
-	JobsDef.draw_round_frame(self, r, 14, fill, border, 4 if on else 2)
+	JobsDef.draw_round_frame(self, r, UiShape.CHIP, fill, border, 4 if on else 2)
 	var num := str(cnt)
 	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(UiType.HEAD)).x
 	# the name keeps clear of the count: on a narrow card (the largest text) the picture makes way
@@ -376,7 +377,7 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 ## Behind a status that needs the player: a pulsing patch in its colour. (A bright frame means "selected".)
 func _attention(s: String, p: Vector2, fs: int, col: Color, card: Rect2) -> void:
 	var w := minf(font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x + 14.0, card.size.x - 8.0)
-	JobsDef.draw_round_rect(self, Rect2(p.x - w * 0.5, p.y - 21.0, w, 27.0), 9, Color(col, 0.2 + 0.1 * GameSettings.wave(_t * 5.0)))
+	JobsDef.draw_round_rect(self, Rect2(p.x - w * 0.5, p.y - 21.0, w, 27.0), UiShape.CHIP, Color(col, 0.2 + 0.1 * GameSettings.wave(_t * 5.0)))
 
 ## Status text size: C_FS, a little smaller only when a rare long word would leave its card.
 func _fit_fs(s: String, w: float, fs := C_FS) -> int:
@@ -385,7 +386,7 @@ func _fit_fs(s: String, w: float, fs := C_FS) -> int:
 	return fs
 
 func _pm_button(r: Rect2, s: String, fill: Color, tc: Color) -> void:
-	JobsDef.draw_round_rect(self, r, 11, fill)
+	JobsDef.draw_round_rect(self, r, UiShape.CHIP, fill)
 	_text_c(s, Vector2(r.get_center().x, r.get_center().y + 12), UiType.HEAD, tc)
 
 ## What the ants on a job are doing right now: {state name -> count} (see _activity).

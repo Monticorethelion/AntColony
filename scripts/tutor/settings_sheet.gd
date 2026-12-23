@@ -197,7 +197,7 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
 	var p := _panel()
-	EconDraw.panel(self, p, Color(UiColors.SHEET, 0.97), 24, Color(ACCENT, 0.7), 3, 10)
+	EconDraw.panel(self, p, Color(UiColors.SHEET, 0.97), UiShape.SHEET, Color(ACCENT, 0.7), 3, 10)
 	EconDraw.text(self, p.position + Vector2(28, 50), "Settings", UiType.TITLE, UiColors.TEXT, 5)
 	EconDraw.close_x(self, _x_rect())
 	if _scroll_max() > 0.0:
@@ -214,10 +214,10 @@ func _draw_list() -> void:
 	_draw_choice(rs, "text", "Text size", GameSettings.TEXT_NAMES, GameSettings.text_size)
 	_draw_choice(rs, "speed", "Game speed", GameSettings.SPEED_NAMES, GameSettings.speed_i)
 	var hr: Rect2 = rs.help
-	EconDraw.panel(_list, hr, _fl("help", Color(1, 1, 1, 0.07)), 18, Color(UiColors.GOLD, 0.8), 2)
+	EconDraw.panel(_list, hr, _fl("help", Color(1, 1, 1, 0.07)), UiShape.CARD, Color(UiColors.GOLD, 0.8), 2)
 	EconDraw.text_c(_list, hr.get_center(), "Help", UiType.LABEL, UiColors.TEXT, 3)
 	var rr: Rect2 = rs.replay
-	EconDraw.panel(_list, rr, _fl("replay", Color(1, 1, 1, 0.07)), 18, Color(1, 1, 1, 0.3), 2)
+	EconDraw.panel(_list, rr, _fl("replay", Color(1, 1, 1, 0.07)), UiShape.CARD, Color(1, 1, 1, 0.3), 2)
 	var done := _t - _replayed < 2.5
 	var rt := "Tips start over" if done else "Replay all tips"
 	EconDraw.text_c(_list, rr.get_center(), rt, EconDraw.fit(rt, UiType.LABEL, rr.size.x - 24.0), UiColors.GOLD if done else UiColors.TEXT, 3)
@@ -232,7 +232,7 @@ func _draw_choice(rs: Dictionary, key: String, title: String, names: Array[Strin
 	for i in names.size():
 		var r: Rect2 = rs["%s%d" % [key, i]]
 		var sel := i == chosen
-		EconDraw.panel(_list, r, _fl("%s%d" % [key, i], Color(ACCENT, 0.9) if sel else Color(1, 1, 1, 0.07)), 18, Color(ACCENT, 0.6), 0 if sel else 2)
+		EconDraw.panel(_list, r, _fl("%s%d" % [key, i], Color(ACCENT, 0.9) if sel else Color(1, 1, 1, 0.07)), UiShape.CARD, Color(ACCENT, 0.6), 0 if sel else 2)
 		EconDraw.text_c(_list, r.get_center(), names[i], UiType.LABEL, UiColors.INK if sel else UiColors.TEXT, 0 if sel else 3)
 
 func _draw_toggle(row: Rect2, id: String, title: String, sub: String) -> void:
@@ -242,7 +242,7 @@ func _draw_toggle(row: Rect2, id: String, title: String, sub: String) -> void:
 	EconDraw.text(_list, Vector2(x, cy - 15), title, UiType.LABEL, UiColors.TEXT, 4)
 	EconDraw.text(_list, Vector2(x, cy + 18), sub, EconDraw.fit(sub, UiType.BODY, row.size.x - 190.0), UiColors.MUTED, 3)
 	var tr := Rect2(row.end.x - 12.0 - 150.0, cy - 32.0, 150.0, 64.0)
-	EconDraw.panel(_list, tr, _fl(id, UiColors.LEAF if on else UiColors.STONE), 32)
+	EconDraw.panel(_list, tr, _fl(id, UiColors.LEAF if on else UiColors.STONE), UiShape.PILL)
 	_list.draw_circle(Vector2(tr.end.x - 32 if on else tr.position.x + 32, cy), 24, UiColors.TEXT)
 	EconDraw.text_c(_list, Vector2(tr.position.x + 56 if on else tr.end.x - 56, cy), "ON" if on else "OFF", UiType.LEAD, UiColors.SHEET if on else Color(1, 1, 1, 0.9), 0)
 

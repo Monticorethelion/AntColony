@@ -77,7 +77,7 @@ func _draw() -> void:
 	r.position.y += (1.0 - k) * 40.0
 	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 5.0)
 	var blue := UiColors.STREAM
-	EconDraw.panel(self, r, Color(UiColors.WATER_BG, 0.95 * k), 24, Color(blue, (0.7 + 0.3 * pulse) * k), 4, 10)
+	EconDraw.panel(self, r, Color(UiColors.WATER_BG, 0.95 * k), UiShape.SHEET, Color(blue, (0.7 + 0.3 * pulse) * k), 4, 10)
 	var s := float(storm_in.call()) if storm_in.is_valid() else -1.0
 	var head := "RAIN IS FALLING!" if s == 0.0 else "STORM IN %ds" % ceili(maxf(s, 0.0))
 	# a little cloud with rain
@@ -93,9 +93,9 @@ func _draw() -> void:
 	EconDraw.text(self, r.position + Vector2(108, 112), "into your tunnels. Seal it first!", UiType.BODY, Color(UiColors.ICE, k), 3)
 	var b := _btn()
 	b.position.y += (1.0 - k) * 40.0
-	EconDraw.panel(self, b, Color(UiColors.SEA, (0.85 + 0.15 * pulse) * k), 20, Color(UiColors.ICE, k), 3, 6)
+	EconDraw.panel(self, b, Color(UiColors.SEA, (0.85 + 0.15 * pulse) * k), UiShape.CARD, Color(UiColors.ICE, k), 3, 6)
 	EconDraw.text_c(self, b.get_center() + Vector2(0, 1), "Seal the nest mouth", UiType.HEAD, Color(1, 1, 1, k), 5)
 	var x2 := _x()
 	x2.position.y += (1.0 - k) * 40.0
-	EconDraw.panel(self, x2, Color(0.2, 0.2, 0.22, 0.8 * k), 18, Color(1, 1, 1, 0.4 * k), 2)
+	EconDraw.panel(self, x2, Color(UiColors.RAISED, 0.8 * k), UiShape.CARD, Color(1, 1, 1, 0.4 * k), 2)
 	EconDraw.text_c(self, x2.get_center() + Vector2(0, 1), "Later", UiType.SMALL, Color(1, 1, 1, 0.8 * k), 3)

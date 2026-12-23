@@ -39,7 +39,7 @@ func _draw() -> void:
 	var r := Rect2(banner_rect.position.lerp(legend_rect.position, m), banner_rect.size.lerp(legend_rect.size, m))
 	r.position.y -= (1.0 - UiKit.ease_out_back(appear)) * 40.0
 	var a := appear
-	UiKit.panel(self, r, Color(UiColors.SHEET, 0.88 * a), 20, Color(biome.accent, 0.85 * a), 3, 8)
+	UiKit.panel(self, r, Color(UiColors.SHEET, 0.88 * a), UiShape.CARD, Color(biome.accent, 0.85 * a), 3, 8)
 	if m < 1.0:
 		_banner(r, a * (1.0 - m * 1.8))
 	if m > 0.0:
@@ -76,7 +76,7 @@ func _banner(r: Rect2, a: float) -> void:
 		if x + w > r.end.x - 12:
 			break
 		var cr := Rect2(x, p.y + 80, w, 40)
-		UiKit.panel(self, cr, Color(UiColors.RAISED, a), 20, Color(EconIcons.color(id), 0.6 * a), 2)
+		UiKit.panel(self, cr, Color(UiColors.RAISED, a), UiShape.CARD, Color(EconIcons.color(id), 0.6 * a), 2)
 		UiKit.res_icon(self, id, cr.position + Vector2(22, 20), 28, a)
 		UiKit.text(self, cr.position + Vector2(42, 28), ResIcons.label(id), fs, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		if biome.index > 0 and int(biome.weights[id]) >= 3:

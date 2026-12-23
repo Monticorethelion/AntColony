@@ -10,11 +10,11 @@ const IDLE := "idle"
 const ORDER: Array[String] = [DIG, HAUL, BUILD, GUARD, IDLE]
 
 const COLOR := {
-	DIG: Color("f2a33a"),
-	HAUL: Color("4fc6e0"),
-	BUILD: Color("86d46b"),
-	GUARD: Color("ec5f5f"),
-	IDLE: Color("b3aca3"),
+	DIG: UiColors.DIG,
+	HAUL: UiColors.HAUL,
+	BUILD: UiColors.LEAF,
+	GUARD: UiColors.GUARD,
+	IDLE: UiColors.SPARE,
 }
 const NAME := {DIG: "Dig", HAUL: "Haul", BUILD: "Wall", GUARD: "Guard", IDLE: "Spare"}
 
@@ -27,8 +27,8 @@ const TOOL_CANCEL := "cancel"
 const TOOLS: Array[String] = [TOOL_LOOK, TOOL_DIG, TOOL_BUILD, TOOL_FLAG, TOOL_CANCEL]
 const TOOL_NAME := {TOOL_LOOK: "Look", TOOL_DIG: "Mark", TOOL_BUILD: "Wall", TOOL_FLAG: "Rally", TOOL_CANCEL: "Clear"}
 const TOOL_COLOR := {
-	TOOL_LOOK: UiColors.CREAM, TOOL_DIG: Color("f2a33a"), TOOL_BUILD: Color("86d46b"),
-	TOOL_FLAG: Color("ec5f5f"), TOOL_CANCEL: Color("c9b8b0"),
+	TOOL_LOOK: UiColors.CREAM, TOOL_DIG: UiColors.DIG, TOOL_BUILD: UiColors.LEAF,
+	TOOL_FLAG: UiColors.GUARD, TOOL_CANCEL: UiColors.CLEAR,
 }
 
 ## Resource swatch colours for pickups / HUD.

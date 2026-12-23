@@ -469,7 +469,7 @@ func _draw_ui() -> void:
 			var top: float = top_h + 6.0 - (1.0 - clampf(t / 0.25, 0.0, 1.0)) * 18.0
 			var r := Rect2(12, top, right - 12.0, 84)
 			var acc: Color = _card.accent
-			EconDraw.panel(c, r, Color(UiColors.SHEET, 0.93 * a), 16, Color(acc, 0.9 * a), 3, 6)
+			EconDraw.panel(c, r, Color(UiColors.SHEET, 0.93 * a), UiShape.CARD, Color(acc, 0.9 * a), 3, 6)
 			c.draw_rect(Rect2(r.position + Vector2(10, 12), Vector2(6, r.size.y - 24)), Color(acc, a))
 			var fs := UiType.LABEL
 			while fs > 20 and EconDraw.text_width(str(_card.title), fs) > r.size.x - 44.0:
@@ -484,7 +484,7 @@ func _draw_ui() -> void:
 		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(UiColors.EDGE, 0.45 * a2))
 		var r2 := Rect2(40, 330, w - 80, 520)
 		var gold := UiColors.AMBER
-		EconDraw.panel(c, r2, Color(UiColors.SHEET, 0.96 * a2), 28, Color(gold, a2), 4, 12)
+		EconDraw.panel(c, r2, Color(UiColors.SHEET, 0.96 * a2), UiShape.SHEET, Color(gold, a2), 4, 12)
 		var cx := w * 0.5
 		var pulse := 0.5 + 0.5 * GameSettings.wave(clock * 3.0)
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 44.0 + 6.0 * pulse, Color(UiColors.AMBER, 0.25 * a2))

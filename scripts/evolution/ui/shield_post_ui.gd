@@ -157,7 +157,7 @@ func _draw_banner(acc: Color) -> void:
 	r.position.y -= (1.0 - e) * 40.0
 	modulate.a = 1.0
 	var a := clampf(_show * 1.5, 0.0, 1.0)
-	UiKit.panel(self, r, Color(UiColors.SHEET, 0.95 * a), 24, Color(acc, a), 3, 10)
+	UiKit.panel(self, r, Color(UiColors.SHEET, 0.95 * a), UiShape.SHEET, Color(acc, a), 3, 10)
 	var ic := r.position + Vector2(58, 58)
 	draw_circle(ic, 38, Color(acc, 0.22 * a))
 	EvoGlyphs.draw(self, "shield", ic, 54, Color(acc.lightened(0.2), a))
@@ -173,5 +173,5 @@ func _draw_banner(acc: Color) -> void:
 		var br: Rect2 = b[k]
 		br.position.y -= (1.0 - e) * 40.0
 		var col := UiColors.ASH if k == "cancel" else acc
-		UiKit.panel(self, br, Color(UiColors.RAISED, a), 18, Color(col, a), 3)
+		UiKit.panel(self, br, Color(UiColors.RAISED, a), UiShape.CARD, Color(col, a), 3)
 		UiKit.text(self, Vector2(br.position.x, br.position.y + br.size.y * 0.5 + 9), "Cancel" if k == "cancel" else "Stand down", UiType.LEAD, Color(UiColors.TEXT, a), HORIZONTAL_ALIGNMENT_CENTER, br.size.x, true)

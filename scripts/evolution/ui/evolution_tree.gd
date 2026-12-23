@@ -149,7 +149,7 @@ func _draw_head() -> void:
 		a = 1.0 if a > 0.15 else a / 0.15
 		_head.draw_set_transform(Vector2(size.x * 0.5 - 30.0, 80 + top), 0.0, Vector2(s, s))
 		var mw := UiKit.text_width(msg, UiType.HEAD, true) + 56
-		UiKit.panel(_head, Rect2(-mw * 0.5, -30, mw, 58), Color(UiColors.SHEET, a), 29, Color(acc, a), 3, 10)
+		UiKit.panel(_head, Rect2(-mw * 0.5, -30, mw, 58), Color(UiColors.SHEET, a), UiShape.PILL, Color(acc, a), 3, 10)
 		UiKit.text(_head, Vector2(-340, 10), msg, UiType.HEAD, Color(acc.lightened(0.3), a), HORIZONTAL_ALIGNMENT_CENTER, 680, true, 8)
 		_head.draw_set_transform(Vector2.ZERO)
 
@@ -419,7 +419,7 @@ func _path_backdrop() -> void:
 	var acc: Color = Castes.info(_focus_caste)["accent"]
 	var k := UiKit.ease_out_back(_branch_t)
 	var r := Rect2(16, _rows[2] - 54, 688, _rows[3] - _rows[2] + 118)
-	UiKit.panel(self, r, Color(acc.darkened(0.75), 0.45 * k), 26, Color(acc, 0.25 * k), 2)
+	UiKit.panel(self, r, Color(acc.darkened(0.75), 0.45 * k), UiShape.SHEET, Color(acc, 0.25 * k), 2)
 	var cx: float = _pos[_focus_caste].x
 	draw_colored_polygon(PackedVector2Array([Vector2(cx - 16, r.position.y + 1), Vector2(cx, r.position.y - 14), Vector2(cx + 16, r.position.y + 1)]), Color(acc, 0.3 * k))
 	UiKit.text(self, r.position + Vector2(20, 36), "%s PATH" % Castes.display_name(_focus_caste).to_upper(), UiType.BODY, Color(acc, 0.85 * k), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
@@ -438,7 +438,7 @@ func _fork_caption() -> void:
 	var cap := "PATH CHOSEN" if taken else "CHOOSE ONE, FOR GOOD"
 	# (on its own ground: the line down from the node above runs behind it)
 	var cw := UiKit.text_width(cap, UiType.BODY, true) + 24.0
-	UiKit.panel(self, Rect2(360 - cw * 0.5, y - 84, cw, 38), Color(UiColors.SHEET, 0.9 * k), 12)
+	UiKit.panel(self, Rect2(360 - cw * 0.5, y - 84, cw, 38), Color(UiColors.SHEET, 0.9 * k), UiShape.CHIP)
 	UiKit.text(self, Vector2(360 - cw * 0.5, y - 57), cap, UiType.BODY, Color(UiColors.HONEY, k), HORIZONTAL_ALIGNMENT_CENTER, cw, true)
 
 ## Big shockwave + flash when a caste evolves (traits get the smaller burst).
@@ -534,7 +534,7 @@ func _ring(id: String, c: Vector2, r: float, acc: Color) -> void:
 			draw_line(c + Vector2(-r * 0.6, -r * 0.6), c + Vector2(r * 0.6, r * 0.6), Color(UiColors.DIM, 0.8), 4, true)
 		_:
 			draw_arc(c, r, 0, TAU, 48, UiColors.STONE, 3, true)
-			UiKit.lock_icon(self, c + Vector2(r * 0.68, -r * 0.62), 24, UiColors.ASH)
+			EconDraw.lock(self, c + Vector2(r * 0.68, -r * 0.62), 25.0, UiColors.ASH)
 
 func _caste_node(id: String) -> void:
 	var c: Vector2 = _pos[id]
@@ -622,10 +622,10 @@ func _detail() -> void:
 	var st := Castes.ui_state(id)
 	var acc: Color = d["accent"]
 	var slide := (1.0 - UiKit.ease_out_back(_sel_t)) * 30.0
-	UiKit.panel(self, Rect2(PANEL.position + Vector2(_dx, _py), PANEL.size), Color(UiColors.SHEET, 0.98), 26, Color(acc, 0.7), 3, 12)
+	UiKit.panel(self, Rect2(PANEL.position + Vector2(_dx, _py), PANEL.size), Color(UiColors.SHEET, 0.98), UiShape.SHEET, Color(acc, 0.7), 3, 12)
 	# portrait box
 	var pb := Rect2(34 + _dx, 794 + _py, 244, 176)
-	UiKit.panel(self, pb, UiColors.EDGE, 18, Color(acc, 0.35), 2)
+	UiKit.panel(self, pb, UiColors.EDGE, UiShape.CARD, Color(acc, 0.35), 2)
 	for k in 5:
 		draw_circle(pb.get_center() + Vector2(0, 20), 100.0 - k * 16.0, Color(acc, 0.04))
 	draw_line(Vector2(pb.position.x + 14, pb.end.y - 30), Vector2(pb.end.x - 14, pb.end.y - 30), Color(acc, 0.3), 2)
@@ -642,7 +642,7 @@ func _detail() -> void:
 		draw_arc(pb.position + Vector2(36, 36), 26, 0, TAU, 32, acc, 3, true)
 		EvoGlyphs.draw(self, Castes.TRAITS[id]["glyph"], pb.position + Vector2(36, 36), 30, acc.lightened(0.25))
 	if st == "locked":
-		UiKit.lock_icon(self, pb.get_center() + Vector2(0, -10), 50, Color(UiColors.ASH, 0.9))
+		EconDraw.lock(self, pb.get_center() + Vector2(0, -10), 52.0, Color(UiColors.ASH, 0.9))
 	# name, state tag, role
 	var tier_txt := ("%s trait %s" % [d["name"], ["", "", "II", "III"][Castes.TRAITS[id]["tier"]]]) if Castes.is_trait(id) else ("Caste" if caste != "worker" else "Founding caste")
 	if Castes.rival_of(id) != "" and st != "excluded" and st != "unlocked":
@@ -651,7 +651,7 @@ func _detail() -> void:
 	var tag: String = "ACTIVE" if st == "unlocked" and Castes.is_trait(id) else STATE_TAG[st]
 	var tag_col: Color = STATE_COL[st]
 	var tw := UiKit.text_width(tag, UiType.BODY, true) + 28
-	UiKit.panel(self, Rect2(298 + _dx, 842 + _py, tw, 36), Color(tag_col, 0.18), 18, tag_col, 2)
+	UiKit.panel(self, Rect2(298 + _dx, 842 + _py, tw, 36), Color(tag_col, 0.18), UiShape.PILL, tag_col, 2)
 	UiKit.text(self, Vector2(312 + _dx, 868 + _py), tag, UiType.BODY, tag_col, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 	UiKit.text(self, Vector2(312 + tw + _dx, 868 + _py), tier_txt, EconDraw.fit(tier_txt, UiType.BODY, 390 - tw, EconDraw.least(), UiKit.font(false)), UiColors.ASH, HORIZONTAL_ALIGNMENT_LEFT, 390 - tw, false)
 	UiKit.para(self, Vector2(298 + _dx, 906 + _py), Castes.role(id), UiType.BODY, UiColors.CREAM, 396, 3)
@@ -664,14 +664,14 @@ func _detail() -> void:
 		var y := y0 + i * 27.0
 		UiKit.text(self, Vector2(38 + _dx, y + 8), Castes.STAT_LABEL[k], UiType.BODY, UiColors.MUTED)
 		var bar := Rect2(118 + _dx, y - 6, 200, 16)
-		UiKit.panel(self, bar, Color(0, 0, 0, 0.55), 8)
+		UiKit.panel(self, bar, Color(0, 0, 0, 0.55), UiShape.BAR)
 		var grow := clampf(_sel_t * 1.4, 0.0, 1.0)
 		var f0 := clampf(float(have[k]) / Castes.STAT_MAX[k], 0.0, 1.0) * grow
 		var f1 := clampf(float(nxt[k]) / Castes.STAT_MAX[k], 0.0, 1.0) * grow
 		if f1 > f0 + 0.001:
-			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f1), bar.size.y)), Color(UiColors.GAIN, 0.6 + 0.3 * GameSettings.wave(_t * 5.0)), 8)
+			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f1), bar.size.y)), Color(UiColors.GAIN, 0.6 + 0.3 * GameSettings.wave(_t * 5.0)), UiShape.BAR)
 		if f0 > 0.0:
-			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f0), bar.size.y)), acc if Castes.is_unlocked(caste) else acc.darkened(0.25), 8)
+			UiKit.panel(self, Rect2(bar.position, Vector2(maxf(16.0, bar.size.x * f0), bar.size.y)), acc if Castes.is_unlocked(caste) else acc.darkened(0.25), UiShape.BAR)
 		var base := clampf(float(Castes.info("worker")["stats"][k]) / Castes.STAT_MAX[k], 0.0, 1.0)
 		draw_line(Vector2(bar.position.x + bar.size.x * base, y - 9), Vector2(bar.position.x + bar.size.x * base, y + 13), Color(1, 1, 1, 0.7), 2)
 		var v: float = float(nxt[k])

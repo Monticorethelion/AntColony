@@ -12,7 +12,6 @@ const IDS: Array[String] = ["shop", "evolve", "brood", "water", "build", "settin
 const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools", "build": "Build", "settings": "Settings"}
 const COLS := {"shop": UiColors.GOLD, "evolve": UiColors.BAD, "brood": UiColors.CREAM, "water": UiColors.STREAM, "build": UiColors.LEAF, "settings": UiColors.LILAC}
 const BTN_H := 112.0
-const MAX_W := 960.0             ## on a very wide screen the sheet stops growing and sits in the middle
 const GAP := 12.0
 const HEAD := 78.0                ## the title row, with the X
 
@@ -53,7 +52,7 @@ func toggle() -> void:
 func sheet_rect() -> Rect2:
 	var rows := (IDS.size() + 1) / 2
 	var h := BTN_H * rows + GAP * (rows + 1) + HEAD
-	var w := minf(size.x - 28, MAX_W)
+	var w := minf(size.x - 28, UiShape.MAX_W)
 	return Rect2((size.x - w) * 0.5, size.y - bottom - h - 8, w, h)
 
 func _x_rect() -> Rect2:
@@ -132,16 +131,16 @@ func _draw() -> void:
 	var r := sheet_rect()
 	var off := (1.0 - k) * 60.0
 	draw_set_transform(Vector2(0, off))
-	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.96 * k), 22, Color(UiColors.HONEY, 0.6 * k), 3, 8)
+	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.96 * k), UiShape.SHEET, Color(UiColors.HONEY, 0.6 * k), 3, 8)
 	EconDraw.text(self, Vector2(r.position.x + 22, r.position.y + 46), "Menu", UiType.HEAD, Color(UiColors.TEXT, k), 4)
 	EconDraw.close_x(self, _x_rect(), k)
 	var pr := pause_rect()
-	EconDraw.panel(self, pr, Color(UiColors.BUTTON, k), 20, Color(UiColors.TRIM, 0.9 * k), 3)
+	EconDraw.panel(self, pr, Color(UiColors.BUTTON, k), UiShape.CARD, Color(UiColors.TRIM, 0.9 * k), 3)
 	for i in 2:
 		draw_rect(Rect2(pr.position + Vector2(20.0 + i * 13.0, 23.0), Vector2(8, 26)), Color(UiColors.TEXT, k))
 	EconDraw.text(self, pr.position + Vector2(52, 37), "Pause", UiType.LABEL, Color(UiColors.TEXT, k), 3)
 	var hr := help_rect()
-	EconDraw.panel(self, hr, Color(UiColors.BUTTON, k), 20, Color(UiColors.TRIM, 0.9 * k), 3)
+	EconDraw.panel(self, hr, Color(UiColors.BUTTON, k), UiShape.CARD, Color(UiColors.TRIM, 0.9 * k), 3)
 	EconDraw.text_c(self, hr.position + Vector2(30, 36), "?", UiType.HEAD, Color(UiColors.TEXT, k), 0)
 	EconDraw.text(self, hr.position + Vector2(50, 37), "Help", UiType.LABEL, Color(UiColors.TEXT, k), 3)
 	for id in IDS:
@@ -152,7 +151,7 @@ func _draw() -> void:
 		var fl := clampf(1.0 - (_t - float(_flash.get(id, -9.0))) / 0.25, 0.0, 1.0)
 		var fill := Color(col, 0.14 + (0.1 * (0.5 + 0.5 * GameSettings.wave(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.3), fl)
 		fill.a *= k
-		EconDraw.panel(self, b, fill, 18, Color(col, (0.95 if hot else 0.5) * k), 3 if hot else 2)
+		EconDraw.panel(self, b, fill, UiShape.CARD, Color(col, (0.95 if hot else 0.5) * k), 3 if hot else 2)
 		var ix := 86.0 if b.size.x > 300.0 else 62.0   # where the words start
 		_icon(id, b.position + Vector2(44.0 if ix > 80.0 else 33.0, b.size.y * 0.5), col, k)
 		var sub: String = d.get("sub", "")

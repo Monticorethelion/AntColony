@@ -140,17 +140,17 @@ signal threat_asked(t: BandThreat)
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.55))
 	var p := _panel()
-	EconDraw.panel(self, p, Color(UiColors.SHEET, 1.0), 24, Color(ACCENT, 0.7), 3, 10)
+	EconDraw.panel(self, p, Color(UiColors.SHEET, 1.0), UiShape.SHEET, Color(ACCENT, 0.7), 3, 10)
 	EconDraw.text(self, p.position + Vector2(28, 50), "Help", UiType.TITLE, UiColors.TEXT, 5)
 	EconDraw.close_x(self, _x_rect())
 	for i in TABS.size():
 		var r := _tab_rect(i)
 		var sel := i == _tab
-		EconDraw.panel(self, r, Color(ACCENT, 0.95) if sel else Color(1, 1, 1, 0.07), 18, Color(ACCENT, 0.5), 0 if sel else 2)
+		EconDraw.panel(self, r, Color(ACCENT, 0.95) if sel else Color(1, 1, 1, 0.07), UiShape.CARD, Color(ACCENT, 0.5), 0 if sel else 2)
 		EconDraw.text_c(self, r.get_center(), TABS[i], UiType.LEAD, UiColors.INK if sel else UiColors.TEXT, 0 if sel else 3)
 	if _tab < 3:
 		var b := Rect2(p.position.x + 28.0, _tab_rect(0).end.y + 18.0, p.size.x - 56.0, _box_h(p.size.x))
-		EconDraw.panel(self, b, Color(1, 1, 1, 0.05), 18)
+		EconDraw.panel(self, b, Color(1, 1, 1, 0.05), UiShape.CARD)
 		var y := b.position.y + 20.0 + _fs() * 0.5
 		for l: String in GameSettings.wrap(_text(), _fs(), b.size.x - 44.0):
 			EconDraw.text(self, Vector2(b.position.x + 22.0, y), l, _fs(), UiColors.TEXT, 3)
@@ -165,11 +165,11 @@ func _draw() -> void:
 			var t: BandThreat = ThreatDirector.inst.threats[met[i]]
 			_tile(_tile_rect(i), t.title, false, t)
 	var d := _done_rect()
-	EconDraw.panel(self, d, UiColors.GOLD, 18)
+	EconDraw.panel(self, d, UiColors.GOLD, UiShape.CARD)
 	EconDraw.text_c(self, d.get_center(), "Back", UiType.LABEL, UiColors.INK, 0)
 
 func _tile(r: Rect2, title: String, sel: bool, t: BandThreat) -> void:
-	EconDraw.panel(self, r, Color(1, 1, 1, 0.16 if sel else 0.06), 16, Color(ACCENT, 0.9) if sel else Color(1, 1, 1, 0.25), 3 if sel else 2)
+	EconDraw.panel(self, r, Color(1, 1, 1, 0.16 if sel else 0.06), UiShape.CARD, Color(ACCENT, 0.9) if sel else Color(1, 1, 1, 0.25), 3 if sel else 2)
 	var x := r.position.x + 20.0
 	if t != null:
 		t.draw_icon(self, Vector2(r.position.x + 42.0, r.get_center().y), 36)

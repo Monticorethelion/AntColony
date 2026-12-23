@@ -197,7 +197,7 @@ func _draw_tally(c: Control) -> void:
 	var keys := _tally.keys()
 	var w := 168.0 + 108.0 * keys.size()
 	var r := Rect2(tally_rect.position, Vector2(minf(w, tally_rect.size.x) , tally_rect.size.y))
-	EconDraw.panel(c, r, Color(UiColors.YES_BG, 0.9 * a), 14, Color(UiColors.GAIN, 0.8 * a), 2, 5)
+	EconDraw.panel(c, r, Color(UiColors.YES_BG, 0.9 * a), UiShape.CHIP, Color(UiColors.GAIN, 0.8 * a), 2, 5)
 	_txt(c, Vector2(r.position.x + 14, r.position.y + 38), "HAULED IN", int(UiType.LEAD * pop), Color(UiColors.MINT, a))
 	var x := r.position.x + 166.0
 	for k: String in keys:
@@ -406,7 +406,7 @@ func _draw_hud() -> void:
 	if _jump_shown:
 		var jr := jump_rect.grow(-2.0 if _jump_down else 0.0)
 		var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 5.0)
-		EconDraw.panel(c, jr, Color(UiColors.SHEET, 0.94), 18, Color(UiColors.HONEY, 0.6 + 0.4 * pulse), 3, 6)
+		EconDraw.panel(c, jr, Color(UiColors.SHEET, 0.94), UiShape.CARD, Color(UiColors.HONEY, 0.6 + 0.4 * pulse), 3, 6)
 		var below := (camera.get_viewport().canvas_transform * WorldData.cell_to_pos(front_cell())).y > camera.get_viewport_rect().size.y * 0.5
 		var d := 1.0 if below else -1.0
 		var ac := jr.position + Vector2(30, jr.size.y * 0.5)
@@ -418,7 +418,7 @@ func _draw_hud() -> void:
 	if chip:
 		_draw_reject(c)
 		return
-	EconDraw.panel(c, panel, Color(UiColors.SHEET, 0.88), 16, Color(UiColors.HONEY, 0.35 + 0.5 * pk), 2 + int(pk * 2.0), 6)
+	EconDraw.panel(c, panel, Color(UiColors.SHEET, 0.88), UiShape.CARD, Color(UiColors.HONEY, 0.35 + 0.5 * pk), 2 + int(pk * 2.0), 6)
 	var px := panel.position.x + 18
 	_txt(c, Vector2(px, panel.position.y + 30), "DUG DEPTH", UiType.BODY, UiColors.MUTED)
 	var meters := Strata.meters(_shown_depth)
@@ -501,7 +501,7 @@ func _draw_gauge(c: Control, cam_row: float) -> void:
 			if not WorldLabels.reserved_hit(r):
 				break
 			r.position.y -= 48.0
-		EconDraw.panel(c, r, Color(UiColors.SHEET, 0.9 * oa), 12, Color(UiColors.HONEY, oa), 2)
+		EconDraw.panel(c, r, Color(UiColors.SHEET, 0.9 * oa), UiShape.CHIP, Color(UiColors.HONEY, oa), 2)
 		_txt(c, Vector2(r.position.x + 12, r.position.y + 29), tag, UiType.LABEL, Color(UiColors.HONEY, oa))
 
 func _draw_reject(c: Control) -> void:
@@ -631,9 +631,7 @@ func _world_line(c: Control, row: int, need: int, a: float) -> void:
 	_txt(c, Vector2(r.position.x + 42, r.position.y + 26), tag, UiType.BODY, Color(UiColors.TEXT, a))
 
 func _lock(c: Control, p: Vector2, col: Color) -> void:
-	c.draw_rect(Rect2(p + Vector2(-9, -3), Vector2(18, 14)), col)
-	c.draw_arc(p + Vector2(0, -3), 6.0, PI, TAU, 12, col, 3.0)
-	c.draw_rect(Rect2(p + Vector2(-1.5, 1), Vector2(3, 6)), UiColors.INK)
+	EconDraw.lock(c, p + Vector2(0, 1), 25.0, col)
 
 func _txt(c: Control, p: Vector2, s: String, size: int, col: Color) -> void:
 	size = GameSettings.fs(size)

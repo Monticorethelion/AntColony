@@ -63,6 +63,10 @@ func close() -> void:
 	for c: EconShopCard in cards.values():
 		c.locked = true
 
+## Up and still: what is behind it only shows dimmed, round its edges.
+func settled() -> bool:
+	return is_open() and _open >= 1.0
+
 func is_open() -> bool:
 	return visible and _target > 0.5
 
@@ -93,15 +97,13 @@ func listed() -> Array[String]:
 	out.append_array(done)
 	return out
 
-const MAX_W := 960.0   ## on a very wide screen the sheet stops growing (price and button stay together)
-
 func sheet_h() -> float:
 	return minf(clampf(LIST_TOP + 8.0 + _shown.size() * CARD_GAP + 12.0, SHEET_H, MAX_SHEET_H), size.y - top - 8.0)
 
 func sheet_rect() -> Rect2:
 	var e := _ease_back(_open) if _target > 0.5 else _open * _open
 	var h := sheet_h()
-	var w := minf(size.x - 24.0, MAX_W)
+	var w := minf(size.x - 24.0, UiShape.MAX_W)
 	return Rect2((size.x - w) * 0.5, size.y - h * e, w, h + 60)
 
 ## A finger dragging over the cards scrolls the list (EconShopCard forwards its drags here).
@@ -171,7 +173,7 @@ func _gui_input(e: InputEvent) -> void:
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(UiColors.SHEET, 0.55 * clampf(_open, 0.0, 1.0)))
 	var sr := sheet_rect()
-	EconDraw.panel(self, sr, UiColors.SHEET, 28, UiColors.TRIM, 3, 16)
+	EconDraw.panel(self, sr, UiColors.SHEET, UiShape.SHEET, UiColors.TRIM, 3, 16)
 	var no := ""
 	var no_at := ""
 	var no_t := INF
@@ -194,7 +196,7 @@ func _draw() -> void:
 			no_at = EconDraw.fit_list(no_at, UiType.BODY, wr)
 			var ws := EconDraw.fit(no_at, UiType.BODY, wr)
 			EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 86), no_at, ws, Color(UiColors.TEXT, da), 3)
-		EconDraw.panel(self, Rect2(sr.position.x + 20, ny - 19, EconDraw.text_width(no, fs) + 54.0, 38), Color(UiColors.NO_BG, 0.96 * da), 12, Color(UiColors.BAD, da), 2)
+		EconDraw.panel(self, Rect2(sr.position.x + 20, ny - 19, EconDraw.text_width(no, fs) + 54.0, 38), Color(UiColors.NO_BG, 0.96 * da), UiShape.CHIP, Color(UiColors.BAD, da), 2)
 		EconDraw.lock(self, Vector2(sr.position.x + 42, ny), 20.0, Color(UiColors.PEACH, da))
 		EconDraw.text(self, Vector2(sr.position.x + 62, ny), no, fs, Color(UiColors.TEXT, da), 4, Color(0, 0, 0, 0.7 * da))
 	else:

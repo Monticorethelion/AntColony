@@ -122,7 +122,7 @@ func _draw() -> void:
 		var a := clampf((1.8 - st) / 0.4, 0.0, 1.0) * minf(st * 10.0, 1.0)
 		var tw := EconDraw.text_width(_need_msg, UiType.LEAD)
 		var br := Rect2(clampf(size.x * 0.5 - tw * 0.5 - 18, 0.0, 700.0 - tw - 36), -64 - 6.0 * (1.0 - minf(st * 8.0, 1.0)), tw + 36, 48)
-		EconDraw.panel(self, br, Color(UiColors.NO_BG, 0.95 * a), 14, Color(UiColors.ALARM, a), 3, 6)
+		EconDraw.panel(self, br, Color(UiColors.NO_BG, 0.95 * a), UiShape.CHIP, Color(UiColors.ALARM, a), 3, 6)
 		EconDraw.text(self, Vector2(br.position.x + 18, br.get_center().y), _need_msg, UiType.LEAD, Color(UiColors.TEXT, a), 4, Color(0, 0, 0, a))
 	var bg := Color(UiColors.SHEET, 0.94)
 	var border := Color(UiColors.BRASS, 0.7)
@@ -132,7 +132,7 @@ func _draw() -> void:
 			EconDraw.panel(self, r.grow(4 + k * 5 + g * 3), Color(UiColors.GOLD, 0.10 - k * 0.025), 26 + k * 5)
 		bg = Color(UiColors.BUTTON, 0.97)
 		border = UiColors.GOLD.lerp(Color.WHITE, g * 0.4)
-	EconDraw.panel(self, r, bg, 22, border, 3, 8)
+	EconDraw.panel(self, r, bg, UiShape.SHEET, border, 3, 8)
 	var x0 := r.position.x
 	# just bought: the card flips to "UNLOCKED" and names what opened, then fades back to the next level
 	if bt < 1.25:
@@ -154,7 +154,7 @@ func _draw() -> void:
 	var pr := Rect2(r.end.x - (78 if compact else 104), 6 if compact else 10, 70 if compact else 92, 30 if compact else 40)
 	if ready:
 		var g2 := 0.5 + 0.5 * GameSettings.wave(_time * 6.0)
-		EconDraw.panel(self, pr, UiColors.BUY.lerp(UiColors.GOOD, g2 * 0.5), 14, Color(1, 1, 1, 0.6), 2, 4)
+		EconDraw.panel(self, pr, UiColors.BUY.lerp(UiColors.GOOD, g2 * 0.5), UiShape.CHIP, Color(1, 1, 1, 0.6), 2, 4)
 		EconDraw.text_c(self, pr.get_center(), "BUY", UiType.BODY if compact else UiType.LABEL, Color.WHITE, 5, Color(UiColors.BUY_EDGE, 0.9))
 	else:
 		EconDraw.lock(self, Vector2(pr.end.x - 22, pr.get_center().y), 22.0 if compact else 26.0, UiColors.ASH)
@@ -183,7 +183,7 @@ func _draw() -> void:
 		if flash and not ok:
 			bgc = bgc.lerp(Color(UiColors.HOT, 0.95), 0.5 + 0.5 * GameSettings.wave(st * 25.0))
 		bgc = bgc.lerp(Color(UiColors.BRASS, 0.95), pulse * 0.7)
-		EconDraw.panel(self, cr.grow(pulse * 3.0), bgc, 10, Color(UiColors.HONEY, pulse), 2)
+		EconDraw.panel(self, cr.grow(pulse * 3.0), bgc, UiShape.CHIP, Color(UiColors.HONEY, pulse), 2)
 		var isz := 24.0 * (1.0 + 0.3 * pulse)
 		EconIcons.draw(self, k, Vector2(cr.position.x + 18, cr.position.y + cr.size.y * 0.42), isz, 0.0, 1.0)
 		var s := "%d/%d" % [have, need]
@@ -197,7 +197,7 @@ func _draw() -> void:
 func _unlocked(r: Rect2, bt: float) -> void:
 	var a := clampf((1.25 - bt) / 0.25, 0.0, 1.0)
 	var x0 := r.position.x
-	EconDraw.panel(self, r, Color(UiColors.BUTTON, 0.97), 22, Color(UiColors.HONEY, a), 4)
+	EconDraw.panel(self, r, Color(UiColors.BUTTON, 0.97), UiShape.SHEET, Color(UiColors.HONEY, a), 4)
 	var isz := 48.0 if compact else 80.0
 	EconUpgradeIcons.draw(self, id, Vector2(x0 + (34 if compact else 52), size.y * 0.5), isz * (1.0 + 0.2 * exp(-bt * 6.0)), _bought_lvl, a)
 	var tx := x0 + (66 if compact else 100)

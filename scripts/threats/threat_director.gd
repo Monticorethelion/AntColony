@@ -480,7 +480,7 @@ func _draw_card(c: Control) -> void:
 	var lay := _card_layout(t, r.size.x)
 	var tk: float = lay.k
 	var acc := t.accent()
-	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.97 * k), 24, Color(acc, k), 4, 12)
+	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.97 * k), UiShape.SHEET, Color(acc, k), 4, 12)
 	c.draw_circle(r.position + Vector2(56, 58), 36, Color(acc, 0.22 * k))
 	t.draw_icon(c, r.position + Vector2(56, 58), 50)
 	EconDraw.text(c, r.position + Vector2(104, 40), "THREAT" if _met.has(t) else "NEW THREAT", UiType.BODY, Color(acc.lightened(0.3), k), 3)
@@ -498,11 +498,11 @@ func _draw_card(c: Control) -> void:
 		var kc: Color = KIND_COL.get(kind, Color.WHITE)
 		var tag := _row_tag(a)
 		var tr := Rect2(r.position.x + 36, y, 100, 32)
-		EconDraw.panel(c, tr, Color(kc, 0.25 * k), 10, Color(kc, k), 2)
+		EconDraw.panel(c, tr, Color(kc, 0.25 * k), UiShape.CHIP, Color(kc, k), 2)
 		EconDraw.text_c(c, tr.get_center() + Vector2(0, 1), tag, UiType.SMALL, Color(kc.lightened(0.4), k), 3)
 		EconDraw.text(c, Vector2(tr.end.x + 12, y + 16), str(a.get("name", "")), UiType.LEAD, Color(UiColors.TEXT, k), 4)
 		if _row_leads(a):   # this answer is a tap away
-			EconDraw.panel(c, Rect2(r.position.x + 24, y - 8, r.size.x - 48, float(row.h) - 2), Color(kc, 0.07 * k), 14, Color(kc, 0.4 * k), 1)
+			EconDraw.panel(c, Rect2(r.position.x + 24, y - 8, r.size.x - 48, float(row.h) - 2), Color(kc, 0.07 * k), UiShape.CHIP, Color(kc, 0.4 * k), 1)
 			var ch := Vector2(r.end.x - 46, y + float(row.h) * 0.5 - 8)
 			c.draw_polyline(PackedVector2Array([ch + Vector2(-6, -11), ch + Vector2(5, 0), ch + Vector2(-6, 11)]), Color(kc.lightened(0.4), k), 4.0, true)
 		y += 40.0
@@ -512,10 +512,10 @@ func _draw_card(c: Control) -> void:
 		y += 8.0
 	var sr := _card_show_rect(r)
 	var pulse := 0.6 + 0.4 * GameSettings.wave(_t * 4.0)
-	EconDraw.panel(c, sr, Color(acc, 0.28 * k), 18, Color(acc, (0.7 + 0.3 * pulse) * k), 3)
+	EconDraw.panel(c, sr, Color(acc, 0.28 * k), UiShape.CARD, Color(acc, (0.7 + 0.3 * pulse) * k), 3)
 	EconDraw.text_c(c, sr.get_center() + Vector2(0, 1), "Show me", UiType.LABEL, Color(UiColors.TEXT, k), 4)
 	var orr := _card_ok_rect(r)
-	EconDraw.panel(c, orr, Color(0.2, 0.2, 0.2, 0.5 * k), 18, Color(1, 1, 1, 0.45 * k), 2)
+	EconDraw.panel(c, orr, Color(UiColors.RAISED, 0.5 * k), UiShape.CARD, Color(1, 1, 1, 0.45 * k), 2)
 	EconDraw.text_c(c, orr.get_center() + Vector2(0, 1), "Close", UiType.LABEL, Color(UiColors.TEXT, k), 4)
 
 # ------------------------------------------------------------------ the threat chip (bottom-left)
@@ -549,12 +549,12 @@ func _draw_chip(c: Control) -> void:
 	var tfs := _status_fs(txt)
 	var tw := EconDraw.text_width(txt, tfs)
 	var pill := Rect2(r.position.x + 30, r.position.y + 10, 54 + tw, 44)
-	EconDraw.panel(c, pill, Color(UiColors.SHEET, 0.85), 22, Color(acc, 0.55 + 0.45 * u * pulse), 2)
+	EconDraw.panel(c, pill, Color(UiColors.SHEET, 0.85), UiShape.SHEET, Color(acc, 0.55 + 0.45 * u * pulse), 2)
 	EconDraw.text(c, Vector2(pill.position.x + 42, pill.get_center().y), txt, tfs, UiColors.TEXT, 3)
-	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.95), 32, Color(acc, 0.7 + 0.3 * pulse * u), 3, 4)
+	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.95), UiShape.PILL, Color(acc, 0.7 + 0.3 * pulse * u), 3, 4)
 	t.draw_icon(c, r.get_center(), 40)
 	var ar := _answers_rect()
-	EconDraw.panel(c, ar, Color(UiColors.SHEET, 0.9), 22, Color(UiColors.GOLD, 0.85), 2)
+	EconDraw.panel(c, ar, Color(UiColors.SHEET, 0.9), UiShape.SHEET, Color(UiColors.GOLD, 0.85), 2)
 	EconDraw.text_c(c, ar.get_center(), "Answers", UiType.BODY, UiColors.GOLD, 3)
 
 ## Beside the chip: opens the threat's card (what it is, and what stops it).
@@ -673,7 +673,8 @@ func _sheet_rect() -> Rect2:
 	var n := maxi(1, _sheet_ids().size())
 	var room: float = vs.y - JobsBar.PANEL_H - float(m.TOP_H) - 40.0
 	var h := minf(96.0 + n * _row_h() + 20.0, room)
-	return Rect2(14, vs.y - JobsBar.PANEL_H - h - 8.0, vs.x - 28, h)
+	var x := 14.0 + UiShape.margin(vs.x)
+	return Rect2(x, vs.y - JobsBar.PANEL_H - h - 8.0, vs.x - x * 2.0, h)
 
 ## The list area inside the sheet (rows scroll inside it).
 func _list_rect() -> Rect2:
@@ -689,7 +690,8 @@ func _row_rect(i: int) -> Rect2:
 
 func _bar_rect() -> Rect2:
 	var vs := ui.size
-	return Rect2(14, vs.y - JobsBar.PANEL_H - 102.0, vs.x - 28, 88)
+	var x := 14.0 + UiShape.margin(vs.x)
+	return Rect2(x, vs.y - JobsBar.PANEL_H - 102.0, vs.x - x * 2.0, 88)
 
 func _sheet_x() -> Rect2:
 	var r := _sheet_rect()
@@ -704,7 +706,7 @@ func _draw_sheet(c: Control) -> void:
 	c.draw_rect(Rect2(0, 0, c.size.x, c.size.y - JobsBar.PANEL_H), Color(0, 0, 0, 0.35 * k))
 	var r := _sheet_rect()
 	c.draw_set_transform(Vector2(0, (1.0 - k) * 60.0))
-	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.96 * k), 22, Color(UiColors.GOOD, 0.6 * k), 3, 8)
+	EconDraw.panel(c, r, Color(UiColors.SHEET, 0.96 * k), UiShape.SHEET, Color(UiColors.GOOD, 0.6 * k), 3, 8)
 	EconDraw.close_x(c, _sheet_x(), k)
 	if _t - _note_t < NOTE_T:   # why the last tap did nothing, and where to find it (the message line waits behind this sheet)
 		var fs := UiType.LEAD
@@ -738,7 +740,7 @@ func _draw_sheet(c: Control) -> void:
 		var ok := true
 		var afford := Game.can_afford(d.cost)
 		var bc: Color = KIND_COL.build if ok and afford else UiColors.DIM
-		EconDraw.panel(c, rr, Color(bc, (0.14 if ok else 0.06) * k), 18, Color(bc, (0.8 if ok and afford else 0.35) * k), 2)
+		EconDraw.panel(c, rr, Color(bc, (0.14 if ok else 0.06) * k), UiShape.CARD, Color(bc, (0.8 if ok and afford else 0.35) * k), 2)
 		var ic := rr.position + Vector2(50, rr.size.y * 0.5)
 		c.draw_circle(ic, 34, Color(0, 0, 0, 0.35 * k))
 		_draw_icon(c, d.icon, ic, 48, k if ok else 0.4 * k)
@@ -776,7 +778,7 @@ func _draw_icon(c: CanvasItem, icon: Variant, at: Vector2, s: float, a := 1.0) -
 func _draw_bar(c: Control) -> void:
 	var d: Dictionary = BUILDS[_arm]
 	var b := _bar_rect()
-	EconDraw.panel(c, b, Color(UiColors.SHEET, 0.93), 20, Color(KIND_COL.build, 0.85), 3, 6)
+	EconDraw.panel(c, b, Color(UiColors.SHEET, 0.93), UiShape.CARD, Color(KIND_COL.build, 0.85), 3, 6)
 	_draw_icon(c, d.icon, b.position + Vector2(46, 44), 46)
 	EconDraw.text(c, b.position + Vector2(86, 28), str(d.label), UiType.LEAD, UiColors.TEXT, 4)
 	var x := _x_rect()
@@ -945,7 +947,7 @@ func _draw_marker(c: Control) -> void:
 				if not WorldLabels.reserved_hit(pr) and pr.position.y > la.position.y + 1.0:
 					break
 			if WorldLabels.ask("threat:%d" % t.band_tier, WorldLabels.THREAT, pr, "threat:%d" % t.band_tier):
-				EconDraw.panel(c, pr, Color(UiColors.SHEET, 0.9), 16, Color(acc, 0.9), 3)
+				EconDraw.panel(c, pr, Color(UiColors.SHEET, 0.9), UiShape.CARD, Color(acc, 0.9), 3)
 				EconDraw.text_c(c, pr.get_center() + Vector2(0, 1), lbl, fs, UiColors.TEXT, 4)
 		elif not _raider_near(sp):   # (a raider there wears its own name tag)
 			_badge(c, t, sp - Vector2(0, 54.0))
@@ -986,7 +988,7 @@ func _draw_marker(c: Control) -> void:
 		if not WorldLabels.reserved_hit(pr2):
 			break
 	if WorldLabels.ask("threat:%d" % t.band_tier, WorldLabels.THREAT, pr2, "threat:%d" % t.band_tier):
-		EconDraw.panel(c, pr2, Color(UiColors.SHEET, 0.88), 16, Color(acc, 0.9), 3)
+		EconDraw.panel(c, pr2, Color(UiColors.SHEET, 0.88), UiShape.CARD, Color(acc, 0.9), 3)
 		EconDraw.text_c(c, pr2.get_center() + Vector2(0, 1), txt, UiType.LEAD, UiColors.TEXT, 4)
 		_arrow_r = pr2.merge(_arrow_r).grow(8)
 

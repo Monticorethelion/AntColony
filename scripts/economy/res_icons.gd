@@ -213,7 +213,7 @@ static func price(ci: CanvasItem, at: Vector2, res: String, need: int, fs := UiT
 	var bg := Color(UiColors.YES_BG if ok else UiColors.NO_BG, 0.75 * a)
 	if deny > 0.0 and not ok:
 		bg = bg.lerp(Color(UiColors.ALARM, 0.9), deny)
-	EconDraw.panel(ci, Rect2(at.x, at.y - 21.0, w, 42.0), bg, 12, Color(color(res), 0.5 * a), 1)
+	EconDraw.panel(ci, Rect2(at.x, at.y - 21.0, w, 42.0), bg, UiShape.CHIP, Color(color(res), 0.5 * a), 1)
 	var ic := at + Vector2(18, 0)
 	ci.draw_circle(ic, 16.0, Color(color(res).darkened(0.55), a))
 	draw(ci, res, ic, 30.0, 0.0, a)

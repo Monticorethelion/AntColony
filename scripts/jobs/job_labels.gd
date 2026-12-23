@@ -257,11 +257,11 @@ func _layout_and_draw(items: Array, top: float, bottom: float) -> void:
 			draw_line(Vector2(r.get_center().x, r.end.y), anchor, Color(1, 1, 1, 0.35 * a), 1.5)
 		match it.kind:
 			"bubble":
-				JobsDef.draw_round_frame(self, r, 9, Color(UiColors.SHEET, 0.92 * a), Color(it.col, a), 2)
+				JobsDef.draw_round_frame(self, r, UiShape.CHIP, Color(UiColors.SHEET, 0.92 * a), Color(it.col, a), 2)
 				EconDraw.line(self, Vector2(r.position.x + pad.x, r.end.y - pad.y - 5), it.text, it.fs, Color(it.col.lightened(0.3), a), -1, font)
 			"raider":
 				var rd: JobsRaider = it.raider
-				JobsDef.draw_round_frame(self, r, 9, Color(UiColors.NO_BG, 0.9), UiColors.ALARM, 2)
+				JobsDef.draw_round_frame(self, r, UiShape.CHIP, Color(UiColors.NO_BG, 0.9), UiColors.ALARM, 2)
 				EconDraw.line(self, Vector2(r.position.x + pad.x, r.position.y + pad.y + sz.y - 6), it.text, it.fs, UiColors.PEACH, -1, font)
 				var bar := Rect2(r.position.x + pad.x, r.end.y - pad.y - 7, size.x - pad.x * 2.0, 6)
 				draw_rect(bar, Color(0, 0, 0, 0.6))

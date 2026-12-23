@@ -57,7 +57,7 @@ func _on_input(e: InputEvent) -> void:
 
 func _draw() -> void:
 	var r := Rect2(Vector2(HIT, HIT), rect.size).grow(-2.0 if _down else 0.0)
-	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.88), 16, Color(UiColors.HONEY, 0.9), 3)
+	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.88), UiShape.CARD, Color(UiColors.HONEY, 0.9), 3)
 	# a little mound-with-a-door icon, then the label; an up arrow when home is above
 	var above := (get_viewport().get_canvas_transform() * WorldData.cell_to_pos(nest)).y < get_viewport_rect().size.y * 0.5
 	var ic := r.position + Vector2(34, r.size.y * 0.5 + 6)

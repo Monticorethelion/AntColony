@@ -373,7 +373,7 @@ func _draw() -> void:
 		draw_set_transform(pos, 0.0, Vector2.ONE / z)
 		var txt: String = f["text"]
 		var w := UiKit.text_width(txt, UiType.LEAD, true) + 26.0
-		UiKit.panel(self, Rect2(-w * 0.5, -22, w, 36), Color(0.08, 0.05, 0.04, 0.85 * a2), 18, Color(f["col"], a2), 2)
+		UiKit.panel(self, Rect2(-w * 0.5, -22, w, 36), Color(0.08, 0.05, 0.04, 0.85 * a2), UiShape.PILL, Color(f["col"], a2), 2)
 		UiKit.text(self, Vector2(-w * 0.5, 4), txt, UiType.LEAD, Color(f["col"], a2).lightened(0.25), HORIZONTAL_ALIGNMENT_CENTER, w, true)
 		draw_set_transform(Vector2.ZERO)
 

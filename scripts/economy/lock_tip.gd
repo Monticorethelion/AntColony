@@ -133,7 +133,7 @@ func _draw() -> void:
 	var a := clampf(age / 0.12, 0.0, 1.0)
 	var col := EconLockOverlay.tier_color(_tier)
 	var r := Rect2(Vector2.ZERO, size)
-	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.96 * a), 20, Color(col, a), 3, 10)
+	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.96 * a), UiShape.CARD, Color(col, a), 3, 10)
 	# pointer toward the tapped spot
 	var sp := get_viewport().get_canvas_transform() * _world_pos - position
 	var tipx := clampf(sp.x, 30.0, W - 30.0)
@@ -157,6 +157,6 @@ func _draw() -> void:
 	EconDraw.text(self, Vector2(76, 64), sub, UiType.BODY, Color(nl[1], a), 3, Color(0, 0, 0, 0.7), EconDraw.font())
 	var br := _btn_rect()
 	var off := Vector2(0, 3) if _down else Vector2.ZERO
-	EconDraw.panel(self, Rect2(br.position + Vector2(0, 5), br.size), Color(UiColors.EMBER, a), 16)
-	EconDraw.panel(self, Rect2(br.position + off, br.size), Color(col.darkened(0.15), a), 16, Color(col.lightened(0.4), a), 2)
+	EconDraw.panel(self, Rect2(br.position + Vector2(0, 5), br.size), Color(UiColors.EMBER, a), UiShape.CARD)
+	EconDraw.panel(self, Rect2(br.position + off, br.size), Color(col.darkened(0.15), a), UiShape.CARD, Color(col.lightened(0.4), a), 2)
 	EconDraw.text_c(self, br.get_center() + off, "OPEN UPGRADES", UiType.LABEL, Color(UiColors.INK, a), 0)

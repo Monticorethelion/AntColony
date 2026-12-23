@@ -106,7 +106,7 @@ static func fmt(n: int, tight := false) -> String:
 
 func _draw() -> void:
 	var w := size.x
-	EconDraw.panel(self, Rect2(-20, -24, w + 40, top + bar_h + under_h + 24), Color(UiColors.SHEET, 0.92), 22,
+	EconDraw.panel(self, Rect2(-20, -24, w + 40, top + bar_h + under_h + 24), Color(UiColors.SHEET, 0.92), UiShape.SHEET,
 		Color(UiColors.TRIM, 0.35), 2, 8)
 	if under_h > 0.0:
 		draw_line(Vector2(14, top + bar_h), Vector2(w - 14, top + bar_h), Color(UiColors.HONEY, 0.12), 2.0)

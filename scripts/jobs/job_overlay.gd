@@ -12,9 +12,9 @@ var _t := 0.0
 var _built := {}                ## cells walled by builders -> time built (brick pattern + flash)
 
 const TS := Tiles.TILE_SIZE
-const COL_DIG := Color("f2a33a")
-const COL_BLOCK := Color("ff4d4d")
-const COL_BUILD := Color("86d46b")
+const COL_DIG := UiColors.DIG
+const COL_BLOCK := UiColors.ALARM
+const COL_BUILD := UiColors.LEAF
 
 func setup(sys: JobsSystem) -> void:
 	js = sys
