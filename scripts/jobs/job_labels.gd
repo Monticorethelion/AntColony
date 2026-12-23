@@ -178,6 +178,8 @@ func _draw() -> void:
 			"alpha": 1.0 - clampf((k - 0.65) / 0.35, 0.0, 1.0)})
 	# --- bursts on assignment
 	for bu in _bursts:
+		if not is_instance_valid(bu.ant):   # (a saved colony just took its place)
+			continue
 		var a: Ant = bu.ant
 		var k2: float = bu.t / 0.5
 		draw_arc(_to_screen(a.position), 8.0 + k2 * 34.0, 0, TAU, 32, Color(bu.col, 1.0 - k2), 3.0 * (1.0 - k2) + 1.0)
