@@ -145,6 +145,7 @@ func _draw() -> void:
 	draw_line(Vector2(22, 1), Vector2(w - 22, 1), Color(1, 0.85, 0.6, 0.18), 2.0)
 	var n := JobsDef.TOOLS.size()
 	var mg := C_MARGIN if compact else MARGIN
+	n = JobsDef.ORDER.size()   # the cards share the width, however many are out
 	var bw := (w - mg * (n + 1)) / n
 	var y := mg
 	var th := C_TOOL_H if compact else TOOL_H

@@ -7,7 +7,8 @@ const HAUL := "haul"
 const BUILD := "build"
 const GUARD := "guard"
 const IDLE := "idle"
-const ORDER: Array[String] = [DIG, HAUL, BUILD, GUARD, IDLE]
+const ALL_JOBS: Array[String] = [DIG, HAUL, BUILD, GUARD, IDLE]
+static var ORDER := ALL_JOBS   ## the cards on the bar now (JobReveal holds some back from a new player)
 
 const COLOR := {
 	DIG: Color("f2a33a"),
@@ -24,7 +25,8 @@ const TOOL_DIG := "dig"
 const TOOL_BUILD := "build"
 const TOOL_FLAG := "flag"
 const TOOL_CANCEL := "cancel"
-const TOOLS: Array[String] = [TOOL_LOOK, TOOL_DIG, TOOL_BUILD, TOOL_FLAG, TOOL_CANCEL]
+const ALL_TOOLS: Array[String] = [TOOL_LOOK, TOOL_DIG, TOOL_BUILD, TOOL_FLAG, TOOL_CANCEL]
+static var TOOLS := ALL_TOOLS   ## the tools on the bar now (JobReveal)
 const TOOL_NAME := {TOOL_LOOK: "Look", TOOL_DIG: "Mark", TOOL_BUILD: "Wall", TOOL_FLAG: "Rally", TOOL_CANCEL: "Clear"}
 const TOOL_COLOR := {
 	TOOL_LOOK: Color("d9d2c5"), TOOL_DIG: Color("f2a33a"), TOOL_BUILD: Color("86d46b"),
