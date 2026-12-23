@@ -91,6 +91,8 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
 - **Guide:** 13 first-time tips, each shown once, the first time its mechanic matters; the world nearly freezes while a
   tip is up and one tap closes it. Calm tips are 12 s apart and wait for menus; urgent ones (storm, raider, flood) jump
   the queue. "Tips off" on the card or in Settings; Settings also replays all tips.
+- **Show when needed:** a new player's bar has Look, Mark, Menu and the Dig, Haul and Idle cards; Wall, Rally with
+  Guard, and Clear join when they first matter (`job_reveal.gd`), and all of them after 5 minutes or a deep layer.
 - The guide is **the Queen**, mother of the colony, with her own portrait. She calls the player "Right Mandible" ("you
   are my jaws"), her daughters call her "Mother", and she has no name yet. The opening bite tip also explains PERFECT.
 - "BITE: +resource" prompts point at the face that pays for the next gate, resting 100 s between showings.

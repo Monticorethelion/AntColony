@@ -548,6 +548,7 @@ func _ready() -> void:
 	late.setup(self)
 	deep = SliceDeep.attach(self)   # the deep world below the Cinder Mantle: streamed bands down to the core
 	MsgLine.add_hold(late.card_showing)   # one thing at a time: the line waits while a layer card is up
+	JobReveal.attach(self)   # a new player's bar gets the other tools and jobs when they first matter
 	ThreatDirector.attach(self)   # every band's own threat, its card, the threat chip and Menu > Build (scripts/threats)
 	MsgLine.say("Rootweave Loam: sugar, fungus and root fiber", MsgLine.LOW, 2.6, Biomes.all()[0].accent, "fungus")
 	_setup_guide()
