@@ -28,6 +28,7 @@ static func use_compact(on := true) -> void:
 
 var js: JobsSystem
 var tool := JobsDef.TOOL_LOOK   ## active designation tool ("" while a job is armed)
+var hand := JobsDef.TOOL_LOOK   ## Look or Mark, whichever the player picked last: every other tool goes back to it
 var armed_job := ""             ## job assigned by tapping ants, "" if none
 var font: Font
 var _hits: Array = []           ## {rect, kind, id}
@@ -54,7 +55,7 @@ func setup(sys: JobsSystem) -> void:
 
 func set_water_mode(on: bool) -> void:
 	water_mode = on
-	set_tool(JobsDef.TOOL_LOOK if not on else "w_seal")
+	set_tool(hand if not on else "w_seal")
 
 func is_water_tool() -> bool:
 	return tool.begins_with("w_")
@@ -62,7 +63,7 @@ func is_water_tool() -> bool:
 func set_tool(t: String) -> void:
 	if t == "w_back":
 		water_mode = false
-		t = JobsDef.TOOL_LOOK
+		t = hand
 	elif t == "w_slope" and tool == "w_slope":
 		slope_dir = -slope_dir
 	tool = t
@@ -72,7 +73,7 @@ func set_tool(t: String) -> void:
 
 func arm_job(job: String) -> void:
 	if armed_job == job:
-		set_tool(JobsDef.TOOL_LOOK)
+		set_tool(hand)
 		return
 	armed_job = job
 	tool = ""
@@ -98,6 +99,8 @@ func _activate(h: Dictionary) -> void:
 	_flash[h.kind + h.id] = _t
 	match h.kind:
 		"tool":
+			if h.id == JobsDef.TOOL_LOOK or h.id == JobsDef.TOOL_DIG:
+				hand = h.id
 			set_tool(h.id)
 		"extra":
 			extra_pressed.emit(h.id)
