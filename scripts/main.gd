@@ -760,10 +760,34 @@ func _setup_guide() -> void:
 	bar.busy = func() -> bool: return input.blocked or pause.is_open() or pause.aside or ThreatDirector.inst.card_showing() or ThreatDirector.inst._sheet
 
 ## Every finger lifts, as far as the game knows: the pause card swallows the real releases.
+## Every part that remembers a finger from one event to the next belongs in here.
 func _let_go() -> void:
 	strike._own = -1
 	input._touches.clear()
 	input._painting = false
+	cam._touches.clear()
+	cam._pinch_start = 0.0
+	bar._hold = {}
+	minimap._held = false
+	menu._swallow.clear()
+	guide._swallow.clear()
+	settings._swallow.clear()
+	storm_prompt._down = -1
+	water_play._eat = -1
+	water_tools._press_index = -1
+	water_tools._hold_t = -1.0
+	econ._tap_ok = false
+	if econ.stage != null:
+		econ.stage._eat.clear()
+		econ.stage._eat_mouse = false
+	var td := ThreatDirector.inst
+	if td != null:
+		td._swallow.clear()
+		td._card_press.clear()
+		td._touch = -1
+	var posts := get_node_or_null("ShieldPosts") as ShieldPosts   # (there once a Shield Head has hatched)
+	if posts != null:
+		posts._track = {}
 	var guard := get_node_or_null("TapGuard") as TapGuard
 	if guard != null:
 		guard._held = -1
