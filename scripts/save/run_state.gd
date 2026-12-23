@@ -332,7 +332,10 @@ static func _fog(fog: FogLayer, rows: int) -> void:
 	fog._init_alpha(0, rows)
 	fog._reveal_initial(0, rows)
 	for k in mini(fog._strips.size(), rows / FogLayer.ROWS + 1):
-		fog._paint_strip(k)
+		if fog.has_method("_paint_strip"):
+			fog.call("_paint_strip", k)
+		else:   # (a fog that paints a strip in slices)
+			fog.call("_paint_rows", k, 0, FogLayer.ROWS + 2)
 
 ## Paths: the window follows the dig front at once, with the tunnels between it and the nest.
 static func _paths(m: Node) -> void:
