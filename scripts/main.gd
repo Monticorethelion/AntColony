@@ -956,10 +956,15 @@ func _process(delta: float) -> void:
 		_refresh_menu_info()
 	_tick_brood_queue()
 	_tick_backhaul(delta)
-	_tick_weather(delta)
+	var held := reading()
+	if held:
+		_major_until += delta
+	if not held or weather.state != FluidWeather.State.CLEAR:
+		_tick_weather(delta)
 	_tick_bore_sump(delta)
 	_tick_flood_costs(delta)
-	_tick_raids(delta)
+	if not held:
+		_tick_raids(delta)
 	_tick_camera(delta)
 	_tick_return(delta)
 	_tick_presence(delta)
@@ -1117,6 +1122,11 @@ func major_free() -> bool:
 
 func claim_major(secs: float) -> void:
 	_major_until = maxf(_major_until, time + secs + MAJOR_GAP)
+
+## The player is in a menu, a sheet or a card. The clocks of storms, raids and threats wait meanwhile, so
+## choosing an answer never costs the time to use it. The colony works on, and rain that falls keeps falling.
+func reading() -> bool:
+	return input.blocked or (ThreatDirector.inst != null and (ThreatDirector.inst.card_showing() or ThreatDirector.inst._sheet))
 
 func _tick_raids(delta: float) -> void:
 	if raider != null and is_instance_valid(raider) and raider.state == JobsRaider.S.GONE:
