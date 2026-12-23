@@ -122,12 +122,8 @@ func _physics_process(dt: float) -> void:
 			_anim += dt / 0.9
 			if _anim >= 1.0:
 				_anim = 1.0
-				_set_course(goal)
 				state = S.ADVANCE
-				if _path.is_empty() and cell != goal:
-					# no way in (e.g. the nest mouth is sealed): it sniffs around and goes home
-					state = S.LEAVE
-					js.toast.emit("The raider found no way in and turned back.", 2)
+				_set_course(goal)
 		S.ADVANCE:
 			if _count_biters() > 0:
 				state = S.FIGHT
@@ -199,8 +195,8 @@ func _fight(dt: float) -> void:
 		_free_t += dt
 		if _free_t > 0.5:
 			_free_t = 0.0
-			_set_course(goal)
 			state = S.ADVANCE
+			_set_course(goal)
 		return
 	_free_t = 0.0
 	var dmg := 0.0
@@ -233,7 +229,7 @@ func _fight(dt: float) -> void:
 		_shove_t = maxf(_shove_t, 0.3)
 		if _path.is_empty() and cell != goal:
 			_set_course(goal)
-		if cell == goal or _move(dt, SPEED * 0.3):
+		if state == S.FIGHT and (cell == goal or _move(dt, SPEED * 0.3)):
 			_steal(dt)
 	if hp <= 0.0:
 		hp = 0.0
@@ -278,12 +274,21 @@ func _set_course(to: Vector2i) -> void:
 	if not _path.is_empty() and _path[0] == cell:
 		_path.remove_at(0)
 	_moving = true
+	if _path.is_empty() and to == goal and cell != goal:
+		# no way in (e.g. the nest mouth is sealed): it sniffs around and goes home
+		state = S.LEAVE
+		js.toast.emit("The raider found no way in and turned back.", 2)
+		_set_course(burrow)
 
 ## Advance along the path; returns true on arrival.
 func _move(dt: float, spd: float) -> bool:
 	if _path.is_empty():
 		_moving = false
 		return true
+	# walled or sealed since it set out (or the wall came down right on it): look for another way
+	if js.world.is_solid(_path[0]) or (is_threat() and js.world.is_solid(cell)):
+		_set_course(goal if is_threat() else burrow)
+		return false
 	# beetles hate deep water: it waits at the edge of a flood (unless it is running for home), and
 	# if the water doesn't drop it gives up and goes home: flooding its tunnel is a defence too
 	var deep := js.water_at(_path[0]) >= 0.6 or js.water_at(cell) >= 0.75
