@@ -53,6 +53,7 @@ var shake_fn: Callable           ## optional: func(px)
 var ever_posted := false
 var hurry := 1.7                 ## speed factor while the soldier walks to its post
 var time := 0.0
+var _pace := RedrawPace.new()
 
 var _raid_t := -1.0
 var _raid_left := 0
@@ -478,7 +479,8 @@ func _process(dt: float) -> void:
 		f.p += f.v * dt
 		if f.t >= f.life:
 			_fx.remove_at(i)
-	queue_redraw()
+	if _pace.live(placing != null or not (posts.is_empty() and _fx.is_empty())):
+		queue_redraw()
 
 var _seen := {}
 

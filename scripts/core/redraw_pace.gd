@@ -8,13 +8,21 @@ const CALM_MS := 66
 
 var _next := 0
 var _view := Transform2D()
+var _live := false
 
-func due(lively: bool) -> bool:
+func due(lively: bool, calm_ms := CALM_MS) -> bool:
 	var now := Time.get_ticks_msec()
 	if not lively and now < _next:
 		return false
-	_next = now + CALM_MS
+	_next = now + calm_ms
 	return true
+
+## For a part that is empty most of the time: true while it shows something, and once more to clear it.
+##   if _pace.live(not marks.is_empty()): queue_redraw()
+func live(on: bool) -> bool:
+	var was := _live
+	_live = on
+	return on or was
 
 ## True when the world camera moved since the last call (screen drawings pinned to the world must follow).
 func view_moved(node: CanvasItem) -> bool:

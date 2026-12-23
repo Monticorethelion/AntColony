@@ -10,6 +10,7 @@ const DUR := 0.75
 
 var res_bar: ResBar
 var _fly: Array[Dictionary] = []
+var _pace := RedrawPace.new()
 var _pops: Array[Dictionary] = []
 
 func _ready() -> void:
@@ -40,7 +41,8 @@ func _process(dt: float) -> void:
 	for p in _pops:
 		p["t"] += dt
 	_pops = _pops.filter(func(p): return p["t"] < 1.1)
-	queue_redraw()
+	if _pace.live(not (_fly.is_empty() and _pops.is_empty())):
+		queue_redraw()
 
 static func _ease(u: float) -> float:
 	return u * u * (3.0 - 2.0 * u)

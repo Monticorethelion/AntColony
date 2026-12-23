@@ -30,6 +30,7 @@ var _pending := {}  ## res -> already-credited amount whose chunk is still flyin
 var _mound := {}    ## res -> PackedVector2Array silhouette of the heap body
 var _puffs: Array = [] ## [Vector2 pos, float t0, Color]
 var _time := 0.0
+var _b: ShapeBatch     ## while _draw runs
 var _anim_until := 0.0
 
 ## Carves the hall + two galleries around `nest` (if carve).
@@ -218,6 +219,7 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if world == null:
 		return
+	_b = ShapeBatch.new(self)
 	for g in galleries:
 		_draw_gallery(g)
 	for res: String in EconIcons.ORDER:
@@ -228,32 +230,33 @@ func _draw() -> void:
 		var col: Color = p[2]
 		col.a = 0.6 * (1.0 - t)
 		for k in 3:
-			draw_circle(p[0] + Vector2(cos(k * 2.1), sin(k * 2.1) - 0.6) * (2.0 + t * 6.0), 1.6 * (1.0 - t) + 0.5, col)
+			_b.draw_circle(p[0] + Vector2(cos(k * 2.1), sin(k * 2.1) - 0.6) * (2.0 + t * 6.0), 1.6 * (1.0 - t) + 0.5, col)
+	_b.flush()
 
 func _draw_gallery(g: Rect2) -> void:
 	# packed-earth back wall, warmer than plain tunnel so the store reads as a built room
-	draw_rect(g, Color("2e2015"))
-	draw_rect(Rect2(g.position, Vector2(g.size.x, 4)), Color(0, 0, 0, 0.25))
+	_b.draw_rect(g, Color("2e2015"))
+	_b.draw_rect(Rect2(g.position, Vector2(g.size.x, 4)), Color(0, 0, 0, 0.25))
 	for k in int(g.size.x / 9.0):
 		var x := g.position.x + 4.5 + k * 9.0
-		draw_line(Vector2(x, g.position.y + 4), Vector2(x + 1.5, g.end.y - 2), Color(1, 0.85, 0.6, 0.035), 3.0)
+		_b.draw_line(Vector2(x, g.position.y + 4), Vector2(x + 1.5, g.end.y - 2), Color(1, 0.85, 0.6, 0.035), 3.0)
 	# warm glow on the floor so heaps pop against the wall
-	draw_rect(Rect2(g.position.x, g.end.y - 16, g.size.x, 16), Color(1, 0.7, 0.35, 0.05))
-	draw_rect(Rect2(g.position.x, g.end.y, g.size.x, 3), Color("5a3d24"))
-	draw_rect(Rect2(g.position.x, g.end.y, g.size.x, 1), Color("7a5634"))
+	_b.draw_rect(Rect2(g.position.x, g.end.y - 16, g.size.x, 16), Color(1, 0.7, 0.35, 0.05))
+	_b.draw_rect(Rect2(g.position.x, g.end.y, g.size.x, 3), Color("5a3d24"))
+	_b.draw_rect(Rect2(g.position.x, g.end.y, g.size.x, 1), Color("7a5634"))
 
 func _draw_slot(res: String) -> void:
 	var base := Vector2(_x[res], _floor[res])
 	var g := galleries[GALLERY[res]]
 	# hanging label disc on the ceiling: tells the player what goes where, even when the heap is empty
 	var tag := Vector2(base.x, g.position.y + 8.0)
-	draw_line(Vector2(tag.x, g.position.y), tag, Color("6a4a2c"), 1.0)
-	draw_circle(tag, 6.5, Color("4a3220"))
-	draw_arc(tag, 6.5, 0, TAU, 16, EconIcons.color(res).darkened(0.2), 1.2)
-	EconIcons.draw(self, res, tag, 9.0, 0.0, 1.0, false)
+	_b.draw_line(Vector2(tag.x, g.position.y), tag, Color("6a4a2c"), 1.0)
+	_b.draw_circle(tag, 6.5, Color("4a3220"))
+	_b.draw_arc(tag, 6.5, 0, TAU, 16, EconIcons.color(res).darkened(0.2), 1.2)
+	EconIcons.draw(_b, res, tag, 9.0, 0.0, 1.0, false)
 	var shown: int = _shown[res]
 	if shown == 0:
-		draw_rect(Rect2(base.x - 14, base.y - 1.5, 28, 1.5), Color(1, 1, 1, 0.08))
+		_b.draw_rect(Rect2(base.x - 14, base.y - 1.5, 28, 1.5), Color(1, 1, 1, 0.08))
 		return
 	var lay: Array = _layout[res]
 	var born: PackedFloat32Array = _born[res]
@@ -262,16 +265,16 @@ func _draw_slot(res: String) -> void:
 	if bt < 0.6:
 		squash = 0.3 * sin(bt * 22.0) * exp(-bt * 6.0)
 	var sw := 14.0 + 14.0 * minf(shown / 30.0, 1.0)
-	draw_rect(Rect2(base.x - sw, base.y - 1.0, sw * 2.0, 1.0), Color(0, 0, 0, 0.35))
+	_b.draw_rect(Rect2(base.x - sw, base.y - 1.0, sw * 2.0, 1.0), Color(0, 0, 0, 0.35))
 	var m: PackedVector2Array = _mound.get(res, PackedVector2Array())
 	if m.size() >= 3:
 		var mm := PackedVector2Array()
 		for q in m:
 			mm.append(base + Vector2(q.x * (1.0 + squash), q.y * (1.0 - squash)))
-		draw_colored_polygon(mm, EconIcons.color(res).darkened(0.45))
+		_b.draw_colored_polygon(mm, EconIcons.color(res).darkened(0.45))
 		var rim := EconIcons.color(res).darkened(0.1)
 		rim.a = 0.8
-		draw_polyline(mm.slice(1, mm.size() - 1), rim, 1.2)
+		_b.draw_polyline(mm.slice(1, mm.size() - 1), rim, 1.2)
 	for i in shown:
 		var c: Array = lay[i]
 		var off: Vector2 = c[0]
@@ -282,9 +285,9 @@ func _draw_slot(res: String) -> void:
 			var t := age / DROP_T
 			off.y -= 16.0 * (1.0 - t) * (1.0 - t)
 		off = Vector2(off.x * (1.0 + squash), off.y * (1.0 - squash))
-		EconIcons.draw(self, res, base + off, c[2], c[1], 1.0, i >= shown - 3)
+		EconIcons.draw(_b, res, base + off, c[2], c[1], 1.0, i >= shown - 3)
 	# landing glow
 	if bt < 0.4:
 		var gc := EconIcons.color(res).lightened(0.4)
 		gc.a = 0.7 * (1.0 - bt / 0.4)
-		draw_arc(base + Vector2(0, _top[res] * 0.5), 8.0 + bt * 40.0, PI, TAU, 20, gc, 1.5)
+		_b.draw_arc(base + Vector2(0, _top[res] * 0.5), 8.0 + bt * 40.0, PI, TAU, 20, gc, 1.5)

@@ -52,6 +52,7 @@ var _slope_prev: Array[Vector2i] = []  ## slope cells awaiting a confirming tap
 var _slope_path := PackedVector2Array()  ## world points: where water on that slope will go
 var _slope_tap := Vector2i(-99, -99)     ## where the pending slope was first tapped
 var _preview_t := 0.0
+var _pace := RedrawPace.new()
 var _drain_prev := Vector2i(-1, -1)      ## drain cell awaiting a confirming tap
 var _drain_tap := Vector2i(-99, -99)
 var _remove_prev: Array[Vector2i] = []   ## structure cells marked for removal, awaiting a confirming tap
@@ -884,7 +885,8 @@ func _process(delta: float) -> void:
 		_place_bubble(_tip, _tip_label, "Tap again to build: water turns %s" % ("right →" if slope_dir > 0 else "← left"), _slope_tap)
 	else:
 		_tip.visible = false
-	queue_redraw()
+	if _pace.live(_hold_t >= 0.0 or not (_preview.is_empty() and _slope_prev.is_empty() and _remove_prev.is_empty() and _builds.is_empty() and _fx.is_empty()) or _drain_prev.x >= 0):
+		queue_redraw()
 	if _status and weather:
 		_status.text = "%s   rain %d%%" % [weather.state_name(), roundi(weather.intensity * 100.0)]
 		_stats_t -= delta

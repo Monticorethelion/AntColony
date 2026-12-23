@@ -24,6 +24,7 @@ var suppress := Callable()
 var badge_off := Callable()       ## () -> bool: e.g. a water tool is in use (its own bubbles speak there)          ## () -> bool: big moments own the screen
 
 var _t := 0.0
+var _pace := RedrawPace.new()
 var _strip_on := false
 
 func _ready() -> void:
@@ -32,7 +33,9 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	queue_redraw()
+	var on := _is_sealed() or (storm_in.is_valid() and float(storm_in.call()) >= 0.0)
+	if _pace.live(on) and (not on or _pace.due(_pace.view_moved(self) or _strip_on)):
+		queue_redraw()
 
 ## Taps on the strip (it is the only part that takes input).
 func _input(e: InputEvent) -> void:

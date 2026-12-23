@@ -42,6 +42,8 @@ var _ui: Control
 var _card := {}               ## {title, line, accent, t}
 var _end_shown := false
 var _end_a := 0.0
+var _pace := RedrawPace.new()
+var _world_pace := RedrawPace.new()
 var _end_closing := false
 var _stats := {}
 
@@ -260,8 +262,10 @@ func _process(delta: float) -> void:
 		d.p = d.p + d.v * delta
 		d.t = d.t + delta
 	_drops = _drops.filter(func(d: Dictionary) -> bool: return d.t < 0.6)
-	queue_redraw()
-	_ui.queue_redraw()
+	if _world_pace.live(heart_open or Game.level("pumps") > 0 or not (lamps.is_empty() and _beacons.is_empty())):
+		queue_redraw()
+	if _pace.live((not _card.is_empty() and clock - float(_card.t) < CARD_T) or _end_a > 0.0):
+		_ui.queue_redraw()
 
 func _tick_slow() -> void:
 	# lit dig front: faster digging

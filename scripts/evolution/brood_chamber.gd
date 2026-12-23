@@ -58,6 +58,7 @@ var _room: Node2D                     ## the room itself: never changes, so it i
 var _queen: Node2D                    ## her majesty, between the room and the brood
 var _pace := RedrawPace.new()
 var _queen_pace := RedrawPace.new()
+var _b: ShapeBatch                    ## the brood, while _draw runs
 
 func setup(wd: WorldData, interior: Rect2i, exit: Vector2i, parent_for_ants: Node, nslots := 4) -> void:
 	world = wd
@@ -260,7 +261,7 @@ func _process(dt: float) -> void:
 	if not RedrawPace.on_screen(self, Rect2(dome_c - Vector2(dome_r.x + 30.0, dome_r.y + 60.0), Vector2(dome_r.x * 2.0 + 60.0, dome_r.y + 90.0))):
 		return
 	# breathing and growing are slow; laying, hatching and a fresh adult get every frame
-	if _queen_pace.due(_lay_pulse > 0.0):
+	if _queen_pace.due(_lay_pulse > 0.0, 200):
 		_queen.queue_redraw()
 	var lively := not (_fx.is_empty() and _rings.is_empty() and _holding.is_empty())
 	for it in items:
@@ -335,11 +336,14 @@ func _dome_pts(grow: float, n := 40) -> PackedVector2Array:
 	return pts
 
 func _draw_static() -> void:
-	_draw_room(_room)
+	var b := ShapeBatch.new(_room)
+	_draw_room(b)
 	for i in slots.size():
-		_draw_niche(_room, slots[i])
+		_draw_niche(b, slots[i])
+	b.flush()
 
 func _draw() -> void:
+	_b = ShapeBatch.new(self)
 	# clutch of spare eggs between the queen's forelegs
 	for k in 6:
 		_egg(queen_ground + Vector2(-26 + k * 2.4 - (k / 3) * 1.2, -2.4 - (k % 3) * 1.8 - (k / 3) * 0.6), 0.72, 0.0)
@@ -348,16 +352,17 @@ func _draw() -> void:
 	for it in items:
 		_draw_item(it)
 	for f in _fx:
-		draw_circle(f["p"], f["s"], Color(f["c"], clampf(f["life"] * 2.0, 0.0, 1.0)))
+		_b.draw_circle(f["p"], f["s"], Color(f["c"], clampf(f["life"] * 2.0, 0.0, 1.0)))
 	for rg in _rings:
 		var u: float = rg["t"] / 0.6
-		draw_arc(rg["p"], rg["r"] * (0.3 + u), 0, TAU, 28, Color(rg["c"], (1.0 - u) * rg["c"].a), 1.4, true)
+		_b.draw_arc(rg["p"], rg["r"] * (0.3 + u), 0, TAU, 28, Color(rg["c"], (1.0 - u) * rg["c"].a), 1.4, true)
+	_b.flush()
 	var tr := tracked()
 	if not tr.is_empty():
 		_draw_label(tr)
 
 ## Room: warm interior, plastered clay lining (open at the door), silk swags, packed floor.
-func _draw_room(on: Node2D) -> void:
+func _draw_room(on: ShapeBatch) -> void:
 	var inner := _dome_pts(0.0)
 	var room := inner.duplicate()
 	room.append(dome_c + Vector2(dome_r.x, 0))
@@ -420,7 +425,7 @@ func _glow_pts(c: Vector2, rx: float, ry: float) -> PackedVector2Array:
 	return pts
 
 ## A brood niche: a cup scooped out of the floor, lined with silk.
-func _draw_niche(on: Node2D, g: Vector2) -> void:
+func _draw_niche(on: ShapeBatch, g: Vector2) -> void:
 	var w := 15.0
 	var d := 7.5
 	var pts := PackedVector2Array()
@@ -444,15 +449,17 @@ func _draw_queen() -> void:
 	var art := AntArt.QUEEN_ART.duplicate()
 	art["gaster"] = art["gaster"] * (1.0 + 0.12 * sin(pulse * PI * 3.0) * pulse)
 	# soft rim of light so her dark body separates from the chamber
-	AntArt.draw_profile(_queen, queen_ground + Vector2(0, 0.5), 10.8, art, Color(1, 0.8, 0.5, 0.35), Color(1, 0.8, 0.5, 0.35), "queen", _t, 1.0, Color.BLACK, -1.0, true)
-	AntArt.draw_profile(_queen, queen_ground, 10.0, art, Color("7a321c"), Color("e8b04a"), "queen", _t, 1.0, Color.BLACK, -1.0, true)
+	var b := ShapeBatch.new(_queen)
+	AntArt.draw_profile(b, queen_ground + Vector2(0, 0.5), 10.8, art, Color(1, 0.8, 0.5, 0.35), Color(1, 0.8, 0.5, 0.35), "queen", _t, 1.0, Color.BLACK, -1.0, true)
+	AntArt.draw_profile(b, queen_ground, 10.0, art, Color("7a321c"), Color("e8b04a"), "queen", _t, 1.0, Color.BLACK, -1.0, true)
+	b.flush()
 
 func _egg(p: Vector2, s: float, wob: float) -> void:
 	var pts := AntArt.ellipse_pts(p, 3.2 * s, 2.3 * s, wob, 14)
-	draw_colored_polygon(pts, Color(0.97, 0.95, 0.88))
-	draw_circle(p + Vector2(-0.9, -0.7) * s, 0.7 * s, Color(1, 1, 1, 0.9))
+	_b.draw_colored_polygon(pts, Color(0.97, 0.95, 0.88))
+	_b.draw_circle(p + Vector2(-0.9, -0.7) * s, 0.7 * s, Color(1, 1, 1, 0.9))
 	pts.append(pts[0])
-	draw_polyline(pts, Color(0.7, 0.6, 0.45, 0.6), 0.4, true)
+	_b.draw_polyline(pts, Color(0.7, 0.6, 0.45, 0.6), 0.4, true)
 
 func _draw_item(it: Dictionary) -> void:
 	var g: Vector2 = slots[it["slot"]]
@@ -463,7 +470,7 @@ func _draw_item(it: Dictionary) -> void:
 		var e := u * u * (3.0 - 2.0 * u)
 		var p := from.lerp(g + Vector2(0, -2.5), e) + Vector2(0, -sin(e * PI) * 26.0)
 		_egg(p, 1.0, u * 8.0)
-		draw_circle(p, 4.0, Color(1, 0.95, 0.8, 0.15))
+		_b.draw_circle(p, 4.0, Color(1, 0.95, 0.8, 0.15))
 		return
 	var t: float = it["t"]
 	var st := stage_of(t)
@@ -501,10 +508,10 @@ func _larva(g: Vector2, s: float, slot: int, caste: String, straight := 0.0) -> 
 		var flat := c + Vector2(lerpf(-rr.x * 0.75, rr.x * 0.75, v), 0)
 		var p := curled.lerp(flat, straight)
 		var rad := rr.y * (0.62 - 0.05 * absf(i - 4.5))
-		draw_circle(p, rad, body.darkened(0.07 * (i % 2)))
+		_b.draw_circle(p, rad, body.darkened(0.07 * (i % 2)))
 	var head := c + Vector2(cos(PI * 0.2 + wig) * rr.x * 0.55, sin(PI * 0.2 + wig) * rr.y * 0.9).lerp(c + Vector2(-rr.x * 0.82, 0), straight)
-	draw_circle(head, rr.y * 0.38, Color(0.78, 0.6, 0.4))
-	draw_circle(c + Vector2(-rr.x * 0.1, -rr.y * 0.45), rr.y * 0.2, Color(1, 1, 1, 0.45))
+	_b.draw_circle(head, rr.y * 0.38, Color(0.78, 0.6, 0.4))
+	_b.draw_circle(c + Vector2(-rr.x * 0.1, -rr.y * 0.45), rr.y * 0.2, Color(1, 1, 1, 0.45))
 
 func _cocoon_poly(cc: Vector2, rr: Vector2, a0: float, a1: float, n := 18) -> PackedVector2Array:
 	var pts := PackedVector2Array()
@@ -519,7 +526,7 @@ func _cocoon_poly(cc: Vector2, rr: Vector2, a0: float, a1: float, n := 18) -> Pa
 func _cocoon(cc: Vector2, rr: Vector2, caste: String, rot: float, spin := 1.0, ripe := 0.0) -> void:
 	var acc: Color = Castes.info(caste)["accent"]
 	var base := SILK.lerp(acc, 0.12).darkened(ripe * 0.12)
-	draw_set_transform(cc, rot)
+	_b.draw_set_transform(cc, rot)
 	var o := Vector2.ZERO
 	if spin < 1.0:
 		# loose silk strands wrapping around, gradually closing up
@@ -527,16 +534,16 @@ func _cocoon(cc: Vector2, rr: Vector2, caste: String, rot: float, spin := 1.0, r
 			var a := k * 2.39996
 			var p0 := Vector2(cos(a) * rr.x, sin(a) * rr.y)
 			var p1 := Vector2(cos(a + 2.2) * rr.x * 0.9, sin(a + 2.2) * rr.y)
-			draw_line(p0, p1, Color(SILK.lightened(0.2), 0.5), 0.5, true)
+			_b.draw_line(p0, p1, Color(SILK.lightened(0.2), 0.5), 0.5, true)
 		var shell := _cocoon_poly(o, rr, 0.0, TAU, 28)
-		draw_colored_polygon(shell, Color(base, spin * spin))
-		draw_set_transform(Vector2.ZERO)
+		_b.draw_colored_polygon(shell, Color(base, spin * spin))
+		_b.draw_set_transform(Vector2.ZERO)
 		return
 	var shell := _cocoon_poly(o, rr, 0.0, TAU, 28)
-	draw_colored_polygon(shell, base.darkened(0.18))
+	_b.draw_colored_polygon(shell, base.darkened(0.18))
 	# lit upper body and shadowed belly give it volume
-	draw_colored_polygon(_cocoon_poly(o + Vector2(-rr.x * 0.04, -rr.y * 0.16), rr * Vector2(0.9, 0.74), 0.0, TAU, 24), base)
-	draw_colored_polygon(_cocoon_poly(o + Vector2(-rr.x * 0.18, -rr.y * 0.48), rr * Vector2(0.5, 0.22), 0.0, TAU, 16), base.lightened(0.28))
+	_b.draw_colored_polygon(_cocoon_poly(o + Vector2(-rr.x * 0.04, -rr.y * 0.16), rr * Vector2(0.9, 0.74), 0.0, TAU, 24), base)
+	_b.draw_colored_polygon(_cocoon_poly(o + Vector2(-rr.x * 0.18, -rr.y * 0.48), rr * Vector2(0.5, 0.22), 0.0, TAU, 16), base.lightened(0.28))
 	# papery silk fibres running along the length
 	for k in 3:
 		var y := (k - 1) * rr.y * 0.42
@@ -545,12 +552,12 @@ func _cocoon(cc: Vector2, rr: Vector2, caste: String, rot: float, spin := 1.0, r
 		for j in 7:
 			var v := j / 6.0
 			pts.append(Vector2(lerpf(-span, span, v), y + sin(v * PI) * rr.y * 0.1 * (k - 1)))
-		draw_polyline(pts, Color(base.darkened(0.3), 0.5), 0.45, true)
+		_b.draw_polyline(pts, Color(base.darkened(0.3), 0.5), 0.45, true)
 	# meconium: the dark spot at the tail end every real ant cocoon has
-	draw_colored_polygon(AntArt.ellipse_pts(Vector2(rr.x * 0.8, rr.y * 0.1), rr.x * 0.14, rr.y * 0.32, 0.0, 12), Color(0.3, 0.2, 0.13, 0.85))
+	_b.draw_colored_polygon(AntArt.ellipse_pts(Vector2(rr.x * 0.8, rr.y * 0.1), rr.x * 0.14, rr.y * 0.32, 0.0, 12), Color(0.3, 0.2, 0.13, 0.85))
 	shell.append(shell[0])
-	draw_polyline(shell, SILK_DARK, 0.6, true)
-	draw_set_transform(Vector2.ZERO)
+	_b.draw_polyline(shell, SILK_DARK, 0.6, true)
+	_b.draw_set_transform(Vector2.ZERO)
 
 ## Hatch: tremble -> crack runs along the back -> lid peels open -> pale adult pushes out.
 func _draw_hatch(it: Dictionary) -> void:
@@ -576,45 +583,45 @@ func _draw_hatch(it: Dictionary) -> void:
 			_crack_line(cc, rr, rot, crack)
 		return
 	# opened: dark hollow, the adult, the lower shell in front of it, and the peeled-back lid
-	draw_set_transform(cc, rot)
+	_b.draw_set_transform(cc, rot)
 	var o := Vector2.ZERO
 	var cut := -rr.y * 0.12
-	draw_colored_polygon(_cocoon_poly(o, rr * 0.94, 0.0, TAU, 24), Color(0.22, 0.15, 0.09))
-	draw_set_transform(Vector2.ZERO)
+	_b.draw_colored_polygon(_cocoon_poly(o, rr * 0.94, 0.0, TAU, 24), Color(0.22, 0.15, 0.09))
+	_b.draw_set_transform(Vector2.ZERO)
 	_draw_emerging(it, cc, rr, out)
-	draw_set_transform(cc, rot)
+	_b.draw_set_transform(cc, rot)
 	var lower := _cocoon_poly(o, rr, asin(clampf(cut / rr.y, -1, 1)), PI - asin(clampf(cut / rr.y, -1, 1)), 18)
-	draw_colored_polygon(lower, base.darkened(0.1))
-	draw_colored_polygon(_cocoon_poly(o + Vector2(0, rr.y * 0.2), rr * Vector2(0.8, 0.45), 0.2, PI - 0.2, 12), base.darkened(0.25))
-	draw_polyline(lower, SILK_DARK, 0.6, true)
+	_b.draw_colored_polygon(lower, base.darkened(0.1))
+	_b.draw_colored_polygon(_cocoon_poly(o + Vector2(0, rr.y * 0.2), rr * Vector2(0.8, 0.45), 0.2, PI - 0.2, 12), base.darkened(0.25))
+	_b.draw_polyline(lower, SILK_DARK, 0.6, true)
 	# torn ragged edge along the cut
 	var rag := PackedVector2Array()
 	for j in 9:
 		var x := lerpf(-rr.x * 0.95, rr.x * 0.95, j / 8.0)
 		rag.append(Vector2(x, cut + (0.7 if j % 2 == 0 else -0.5)))
-	draw_polyline(rag, SILK.lightened(0.35), 0.7, true)
-	draw_colored_polygon(AntArt.ellipse_pts(Vector2(rr.x * 0.8, rr.y * 0.25), rr.x * 0.13, rr.y * 0.25, 0.0, 10), Color(0.3, 0.2, 0.13, 0.85))
+	_b.draw_polyline(rag, SILK.lightened(0.35), 0.7, true)
+	_b.draw_colored_polygon(AntArt.ellipse_pts(Vector2(rr.x * 0.8, rr.y * 0.25), rr.x * 0.13, rr.y * 0.25, 0.0, 10), Color(0.3, 0.2, 0.13, 0.85))
 	# the lid hinges at the tail end and swings up and back
 	var hinge := Vector2(rr.x * 0.82, cut)
 	var lid := _cocoon_poly(o, rr, PI + asin(clampf(-cut / rr.y, -1, 1)), TAU - asin(clampf(-cut / rr.y, -1, 1)), 16)
 	var xf := Transform2D(peel * 2.05, hinge) * Transform2D(0.0, -hinge)
 	var lp := xf * lid
 	var inside := peel > 0.45
-	draw_colored_polygon(lp, base.lightened(0.15) if inside else base)
+	_b.draw_colored_polygon(lp, base.lightened(0.15) if inside else base)
 	if inside:
-		draw_colored_polygon(xf * _cocoon_poly(o + Vector2(0, -rr.y * 0.1), rr * Vector2(0.82, 0.55), PI + 0.3, TAU - 0.3, 10), Color(0.92, 0.86, 0.74))
+		_b.draw_colored_polygon(xf * _cocoon_poly(o + Vector2(0, -rr.y * 0.1), rr * Vector2(0.82, 0.55), PI + 0.3, TAU - 0.3, 10), Color(0.92, 0.86, 0.74))
 	lp.append(lp[0])
-	draw_polyline(lp, SILK_DARK, 0.6, true)
+	_b.draw_polyline(lp, SILK_DARK, 0.6, true)
 	# silk threads stretched between lid and shell, snapping as it opens
 	if peel < 0.9:
 		for k in 3:
 			var a := Vector2(-rr.x * (0.7 - k * 0.25), cut)
 			var b := xf * (a + Vector2(0, -0.5))
-			draw_line(a, b, Color(1, 0.97, 0.9, 0.7 * (1.0 - peel)), 0.4, true)
-	draw_set_transform(Vector2.ZERO)
+			_b.draw_line(a, b, Color(1, 0.97, 0.9, 0.7 * (1.0 - peel)), 0.4, true)
+	_b.draw_set_transform(Vector2.ZERO)
 
 func _crack_line(cc: Vector2, rr: Vector2, rot: float, k: float) -> void:
-	draw_set_transform(cc, rot)
+	_b.draw_set_transform(cc, rot)
 	var cut := -rr.y * 0.12
 	var pts := PackedVector2Array()
 	var n := 12
@@ -623,9 +630,9 @@ func _crack_line(cc: Vector2, rr: Vector2, rot: float, k: float) -> void:
 		var x := lerpf(-rr.x * 0.98, rr.x * 0.8, v)
 		pts.append(Vector2(x, cut + (1.0 if j % 2 == 0 else -1.0) * 0.9 - sin(v * PI) * 0.6))
 	if pts.size() >= 2:
-		draw_polyline(pts, Color(1, 0.96, 0.85, 0.8), 1.6, true)
-		draw_polyline(pts, Color(0.18, 0.1, 0.06), 0.8, true)
-	draw_set_transform(Vector2.ZERO)
+		_b.draw_polyline(pts, Color(1, 0.96, 0.85, 0.8), 1.6, true)
+		_b.draw_polyline(pts, Color(0.18, 0.1, 0.06), 0.8, true)
+	_b.draw_set_transform(Vector2.ZERO)
 
 ## The adult inside: curled in the cocoon, then pushing out head-first onto the floor, pale.
 func _draw_emerging(it: Dictionary, cc: Vector2, rr: Vector2, out: float) -> void:
@@ -644,8 +651,8 @@ func _draw_emerging(it: Dictionary, cc: Vector2, rr: Vector2, out: float) -> voi
 	var p := from.lerp(to, e) + Vector2(0, -sin(e * PI) * 3.0)
 	var wr := sin(_t * 26.0) * 0.6 * (1.0 - e)
 	var gait := (_t * 9.0) if out > 0.05 and out < 0.98 else -1.0
-	AntArt.draw_profile(self, p + Vector2(0, 0.5), sc * 1.12, art, Color(1, 0.9, 0.7, 0.3), Color(1, 0.9, 0.7, 0.3), caste, _t, 1.0, Color.BLACK, gait, true)
-	AntArt.draw_profile(self, p + Vector2(wr, 0), sc, art, PALE, PALE.lerp(d["accent"], 0.25), caste, _t * 3.0, 1.0, Color.BLACK, gait, true)
+	AntArt.draw_profile(_b, p + Vector2(0, 0.5), sc * 1.12, art, Color(1, 0.9, 0.7, 0.3), Color(1, 0.9, 0.7, 0.3), caste, _t, 1.0, Color.BLACK, gait, true)
+	AntArt.draw_profile(_b, p + Vector2(wr, 0), sc, art, PALE, PALE.lerp(d["accent"], 0.25), caste, _t * 3.0, 1.0, Color.BLACK, gait, true)
 
 func _draw_shell(sh: Dictionary) -> void:
 	var caste: String = sh["caste"]
@@ -654,17 +661,17 @@ func _draw_shell(sh: Dictionary) -> void:
 	var a := clampf((6.0 - sh["t"]) / 1.5, 0.0, 1.0)
 	var base := SILK.darkened(0.15)
 	var cut := -rr.y * 0.12
-	draw_set_transform(cc, 0.0)
+	_b.draw_set_transform(cc, 0.0)
 	var lower := _cocoon_poly(Vector2.ZERO, rr, asin(clampf(cut / rr.y, -1, 1)), PI - asin(clampf(cut / rr.y, -1, 1)), 18)
-	draw_colored_polygon(lower, Color(base, a))
-	draw_polyline(lower, Color(SILK_DARK, a), 0.6, true)
+	_b.draw_colored_polygon(lower, Color(base, a))
+	_b.draw_polyline(lower, Color(SILK_DARK, a), 0.6, true)
 	var hinge := Vector2(rr.x * 0.82, cut)
 	var lid := _cocoon_poly(Vector2.ZERO, rr, PI + asin(clampf(-cut / rr.y, -1, 1)), TAU - asin(clampf(-cut / rr.y, -1, 1)), 16)
 	var lp := (Transform2D(2.05, hinge) * Transform2D(0.0, -hinge)) * lid
-	draw_colored_polygon(lp, Color(base, a))
+	_b.draw_colored_polygon(lp, Color(base, a))
 	lp.append(lp[0])
-	draw_polyline(lp, Color(SILK_DARK, a), 0.6, true)
-	draw_set_transform(Vector2.ZERO)
+	_b.draw_polyline(lp, Color(SILK_DARK, a), 0.6, true)
+	_b.draw_set_transform(Vector2.ZERO)
 
 func _draw_label(it: Dictionary) -> void:
 	var g: Vector2 = slots[it["slot"]]

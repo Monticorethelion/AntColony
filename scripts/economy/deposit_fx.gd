@@ -23,6 +23,7 @@ var _sparks: Array[Dictionary] = []
 var _ups: Array[Dictionary] = []   ## icons flying to the top bar
 var _inflight := {}                ## res -> amount credited but not yet shown in the bar
 var _time := 0.0
+var _pace := RedrawPace.new()
 var _rng := RandomNumberGenerator.new()
 
 func setup(st: EconStorage, h: EconHud, g: EconGoal) -> void:
@@ -106,7 +107,8 @@ func _process(delta: float) -> void:
 		s.v += Vector2(0, 700) * delta
 		s.p += s.v * delta
 	_sparks = _sparks.filter(func(s: Dictionary) -> bool: return _time - s.t0 < s.life)
-	queue_redraw()
+	if _pace.live(not (_flights.is_empty() and _sparks.is_empty() and _pops.is_empty())):
+		queue_redraw()
 
 func _land(f: Dictionary) -> void:
 	var res: String = f.res

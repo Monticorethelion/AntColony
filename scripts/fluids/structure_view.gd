@@ -11,6 +11,7 @@ extends Node2D
 var world: WorldData
 var sim: FluidSim
 var _t := 0.0
+var _pace := RedrawPace.new()
 
 const AMBER := Color(1.0, 0.82, 0.35)
 
@@ -20,7 +21,8 @@ func setup(wd: WorldData, s: FluidSim) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	queue_redraw()
+	if _pace.live(not (sim.gutters.is_empty() and sim.drains.is_empty())):
+		queue_redraw()
 
 ## Pixel y of a slope's plank top at the left and right edges of cell c. A run of
 ## slope cells in one row shares one straight incline from 0.2 to 0.85 of a tile.

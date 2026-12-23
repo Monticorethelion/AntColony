@@ -26,6 +26,7 @@ var right_reserve := 0.0  ## px kept free at the right edge (e.g. a corner minim
 var _queue: Array = []    ## {text, pri, secs, col, icon, at}
 var _cur := {}
 var _t := 0.0
+var _pace := RedrawPace.new()
 var _clock := 0.0
 var _hint := ""
 var _hint_col := Color(1, 0.84, 0.45)
@@ -174,7 +175,8 @@ func _process(delta: float) -> void:
 			break
 	var want_hint := (_cur.is_empty() or _waits(_cur)) and not held and _hint != ""
 	_hint_a = move_toward(_hint_a, 1.0 if want_hint else 0.0, delta * (4.0 if want_hint else 8.0))
-	queue_redraw()
+	if _pace.live(not _cur.is_empty() or _hint_a > 0.0):
+		queue_redraw()
 
 # ------------------------------------------------------------------ drawing
 

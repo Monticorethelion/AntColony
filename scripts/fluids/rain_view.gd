@@ -9,6 +9,7 @@ var weather: FluidWeather
 var max_drops := 700
 
 var _pos := PackedVector2Array()
+var _pace := RedrawPace.new()
 var _vel := PackedVector2Array()
 var _spl_pos := PackedVector2Array()
 var _spl_vel := PackedVector2Array()
@@ -94,7 +95,8 @@ func _process(delta: float) -> void:
 		_spl_vel[i] += Vector2(0, 600) * delta
 		_spl_pos[i] += _spl_vel[i] * delta
 		i += 1
-	queue_redraw()
+	if _pace.live(not (_pos.is_empty() and _spl_pos.is_empty())):
+		queue_redraw()
 
 func _draw() -> void:
 	if _pos.is_empty() and _spl_pos.is_empty():

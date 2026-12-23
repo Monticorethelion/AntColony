@@ -12,35 +12,49 @@ const LABEL := {
 	"sugar": "Sugar", "iron": "Iron", "amber": "Amber", "fungus": "Fungus",
 }
 
-static var _cache := {} ## res -> {"layers": Array[[PackedVector2Array, Color]], "outline": Array[PackedVector2Array]}
+static var _cache := {} ## res -> its triangles, see _shape()
 
 static func color(res: String) -> Color:
 	return COLOR.get(res, Color.WHITE)
 
-## Draw icon `res` centred at c with width ~s. Resets the canvas item's draw transform afterwards.
-static func draw(ci: CanvasItem, res: String, c: Vector2, s: float, rot := 0.0, a := 1.0, outline := true) -> void:
+## Draw icon `res` centred at c with width ~s, on a canvas item or a ShapeBatch. Resets its draw
+## transform afterwards.
+static func draw(ci, res: String, c: Vector2, s: float, rot := 0.0, a := 1.0, outline := true) -> void:
 	var d: Dictionary = _shape(res)
+	var pts: PackedVector2Array = d.pts if outline else d.plain
+	var cols: PackedColorArray = d.cols if outline else d.plain_cols
+	if a < 1.0:
+		cols = cols.duplicate()
+		for i in cols.size():
+			cols[i].a *= a
 	ci.draw_set_transform(c, rot, Vector2(s, s))
-	if outline:
-		var oc := Color(0.07, 0.04, 0.03, 0.92 * a)
-		for p: PackedVector2Array in d.outline:
-			ci.draw_colored_polygon(p, oc)
-	for l: Array in d.layers:
-		var col: Color = l[1]
-		col.a *= a
-		ci.draw_colored_polygon(l[0], col)
+	if ci is ShapeBatch:
+		ci.add_triangles(pts, cols)
+	else:
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), d.order if outline else d.plain_order, pts, cols)
 	ci.draw_set_transform(Vector2.ZERO)
 
+## The whole icon as triangles, built once: with its dark outline, and plain (tiny pile chunks).
 static func _shape(res: String) -> Dictionary:
 	if not _cache.has(res):
 		var layers := _build(res)
-		var outline: Array[PackedVector2Array] = []
+		var d := {"pts": PackedVector2Array(), "cols": PackedColorArray(), "plain": PackedVector2Array(), "plain_cols": PackedColorArray()}
 		for l: Array in layers:
 			if l.size() > 2 and l[2]:
 				for p in Geometry2D.offset_polygon(l[0], 0.07, Geometry2D.JOIN_ROUND):
-					outline.append(p)
-		_cache[res] = {"layers": layers, "outline": outline}
+					_tris(d.pts, d.cols, p, Color(0.07, 0.04, 0.03, 0.92))
+		for l: Array in layers:
+			_tris(d.pts, d.cols, l[0], l[1])
+			_tris(d.plain, d.plain_cols, l[0], l[1])
+		d.order = PackedInt32Array(range(d.pts.size()))
+		d.plain_order = PackedInt32Array(range(d.plain.size()))
+		_cache[res] = d
 	return _cache[res]
+
+static func _tris(pts: PackedVector2Array, cols: PackedColorArray, poly: PackedVector2Array, col: Color) -> void:
+	for i in Geometry2D.triangulate_polygon(poly):
+		pts.append(poly[i])
+		cols.append(col)
 
 # ---------- shape helpers (unit space, icon spans roughly -0.45..0.45) ----------
 

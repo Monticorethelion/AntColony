@@ -96,6 +96,15 @@ var _grip := Vector2.DOWN          ## current (interpolated) grip direction
 var _time := 0.0
 var _next_sniff := 2.0
 var _snap := Vector2.ZERO          ## smoothed pull from the path line onto the nearest surface
+## Counts up when the ground may have changed (AntColony): until then an ant that stands still keeps
+## its last answer instead of searching the rock around it again.
+static var ground_rev := 0
+var _pull := Vector2.ZERO
+var _pull_at := Vector2.INF
+var _pull_rev := -1
+var fit_in := Vector2.INF     ## AntColony: where the crowd left it, and where that puts its feet
+var fit_out := Vector2.ZERO
+var fit_rev := -1
 var _yaw := 0.0                    ## extra head-swing yaw during sniffs (radians)
 var _vel := 0.0                    ## actual ground speed (accelerates/brakes quickly, never teleports)
 var _burst := 0.0                  ## time left in the current running burst
@@ -446,6 +455,14 @@ func _surface_pull(p: Vector2) -> Vector2:
 	var w := Game.world
 	if w == null:
 		return Vector2.ZERO
+	if p == _pull_at and ground_rev == _pull_rev:
+		return _pull   # standing still on unchanged ground
+	_pull_at = p
+	_pull_rev = ground_rev
+	_pull = _find_pull(w, p)
+	return _pull
+
+func _find_pull(w: WorldData, p: Vector2) -> Vector2:
 	var c := WorldData.pos_to_cell(p)
 	var best := INF
 	var bq := p

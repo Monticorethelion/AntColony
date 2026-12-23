@@ -24,7 +24,7 @@ static func ellipse_pts(c: Vector2, rx: float, ry: float, rot := 0.0, n := 24, e
 		pts.append(c + Vector2(x * cr - y * sr, x * sr + y * cr))
 	return pts
 
-static func _blob(ci: CanvasItem, pts: PackedVector2Array, fill: Color, outline: Color, ow: float) -> void:
+static func _blob(ci: ShapeBatch, pts: PackedVector2Array, fill: Color, outline: Color, ow: float) -> void:
 	ci.draw_colored_polygon(pts, fill)
 	if ow > 0.0:
 		var closed := pts.duplicate()
@@ -47,7 +47,7 @@ static func _tapered(a: Vector2, ctrl: Vector2, b: Vector2, w0: float, w1: float
 	left.append_array(right)
 	return left
 
-static func draw_caste(ci: CanvasItem, ground: Vector2, s: float, id: String, t := 0.0, reveal := 1.0, sil := Color(0.08, 0.06, 0.06), walk := -1.0, flip := false) -> void:
+static func draw_caste(ci, ground: Vector2, s: float, id: String, t := 0.0, reveal := 1.0, sil := Color(0.08, 0.06, 0.06), walk := -1.0, flip := false) -> void:
 	var d := Castes.info(id)
 	draw_profile(ci, ground, s, art_for(id), d["color"], d["accent"], id, t, reveal, sil, walk, flip)
 
@@ -61,9 +61,12 @@ static func art_for(id: String) -> Dictionary:
 
 ## ground: point on the floor under the thorax. s: pixels per ant unit (~body length 2.6 units).
 ## reveal 0 = flat silhouette (locked), 1 = full colour. walk < 0 = idle pose, else gait phase (radians).
-static func draw_profile(ci: CanvasItem, ground: Vector2, s: float, art: Dictionary, base: Color, accent: Color,
+static func draw_profile(on, ground: Vector2, s: float, art: Dictionary, base: Color, accent: Color,
 		kind: String, t := 0.0, reveal := 1.0, sil := Color(0.08, 0.06, 0.06), walk := -1.0, flip := false) -> void:
 	var xf := Transform2D(0.0, Vector2(-s if flip else s, s), 0.0, ground)
+	var ci: ShapeBatch = on if on is ShapeBatch else ShapeBatch.new(on)
+	if ci != on:
+		on.draw_set_transform_matrix(Transform2D.IDENTITY)
 	ci.draw_set_transform_matrix(base_xf * xf)
 	var col := sil.lerp(base, reveal)
 	var far := sil.lerp(base.darkened(0.35), reveal)
@@ -144,10 +147,12 @@ static func draw_profile(ci: CanvasItem, ground: Vector2, s: float, art: Diction
 			var bp := gc + Vector2(-grx * 0.4 + i * 0.2, -gry * 1.2 - ph * 0.8)
 			ci.draw_arc(bp, 0.05 + 0.03 * float(i % 2), 0, TAU, 10, Color(accent, (1.0 - ph) * reveal), 0.022, true)
 	ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+	if ci != on:
+		ci.flush()
 
 ## Shield Head trait: the front of the soldier's head is a flat, thick armoured disc (seen edge-on in
 ## profile) with a bright rim and ridges, so it reads as a door that plugs a tunnel mouth.
-static func _shield_plate(ci: CanvasItem, hc: Vector2, hr: float, col: Color, accent: Color, line: Color, reveal: float) -> void:
+static func _shield_plate(ci: ShapeBatch, hc: Vector2, hr: float, col: Color, accent: Color, line: Color, reveal: float) -> void:
 	var x0 := hc.x + hr * 0.62
 	var x1 := hc.x + hr * 1.02
 	var y0 := hc.y - hr * 1.12
@@ -164,7 +169,7 @@ static func _shield_plate(ci: CanvasItem, hc: Vector2, hr: float, col: Color, ac
 	ci.draw_circle(Vector2(lerpf(x0, x1, 0.6), y0 + hr * 0.35), hr * 0.07, Color(1, 1, 1, 0.45 * reveal))
 
 ## Curved tergite seams across the gaster.
-static func _bands(ci: CanvasItem, gc: Vector2, rx: float, ry: float, col: Color, w: float) -> void:
+static func _bands(ci: ShapeBatch, gc: Vector2, rx: float, ry: float, col: Color, w: float) -> void:
 	for k in 3:
 		var bx := rx * (0.35 - k * 0.32)
 		var span := ry * sqrt(maxf(0.0, 1.0 - pow(bx / rx, 2))) * 0.92
@@ -174,7 +179,7 @@ static func _bands(ci: CanvasItem, gc: Vector2, rx: float, ry: float, col: Color
 			pts.append(gc + Vector2(bx - (1.0 - u * u) * rx * 0.12, u * span).rotated(0.0))
 		ci.draw_polyline(pts, col, w, true)
 
-static func _jaw(ci: CanvasItem, hc: Vector2, hr: float, art: Dictionary, col: Color, line: Color, kind: String, off: Vector2, t: float) -> void:
+static func _jaw(ci: ShapeBatch, hc: Vector2, hr: float, art: Dictionary, col: Color, line: Color, kind: String, off: Vector2, t: float) -> void:
 	var L: float = art["jaw"]
 	var cv: float = art["jaw_curve"]
 	var b := hc + Vector2(hr * 0.8, hr * 0.38) + off
@@ -195,7 +200,7 @@ static func _jaw(ci: CanvasItem, hc: Vector2, hr: float, art: Dictionary, col: C
 			var p := b.lerp(ctrl, u).lerp(ctrl.lerp(tip2, u), u)
 			ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-0.035, 0.02), p + Vector2(0.03, 0.02), p + Vector2(-0.02, 0.1)]), col)
 
-static func _antenna(ci: CanvasItem, hc: Vector2, hr: float, t: float, col: Color) -> void:
+static func _antenna(ci: ShapeBatch, hc: Vector2, hr: float, t: float, col: Color) -> void:
 	var base := hc + Vector2(hr * 0.5, -hr * 0.5)
 	var wig := sin(t * 3.1) * 0.1 + sin(t * 7.3) * 0.04
 	var elbow := base + Vector2.from_angle(-1.35 + wig * 0.4) * (0.16 + hr * 0.45)
@@ -205,7 +210,7 @@ static func _antenna(ci: CanvasItem, hc: Vector2, hr: float, t: float, col: Colo
 	ci.draw_polyline(PackedVector2Array([elbow, mid, tip]), col, 0.035, true)
 	ci.draw_circle(tip, 0.04, col)
 
-static func _legs(ci: CanvasItem, hips: Array, L: float, col: Color, bulk: float, kind: String, walk: float, off: Vector2, _far: bool) -> void:
+static func _legs(ci: ShapeBatch, hips: Array, L: float, col: Color, bulk: float, kind: String, walk: float, off: Vector2, _far: bool) -> void:
 	var reach := [0.8, 0.08, -0.9]
 	for i in 3:
 		var hip: Vector2 = hips[i] + off
@@ -229,7 +234,8 @@ static func _legs(ci: CanvasItem, hips: Array, L: float, col: Color, bulk: float
 			ci.draw_colored_polygon(ellipse_pts(mid, 0.15, 0.045, (foot - knee).angle(), 12), col)
 
 ## Round caste badge with a glyph, readable at small sizes (world markers, chips).
-static func draw_badge(ci: CanvasItem, c: Vector2, id: String, r: float, alpha := 1.0) -> void:
+static func draw_badge(on, c: Vector2, id: String, r: float, alpha := 1.0) -> void:
+	var ci: ShapeBatch = on if on is ShapeBatch else ShapeBatch.new(on)
 	var d := Castes.info(id)
 	var base: Color = d["color"]
 	var acc: Color = d["accent"]
@@ -253,6 +259,8 @@ static func draw_badge(ci: CanvasItem, c: Vector2, id: String, r: float, alpha :
 			ci.draw_line(c + Vector2(0, -r * 0.3), c + Vector2(0, -r * 0.55), w, lw, true)
 		"diver":
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 0.6), c + Vector2(r * 0.36, r * 0.05), c + Vector2(0, r * 0.45), c + Vector2(-r * 0.36, r * 0.05)]), w)
+	if ci != on:
+		ci.flush()
 
 ## Horizontal extent (min_x, max_x) of a profile in ant units, used to centre portraits.
 static func span_x(art: Dictionary) -> Vector2:

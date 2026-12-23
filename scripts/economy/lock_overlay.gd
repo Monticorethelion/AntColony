@@ -89,10 +89,10 @@ func _draw() -> void:
 	if world == null:
 		return
 	var tier := effective_tier()
+	var b := ShapeBatch.new(self)
 	var badges: Array[Vector2i] = []
 	var cells: Array[Vector2i] = []
 	var ts := float(Tiles.TILE_SIZE)
-	# washes first, then every stripe/rim: keeping like commands together lets them batch
 	for y in range(_range.position.y, _range.end.y):
 		for x in range(_range.position.x, _range.end.x):
 			var c := Vector2i(x, y)
@@ -100,11 +100,12 @@ func _draw() -> void:
 				continue
 			cells.append(c)
 			var col := tier_color(Tiles.tier(world.get_tile(c)))
-			draw_rect(Rect2(Vector2(c) * ts, Vector2(ts, ts)), Color(col.r * 0.4, col.g * 0.3, col.b * 0.25, 0.22))
+			b.draw_rect(Rect2(Vector2(c) * ts, Vector2(ts, ts)), Color(col.r * 0.4, col.g * 0.3, col.b * 0.25, 0.22))
 	for c in cells:
-		draw_cell(self, world, c, tier, 1.0, false)
+		draw_cell(b, world, c, tier, 1.0, false)
 		if is_badge(world, c, tier):
 			badges.append(c)
+	b.flush()
 	badges_shown = thin_badges(self, world, badges)
 	for c in badges_shown:
 		draw_badge(self, c, Tiles.tier(world.get_tile(c)), 1.0)
@@ -130,7 +131,7 @@ static func thin_badges(ci: CanvasItem, wd: WorldData, cands: Array[Vector2i]) -
 	return out
 
 ## Hatch + wash + rim for one locked tile (rim only on sides facing non-locked cells).
-static func draw_cell(ci: CanvasItem, wd: WorldData, c: Vector2i, tier: int, a: float, wash := true) -> void:
+static func draw_cell(ci, wd: WorldData, c: Vector2i, tier: int, a: float, wash := true) -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	var tt := Tiles.tier(wd.get_tile(c))
 	var col := tier_color(tt)
@@ -168,10 +169,12 @@ static func draw_badge(ci: CanvasItem, c: Vector2i, tier: int, a: float, open_t 
 	var ts := float(Tiles.TILE_SIZE)
 	var col := tier_color(tier)
 	var cp := Vector2(c) * ts + Vector2(ts * 0.5, 2.0 - lift)
-	ci.draw_circle(cp + Vector2(0, 1), 8.5, Color(0, 0, 0, 0.5 * a))
-	ci.draw_circle(cp, 8.0, Color(0.12, 0.08, 0.06, 0.95 * a))
-	ci.draw_arc(cp, 8.0, 0, TAU, 20, Color(col, a), 1.5)
-	EconDraw.lock(ci, cp + Vector2(-2.2, 0.3), 9.0, Color(col, a), open_t, false)
+	var b := ShapeBatch.new(ci)
+	b.draw_circle(cp + Vector2(0, 1), 8.5, Color(0, 0, 0, 0.5 * a))
+	b.draw_circle(cp, 8.0, Color(0.12, 0.08, 0.06, 0.95 * a))
+	b.draw_arc(cp, 8.0, 0, TAU, 20, Color(col, a), 1.5)
+	EconDraw.lock(b, cp + Vector2(-2.2, 0.3), 9.0, Color(col, a), open_t, false)
+	b.flush()
 	# text drawn at 4x and scaled down so it stays crisp when the camera zooms in
 	ci.draw_set_transform(cp + Vector2(2.0, 0.4), 0.0, Vector2(0.25, 0.25))
 	EconDraw.text(ci, Vector2.ZERO, EconDraw.roman(tier), 30, Color(col.lightened(0.3), a), 6, Color(0, 0, 0, 0.8 * a))

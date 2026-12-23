@@ -36,12 +36,18 @@ func open() -> void:
 	_t = 0.0
 	opened.emit()
 	get_tree().paused = true
+	_rest(true)
 	queue_redraw()
+
+## Nothing moves under the card: the phone draws a few frames a second until the game goes on.
+func _rest(on: bool) -> void:
+	Engine.max_fps = 20 if on else int(ProjectSettings.get_setting("application/run/max_fps", 60))
 
 ## Another page takes the screen; the game stays paused under it until come_back() or resume().
 func step_aside() -> void:
 	aside = true
 	visible = false
+	_rest(false)
 
 func come_back() -> void:
 	if aside:
@@ -51,6 +57,7 @@ func come_back() -> void:
 func resume() -> void:
 	aside = false
 	visible = false
+	_rest(false)
 	get_tree().paused = false
 
 func _card() -> Rect2:

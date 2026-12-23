@@ -11,6 +11,7 @@ var on_seal := Callable()       ## () -> void: seal the mouth now
 var bottom := 0.0               ## px kept clear at the bottom (job panel + NEST button)
 
 var _t := 0.0
+var _pace := RedrawPace.new()
 var _a := 0.0
 var _dismissed := false
 var _down := -1
@@ -30,7 +31,8 @@ func _process(dt: float) -> void:
 	_a = move_toward(_a, 1.0 if _on() else 0.0, dt * 5.0)
 	if storm_in.is_valid() and float(storm_in.call()) < 0.0:
 		_dismissed = false   # (no storm announced: the next first-storm warning may show it again)
-	queue_redraw()
+	if _pace.live(_a > 0.01):
+		queue_redraw()
 
 func _card() -> Rect2:
 	return Rect2(28, size.y - bottom - 330, size.x - 56, 250)

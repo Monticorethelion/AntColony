@@ -61,7 +61,8 @@ static func close_x(ci: CanvasItem, r: Rect2, k := 1.0, down := false) -> void:
 	ci.draw_line(c + Vector2(a, -a), c + Vector2(-a, a), Color(UiColors.TEXT, k), 6.0, true)
 
 ## Small padlock glyph centred at c; `h` is the total height. open_t (0..1) lifts the shackle.
-static func lock(ci: CanvasItem, c: Vector2, h: float, body: Color, open_t := 0.0, outline := true) -> void:
+static func lock(ci, c: Vector2, h: float, body: Color, open_t := 0.0, outline := true) -> void:
+	var b: ShapeBatch = ci if ci is ShapeBatch else ShapeBatch.new(ci)
 	var bw := h * 0.72
 	var bh := h * 0.55
 	var body_r := Rect2(c.x - bw * 0.5, c.y + h * 0.5 - bh, bw, bh)
@@ -69,15 +70,17 @@ static func lock(ci: CanvasItem, c: Vector2, h: float, body: Color, open_t := 0.
 	var sr := bw * 0.32
 	var sw := maxf(h * 0.13, 1.0)
 	if outline:
-		ci.draw_arc(sh_c, sr, PI, TAU, 10, Color(0, 0, 0, body.a * 0.8), sw + 2.0)
-		ci.draw_rect(body_r.grow(1.0), Color(0, 0, 0, body.a * 0.8))
-	ci.draw_arc(sh_c, sr, PI, TAU, 10, body.lightened(0.25), sw)
-	ci.draw_line(sh_c + Vector2(-sr, 0), sh_c + Vector2(-sr, h * 0.12 + open_t * h * 0.35), body.lightened(0.25), sw)
+		b.draw_arc(sh_c, sr, PI, TAU, 10, Color(0, 0, 0, body.a * 0.8), sw + 2.0)
+		b.draw_rect(body_r.grow(1.0), Color(0, 0, 0, body.a * 0.8))
+	b.draw_arc(sh_c, sr, PI, TAU, 10, body.lightened(0.25), sw)
+	b.draw_line(sh_c + Vector2(-sr, 0), sh_c + Vector2(-sr, h * 0.12 + open_t * h * 0.35), body.lightened(0.25), sw)
 	if open_t < 0.05:
-		ci.draw_line(sh_c + Vector2(sr, 0), sh_c + Vector2(sr, h * 0.12), body.lightened(0.25), sw)
-	ci.draw_rect(body_r, body)
-	ci.draw_rect(Rect2(body_r.position, Vector2(bw, bh * 0.3)), body.lightened(0.2))
-	ci.draw_circle(body_r.get_center() + Vector2(0, bh * 0.08), maxf(bh * 0.14, 0.6), Color(0, 0, 0, body.a * 0.7))
+		b.draw_line(sh_c + Vector2(sr, 0), sh_c + Vector2(sr, h * 0.12), body.lightened(0.25), sw)
+	b.draw_rect(body_r, body)
+	b.draw_rect(Rect2(body_r.position, Vector2(bw, bh * 0.3)), body.lightened(0.2))
+	b.draw_circle(body_r.get_center() + Vector2(0, bh * 0.08), maxf(bh * 0.14, 0.6), Color(0, 0, 0, body.a * 0.7))
+	if b != ci:
+		b.flush()
 
 static func roman(n: int) -> String:
 	if n <= 0:
