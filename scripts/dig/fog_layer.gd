@@ -61,49 +61,75 @@ func _on_grown(old_h: int) -> void:
 	_alpha.resize(world.width * world.height)
 	_init_alpha(old_h, world.height)
 	var h := world.height
-	_queue.append(func() -> void: _reveal_initial(old_h, h))
+	_queue_reveal(old_h, h)
 	# the strip that held the old bottom row (and its apron) repaints, then the new strips
 	var k := (old_h - 1) / ROWS
-	_queue.append(func() -> void:
-		if k < _strips.size():
-			_paint_strip(k))
+	if k < _strips.size():
+		_queue_paint(k)
 	var need := (h + ROWS - 1) / ROWS
 	for j in range(_strips.size(), need):
-		_queue.append(func() -> void: _add_strips(j + 1))
+		_queue_paint(j)
+		_queue.append(func() -> void: _show_strip(j))
 
-func _add_strips(upto := -1) -> void:
-	var need := (world.height + ROWS - 1) / ROWS
-	if upto >= 0:
-		need = mini(need, upto)
-	while _strips.size() < need:
+## Rows worked per frame: a new layer of haze must never cost the frame that is digging into it.
+const SLICE := 10
+
+func _queue_paint(k: int) -> void:
+	for r in range(0, ROWS + 2, SLICE):
+		_queue.append(func() -> void:
+			if k == _strips.size():
+				_new_strip()
+			_paint_rows(k, r, mini(r + SLICE, ROWS + 2)))
+
+func _queue_reveal(y0: int, y1: int) -> void:
+	var a := maxi(y0 - 6, 0)
+	var h := y1 - a
+	var d := PackedFloat32Array()   # (shared by the steps below)
+	d.resize(world.width * h)
+	for y in range(0, h, SLICE):
+		_queue.append(func() -> void: _near_down(d, a, y, mini(y + SLICE, h)))
+	for y in range(h, 0, -SLICE):
+		_queue.append(func() -> void: _near_up(d, h, maxi(y - SLICE, 0), y))
+	for y in range(y0 - a, h, SLICE):
+		_queue.append(func() -> void: _near_apply(d, a, y, mini(y + SLICE, h)))
+
+func _add_strips() -> void:
+	while _strips.size() < (world.height + ROWS - 1) / ROWS:
 		var k := _strips.size()
-		var img := Image.create(world.width, ROWS + 2, false, Image.FORMAT_RGBA8)
-		var st := {"img": img, "tex": null, "spr": null, "dirty": false}
-		_strips.append(st)
-		_paint_strip(k)
-		var spr := Sprite2D.new()
-		spr.centered = false
-		spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		spr.region_enabled = true
-		spr.region_rect = Rect2(0, 1, world.width, ROWS)
-		spr.position = Vector2(0, k * ROWS)
-		st.tex = ImageTexture.create_from_image(img)
-		spr.texture = st.tex
-		st.spr = spr
-		st.dirty = false
-		add_child(spr)
-	# the last strip may have gained rows
-	if not _strips.is_empty() and upto < 0:
-		_paint_strip(_strips.size() - 1)
+		_new_strip()
+		_paint_rows(k, 0, ROWS + 2)
+		_show_strip(k)
 
-## Repaint every texel of strip k (its rows plus the aprons) from _alpha.
-func _paint_strip(k: int) -> void:
+func _new_strip() -> void:
+	var img := Image.create(world.width, ROWS + 2, false, Image.FORMAT_RGBA8)
+	_strips.append({"img": img, "tex": null, "spr": null, "dirty": false})
+
+## Put a painted strip on screen.
+func _show_strip(k: int) -> void:
+	var st := _strips[k]
+	if st.spr != null:
+		return
+	var spr := Sprite2D.new()
+	spr.centered = false
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	spr.region_enabled = true
+	spr.region_rect = Rect2(0, 1, world.width, ROWS)
+	spr.position = Vector2(0, k * ROWS)
+	st.tex = ImageTexture.create_from_image(st.img)
+	spr.texture = st.tex
+	st.spr = spr
+	st.dirty = false
+	add_child(spr)
+
+## Repaint texel rows r0..r1 of strip k (its rows plus an apron row above and below) from _alpha.
+func _paint_rows(k: int, r0: int, r1: int) -> void:
 	var img: Image = _strips[k].img
-	for r in ROWS + 2:
-		var y := k * ROWS - 1 + r
-		var yy := clampi(y, 0, world.height - 1)
+	for r in range(r0, r1):
+		var yy := clampi(k * ROWS - 1 + r, 0, world.height - 1)
+		var col := _fog_col(yy, 1.0)   # one colour per row; only how thick it is differs
 		for x in world.width:
-			img.set_pixel(x, r, _fog_col(yy, _alpha[yy * world.width + x]))
+			col.a = _alpha[yy * world.width + x]
+			img.set_pixel(x, r, col)
 	_strips[k].dirty = true
 
 ## Write one cell's fog into its strip (and a neighbour strip's apron when it sits on an edge).
@@ -125,39 +151,53 @@ func _put(x: int, y: int, a: float) -> void:
 ## (two chamfer passes) instead of a stamp per open cell: same result, cheap with many natural caves.
 ## A few rows above y0 take part as sources, so caves at a strip seam reveal across it.
 func _reveal_initial(y0: int, y1: int) -> void:
-	var w := world.width
 	var a := maxi(y0 - 6, 0)
 	var h := y1 - a
-	var big := 1e6
 	var d := PackedFloat32Array()
-	d.resize(w * h)
-	for y in h:
-		for x in w:
-			var wy := a + y
-			d[y * w + x] = 0.0 if (wy >= world.surface_y and world.is_open(Vector2i(x, wy))) else big
-	var dg := sqrt(2.0)
-	for y in h:
+	d.resize(world.width * h)
+	_near_down(d, a, 0, h)
+	_near_up(d, h, 0, h)
+	_near_apply(d, a, y0 - a, h)
+
+const DIAG := 1.41421356
+
+## Distance to the nearest open cell, first pass: from above, rows r0..r1 of the field (its row 0 is
+## world row `a`).
+func _near_down(d: PackedFloat32Array, a: int, r0: int, r1: int) -> void:
+	var w := world.width
+	for y in range(r0, r1):
+		var wy := a + y
+		var under := wy >= world.surface_y
 		for x in w:
 			var i := y * w + x
-			var v := d[i]
+			if under and world.is_open(Vector2i(x, wy)):
+				d[i] = 0.0
+				continue
+			var v := 1e6
 			if x > 0: v = minf(v, d[i - 1] + 1.0)
 			if y > 0:
 				v = minf(v, d[i - w] + 1.0)
-				if x > 0: v = minf(v, d[i - w - 1] + dg)
-				if x < w - 1: v = minf(v, d[i - w + 1] + dg)
+				if x > 0: v = minf(v, d[i - w - 1] + DIAG)
+				if x < w - 1: v = minf(v, d[i - w + 1] + DIAG)
 			d[i] = v
-	for y in range(h - 1, -1, -1):
+
+## Second pass: from below (h rows in the field).
+func _near_up(d: PackedFloat32Array, h: int, r0: int, r1: int) -> void:
+	var w := world.width
+	for y in range(r1 - 1, r0 - 1, -1):
 		for x in range(w - 1, -1, -1):
 			var i := y * w + x
 			var v := d[i]
 			if x < w - 1: v = minf(v, d[i + 1] + 1.0)
 			if y < h - 1:
 				v = minf(v, d[i + w] + 1.0)
-				if x < w - 1: v = minf(v, d[i + w + 1] + dg)
-				if x > 0: v = minf(v, d[i + w - 1] + dg)
+				if x < w - 1: v = minf(v, d[i + w + 1] + DIAG)
+				if x > 0: v = minf(v, d[i + w - 1] + DIAG)
 			d[i] = v
-	var fl := world.flags
-	for y in range(y0 - a, h):
+
+func _near_apply(d: PackedFloat32Array, a: int, r0: int, r1: int) -> void:
+	var w := world.width
+	for y in range(r0, r1):
 		for x in w:
 			var dd := d[y * w + x]
 			if dd > REVEAL_R:
@@ -165,8 +205,7 @@ func _reveal_initial(y0: int, y1: int) -> void:
 			var gi := (a + y) * w + x
 			_alpha[gi] *= clampf((dd - CLEAR_R) / (REVEAL_R - CLEAR_R), 0.0, 1.0)
 			if dd < REVEAL_R - 1.0:
-				fl[gi] |= WorldData.FLAG_DISCOVERED
-	world.flags = fl
+				world.set_flag(Vector2i(x, a + y), WorldData.FLAG_DISCOVERED, true)
 
 ## Fog opacity for never-seen earth at a depth (tiles below surface).
 static func base_alpha(depth: int) -> float:

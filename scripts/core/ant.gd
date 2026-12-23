@@ -66,3 +66,7 @@ func _draw() -> void:
 	draw_circle(Vector2(3, 0), 1.8, col)
 	if carrying != "":
 		draw_circle(Vector2(5.5, 0), 1.6, Color("e8e2c8"))
+
+## The cell this walk ends on (only while there is one).
+func path_end() -> Vector2i:
+	return cell if path.is_empty() else path.back()

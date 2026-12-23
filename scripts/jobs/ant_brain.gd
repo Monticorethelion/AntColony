@@ -939,7 +939,7 @@ func _fight_tick(dt: float) -> void:
 	if _check <= 0.0:
 		_check = 0.35
 		var slot: Vector2i = foe.attack_cell(ant)
-		if slot != JobsSystem.NO_CELL and slot != ant.cell and (not ant.moving or ant.path.is_empty() or ant.path.back() != slot):
+		if slot != JobsSystem.NO_CELL and slot != ant.cell and (not ant.moving or ant.path.is_empty() or ant.path_end() != slot):
 			if not ant.go_to(slot, js.nav) and ant.position.distance_to(foe.position) > JobsRaider.REACH:
 				_set_status("can't reach", true)
 	if not ant.moving and ant.position.distance_to(foe.position) <= JobsRaider.REACH + 2.0:

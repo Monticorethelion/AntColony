@@ -527,7 +527,8 @@ func find_target(a: Ant, skip: Dictionary, helper: bool) -> Dictionary:
 	if auto.is_empty():
 		return {}
 	var taken := js._taken_stands()
-	var cands: Array = []
+	var cands: Array = []   # [score, order]: plain arrays sort natively, and deep down there are a thousand of them
+	var cells: Array[Vector2i] = []
 	for c: Vector2i in auto:
 		var kind: String = auto[c]
 		if skip.has(c) or js.dig_claimers(c) >= int(CAP[kind]):
@@ -535,23 +536,27 @@ func find_target(a: Ant, skip: Dictionary, helper: bool) -> Dictionary:
 		var d2 := Vector2(c - a.cell).length_squared()
 		if helper and d2 > 30.0 * 30.0:
 			continue
-		var st := js.dig_stand(c, a.cell, taken)
-		if st == JobsSystem.NO_CELL:
-			continue
 		var sc := sqrt(d2) + float(PRIORITY[kind])
 		if not helper and c.y >= front_y - FRONT_BAND - 8:
 			sc -= FRONT_PULL   # diggers go where the colony is growing: the front
 		if not _need.is_empty() and kind == "ore" and _need.has(str(Tiles.DROP.get(world.get_tile(c), [""])[0])):
 			sc -= NEED_PULL    # ...but what the next Mandibles lacks comes first (the gate waits on it)
-		cands.append([sc, c, st, kind])
-	cands.sort_custom(func(x, y): return x[0] < y[0])
-	for i in mini(5, cands.size()):
-		var c: Vector2i = cands[i][1]
-		var st: Vector2i = cands[i][2]
-		if st != a.cell and js.nav.find_path(a.cell, st).is_empty():
+		cands.append([sc, cells.size()])
+		cells.append(c)
+	cands.sort()
+	var tries := 0
+	for e: Array in cands:
+		var c := cells[e[1]]
+		var st := js.dig_stand(c, a.cell, taken)
+		if st == JobsSystem.NO_CELL:
+			continue
+		tries += 1
+		if tries > 5:
+			break
+		if not js.can_reach(a.cell, st):
 			skip[c] = js.time + 4.0
 			continue
-		return {"cell": c, "stand": st, "kind": cands[i][3]}
+		return {"cell": c, "stand": st, "kind": auto[c]}
 	return {}
 
 ## A surface crumb nobody is fetching yet, reachable from the ant: the pickup dict or {}.
@@ -568,7 +573,7 @@ func find_crumb(a: Ant, skip: Dictionary) -> Dictionary:
 	if best.is_empty():
 		return {}
 	var acc := js.nearest_walkable(best.cell, 1)
-	if acc == JobsSystem.NO_CELL or (acc != a.cell and js.nav.find_path(a.cell, acc).is_empty()):
+	if acc == JobsSystem.NO_CELL or not js.can_reach(a.cell, acc):
 		skip[best.cell] = js.time + 5.0
 		return {}
 	return best

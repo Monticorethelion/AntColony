@@ -191,9 +191,16 @@ func adopt(a: Ant, notify := true) -> void:
 func ant_number(a: Ant) -> int:
 	return _names.get(a, 0)
 
+const THINK_CELLS := 2500
+
 func _physics_process(delta: float) -> void:
 	time += delta
+	# deep down one walk home is thousands of cells: when several ants need a new plan at once, the ones
+	# past this frame's share of searching think a frame later
+	nav.walked = 0
 	for a in ants.duplicate():
+		if nav.walked > THINK_CELLS and brains[a].state == JobsBrain.S.THINK:
+			continue
 		brains[a].tick(delta)
 	if planner != null:
 		if planner.weather == null:
@@ -859,6 +866,22 @@ func reach(force := false) -> Dictionary:
 		_recompute_reach()
 	return _reach
 
+## Can an ant walk from a to b? Answered from the reach where it can be (ants step in all eight
+## directions, as the reach does), so asking costs nothing however long the way is; only ants cut off
+## from the store, or ground that changed a moment ago, need a path searched.
+func can_reach(a: Vector2i, b: Vector2i) -> bool:
+	if a == b:
+		return true
+	var r := reach()
+	if not _reach_dirty:
+		var ra := r.has(a)
+		var rb := r.has(b)
+		if ra and rb:
+			return true
+		if ra or rb:
+			return false
+	return not nav.find_path(a, b).is_empty()
+
 ## Live dig marks the colony cannot get at: not touching any tunnel connected to the store, and not
 ## joined to such a mark through other marks either. Diggers skip them; the overlay and card flag them.
 func stranded() -> Dictionary:
@@ -1035,7 +1058,7 @@ func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -
 		if acc == NO_CELL:
 			skip[it.cell] = time + 3.0
 			continue
-		if acc != a.cell and nav.find_path(a.cell, acc).is_empty():
+		if not can_reach(a.cell, acc):
 			skip[it.cell] = time + 3.0
 			continue
 		return it
@@ -1132,7 +1155,7 @@ func find_build_site(a: Ant, skip: Dictionary) -> Dictionary:
 	cands.sort_custom(func(x, y): return x[0] < y[0])
 	for i in mini(5, cands.size()):
 		var st: Vector2i = cands[i][2]
-		if st != a.cell and nav.find_path(a.cell, st).is_empty():
+		if not can_reach(a.cell, st):
 			skip[cands[i][1]] = time + 3.0
 			continue
 		return {"cell": cands[i][1], "stand": st}
@@ -1181,7 +1204,7 @@ func post_near(a: Ant, center: Vector2i, r: int, floor_only: bool) -> Vector2i:
 		var sc := crowd * 10.0 + Vector2(p - center).length() * 0.3 + Game.rng.randf()
 		if not floor_only and a.job == JobsDef.IDLE and world.is_solid(p + Vector2i.DOWN) and world.is_open(p + Vector2i.UP):
 			sc += 4.0   # resting ants keep off the floor (the road everyone walks) and hang on walls/roof
-		if sc < bs and (p == a.cell or not nav.find_path(a.cell, p).is_empty()):
+		if sc < bs and can_reach(a.cell, p):
 			bs = sc
 			best = p
 			if crowd == 0:
@@ -1257,7 +1280,7 @@ func random_walkable_near(c: Vector2i, r: int, from: Vector2i) -> Vector2i:
 	for i in 14:
 		var p := c + Vector2i(Game.rng.randi_range(-r, r), Game.rng.randi_range(-r, r))
 		if nav.is_walkable(p) and world.is_solid(p + Vector2i.DOWN) and not is_dangerous(p) \
-				and (p == from or not nav.find_path(from, p).is_empty()):
+				and can_reach(from, p):
 			return p
 	return NO_CELL
 
@@ -1324,11 +1347,9 @@ func _place_stash() -> void:
 		var best := NO_CELL
 		var bd := INF
 		for c: Vector2i in r:
-			if not world.is_solid(c + Vector2i.DOWN) or is_dangerous(c):
-				continue
 			# nearest dry floor to the spot (water pooling at the front pushes it up a little)
 			var d := Vector2(c).distance_squared_to(want) + (0.0 if c.y <= want.y else 40.0)
-			if d < bd:
+			if d < bd and world.is_solid(c + Vector2i.DOWN) and not is_dangerous(c):
 				bd = d
 				best = c
 		if best != NO_CELL and (stash == NO_CELL or best.y > stash.y or not r.has(stash) or is_dangerous(stash)):

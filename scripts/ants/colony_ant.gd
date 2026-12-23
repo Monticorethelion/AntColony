@@ -128,6 +128,7 @@ func contact_point(c: Vector2i) -> Vector2:
 	return WorldData.cell_to_pos(c) + AntSurface.grip(c) * _hug()
 
 func place(c: Vector2i) -> void:
+	_later.clear()
 	if caste != _caste_cache:
 		_apply_caste()
 	super.place(c)
@@ -142,6 +143,7 @@ func place(c: Vector2i) -> void:
 
 func go_to(target: Vector2i, nav: ColonyNav) -> bool:
 	_pts.clear()
+	_later.clear()
 	var ok := super.go_to(target, nav)
 	if ok and moving:
 		_build_pts()
@@ -150,17 +152,18 @@ func go_to(target: Vector2i, nav: ColonyNav) -> bool:
 func stop() -> void:
 	super.stop()
 	_pts.clear()
+	_later.clear()
 	_vel = 0.0
 
 ## A* happily cuts diagonally across an inside corner (wall -> floor) through open air. Real ants
 ## follow the surface into the corner, so for every diagonal step insert the orthogonal in-between
 ## cell that touches the most solid ground.
-func _refine_path() -> void:
+func _refine_path(from: Vector2i) -> void:
 	var w := Game.world
 	if w == null or path.is_empty():
 		return
 	var out: Array[Vector2i] = []
-	var prev := cell
+	var prev := from
 	for c in path:
 		var d := c - prev
 		if d.x != 0 and d.y != 0:
@@ -185,14 +188,14 @@ func _solid_count(c: Vector2i) -> int:
 ## left wall and ants going UP the right wall; in a tunnel up to three cells high, ants heading right
 ## walk the floor and ants heading left the ceiling. Opposing streams then pass on opposite surfaces in single
 ## file instead of meeting head-on and piling up. Wider chambers are left alone (floors win there).
-func _lane_shift() -> void:
+func _lane_shift(from: Vector2i) -> void:
 	var w := Game.world
 	var n := path.size()
 	if w == null or n < 3:
 		return
 	var out: Array[Vector2i] = path.duplicate()
 	for i in range(0, n - 1):
-		var prev: Vector2i = cell if i == 0 else path[i - 1]
+		var prev: Vector2i = from if i == 0 else path[i - 1]
 		var d := path[i + 1] - prev
 		var c: Vector2i = path[i]
 		var side := Vector2i.ZERO
@@ -203,7 +206,7 @@ func _lane_shift() -> void:
 		else:
 			continue
 		# move across to the lane wall if it is at most 2 cells away (tunnels, not wide chambers)
-		var before: Vector2i = cell if i == 0 else out[i - 1]
+		var before: Vector2i = from if i == 0 else out[i - 1]
 		for k in range(1, 3):
 			var o := c + side * k
 			if not w.is_open(o):
@@ -217,20 +220,48 @@ func _lane_shift() -> void:
 				break
 	path = out
 
+const STRETCH := 96                ## cells of the route worked out at a time
+var _later: Array[Vector2i] = []   ## the route past the stretch being walked, as the search gave it
+
+## Turn the route into the line the ant walks. A walk home from the deep is thousands of cells long, so
+## only a stretch of it is worked out now, and the next when the ant gets there (_extend).
 func _build_pts() -> void:
-	_lane_shift()
-	_refine_path()
+	_later.clear()
+	if path.size() > STRETCH * 2:
+		_later = path.slice(STRETCH)
+		path = path.slice(0, STRETCH)
 	_pts.clear()
 	_grips.clear()
 	_pts.append(line_pos)
 	_grips.append(_grip)
+	_seg = 0
+	_seg_t = 0.0
+	_lay(cell)
+
+## Smooth `path`, which carries on from `from`, and put it on the end of the line.
+func _lay(from: Vector2i) -> void:
+	_lane_shift(from)
+	_refine_path(from)
 	var hug := _hug()
 	for c in path:
 		var g := AntSurface.grip(c)
 		_pts.append(WorldData.cell_to_pos(c) + g * hug)
 		_grips.append(g if g != Vector2.ZERO else _grips[_grips.size() - 1])
-	_seg = 0
-	_seg_t = 0.0
+
+func _extend() -> void:
+	var left := path.duplicate()
+	path = _later.slice(0, STRETCH)
+	_later = _later.slice(STRETCH)
+	var past := maxi(_seg - 1, 0)   # (the curve still looks one point back)
+	_pts = _pts.slice(past)
+	_grips = _grips.slice(past)
+	_seg -= past
+	_lay(left.back() if not left.is_empty() else cell)
+	left.append_array(path)
+	path = left
+
+func path_end() -> Vector2i:
+	return _later.back() if not _later.is_empty() else super.path_end()
 
 ## Advance simulation + animation. t = shared clock (seconds).
 func tick(dt: float, t: float) -> void:
@@ -343,6 +374,9 @@ func _animate_antennae(t: float, walking: bool) -> void:
 func _advance(d: float) -> void:
 	var n := _pts.size()
 	while d > 0.0 and _seg < n - 1:
+		if _seg >= n - 5 and not _later.is_empty():
+			_extend()
+			n = _pts.size()
 		var seg_len := maxf(_pts[_seg].distance_to(_pts[_seg + 1]), 0.001)
 		var remain := (1.0 - _seg_t) * seg_len
 		if d < remain:
