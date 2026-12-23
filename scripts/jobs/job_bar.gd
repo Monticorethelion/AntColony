@@ -126,6 +126,25 @@ func _borrow_for(job: String) -> void:
 	if js.unassign_one(from) != null and js.assign_nearest(job) != null:
 		js.toast.emit("Moved an ant from %s to %s" % [JobsDef.NAME[from], JobsDef.NAME[job]], 0)
 
+## What a control of the panel is called, and how things stand there (Speech reads it out).
+func spoken(h: Dictionary) -> String:
+	match h.kind:
+		"tool":
+			var on := ", chosen" if tool == h.id else ""
+			if h.id == "w_slope":
+				return "Slope, to the %s%s" % ["right" if slope_dir > 0 else "left", on]
+			return str(WATER_NAME[h.id] if WATER_NAME.has(h.id) else JobsDef.TOOL_NAME[h.id] + " tool") + on
+		"plus":
+			return "One more ant on %s, %d now" % [JobsDef.NAME[h.id], js.count(h.id)]
+		"minus":
+			return "One ant off %s, %d now" % [JobsDef.NAME[h.id], js.count(h.id)]
+		"card":
+			return "%s, %d ants, %s" % [JobsDef.NAME[h.id], js.count(h.id), _card_info(h.id, js.count(h.id))[0]]
+	for e: Dictionary in extras:
+		if e.id == h.id:
+			return str(e.get("name", e.id)) + (", something is ready" if str(e.get("badge", "")) != "" else "")
+	return str(h.id)
+
 ## Screen-space centre of a button (used by the autoplay script to tap it for real).
 func button_center(kind: String, id: String) -> Vector2:
 	for h in _hits:
