@@ -742,6 +742,7 @@ func _setup_guide() -> void:
 	pl.layer = 30
 	add_child(pl)
 	pause = SlicePause.new()
+	pause.m = self
 	pl.add_child(pause)
 	pause.opened.connect(_let_go)
 	settings.text_resized.connect(_layout)

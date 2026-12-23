@@ -29,7 +29,7 @@ above yields, and each band below the surface has its own threat with several wa
 - **Menu:** Shop, Evolve, Brood, Water tools, Build, Settings.
 - **Back and pause:** Android Back closes the open sheet, then puts an armed job or tool away, then opens the pause card.
   Pause sits in the Menu header, and leaving the app pauses. The pause card opens Help and Settings and comes back
-  after them. It says that quitting ends the run, and Quit asks twice. So does an either-or trait in Evolve, which can't be undone.
+  after them. It says whether the colony is kept when you quit, and Quit asks twice. So does an either-or trait in Evolve, which can't be undone.
 - **Screen shapes:** the page is 720x1280 and grows taller or wider to fill the screen, so UI is placed from the real
   edges (`main.gd` `_layout()`, run again on every resize or fold), below the camera cutout; the bottom panel stays clear
   of what the phone keeps at the lower edge. Sheets sit on the bottom edge and all close with the same X, top right.

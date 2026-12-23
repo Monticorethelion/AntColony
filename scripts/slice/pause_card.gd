@@ -10,7 +10,9 @@ signal page_asked(id: String)   ## "help" or "settings": it opens over the pause
 const W := 560.0
 const H := 472.0
 const ACCENT := UiColors.GOLD
+const YOUNG := 10.0      ## s: a colony younger than this is not saved (SaveRun.FIRST)
 
+var m: Node              ## main.gd
 var _down := ""          ## the button the finger went down on
 var _finger := -1
 var _sure := false       ## Quit was tapped once: the next tap quits
@@ -60,6 +62,18 @@ func resume() -> void:
 	_rest(false)
 	get_tree().paused = false
 
+## Is this colony still there after quitting? Only when the game has a save node ("SaveRun"), this run
+## is saved, the colony is old enough and the last write worked. No class name: the node may not exist.
+func _kept() -> bool:
+	var save := m.get_node_or_null("SaveRun")
+	return save != null and save.get("slot") and save.get("_ok") != false and m.time >= YOUNG
+
+## What the card says about quitting, and what Quit asks after the first tap.
+func quit_words() -> Array[String]:
+	if _kept():
+		return ["Your colony is kept when you quit.", "Quit for now?"]
+	return ["Quitting ends this run: runs are not saved.", "End this run?"]
+
 func _card() -> Rect2:
 	var w := minf(W, size.x - 56.0)
 	return Rect2((size.x - w) * 0.5, (size.y - H) * 0.5, w, H)
@@ -96,7 +110,7 @@ func _input(e: InputEvent) -> void:
 					if _sure:
 						get_tree().root.propagate_notification(NOTIFICATION_WM_CLOSE_REQUEST)   # (as if the app was closed)
 						get_tree().quit()
-					_sure = true   # the first tap only asks: a run cannot be brought back
+					_sure = true   # the first tap only asks: a run that is not saved cannot be brought back
 				elif id == "resume":
 					resume()
 				else:
@@ -118,7 +132,8 @@ func _draw() -> void:
 	EconDraw.panel(self, c, Color(UiColors.SHEET, 0.98 * k), UiShape.SHEET, Color(ACCENT, 0.7 * k), 3, 12)
 	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 62), "Paused", UiType.TITLE, Color(UiColors.TEXT, k), 6)
 	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 128), "Your colony is holding still.", UiType.LEAD, Color(UiColors.TEXT, 0.95 * k), 3)
-	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 166), "Quitting ends this run: runs are not saved.", EconDraw.fit("Quitting ends this run: runs are not saved.", UiType.BODY, c.size.x - 48.0), Color(UiColors.PEACH, k), 3)
+	var words := quit_words()
+	EconDraw.text_c(self, Vector2(c.get_center().x, c.position.y + 166), words[0], EconDraw.fit(words[0], UiType.BODY, c.size.x - 48.0), Color(UiColors.MUTED if _kept() else UiColors.PEACH, k), 3)
 	var rs := _rects()
 	for id: String in ["help", "settings"]:
 		var hr: Rect2 = rs[id]
@@ -127,7 +142,7 @@ func _draw() -> void:
 	var q: Rect2 = rs.quit
 	if _sure:
 		EconDraw.panel(self, q, Color(UiColors.HOT, (1.0 if _down == "quit" else 0.85) * k), UiShape.CARD, Color(UiColors.BAD, k), 3)
-		EconDraw.text_c(self, q.get_center() + Vector2(0, -15), "End this run?", UiType.LEAD, Color(UiColors.TEXT, k), 3)
+		EconDraw.text_c(self, q.get_center() + Vector2(0, -15), words[1], UiType.LEAD, Color(UiColors.TEXT, k), 3)
 		EconDraw.text_c(self, q.get_center() + Vector2(0, 17), "Tap again to quit", UiType.BODY, Color(UiColors.TEXT, k), 3)
 	else:
 		EconDraw.panel(self, q, Color(1, 1, 1, (0.2 if _down == "quit" else 0.07) * k), UiShape.CARD, Color(1, 1, 1, 0.45 * k), 2)
