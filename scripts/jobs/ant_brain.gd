@@ -118,7 +118,8 @@ func tick(dt: float) -> void:
 		if js.self_running and _check_cut_off():
 			return
 		_check_new_orders()
-	_track_drowning(dt)
+	if _track_drowning(dt):
+		return
 	if brood_held != null:
 		brood_held.cell = ant.cell
 		brood_held.pos = ant.position
@@ -323,9 +324,10 @@ func _flee(why: String, avoid: Vector2i) -> void:
 		return
 	state = S.FLEE
 
-func _track_drowning(dt: float) -> void:
+## Returns true when the ant drowned: it is off the roster and must not claim any more work.
+func _track_drowning(dt: float) -> bool:
 	if js.sim == null:
-		return
+		return false
 	if js.water_at(ant.cell) >= JobsSystem.SUBMERGED:
 		submerged += dt
 		if not _swimming:
@@ -333,11 +335,13 @@ func _track_drowning(dt: float) -> void:
 			_set_speed(0.6)
 		if submerged >= JobsSystem.DROWN_TIME:
 			js.lose_ant(ant, "water")
+			return true
 	else:
 		submerged = maxf(0.0, submerged - dt * 2.0)
 		if _swimming:
 			_swimming = false
 			_set_speed(1.6 if state == S.FLEE else 1.0)
+	return false
 
 func _set_speed(k: float) -> void:
 	ant.stats.speed = _base_speed * k
