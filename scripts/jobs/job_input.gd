@@ -41,6 +41,11 @@ var _flag_t := 0.0
 
 const TAP_SLOP := 16.0
 const ANT_PICK_PX := 44.0
+const PINCH_SLOP := 48.0       ## px: how far the first finger may slide before the second one of a pinch lands
+
+var _strayed := false          ## the stroke went further than that: it stays when a second finger comes down
+var _was := {}                 ## what this stroke's tiles held before it: cell -> [dig mark?, wall progress or -1]
+var _flags_were: Array[Vector2i] = []   ## [guard flag, haul flag] before it
 
 func setup(sys: JobsSystem, b: JobsBar, c: CameraRig) -> void:
 	js = sys
@@ -96,6 +101,8 @@ func _unhandled_input(e: InputEvent) -> void:
 					_begin_stroke(e.position)
 			else:
 				_multi = true
+				if _painting and not _strayed:
+					_take_back()
 				_end_stroke()
 		else:
 			if not _touches.has(e.index):
@@ -114,6 +121,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			_pan(e.relative / float(_touches.size()))
 			return
 		if _painting:
+			_strayed = _strayed or e.position.distance_to(_start) > PINCH_SLOP
 			_paint_to(e.position)
 			return
 		if e.position.distance_to(_start) > TAP_SLOP:
@@ -130,6 +138,9 @@ func _paints() -> bool:
 
 func _begin_stroke(p: Vector2) -> void:
 	_painting = true
+	_strayed = false
+	_was.clear()
+	_flags_were = [js.guard_flag, js.haul_flag]
 	_stroke_rejects = 0
 	_stroke_cells.clear()
 	_stroke_moved = false
@@ -148,6 +159,23 @@ func _end_stroke() -> void:
 		if n > 0:
 			js.toast.emit("%d mark%s can't be reached: start next to a tunnel" % [n, "" if n == 1 else "s"], 1)
 	_painting = false
+
+## The first finger was half of a pinch, not a stroke: its tiles and flags are as they were before it.
+func _take_back() -> void:
+	_painting = false
+	for c: Vector2i in _was:
+		var dig: bool = _was[c][0]
+		var wall: float = _was[c][1]
+		if js.dig_marks.has(c) == dig and js.build_marks.has(c) == (wall >= 0.0):
+			continue
+		js.clear_marks(c)
+		if dig:
+			js.designate_dig(c)
+		elif wall >= 0.0 and js.designate_build(c):
+			js.build_marks[c] = wall
+	js.guard_flag = _flags_were[0]
+	js.haul_flag = _flags_were[1]
+	js.marks_changed.emit()
 
 func _paint_to(p: Vector2) -> void:
 	var c := WorldData.pos_to_cell(_world(p))
@@ -172,6 +200,11 @@ func _paint_to(p: Vector2) -> void:
 func _apply(c: Vector2i) -> void:
 	cursor_cell = c
 	cursor_alpha = 1.0
+	for dy in range(-1, 2):   # (Clear rubs out this much)
+		for dx in range(-1, 2):
+			var q := c + Vector2i(dx, dy)
+			if not _was.has(q):
+				_was[q] = [js.dig_marks.has(q), js.build_marks.get(q, -1.0)]
 	match bar.tool:
 		JobsDef.TOOL_DIG:
 			var r := js.designate_dig(c)

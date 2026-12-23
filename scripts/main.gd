@@ -1372,6 +1372,15 @@ class TapGuard extends Node:
 				if _skip > 0:
 					_skip -= 1
 					return
+				if _held >= 0:   # a second finger: a pinch. The tools get the first one too, right before it
+					var first := InputEventScreenTouch.new()
+					first.index = _held
+					first.position = _held_at
+					first.pressed = true
+					_held = -1
+					m.cam._unhandled_input(first)
+					m.input._unhandled_input(first)
+					return
 				if m.input.blocked or Economy.is_staging() or m.bar.is_water_tool():
 					return
 				if e.position.y < m.TOP_H or e.position.y > 1280.0 - JobsBar.PANEL_H or not m.input._touches.is_empty():
