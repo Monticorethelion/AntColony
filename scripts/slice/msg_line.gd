@@ -31,6 +31,8 @@ var _hint := ""
 var _hint_col := Color(1, 0.84, 0.45)
 var _hint_a := 0.0
 var _hint_urgent := false
+var _hint_front := false  ## the hint answers something the player just did: older messages wait behind it
+var _front_at := 0.0      ## clock time it stepped in front
 var _hold_until := -1.0
 var _holds: Array[Callable] = []
 var _recent := {}         ## text -> clock time it last left the screen
@@ -49,8 +51,14 @@ static func say(text: String, pri := NORMAL, secs := 2.4, col := Color("f2c544")
 
 ## The standing hint (coach / what a tap does now). Shown only while nothing else is queued; "" clears.
 ## urgent (e.g. "Rain! Seal the nest mouth"): LOW chatter is dropped instead of covering it.
-static func hint(text: String, col := Color(1, 0.84, 0.45), urgent := false) -> void:
+## front (a job was just armed: what to tap now): it takes the line at once. What was already showing or
+## queued waits and carries on afterwards; an ALARM, and anything said after it, still comes first.
+static func hint(text: String, col := Color(1, 0.84, 0.45), urgent := false, front := false) -> void:
 	if active():
+		front = front and text != ""
+		if front and not _inst._hint_front:
+			_inst._front_at = _inst._clock
+		_inst._hint_front = front
 		_inst._hint = text
 		_inst._hint_col = col
 		_inst._hint_urgent = urgent and text != ""
@@ -80,7 +88,7 @@ static func clear(prefix := "") -> void:
 static func showing() -> String:
 	if not active():
 		return ""
-	if not _inst._cur.is_empty():
+	if not _inst._cur.is_empty() and not _inst._waits(_inst._cur):
 		return _inst._cur.text
 	return _inst._hint if _inst._hint_a > 0.5 else ""
 
@@ -125,6 +133,10 @@ func _held() -> bool:
 			return true
 	return false
 
+## Does this message wait behind the hint?
+func _waits(q: Dictionary) -> bool:
+	return _hint_front and int(q.pri) < ALARM and float(q.at) <= _front_at
+
 func _process(delta: float) -> void:
 	_clock += delta
 	var held := _held()
@@ -136,20 +148,24 @@ func _process(delta: float) -> void:
 			_queue.push_front(back)
 		_cur.secs = minf(_cur.secs, _t)
 	_held_prev = held
-	if not _cur.is_empty():
+	if not _cur.is_empty() and not _waits(_cur):
 		_t += delta
 		if _t > float(_cur.secs) + FADE:
 			_recent[_cur.text] = _clock
 			_cur = {}
-	if _cur.is_empty() and not held:
+	if (_cur.is_empty() or _waits(_cur)) and not held:
 		while not _queue.is_empty():
+			if _waits(_queue[0]):
+				break
 			var q: Dictionary = _queue.pop_front()
 			if int(q.pri) == LOW and (_clock - float(q.at) > STALE or _hint_urgent):
 				continue
+			if not _cur.is_empty():   # (it was waiting behind the hint: it comes back after this one)
+				_queue.push_back(_cur)
 			_cur = q
 			_t = 0.0
 			break
-	var want_hint := _cur.is_empty() and not held and _hint != ""
+	var want_hint := (_cur.is_empty() or _waits(_cur)) and not held and _hint != ""
 	_hint_a = move_toward(_hint_a, 1.0 if want_hint else 0.0, delta * (4.0 if want_hint else 8.0))
 	queue_redraw()
 
@@ -175,7 +191,7 @@ func _fit(text: String, max_w: float) -> Array:   ## [lines, font size]
 	return [[" ".join(words.slice(0, best)), " ".join(words.slice(best))], fs]
 
 func _draw() -> void:
-	if not _cur.is_empty():
+	if not _cur.is_empty() and not _waits(_cur):
 		var a := clampf(minf(_t / 0.15, (float(_cur.secs) + FADE - _t) / FADE), 0.0, 1.0)
 		var pop := 1.0 + 0.08 * exp(-_t * 12.0) * (2.0 if int(_cur.pri) >= HIGH else 1.0)
 		_pill(_cur.text, _cur.col, _cur.icon, a, pop, true)

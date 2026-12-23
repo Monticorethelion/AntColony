@@ -47,16 +47,16 @@ func showing() -> bool:
 	return not _cur.is_empty()
 
 func card_rect() -> Rect2:
-	var h := PAD * 2.0 + 40.0 + _lines.size() * (FS + 8.0) + 78.0
+	var h := PAD * 2.0 + 40.0 + _lines.size() * (FS + 8.0) + 86.0
 	return Rect2(16, size.y - bottom - h - 14.0, size.x - 32, h)
 
 func _got_rect() -> Rect2:
 	var r := card_rect()
-	return Rect2(r.end.x - PAD - 190, r.end.y - PAD - 64, 190, 64)
+	return Rect2(r.end.x - PAD - 190, r.end.y - PAD - 72, 190, 72)
 
 func _off_rect() -> Rect2:
 	var r := card_rect()
-	return Rect2(r.end.x - PAD - 190 - 14 - 170, r.end.y - PAD - 64, 170, 64)
+	return Rect2(r.end.x - PAD - 190 - 14 - 170, r.end.y - PAD - 72, 170, 72)
 
 func show_tip(tip: Dictionary) -> void:
 	_cur = tip

@@ -48,11 +48,15 @@ const FILES := {
 	14: "res://scripts/threats/t14_drift.gd",
 	15: "res://scripts/threats/t15_quakes.gd",
 }
+const CARD_MAX_W := 800.0   ## a threat card's width on a wide screen (it stays readable, in the middle)
 const LEAD := 30            ## rows above a band at which its threat is created (its telegraph can start)
 const TRAIL := 80           ## rows below a band's floor where its threat still ticks (then it sleeps)
 const KIND_COL := {"upgrade": Color("f2c544"), "build": Color("86d46b"), "caste": Color("ff9a6a"), "tactic": Color("8fd0ff")}
 const KIND_TAG := {"upgrade": "SHOP", "build": "BUILD", "caste": "JOB", "tactic": "TACTIC"}
 const KIND_WHERE := {"upgrade": "Menu > Shop", "build": "Menu > Build", "caste": "Job cards / Menu > Evolve", "tactic": ""}
+
+var _note := ""             ## the Build sheet's own line: why the last tap did nothing
+var _note_t := -9.0
 
 static var inst: ThreatDirector
 static var speed := 1.0     ## dev aid (--threat-speed=4): threats tick this much faster, for screenshots
@@ -360,7 +364,7 @@ func _wrap(s: String, fs: int, w: float) -> Array[String]:
 func _card_layout(t: BandThreat, w: float) -> Dictionary:
 	var blurb := _wrap(t.blurb, 25, w - 72)
 	var rows: Array = []
-	var h := 118.0 + blurb.size() * 32.0 + 22.0
+	var h := 166.0 + blurb.size() * 32.0 + 12.0   # the header, "Ways to answer it:" and a little air over the buttons
 	for a: Dictionary in t.answers:
 		var how := str(a.get("how", ""))
 		var where := str(a.get("where", KIND_WHERE.get(str(a.get("kind", "")), "")))
@@ -373,9 +377,9 @@ func _card_layout(t: BandThreat, w: float) -> Dictionary:
 ## The card's rect on screen (k: 0..1 slide-in).
 func _card_rect(t: BandThreat, k := 1.0) -> Rect2:
 	var vs := ui.size
-	var w := vs.x - 48.0
+	var w := minf(vs.x - 48.0, CARD_MAX_W)
 	var h: float = _card_layout(t, w).h
-	return Rect2(24, maxf(m.TOP_H + 16.0, (vs.y - JobsBar.PANEL_H - h) * 0.5 + 20.0) + (1.0 - k) * 40.0, w, h)
+	return Rect2((vs.x - w) * 0.5, maxf(m.TOP_H + 16.0, (vs.y - JobsBar.PANEL_H - h) * 0.5 + 20.0) + (1.0 - k) * 40.0, w, h)
 
 ## The card's two buttons: SHOW ME (fly to the threat) and GOT IT.
 func _card_show_rect(r: Rect2) -> Rect2:
@@ -389,10 +393,8 @@ func _draw_card(c: Control) -> void:
 	var vs := c.size
 	var k := _card_a * _card_a * (3.0 - 2.0 * _card_a)
 	c.draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.45 * k))
-	var w := vs.x - 48.0
-	var lay := _card_layout(t, w)
-	var h: float = lay.h
-	var r := Rect2(24, maxf(m.TOP_H + 16.0, (vs.y - JobsBar.PANEL_H - h) * 0.5 + 20.0) + (1.0 - k) * 40.0, w, h)
+	var r := _card_rect(t, k)
+	var lay := _card_layout(t, r.size.x)
 	var acc := t.accent()
 	EconDraw.panel(c, r, Color(0.08, 0.05, 0.04, 0.97 * k), 24, Color(acc, k), 4, 12)
 	c.draw_circle(r.position + Vector2(56, 58), 36, Color(acc, 0.22 * k))
@@ -413,7 +415,7 @@ func _draw_card(c: Control) -> void:
 		var tag: String = KIND_TAG.get(kind, kind.to_upper())
 		var tr := Rect2(r.position.x + 36, y, 100, 32)
 		EconDraw.panel(c, tr, Color(kc, 0.25 * k), 10, Color(kc, k), 2)
-		EconDraw.text_c(c, tr.get_center() + Vector2(0, 1), tag, 18, Color(kc.lightened(0.4), k), 3)
+		EconDraw.text_c(c, tr.get_center() + Vector2(0, 1), tag, 20, Color(kc.lightened(0.4), k), 3)
 		EconDraw.text(c, Vector2(tr.end.x + 12, y + 16), str(a.get("name", "")), 25, Color(1, 0.96, 0.88, k), 4)
 		y += 40.0
 		for l: String in row.lines:
@@ -501,6 +503,7 @@ func open_sheet() -> void:
 	_sheet_scroll = 0.0
 	_touch = -1
 	_sheet_frame = Engine.get_process_frames()
+	_note_t = -9.0
 	disarm()
 
 func close_sheet() -> void:
@@ -560,7 +563,13 @@ func _draw_sheet(c: Control) -> void:
 	c.draw_set_transform(Vector2(0, (1.0 - k) * 60.0))
 	EconDraw.panel(c, r, Color(0.08, 0.06, 0.05, 0.96 * k), 22, Color(0.55, 0.85, 0.45, 0.6 * k), 3, 8)
 	EconDraw.text(c, r.position + Vector2(22, 40), "Build", 30, Color(1, 0.94, 0.82, k), 4)
-	EconDraw.text(c, r.position + Vector2(118, 42), "threat answers and colony works", 21, Color(0.75, 0.9, 0.65, k), 3)
+	if _t - _note_t < 2.6:   # why the last tap did nothing (the message line waits behind this sheet)
+		var fs := 23
+		while fs > 20 and EconDraw.text_width(_note, fs) > r.size.x - 140.0:
+			fs -= 1
+		EconDraw.text(c, r.position + Vector2(118, 42), _note, fs, Color(1, 0.62, 0.5, k), 4)
+	else:
+		EconDraw.text(c, r.position + Vector2(118, 42), "threat answers and colony works", 21, Color(0.75, 0.9, 0.65, k), 3)
 	var ids := _sheet_ids()
 	if ids.is_empty():
 		EconDraw.text(c, r.position + Vector2(30, 130), "Nothing to build yet: answers appear with each threat", 22, Color(1, 1, 1, 0.6 * k), 3)
@@ -580,9 +589,13 @@ func _draw_sheet(c: Control) -> void:
 		var ic := rr.position + Vector2(50, rr.size.y * 0.5)
 		c.draw_circle(ic, 34, Color(0, 0, 0, 0.35 * k))
 		_draw_icon(c, d.icon, ic, 48, k if ok else 0.4 * k)
-		EconDraw.text(c, rr.position + Vector2(100, 32), str(d.label), 27, Color(1, 0.96, 0.88, k if ok else 0.5 * k), 4)
+		var bt: BandThreat = threats.get(int(d.tier))
+		var live := bt != null and bt.active   # the danger the colony is in now: say that this row answers it
+		EconDraw.text(c, rr.position + Vector2(100, 26 if live else 32), str(d.label), 27, Color(1, 0.96, 0.88, k if ok else 0.5 * k), 4)
 		var sub := str(d.desc) if ok else "Unlocks when its threat appears"
-		EconDraw.text(c, rr.position + Vector2(100, 70), sub, 20, Color(0.85, 0.85, 0.78, (0.9 if ok else 0.5) * k), 3)
+		if live:
+			EconDraw.text(c, rr.position + Vector2(100, 82), "Answers: %s" % bt.title, 20, Color(bt.accent().lightened(0.25), k), 3)
+		EconDraw.text(c, rr.position + Vector2(100, 55 if live else 70), sub, 20, Color(0.85, 0.85, 0.78, (0.9 if ok else 0.5) * k), 3)
 		# cost chips, right-aligned
 		var x := rr.end.x - 14
 		var keys: Array = d.cost.keys()
@@ -746,7 +759,7 @@ func _chip_hit() -> Rect2:
 	if t == null:
 		return r
 	var tw := EconDraw.text_width(t.status(), 22)
-	return r.merge(Rect2(r.position.x + 30, r.position.y + 4, 60 + tw, 56)).grow(8)
+	return r.merge(Rect2(r.position.x + 30, r.position.y + 4, 60 + tw, 56)).grow(10)
 
 ## Big screen-space marker on the threat that owns the chip (constant size at any zoom): a pulsing
 ## ring with a dark halo and a countdown pill; off screen, an arrow on the edge that flies there.
@@ -766,10 +779,14 @@ func _draw_marker(c: Control) -> void:
 	var la := WorldLabels.area()
 	var vr := Rect2(la.position.x + 10.0, la.position.y + 20.0, la.size.x - 30.0, la.size.y - 140.0)
 	# ONE short callout per threat in the world (the chip carries the detail): "BEETLE RAID", "GAS 8s"
+	# or, when that would only repeat the chip, the chip's own picture: the ring says where, the chip what
 	var lbl := t.callout()
+	if _repeats(t, lbl):
+		lbl = ""
 	var fs := 24
 	if vr.has_point(sp):
 		var rad := 40.0 + 10.0 * pulse
+		WorldLabels.reserve(Rect2(sp - Vector2(46, 46), Vector2(92, 92)))   # (no hint is written over the ring)
 		c.draw_arc(sp, rad + 3.0, 0, TAU, 40, Color(0, 0, 0, 0.55), 9.0)
 		c.draw_arc(sp, rad, 0, TAU, 40, Color(acc, 0.75 + 0.25 * pulse), 5.0)
 		c.draw_arc(sp, rad + 14.0 + 10.0 * pulse, 0, TAU, 40, Color(acc, 0.35 * (1.0 - pulse)), 3.0)
@@ -783,6 +800,8 @@ func _draw_marker(c: Control) -> void:
 			if WorldLabels.ask("threat:%d" % t.band_tier, WorldLabels.THREAT, pr, "threat:%d" % t.band_tier):
 				EconDraw.panel(c, pr, Color(0.04, 0.04, 0.06, 0.9), 16, Color(acc, 0.9), 3)
 				EconDraw.text_c(c, pr.get_center() + Vector2(0, 1), lbl, fs, Color(1, 0.97, 0.9), 4)
+		else:
+			_badge(c, t, sp - Vector2(0, 54.0))
 		return
 	# off screen: an arrow on the edge of the view, pointing at it, with the countdown
 	var cpos := vr.get_center()
@@ -797,7 +816,11 @@ func _draw_marker(c: Control) -> void:
 	var tip := at + dn * 34.0
 	c.draw_colored_polygon(PackedVector2Array([tip + dn * 6.0, at - side * 30.0 - dn * 4.0, at + side * 30.0 - dn * 4.0]), Color(0, 0, 0, 0.6))
 	c.draw_colored_polygon(PackedVector2Array([tip, at - side * 24.0, at + side * 24.0]), Color(acc, 0.8 + 0.2 * pulse))
-	var txt := lbl if lbl != "" else t.title.to_upper()
+	if lbl == "":
+		_arrow_r = Rect2(at - Vector2(40, 40), Vector2(80, 80)).grow(8)
+		_badge(c, t, at - dn * 34.0)
+		return
+	var txt := lbl
 	var tw2 := EconDraw.text_width(txt, 24)
 	var pc := at - dn * 46.0
 	_arrow_r = Rect2(at - Vector2(40, 40), Vector2(80, 80)).grow(8)
@@ -811,6 +834,16 @@ func _draw_marker(c: Control) -> void:
 		EconDraw.panel(c, pr2, Color(0.04, 0.04, 0.06, 0.88), 16, Color(acc, 0.9), 3)
 		EconDraw.text_c(c, pr2.get_center() + Vector2(0, 1), txt, 24, Color(1, 0.97, 0.9), 4)
 		_arrow_r = pr2.merge(_arrow_r).grow(8)
+
+## Does this callout only say the threat's name (and its countdown) again?
+func _repeats(t: BandThreat, lbl: String) -> bool:
+	return lbl != "" and lbl.begins_with(t.title.to_upper().get_slice(" ", 0))
+
+## The chip's round icon, small, on the marker in the world.
+func _badge(c: Control, t: BandThreat, at: Vector2) -> void:
+	c.draw_circle(at, 25.0, Color(0.1, 0.06, 0.05, 0.92))
+	c.draw_arc(at, 25.0, 0, TAU, 32, Color(t.accent(), 0.95), 3.0, true)
+	t.draw_icon(c, at, 32)
 
 # ------------------------------------------------------------------ valid spots for the armed build
 
@@ -1023,7 +1056,8 @@ func _input(e: InputEvent) -> void:
 					var id: String = ids[i]
 					if not Game.can_afford(BUILDS[id].cost):
 						var miss := EconUpgrades.missing(BUILDS[id].cost)
-						MsgLine.say("%s needs %s more" % [BUILDS[id].label, ", ".join(miss.keys().map(func(k): return "%d %s" % [miss[k], k]))], MsgLine.HIGH, 2.4, Color("ff8a70"), "lock")
+						_note = "%s needs %s more" % [BUILDS[id].label, ", ".join(miss.keys().map(func(k): return "%d %s" % [miss[k], k]))]
+						_note_t = _t
 					else:
 						arm(id)
 					return

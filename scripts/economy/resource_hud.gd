@@ -11,6 +11,7 @@ const BAR_H := 70.0
 ## line and depth readout sit inside the same bar instead of stacking separate cards.
 var bar_h := BAR_H
 var under_h := 0.0
+var top := 0.0      ## screen height kept clear above the row (the phone's camera cutout); the panel fills it
 const SLOT_W := 150.0
 
 var goal: EconGoal
@@ -60,7 +61,7 @@ func shown(res: String) -> int:
 ## Screen position of a resource's icon.
 func slot_center(res: String) -> Vector2:
 	var sw := _slot_w(visible_res().size())
-	return Vector2(float(_x.get(res, 14.0)) + (19.0 if sw < 100.0 else (24.0 if sw < 128.0 else 30.0)), bar_h * 0.5)
+	return Vector2(float(_x.get(res, 14.0)) + (19.0 if sw < 100.0 else (24.0 if sw < 128.0 else 30.0)), top + bar_h * 0.5)
 
 func land(res: String) -> void:
 	_bounce[res] = _time
@@ -96,10 +97,10 @@ static func fmt(n: int) -> String:
 
 func _draw() -> void:
 	var w := size.x
-	EconDraw.panel(self, Rect2(-20, -24, w + 40, bar_h + under_h + 24), Color(0.07, 0.05, 0.035, 0.92), 22,
+	EconDraw.panel(self, Rect2(-20, -24, w + 40, top + bar_h + under_h + 24), Color(0.07, 0.05, 0.035, 0.92), 22,
 		Color(0.85, 0.65, 0.35, 0.35), 2, 8)
 	if under_h > 0.0:
-		draw_line(Vector2(14, bar_h), Vector2(w - 14, bar_h), Color(1, 0.85, 0.6, 0.12), 2.0)
+		draw_line(Vector2(14, top + bar_h), Vector2(w - 14, top + bar_h), Color(1, 0.85, 0.6, 0.12), 2.0)
 	var list := visible_res()
 	var sw := _slot_w(list.size())
 	var cp := sw < 128.0
@@ -118,7 +119,7 @@ func _draw() -> void:
 		var da: float = _time - _drop[res]
 		var pop := 0.5 * exp(-ba * 8.0)
 		var sc := (1.0 + pop) * (0.4 + 0.6 * ap)
-		var ic := Vector2(x + icx, bar_h * 0.5 - pop * 5.0)
+		var ic := Vector2(x + icx, top + bar_h * 0.5 - pop * 5.0)
 		# coloured backdrop disc makes similar browns (dirt / clay / iron) easy to tell apart
 		var bd := EconIcons.color(res).darkened(0.55)
 		bd.a = 0.9 if have > 0 else 0.4
@@ -133,8 +134,8 @@ func _draw() -> void:
 		if da < 0.5:
 			col = col.lerp(Color("ff6a50"), 1.0 - da / 0.5)
 		var ts := int(fs + pop * (6.0 if mini else 10.0))
-		EconDraw.text(self, Vector2(x + tx, bar_h * 0.5 - pop * 3.0), fmt(have), ts, col, 4)
+		EconDraw.text(self, Vector2(x + tx, top + bar_h * 0.5 - pop * 3.0), fmt(have), ts, col, 4)
 		if list.find(res) > 0:
-			draw_line(Vector2(x - 6, 16), Vector2(x - 6, bar_h - 16), Color(1, 0.9, 0.7, 0.08), 2.0)
+			draw_line(Vector2(x - 6, top + 16), Vector2(x - 6, top + bar_h - 16), Color(1, 0.9, 0.7, 0.08), 2.0)
 	if sw <= 0.0:
 		return

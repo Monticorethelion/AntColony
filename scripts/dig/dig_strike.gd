@@ -465,7 +465,7 @@ func _find_hint() -> Vector2i:
 		if _time - tm > 1.5 or tm <= bt or not _face_ok(c) or Tiles.tier(world.get_tile(c)) > Game.dig_tier:
 			continue
 		var sp := xf * WorldData.cell_to_pos(c)
-		if sp.y < hint_top or sp.y > hint_bottom or sp.x < 60 or sp.x > 600:
+		if sp.y < hint_top or sp.y > hint_bottom or sp.x < 60 or sp.x > get_viewport_rect().size.x - 120.0:
 			continue
 		best = c
 		bt = tm
@@ -596,7 +596,7 @@ func _draw_ui() -> void:
 		var sc := 1.0 + 0.5 * exp(-t2 * 12.0)
 		var fs := int(30 * sc)
 		var tw := _font.get_string_size(x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		sp2.x = clampf(sp2.x, tw * 0.5 + 12, 640 - tw * 0.5)
+		sp2.x = clampf(sp2.x, tw * 0.5 + 12, get_viewport_rect().size.x - 80.0 - tw * 0.5)
 		var col: Color = x.col
 		c.draw_string_outline(_font, sp2 - Vector2(tw * 0.5, 0), x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.1, 0.04, 0.0, a3))
 		c.draw_string(_font, sp2 - Vector2(tw * 0.5, 0), x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, a3))
@@ -609,7 +609,7 @@ func _draw_ui() -> void:
 		var lbl := "TAP TO BITE!"
 		var fs2 := 26
 		var tw2 := _font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
-		var lp := Vector2(clampf(hp2.x - tw2 * 0.5, 12.0, 640.0 - tw2), hp2.y - 44.0 + sin(_time * 6.0) * 4.0)
+		var lp := Vector2(clampf(hp2.x - tw2 * 0.5, 12.0, get_viewport_rect().size.x - 80.0 - tw2), hp2.y - 44.0 + sin(_time * 6.0) * 4.0)
 		var box := WorldLabels.fit(Rect2(lp.x - 12, lp.y - 28, tw2 + 24, 38))   # (the one alert lane)
 		if WorldLabels.ask("bite", WorldLabels.TUTOR, box):
 			lp = box.position + Vector2(12, 28)

@@ -18,6 +18,7 @@ var world: WorldData
 var _range := Rect2i()
 var _dirty := true
 var _tier := -1
+static var badges_shown: Array[Vector2i] = []   ## tiles wearing a padlock badge right now (labels keep clear of them)
 var hold_tier := -1 ## while >= 0, draw as if the colony were still at this tier (reveal pending)
 
 static func tier_color(t: int) -> Color:
@@ -104,7 +105,8 @@ func _draw() -> void:
 		draw_cell(self, world, c, tier, 1.0, false)
 		if is_badge(world, c, tier):
 			badges.append(c)
-	for c in thin_badges(self, world, badges):
+	badges_shown = thin_badges(self, world, badges)
+	for c in badges_shown:
 		draw_badge(self, c, Tiles.tier(world.get_tile(c)), 1.0)
 
 ## Keep at most one badge per tier in each world-anchored column bucket about half the screen

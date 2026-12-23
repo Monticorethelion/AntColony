@@ -52,7 +52,7 @@ func _draw() -> void:
 	if icon != "":
 		_icon(Vector2(x + icon_w * 0.5, size.y * 0.5), icon_w)
 	if text != "":
-		UiKit.text(self, Vector2(x + icon_w + (12.0 if icon != "" else 0.0), size.y * 0.5 + 11), text, 30, Color(1, 0.95, 0.85) if enabled else Color(0.6, 0.55, 0.5), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
+		UiKit.text(self, Vector2(x + icon_w + (12.0 if icon != "" else 0.0), size.y * 0.5 + 11), text, 30, Color(1, 0.95, 0.85) if enabled else Color(0.8, 0.74, 0.67), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
 	if badge != "" and enabled:
 		var bc := Vector2(size.x - 16, 14)
 		draw_circle(bc, 15 + 2 * sin(_t * 5.0), accent)

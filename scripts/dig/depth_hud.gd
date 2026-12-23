@@ -217,8 +217,8 @@ func _tick_jump(delta: float) -> void:
 		show = sp.y < view_top or sp.y > vr.y - view_bottom or sp.x < 0.0 or sp.x > vr.x
 	_jump_shown = show
 	_jump.visible = show
-	_jump.position = jump_rect.position
-	_jump.size = jump_rect.size
+	_jump.position = jump_rect.position - Vector2(6, 6)   # the tap area reaches a little past the drawn button
+	_jump.size = jump_rect.size + Vector2(12, 12)
 
 func _on_jump_input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT):
@@ -356,7 +356,7 @@ func _draw_hud() -> void:
 		var jr := jump_rect.grow(-2.0 if _jump_down else 0.0)
 		var pulse := 0.5 + 0.5 * sin(_t * 5.0)
 		EconDraw.panel(c, jr, Color(0.11, 0.08, 0.06, 0.94), 18, Color(1, 0.8, 0.35, 0.6 + 0.4 * pulse), 3, 6)
-		var below := (camera.get_viewport().canvas_transform * WorldData.cell_to_pos(front_cell())).y > 640.0
+		var below := (camera.get_viewport().canvas_transform * WorldData.cell_to_pos(front_cell())).y > camera.get_viewport_rect().size.y * 0.5
 		var d := 1.0 if below else -1.0
 		var ac := jr.position + Vector2(30, jr.size.y * 0.5)
 		c.draw_colored_polygon(PackedVector2Array([ac + Vector2(-12, -8 * d), ac + Vector2(12, -8 * d), ac + Vector2(0, 11 * d)]), Color(1, 0.85, 0.4))
@@ -446,6 +446,10 @@ func _draw_gauge(c: Control, cam_row: float) -> void:
 		var tag := "+%.1f m OPEN" % _open_gain
 		var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
 		var r := Rect2(gx - 30 - tw - 24, oy - 22, tw + 24, 40)
+		for k in 6:   # step up past DIG FRONT and anything else that owns its spot
+			if not WorldLabels.reserved_hit(r):
+				break
+			r.position.y -= 48.0
 		EconDraw.panel(c, r, Color(0.1, 0.07, 0.02, 0.9 * oa), 12, Color(1, 0.85, 0.4, oa), 2)
 		_txt(c, Vector2(r.position.x + 12, r.position.y + 29), tag, 26, Color(1, 0.9, 0.5, oa))
 
@@ -475,7 +479,7 @@ func _draw_chip(c: Control, r: Rect2, pk: float) -> void:
 		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)
 		_txt(c, Vector2(r.position.x + 36 + _font.get_string_size(big, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, cy + 8 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 22, Color(0.6, 1, 0.5, ga))
 
-## Optional (Rect2 screen) -> bool: true where a band tag must not be drawn (buttons over the world).
+## Optional (Rect2 screen) -> Rect2: what a band tag there would sit on, or an empty rect when it is clear.
 var tag_avoid := Callable()
 
 ## Where a stratum boundary is on screen: a faint rule with the new layer's name and depth.
@@ -494,18 +498,22 @@ func _strata_marks(c: Control) -> void:
 			c.draw_line(Vector2(x, y), Vector2(x + 10, y), Color(col, 0.35), 2.0)
 			x += 20
 		var tag := "%s  %.1f m" % [String(Strata.BANDS[i][1]).to_upper(), Strata.meters(Strata.BANDS[i][0])]
+		var tx := 16.0
 		var ty := y + 26.0
-		if tag_avoid.is_valid():
-			# (fixes) never under a screen button (NEST / DIG FRONT): try just above the rule, else skip it
-			var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-			if tag_avoid.call(Rect2(12, ty - 24, tw + 8, 30)):
-				ty = y - 10.0
-				if tag_avoid.call(Rect2(12, ty - 24, tw + 8, 30)):
-					continue
 		var tw0 := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-		if not WorldLabels.ask("strata:%d" % i, WorldLabels.LOW, Rect2(12, ty - 24, tw0 + 8, 30)):
+		if tag_avoid.is_valid():
+			# never under a button or through a padlock: just above the rule, else beside what is in the way
+			var hit: Rect2 = tag_avoid.call(Rect2(tx - 4, ty - 24, tw0 + 8, 30))
+			if hit.has_area():
+				ty = y - 10.0
+				if (tag_avoid.call(Rect2(tx - 4, ty - 24, tw0 + 8, 30)) as Rect2).has_area():
+					ty = y + 26.0
+					tx = hit.end.x + 10.0
+					if (tag_avoid.call(Rect2(tx - 4, ty - 24, tw0 + 8, 30)) as Rect2).has_area():
+						continue
+		if not WorldLabels.ask("strata:%d" % i, WorldLabels.LOW, Rect2(tx - 4, ty - 24, tw0 + 8, 30)):
 			continue   # (the one alert lane: band names give way to threats and prompts)
-		_txt(c, Vector2(16, ty), tag, 22, Color(col, 0.85))
+		_txt(c, Vector2(tx, ty), tag, 22, Color(col, 0.85))
 	# every gate (a full hard layer your mandibles can't bite yet) is labelled where it lies, so the
 	# next wall - and which upgrade opens it - can be read from above
 	if not gate_tags:

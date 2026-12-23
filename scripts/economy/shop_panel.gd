@@ -165,7 +165,22 @@ func _draw() -> void:
 	EconDraw.panel(self, sr, Color("1d150f"), 28, Color("c08a4a"), 3, 16)
 	draw_rect(Rect2(sr.position.x + sr.size.x * 0.5 - 40, sr.position.y + 10, 80, 6), Color(1, 1, 1, 0.15))
 	EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "COLONY UPGRADES", 32, Color("f2d9a8"), 5)
-	EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", 22,
+	var no := ""
+	var no_t := INF
+	for c: EconShopCard in cards.values():
+		if c.visible and c.denied_text() != "" and c.denied_age() < no_t:
+			no = c.denied_text()
+			no_t = c.denied_age()
+	if no != "":   # the refusal takes the subtitle's place, so the card it is about stays readable
+		var da := clampf((EconShopCard.DENY_T - no_t) / 0.3, 0.0, 1.0)
+		var fs := 23
+		while fs > 20 and EconDraw.text_width(no, fs) > sr.size.x - 172.0:
+			fs -= 1
+		EconDraw.panel(self, Rect2(sr.position.x + 20, sr.position.y + 73, EconDraw.text_width(no, fs) + 54.0, 38), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(1, 0.5, 0.4, da), 2)
+		EconDraw.lock(self, Vector2(sr.position.x + 42, sr.position.y + 92), 20.0, Color(1, 0.75, 0.65, da))
+		EconDraw.text(self, Vector2(sr.position.x + 62, sr.position.y + 92), no, fs, Color(1, 0.9, 0.85, da), 4, Color(0, 0, 0, 0.7 * da))
+	else:
+		EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", 22,
 		Color(0.8, 0.72, 0.6), 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	var xr := _x_rect()
 	var xc := xr.get_center()

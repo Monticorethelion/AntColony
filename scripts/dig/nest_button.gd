@@ -5,6 +5,7 @@ extends Control
 ## setup(). It is a real Control, so the GUI takes its tap - but DigStrike reads touches in _input
 ## (before the GUI), so the scene's strike.screen_ok should also skip hit(p).
 
+const HIT := 6.0
 var rect := Rect2(474, 400, 190, 66)
 var nest := Vector2i.ZERO
 var cam: CameraRig
@@ -32,14 +33,14 @@ func _process(_d: float) -> void:
 	if show != _shown:
 		_shown = show
 		visible = show
-	position = rect.position
-	size = rect.size
+	position = rect.position - Vector2(HIT, HIT)   # the tap area reaches a little past the drawn button
+	size = rect.size + Vector2(HIT, HIT) * 2.0
 	if show:
 		queue_redraw()
 
 ## True if a screen point is on the (visible) button.
 func hit(p: Vector2) -> bool:
-	return _shown and rect.grow(6).has_point(p)
+	return _shown and rect.grow(HIT).has_point(p)
 
 func go_home() -> void:
 	if cam != null:
@@ -55,11 +56,11 @@ func _on_input(e: InputEvent) -> void:
 		accept_event()
 
 func _draw() -> void:
-	var r := Rect2(Vector2.ZERO, size).grow(-2.0 if _down else 0.0)
+	var r := Rect2(Vector2(HIT, HIT), rect.size).grow(-2.0 if _down else 0.0)
 	draw_rect(r, Color(0.08, 0.05, 0.03, 0.88))
 	draw_rect(r, Color(0.95, 0.8, 0.45, 0.9), false, 3.0)
 	# a little mound-with-a-door icon, then the label; an up arrow when home is above
-	var above := (get_viewport().get_canvas_transform() * WorldData.cell_to_pos(nest)).y < 640.0
+	var above := (get_viewport().get_canvas_transform() * WorldData.cell_to_pos(nest)).y < get_viewport_rect().size.y * 0.5
 	var ic := r.position + Vector2(34, r.size.y * 0.5 + 6)
 	var col := Color(1, 0.86, 0.5)
 	draw_colored_polygon(PackedVector2Array([ic + Vector2(-20, 10), ic + Vector2(-12, -8), ic + Vector2(0, -14), ic + Vector2(12, -8), ic + Vector2(20, 10)]), col)

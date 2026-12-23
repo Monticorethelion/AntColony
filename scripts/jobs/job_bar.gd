@@ -17,9 +17,14 @@ const CARD_H := 178.0
 ## short job cards (icon + name + count + status on one band, then big −/+ buttons). Same hit kinds.
 static var compact := false
 const C_MARGIN := 8.0
-const C_TOOL_H := 70.0
-const C_CARD_H := 132.0
-const C_PM_H := 64.0
+## Touch sizes: 84 units are Android's 48 dp on a normal phone (720 units across a 411 dp screen).
+const C_TOOL_H := 84.0
+const C_BAND_H := 62.0            ## a card's upper part: icon, name, count, what the ants are doing
+const C_PM_H := 84.0              ## the - / + under it
+const C_CARD_H := C_BAND_H + C_PM_H
+const C_IDLE_K := 0.6             ## the Idle card has no buttons: this share of a job card's width
+const C_PM_GAP := 16.0            ## bare card between the faces of - and + (a tap there still counts for its side)
+const C_FS := 20                  ## smallest text on the panel
 
 ## Switch every JobsBar to the compact layout (call before building the HUD).
 static func use_compact(on := true) -> void:
@@ -167,13 +172,16 @@ func _draw() -> void:
 		else:
 			_draw_tool(r, id)
 	y += th + mg
+	var cx := mg
+	var unit := (w - mg * (n + 1)) / (n - 1 + C_IDLE_K)
 	for i in n:
 		var job: String = JobsDef.ORDER[i]
-		var r := Rect2(mg + i * (bw + mg), y, bw, C_CARD_H if compact else CARD_H)
 		if compact:
-			_draw_card_compact(r, job)
+			var cw := unit * (C_IDLE_K if job == JobsDef.IDLE else 1.0)
+			_draw_card_compact(Rect2(cx, y, cw, C_CARD_H), job)
+			cx += cw + mg
 		else:
-			_draw_card(r, job)
+			_draw_card(Rect2(mg + i * (bw + mg), y, bw, CARD_H), job)
 
 func _flash_k(key: String) -> float:
 	return clampf(1.0 - (_t - float(_flash.get(key, -9.0))) / 0.25, 0.0, 1.0)
@@ -189,8 +197,8 @@ func _draw_tool(r: Rect2, id: String) -> void:
 	# the paint tools draw what they leave on the map (a hatched / dashed tile), not the job's icon,
 	# so "Mark" and the Dig card never read as the same thing twice
 	var icon: String = {JobsDef.TOOL_DIG: "mark", JobsDef.TOOL_BUILD: "wall_mark"}.get(id, id)
-	JobsDef.draw_icon(self, icon, r.position + Vector2(r.size.x * 0.5, 25 if compact else 30), 28 if compact else 32, icon_col)
-	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95 if on else 0.7))
+	JobsDef.draw_icon(self, icon, r.position + Vector2(r.size.x * 0.5, 31 if compact else 30), 28 if compact else 32, icon_col)
+	_text_c(JobsDef.TOOL_NAME[id], Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), 22, Color(1, 1, 1, 0.95 if on else 0.75))
 
 func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	var col: Color = e.get("color", Color("f2c544"))
@@ -198,10 +206,10 @@ func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	var hot: bool = e.get("pulse", false)
 	var fill := Color(col, 0.16 + (0.14 * (0.5 + 0.5 * sin(_t * 5.0)) if hot else 0.0)).lerp(Color(1, 1, 1, 0.35), fl)
 	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 0.9 if hot else 0.55), 3 if hot else 2)
-	var c := r.position + Vector2(r.size.x * 0.5, 25 if compact else 30)
+	var c := r.position + Vector2(r.size.x * 0.5, 31 if compact else 30)
 	for k in 3:   # "menu" glyph: three bars
 		draw_line(c + Vector2(-15, -10 + k * 10), c + Vector2(15, -10 + k * 10), col, 4.0)
-	_text_c(str(e.get("name", e.id)), Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95))
+	_text_c(str(e.get("name", e.id)), Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), 22, Color(1, 1, 1, 0.95))
 	var badge: String = e.get("badge", "")
 	if badge != "":
 		var bc := Vector2(r.end.x - 14, r.position.y + 14)
@@ -214,7 +222,7 @@ func _draw_water_tool(r: Rect2, id: String) -> void:
 	var fl := _flash_k("tool" + id)
 	var fill := (Color(col, 0.30) if on else Color(0.3, 0.6, 0.9, 0.08)).lerp(Color(1, 1, 1, 0.35), fl)
 	JobsDef.draw_round_frame(self, r, 14, fill, Color(col, 1.0 if on else 0.35), 3 if on else 2)
-	var c := r.position + Vector2(r.size.x * 0.5, 25 if compact else 30)
+	var c := r.position + Vector2(r.size.x * 0.5, 31 if compact else 30)
 	var ic := col if on else Color(col, 0.8)
 	match id:
 		"w_back":
@@ -236,7 +244,7 @@ func _draw_water_tool(r: Rect2, id: String) -> void:
 	var name: String = WATER_NAME[id]
 	if id == "w_slope":
 		name += " " + ("→" if slope_dir > 0 else "←")
-	_text_c(name, Vector2(r.get_center().x, r.end.y - 10), 22, Color(1, 1, 1, 0.95 if on else 0.7))
+	_text_c(name, Vector2(r.get_center().x, r.end.y - (14 if compact else 10)), 22, Color(1, 1, 1, 0.95 if on else 0.75))
 
 func _draw_card(r: Rect2, job: String) -> void:
 	var col: Color = JobsDef.COLOR[job]
@@ -286,32 +294,42 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 	var info := _card_info(job, cnt)
 	if info[1] and not on:
 		border = Color(info[2], 0.55 + 0.45 * sin(_t * 6.0))
-	var band := r.size.y - C_PM_H - 8.0
-	_hits.append({"rect": Rect2(r.position, Vector2(r.size.x, band + 2.0)), "kind": "card", "id": job})
 	JobsDef.draw_round_frame(self, r, 14, fill, border, 4 if on or info[1] else 2)
-	JobsDef.draw_icon(self, job, r.position + Vector2(18, 20), 24, col)
+	JobsDef.draw_icon(self, job, r.position + Vector2(20, 22), 24, col)
 	var num := str(cnt)
 	var nw := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-	draw_string(font, Vector2(r.end.x - 10 - nw, r.position.y + 31), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color.WHITE)
-	var nfs := 22
-	while nfs > 18 and font.get_string_size(JobsDef.NAME[job], HORIZONTAL_ALIGNMENT_LEFT, -1, nfs).x > r.size.x - 50 - nw:
-		nfs -= 1
-	draw_string(font, Vector2(r.position.x + 34, r.position.y + 29), JobsDef.NAME[job], HORIZONTAL_ALIGNMENT_LEFT, -1, nfs, col.lightened(0.25))
-	var ifs := 20
-	while ifs > 15 and font.get_string_size(info[0], HORIZONTAL_ALIGNMENT_LEFT, -1, ifs).x > r.size.x - 10:
-		ifs -= 1
-	_text_c(info[0], Vector2(r.get_center().x, r.position.y + band - 4), ifs, info[2] if info[1] else (col.lightened(0.45) if info[2] == LIVE else Color(1, 1, 1, 0.55)))
-	var by := r.end.y - C_PM_H - 4
-	var half := (r.size.x - 14) * 0.5
-	var mr := Rect2(r.position.x + 5, by, half, C_PM_H)
-	var pr := Rect2(r.position.x + 9 + half, by, half, C_PM_H)
-	if job != JobsDef.IDLE:
-		_hits.append({"rect": mr, "kind": "minus", "id": job})
-		_hits.append({"rect": pr, "kind": "plus", "id": job})
-		_pm_button(mr, "−", Color(1, 1, 1, 0.08).lerp(Color(1, 1, 1, 0.4), _flash_k("minus" + job)), Color(1, 1, 1, 0.8))
-		_pm_button(pr, "+", Color(col, 0.35).lerp(Color(1, 1, 1, 0.5), _flash_k("plus" + job)), Color.WHITE)
-	else:
-		_text_c("tap ants", Vector2(r.get_center().x, by + C_PM_H * 0.5 + 8), 22, Color(1, 1, 1, 0.35))
+	draw_string(font, Vector2(r.end.x - 10 - nw, r.position.y + 32), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color.WHITE)
+	var ic: Color = info[2] if info[1] else (col.lightened(0.45) if info[2] == LIVE else Color(1, 1, 1, 0.75))
+	if job == JobsDef.IDLE:
+		# no buttons: the whole narrow card arms the job; its name and status stand under the count
+		_hits.append({"rect": r, "kind": "card", "id": job})
+		_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 64), 22, col.lightened(0.25))
+		var y := r.position.y + 94.0
+		for word: String in str(info[0]).split(" "):
+			_text_c(word, Vector2(r.get_center().x, y), _fit_fs(word, r.size.x - 8.0), ic)
+			y += 26.0
+		return
+	draw_string(font, Vector2(r.position.x + 37, r.position.y + 30), JobsDef.NAME[job], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, col.lightened(0.25))
+	_hits.append({"rect": Rect2(r.position, Vector2(r.size.x, C_BAND_H)), "kind": "card", "id": job})
+	_text_c(info[0], Vector2(r.get_center().x, r.position.y + C_BAND_H - 7), _fit_fs(info[0], r.size.x - 8.0), ic)
+	# each half of the lower part is one button, out to the middle of the gap beside the card; the drawn
+	# faces keep apart so a thumb aiming at one does not land on the other
+	var by := r.position.y + C_BAND_H
+	var half := r.size.x * 0.5
+	var mr := Rect2(r.position.x - C_MARGIN * 0.5, by, half + C_MARGIN * 0.5, C_PM_H + C_MARGIN)
+	var pr := Rect2(r.position.x + half, by, half + C_MARGIN * 0.5, C_PM_H + C_MARGIN)
+	_hits.append({"rect": mr, "kind": "minus", "id": job})
+	_hits.append({"rect": pr, "kind": "plus", "id": job})
+	var face := Vector2(half - 6.0 - C_PM_GAP * 0.5, C_PM_H - 10.0)
+	_pm_button(Rect2(Vector2(r.position.x + 6.0, by + 4.0), face), "−", Color(1, 1, 1, 0.08).lerp(Color(1, 1, 1, 0.4), _flash_k("minus" + job)), Color(1, 1, 1, 0.85))
+	_pm_button(Rect2(Vector2(r.end.x - 6.0 - face.x, by + 4.0), face), "+", Color(col, 0.35).lerp(Color(1, 1, 1, 0.5), _flash_k("plus" + job)), Color.WHITE)
+
+## Status text size: C_FS, a little smaller only when a rare long word would leave its card.
+func _fit_fs(s: String, w: float) -> int:
+	var fs := C_FS
+	while fs > 16 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
+		fs -= 1
+	return fs
 
 func _pm_button(r: Rect2, s: String, fill: Color, tc: Color) -> void:
 	JobsDef.draw_round_rect(self, r, 11, fill)
@@ -357,7 +375,7 @@ const LIVE := Color(1, 1, 1, 1)   ## card-text colour marker: "the ants are doin
 ## while they stand about.
 func _card_info(job: String, cnt: int) -> Array:
 	var warn := Color("ffb347")
-	var calm := Color(1, 1, 1, 0.55)
+	var calm := Color(1, 1, 1, 0.75)
 	var act := _activity(job)
 	var n := func(k: String) -> int: return int(act.get(k, 0))
 	# an ant lost on this job lately: say so (and that an idle ant filled in), so counts never drop silently
@@ -373,7 +391,7 @@ func _card_info(job: String, cnt: int) -> Array:
 					return ["mark earth!", true, warn]
 				return ["%d too hard" % s.hard, true, Color("ff6b6b")]
 			if s.stranded > 0 and (s.face == 0 or fmod(_t, 4.0) < 2.0):
-				return ["%d unreachable" % s.stranded, true, Color("ff6b6b")]
+				return ["%d cut off" % s.stranded, true, Color("ff6b6b")]
 			if s.live > 0 and s.face == 0 and s.no_path > 0:
 				return ["%d no path" % s.no_path, true, Color("ff6b6b")]
 			if s.live == 0:
@@ -387,7 +405,7 @@ func _card_info(job: String, cnt: int) -> Array:
 			if n.call("dig") > 0:
 				return ["%d digging" % n.call("dig"), false, LIVE]
 			if n.call("help") > 0:
-				return ["face full: hauling", false, LIVE]
+				return ["helping haul", false, LIVE]
 			return ["%d to dig" % (s.live - s.stranded), false, warn]
 		JobsDef.HAUL:
 			var soaked := 0

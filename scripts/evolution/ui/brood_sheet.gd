@@ -6,8 +6,10 @@ signal caste_chosen(id: String)
 signal denied(msg: String, col: Color)   ## tapped a caste that can't be raised yet (feedback toast)
 signal closed
 
-const TOP := 792.0
-const CARD := Vector2(128, 262)
+const H := 488.0                  ## the sheet stands on the bottom edge of the screen
+const CARD_H := 262.0
+const CARD_W := Vector2(128, 190)  ## narrowest .. widest card (they share the screen's width)
+const NOTE_T := 2.6
 
 var _open := 0.0
 var _opening := false
@@ -19,6 +21,9 @@ var brood: BroodChamber           ## optional: lets the sheet say "niches full" 
 var _since_choice := 99.0
 var _close_in := -1.0             ## a close requested right after a choice waits, so quick extra taps count
 var _pops: Array[Dictionary] = []
+var _note := ""                   ## why the last tap did nothing, said in the sheet itself (the message line waits behind it)
+var _note_col := Color.WHITE
+var _note_t := 99.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -26,12 +31,21 @@ func _ready() -> void:
 	visible = false
 	close_button = TouchButton.new()
 	close_button.icon = "close"
-	close_button.size = Vector2(76, 76)
-	close_button.position = Vector2(628, TOP + 18)
+	close_button.size = Vector2(84, 84)
 	close_button.pressed.connect(close)
 	add_child(close_button)
 
+func _top() -> float:
+	return size.y - H
+
+func _deny(msg: String, col: Color) -> void:
+	_note = msg
+	_note_col = col
+	_note_t = 0.0
+	denied.emit(msg, col)
+
 func open() -> void:
+	_note_t = 99.0
 	_close_in = -1.0
 	visible = true
 	_opening = true
@@ -51,7 +65,10 @@ func close() -> void:
 	closed.emit()
 
 func card_rect(i: int) -> Rect2:
-	return Rect2(20 + i * (CARD.x + 10), TOP + 118, CARD.x, CARD.y)
+	var n := Castes.ORDER.size()
+	var cw := clampf((size.x - 40.0 - 10.0 * (n - 1)) / n, CARD_W.x, CARD_W.y)
+	var x0 := (size.x - cw * n - 10.0 * (n - 1)) * 0.5
+	return Rect2(x0 + i * (cw + 10.0), _top() + 118, cw, CARD_H)
 
 func card_center(id: String) -> Vector2:
 	return global_position + card_rect(Castes.ORDER.find(id)).get_center() + Vector2(0, _offset())
@@ -61,7 +78,7 @@ func _offset() -> float:
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed:
-		if e.position.y < TOP:
+		if e.position.y < _top():
 			close()
 		for i in Castes.ORDER.size():
 			var r := card_rect(i)
@@ -71,7 +88,7 @@ func _gui_input(e: InputEvent) -> void:
 				_flash[id] = 1.0
 				if Castes.is_unlocked(id) and brood != null and brood.free_slot() < 0:
 					_shake[id] = 1.0
-					denied.emit("All brood niches are full: wait for a hatch", Color(1, 0.75, 0.45))
+					_deny("All brood niches are full: wait for a hatch", Color(1, 0.75, 0.45))
 				elif Castes.is_unlocked(id) and Game.can_afford(Castes.brood_cost(id)):
 					_since_choice = 0.0
 					_pops.append({"p": r.get_center() - Vector2(0, _offset()) + Vector2(0, 10), "t": 0.0, "c": Castes.info(id)["accent"]})
@@ -79,18 +96,19 @@ func _gui_input(e: InputEvent) -> void:
 					_since_choice = 99.0
 				elif not Castes.is_unlocked(id):
 					_shake[id] = 1.0
-					denied.emit("Evolve the %s first (Evolve tab)" % Castes.display_name(id), Color(1, 0.6, 0.45))
+					_deny("Evolve the %s first (Evolve tab)" % Castes.display_name(id), Color(1, 0.6, 0.45))
 				else:
 					_shake[id] = 1.0
 					var miss := Castes.shortfall(Castes.brood_cost(id))
 					var parts: Array[String] = []
 					for k in miss:
 						parts.append("%d more %s" % [miss[k], ResIcons.label(k).to_lower()])
-					denied.emit("Need %s" % ", ".join(parts), Color(1, 0.6, 0.45))
+					_deny("Need %s" % ", ".join(parts), Color(1, 0.6, 0.45))
 		accept_event()
 
 func _process(dt: float) -> void:
 	_t += dt
+	_note_t += dt
 	if _close_in > 0.0:
 		_close_in -= dt
 		if _close_in <= 0.0:
@@ -109,24 +127,28 @@ func _process(dt: float) -> void:
 		_flash[k] = maxf(0.0, _flash[k] - dt * 3.0)
 	for k in _shake:
 		_shake[k] = maxf(0.0, _shake[k] - dt * 2.5)
-	close_button.position.y = TOP + 18 + _offset()
+	close_button.position = Vector2(size.x - 102, _top() + 16 + _offset())
 	queue_redraw()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, TOP)), Color(0, 0, 0, 0.35 * _open))
+	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, _top())), Color(0, 0, 0, 0.35 * _open))
 	var oy := _offset()
+	var TOP := _top()
 	draw_set_transform(Vector2(0, oy))
-	UiKit.panel(self, Rect2(0, TOP, size.x, 1280 - TOP + 40), Color(0.1, 0.075, 0.06, 0.98), 30, Color(0.9, 0.65, 0.35, 0.7), 3, 14)
+	UiKit.panel(self, Rect2(0, TOP, size.x, H + 40), Color(0.1, 0.075, 0.06, 0.98), 30, Color(0.9, 0.65, 0.35, 0.7), 3, 14)
 	UiKit.panel(self, Rect2(size.x * 0.5 - 40, TOP + 10, 80, 8), Color(1, 1, 1, 0.2), 4)
 	UiKit.text(self, Vector2(32, TOP + 62), "BROOD CHAMBER", 34, Color(1, 0.86, 0.55), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
-	UiKit.text(self, Vector2(32, TOP + 98), "Choose a caste for the queen to raise", 22, Color(0.85, 0.78, 0.68))
+	if _note_t < NOTE_T:
+		UiKit.text(self, Vector2(32, TOP + 98), _note, 24, Color(_note_col, clampf((NOTE_T - _note_t) / 0.3, 0.0, 1.0)), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
+	else:
+		UiKit.text(self, Vector2(32, TOP + 98), "Choose a caste for the queen to raise", 22, Color(0.85, 0.78, 0.68))
 	for i in Castes.ORDER.size():
 		_card(Castes.ORDER[i], card_rect(i))
 	# life-cycle strip: egg, larva, pupa, adult with drawn chevrons between
 	var y := TOP + 432.0
 	var labels := ["Egg", "Larva", "Pupa", "Adult"]
 	for i in 4:
-		var x := 44.0 + i * 170.0
+		var x := (size.x - 720.0) * 0.5 + 44.0 + i * 170.0
 		_stage_icon(i, Vector2(x + 18, y - 8))
 		UiKit.text(self, Vector2(x + 42, y), labels[i], 22, Color(0.85, 0.78, 0.68), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		if i < 3:
@@ -176,8 +198,8 @@ func _card(id: String, r: Rect2) -> void:
 	var cost := Castes.brood_cost(id)
 	for res in cost:
 		var have := Game.get_res(res)
-		UiKit.res_icon(self, res, Vector2(r.position.x + 34, y + 18), 30)
-		UiKit.text(self, Vector2(r.position.x + 56, y + 28), str(cost[res]), 24, Color(1, 0.95, 0.85) if have >= cost[res] else Color(1, 0.5, 0.4), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		UiKit.res_icon(self, res, Vector2(r.get_center().x - 30, y + 18), 30)
+		UiKit.text(self, Vector2(r.get_center().x - 8, y + 28), str(cost[res]), 24, Color(1, 0.95, 0.85) if have >= cost[res] else Color(1, 0.5, 0.4), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		y += 36
 	var n := 0
 	if brood != null:

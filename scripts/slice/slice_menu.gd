@@ -10,7 +10,8 @@ signal chosen(id: String)
 const IDS: Array[String] = ["shop", "evolve", "brood", "water", "build", "settings"]   # build: ThreatDirector's Build sheet
 const NAMES := {"shop": "Shop", "evolve": "Evolve", "brood": "Brood", "water": "Water tools", "build": "Build", "settings": "Settings"}
 const COLS := {"shop": Color("f2c544"), "evolve": Color("ff8a5a"), "brood": Color("f0dcb0"), "water": Color("6fc3ff"), "build": Color("86d46b"), "settings": Color("c9b8ff")}
-const BTN := Vector2(334, 112)
+const BTN_H := 112.0
+const MAX_W := 960.0             ## on a very wide screen the sheet stops growing and sits in the middle
 const GAP := 12.0
 
 var bottom := 290.0                ## height of the bar the sheet sits on
@@ -49,15 +50,17 @@ func toggle() -> void:
 
 func sheet_rect() -> Rect2:
 	var rows := (IDS.size() + 1) / 2
-	var h := BTN.y * rows + GAP * (rows + 1) + 46
-	return Rect2(14, size.y - bottom - h - 8, size.x - 28, h)
+	var h := BTN_H * rows + GAP * (rows + 1) + 46
+	var w := minf(size.x - 28, MAX_W)
+	return Rect2((size.x - w) * 0.5, size.y - bottom - h - 8, w, h)
 
 func button_rect(id: String) -> Rect2:
 	var r := sheet_rect()
 	var i := IDS.find(id)
 	var col := i % 2
 	var row := i / 2
-	return Rect2(r.position.x + GAP + col * (BTN.x + GAP), r.position.y + 46 + GAP + row * (BTN.y + GAP), BTN.x, BTN.y)
+	var bw := (r.size.x - GAP * 3.0) * 0.5   # the same margin on both sides and between the columns
+	return Rect2(r.position.x + GAP + col * (bw + GAP), r.position.y + 46 + GAP + row * (BTN_H + GAP), bw, BTN_H)
 
 func button_center(id: String) -> Vector2:
 	return global_position + button_rect(id).get_center()
@@ -128,7 +131,7 @@ func _draw() -> void:
 		if hot:
 			var bc := Vector2(b.end.x - 18, b.position.y + 18)
 			draw_circle(bc, 14 + 2 * sin(_t * 5.0), Color(col, k))
-			EconDraw.text_c(self, bc + Vector2(0, 8), "!", 22, Color(0.15, 0.08, 0.02, k), 0)
+			EconDraw.text_c(self, bc, "!", 22, Color(0.15, 0.08, 0.02, k), 0)
 	draw_set_transform(Vector2.ZERO)
 
 func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
@@ -188,6 +191,6 @@ func _fit_sub(sub: String, max_w: float) -> Array:
 		first = t
 		i += 1
 	var rest := " ".join(words.slice(i))
-	while fs > 17 and EconDraw.text_width(rest, fs) > max_w:
+	while fs > 19 and EconDraw.text_width(rest, fs) > max_w:
 		fs -= 1
 	return [[first, rest], fs]

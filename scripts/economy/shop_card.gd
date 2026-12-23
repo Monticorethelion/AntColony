@@ -2,8 +2,8 @@ class_name EconShopCard
 extends Control
 ## One upgrade card: icon, tier pips, description, cost chips (have/need), big BUY button.
 ## Buying: white flash, scale punch, spark burst from the button and a rubber stamp.
-## Tapping BUY while short shakes the card, pulses the missing chips and writes, on the card itself,
-## what is missing for which upgrade ("Mandibles I needs 11 more dirt & 6 more clay").
+## Tapping BUY while short shakes the card and pulses the missing chips; EconShop writes, in its subtitle
+## line, what is missing for which upgrade ("Mandibles I needs 11 more dirt & 6 more clay").
 
 signal purchased(id: String)
 signal denied(id: String, missing: Dictionary)
@@ -102,7 +102,7 @@ func _try_buy() -> void:
 		_deny_t0 = _time
 		var miss := EconUpgrades.missing(cost)
 		_deny_msg = deny_text(id, miss)
-		if EconDraw.text_width(_deny_msg, 21) > size.x - 76.0:
+		if EconDraw.text_width(_deny_msg, 21) > size.x - 160.0:
 			_deny_msg = deny_text(id, miss, true)
 		denied.emit(id, miss)
 
@@ -118,6 +118,13 @@ static func deny_text(uid: String, missing: Dictionary, compact := false) -> Str
 	if uid != "brood":
 		nm += " " + EconDraw.roman(Game.level(uid) + 1)
 	return "%s needs %s" % [nm, txt]
+
+## What the last refused tap was missing, while it is news ("" = nothing), and how long ago that was.
+func denied_text() -> String:
+	return _deny_msg if _time - _deny_t0 < DENY_T else ""
+
+func denied_age() -> float:
+	return _time - _deny_t0
 
 func _process(delta: float) -> void:
 	_time += delta
@@ -175,24 +182,16 @@ func _draw() -> void:
 		var shown := mini(mx, 6)
 		var first := clampi(lvl - 2, 0, maxi(mx - shown, 0))
 		for i in range(first, first + shown):
-			var pc := Vector2(w - 32 - (first + shown - 1 - i) * 32, 30)
-			var owned := i < lvl
-			draw_circle(pc, 13, Color(0, 0, 0, 0.6))
-			draw_circle(pc, 11, EconLockOverlay.tier_color(i + 1) if owned else Color(1, 1, 1, 0.1))
-			EconDraw.text_c(self, pc, EconDraw.roman(i + 1), 14, Color(0.1, 0.06, 0.03) if owned else Color(1, 1, 1, 0.35))
+			# (no numerals in the pips: the title beside them names the tier in readable text)
+			var pc := Vector2(w - 32 - (first + shown - 1 - i) * 28, 30)
+			draw_circle(pc, 11, Color(0, 0, 0, 0.6))
+			if i < lvl:
+				draw_circle(pc, 9, EconLockOverlay.tier_color(i + 1))
+			else:
+				draw_arc(pc, 8, 0, TAU, 20, Color(1, 1, 1, 0.5), 2.0, true)
 	EconDraw.text(self, Vector2(162 + slide, 62), EconUpgrades.desc(id, nxt), 22, Color("d4c3a6"), 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	if not maxed and not just:
 		_draw_preview(Vector2(162 + slide, 94), buy_rect().position.x - 12)
-	var ddt := _time - _deny_t0
-	if ddt < DENY_T and _deny_msg != "" and not just:
-		# denied: a red strip across the card's title row names the upgrade and what is missing
-		var da := clampf((DENY_T - ddt) / 0.3, 0.0, 1.0) * clampf(ddt / 0.08, 0.0, 1.0)
-		var fs := 24
-		while fs > 17 and EconDraw.text_width(_deny_msg, fs) > w - 76.0:
-			fs -= 1
-		EconDraw.panel(self, Rect2(10, 8, w - 20, 50), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(1, 0.5, 0.4, da), 2)
-		EconDraw.lock(self, Vector2(34, 33), 22.0, Color(1, 0.75, 0.65, da))
-		EconDraw.text(self, Vector2(56, 34), _deny_msg, fs, Color(1, 0.9, 0.85, da), 4, Color(0, 0, 0, 0.7 * da))
 	var br := buy_rect()
 	if just:
 		EconDraw.text(self, Vector2(162, 126), "Owned", 24, Color("9be07a"), 3)
@@ -263,9 +262,11 @@ func _draw_preview(at: Vector2, max_x: float) -> void:
 			for k: String in EconIcons.ORDER:
 				if res.has(k) and not EconRevealCard.SKIP.has(k):
 					icons.append(k)
-			var room := max_x - at.x - icons.size() * 26.0 - 8.0
-			while fs > 16 and EconDraw.text_width(label, fs) > room:
-				fs -= 1
+			var room := max_x - at.x - 34.0 - icons.size() * 26.0
+			if EconDraw.text_width(label, fs) > room:
+				fs = 20
+				if EconDraw.text_width(label, fs) > room and nm != "":
+					label = nm   # (the open padlock in front says "opens")
 			EconDraw.lock(self, at + Vector2(9, 0), 18.0, col, 1.0)
 			EconDraw.text(self, at + Vector2(24, 0), label, fs, col.lightened(0.2), 3)
 			var x := at.x + 24 + EconDraw.text_width(label, fs) + 10
