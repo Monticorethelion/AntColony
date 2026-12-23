@@ -385,6 +385,9 @@ func _step(mt: Dictionary, delta: float) -> void:
 	var i := int(mt.i)
 	if i >= path.size():
 		return
+	if world.is_solid(path[i]):   # walled since it set out: look for another way
+		_route(mt, mt.goal)
+		return
 	var goal := WorldData.cell_to_pos(path[i]) + Vector2(mt.off)
 	var p: Vector2 = mt.p
 	var np := p.move_toward(goal, SPEED * delta)
