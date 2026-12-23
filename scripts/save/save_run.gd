@@ -59,6 +59,7 @@ func _begin() -> void:
 			SaveFile.reject(slot)
 			_fresh_scene()
 			return
+		MsgLine.clear("Rootweave Loam")   # the greeting of a new colony
 		card = SliceContinueCard.new()
 		card.facts = "%d ants, %d m deep" % [m.js.ants.size(), roundi(Strata.meters(m.hud.dig_depth()))]
 		card.painting = func() -> bool: return not m.terrain.fog._queue.is_empty()

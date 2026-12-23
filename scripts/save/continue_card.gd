@@ -88,7 +88,7 @@ func _draw_card() -> void:
 	var c := p.get_center().x
 	EconDraw.panel(_view, p, Color(0.08, 0.06, 0.05, 0.97), 24, Color(GOLD, 0.7), 3, 10)
 	EconDraw.text_c(_view, Vector2(c, p.position.y + 42), "Start over?" if _sure else "Welcome back", 36, CREAM, 5)
-	EconDraw.text_c(_view, Vector2(c, p.position.y + 86), "%s: gone for good" % facts if _sure else facts, 24, Color(1, 0.86, 0.7, 0.85), 3)
+	EconDraw.text_c(_view, Vector2(c, p.position.y + 86), "%s will be gone for good" % facts if _sure else facts, 24, Color(1, 0.86, 0.7, 0.85), 3)
 	var rs := _rects()
 	var keep: Rect2 = rs.keep
 	EconDraw.panel(_view, keep, _fl("keep", GOLD), 20)

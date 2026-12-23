@@ -95,6 +95,20 @@ An Iron Smelter build turns spare iron into the stone or clay the next gate need
   are my jaws"), her daughters call her "Mother", and she has no name yet. The opening bite tip also explains PERFECT.
 - "BITE: +resource" prompts point at the face that pays for the next gate, resting 100 s between showings.
 
+## Saving
+
+- One automatic save, no slots and no button: every minute, shortly after an upgrade, a new layer or an opened hollow,
+  and at once when the app goes to the background or closes.
+- At the start the saved colony is already there behind one small card: **Continue** or **Start a new colony**. Starting
+  over asks a second time.
+- Nothing is lost or dodged by closing the game: a storm, beetles, threats and their clocks go on exactly where they
+  were. Only a beetle held at a shield or gate walks up to it again. No time passes while the game is closed.
+- The file has a version number and a checksum, and the save before it is kept. A damaged or newer file is set aside
+  (`user://colony.bad-*.save`), never deleted. Raise `SaveFile.VERSION` when an older game could not read the new data.
+- To keep one more variable, add its name to the lists in `scripts/save/run_state.gd`. Threats need nothing.
+- Runs with any option after `--` and test scripts never touch the player's save. `--save-as=NAME` gives such a run a
+  file of its own. Check: `-s res://scripts/save/tests/save_selftest.gd -- --case=all` (its header lists the cases).
+
 ## Code layout
 
 Godot 4.6.2, GDScript, portrait 720x1280, GL Compatibility renderer. The real game is `scenes/main.tscn`
@@ -105,6 +119,7 @@ Godot 4.6.2, GDScript, portrait 720x1280, GL Compatibility renderer. The real ga
 | `scripts/core/` | `Game` autoload, `WorldData` grid and signals, tiles, nav (`ColonyNav`), pickups, `GameSettings`, `Capture` screenshot harness |
 | `scripts/slice/` | The real game's world: `SliceWorld` (first 5 bands), `deep_*` (bands 6–15, streaming), menu, minimap, `MsgLine`, `WorldLabels`, late-game shop, pacing bot |
 | `scripts/threats/` | `ThreatDirector`, `BandThreat` base, one file per band (`t02_beetles` … `t15_quakes`), Build kit, smelter |
+| `scripts/save/` | The automatic save: file (`save_file.gd`), what is kept (`run_state.gd`), when (`save_run.gd`), the start card |
 | `scripts/tutor/` | The guide (`guide.gd`), its tips and triggers (`guide_tips.gd`), Settings sheet |
 | `scripts/dig/` | Terrain rendering, cracks, fog, dig FX and sound, the player's bite (`dig_strike.gd`), depth HUD |
 | `scripts/ants/` | Ant rendering and movement, trails, nest life, front crew |

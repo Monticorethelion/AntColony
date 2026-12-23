@@ -28,7 +28,7 @@ extends Node
 ##    EconUpgradeIcons.custom[id] = Callable(ci, c, s, lvl, a). Read Game.level(id) in your threat.
 ## 6. Slowing / weakening ants: ThreatDirector.slow(ant, "my_key", speed_k, dig_k) (1, 1 clears). The
 ##    director multiplies every threat's factors and restores the ant's own stats when all are cleared.
-## Nothing is saved (the game has no save).
+## Saving: every variable of a threat is kept by itself, unless RunState.THREAT_SKIP names it (scripts/save).
 ## ===========================================================================================================
 
 const FILES := {

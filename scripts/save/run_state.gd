@@ -236,6 +236,8 @@ static func unpack(m: Node, d: Dictionary) -> bool:
 	m.cam.set_zoom_level(view[1])
 	m.cam.position = view[0]
 	m.cam.clamp_to_bounds()
+	m.hud._gain = 0.0   # (nothing was dug just now)
+	m.hud._open_gain = 0.0
 	js.marks_changed.emit()
 	js.jobs_changed.emit()
 	SaveCodec.put(Game, {"rng": d.game.rng})   # (making threats and ants drew from it)
