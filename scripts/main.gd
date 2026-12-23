@@ -345,8 +345,10 @@ func _ready() -> void:
 				_bounce_said = time
 				_tick_need_spot()
 				var r: String = _need_res if _need_res != "" else str(miss.keys()[0])
+				# (the ring and the arrow rest between showings: only point at one that is there)
+				var live := _need_hint_live()
 				MsgLine.say("Too hard! Mandibles %s needs %d more %s: %s" % [EconDraw.roman(Game.level("mandibles") + 1), int(miss.get(r, 0)), r,
-					"bite the ringed vein" if _need_spot.x >= 0 else ("follow the green arrow" if _need_far.x >= 0 else "dig the side walls")], MsgLine.HIGH, 3.5, UiColors.MINT, "info"))
+					"bite the ringed spot" if live and _need_spot.x >= 0 else ("follow the green arrow" if live and _need_far.x >= 0 else str(TopBarTaps.WHERE.get(r, "dig the side walls")))], MsgLine.HIGH, 3.5, UiColors.MINT, "info"))
 	strike.struck.connect(_on_ghost_bite)
 	strike.struck.connect(func(_c: Vector2i, _b: bool, perfect: bool) -> void:
 		if perfect:
@@ -436,7 +438,6 @@ func _ready() -> void:
 	bar.setup(js)
 	bar.extras = [{"id": "menu", "name": "Menu", "color": UiColors.GOLD, "badge": "", "pulse": false}]
 	undo = SliceUndo.new()
-	undo.js = js
 	ui.add_child(undo)
 	bar.mode_changed.connect(undo.put_away)
 	var locks := StripTaps.new()
@@ -467,7 +468,7 @@ func _ready() -> void:
 	input.hud = jhud
 	input.rally_once = true       # the Rally tool puts itself away after a flag, or 8 s unused (flow)
 	input.rally_timeout = 8.0
-	input.stroke_marked.connect(undo.offer)
+	input.can_undo.connect(undo.offer)
 	input.stroke_marked.connect(func(c: Array[Vector2i]) -> void: _long_stroke = _long_stroke or c.size() > 12)
 	jover.setup(js)
 	jover.input = input
@@ -1070,7 +1071,7 @@ func _refresh_menu_info() -> void:
 	elif n > 0:
 		shop_sub = "%d upgrade%s ready" % [n, "" if n == 1 else "s"]
 	else:
-		shop_sub = "Mandibles, Jaws, Loads, Brood"
+		shop_sub = "Mandibles, Jaws, Loads, Workers"
 	info["shop"] = {"sub": shop_sub, "badge": n > 0}
 	var ready_evo := ""
 	for id in Castes.ORDER + Castes.TRAITS.keys():
@@ -1682,7 +1683,7 @@ func _draw_overlay() -> void:
 			# ghost of the suggested stroke: from the starter shaft's end down to the slate shelf
 			var a0 := _cell_screen(Vector2i(SliceWorld.SHAFT_X, SliceWorld.SHAFT_END + 1))
 			var a1 := _cell_screen(Vector2i(SliceWorld.SHAFT_X, SliceWorld.BAND))
-			var k := fmod(time * 0.8, 1.0)
+			var k := GameSettings.beat(time * 0.8)
 			var y0 := a0.y
 			while y0 < a1.y:
 				c.draw_line(Vector2(a0.x, y0), Vector2(a0.x, minf(y0 + 10.0, a1.y)), Color(UiColors.HONEY, 0.7), 4.0)
@@ -1691,7 +1692,7 @@ func _draw_overlay() -> void:
 			c.draw_arc(a0.lerp(a1, k), 16, 0, TAU, 24, Color(1, 1, 1, 0.8), 3.0)
 		var tgt: Vector2 = ct[1]
 		if tgt.x > 0.0 and tgt.y > TOP_H + 56.0:   # never point into (or draw over) the top bar
-			var bob := sin(time * 6.0) * 6.0
+			var bob := GameSettings.wave(time * 6.0) * 6.0
 			var tip := tgt + Vector2(0, -50 + bob)
 			var col := Color(UiColors.HONEY, 0.95)
 			c.draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-16, -22), tip + Vector2(16, -22)]), col)
@@ -2168,7 +2169,7 @@ func _draw_ghost(c: Control) -> void:
 		return
 	# the tag sits just under the ghost (or above the bore's floor when there is no room below)
 	var cx := top.x + ts
-	var bob := sin(time * 6.0) * 4.0
+	var bob := GameSettings.wave(time * 6.0) * 4.0
 	var lbl := "TAP: EXTEND SHAFT"
 	var fs := 24
 	var tw := EconDraw.text_width(lbl, fs)
@@ -2221,7 +2222,7 @@ func _draw_need_far(c: Control) -> void:
 	var sp := get_viewport().get_canvas_transform() * WorldData.cell_to_pos(_need_far)
 	var la := WorldLabels.area()
 	var vr := Rect2(40, la.position.y + 60.0, view_size.x - 140.0, la.end.y - la.position.y - 230.0)
-	var k := fmod(time * 1.3, 1.0)
+	var k := GameSettings.beat(time * 1.3)
 	var lbl := "%s HERE: dig to it" % _need_res.to_upper()
 	if vr.has_point(sp):
 		c.draw_arc(sp, 22.0 + 26.0 * k, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), 4.0)
@@ -2233,7 +2234,7 @@ func _draw_need_far(c: Control) -> void:
 		var sy: float = (vr.size.y * 0.5) / maxf(absf(dn.y), 0.001)
 		var at := mid + dn * minf(sx, sy)
 		var side := Vector2(-dn.y, dn.x)
-		var bob := sin(time * 6.0) * 6.0
+		var bob := GameSettings.wave(time * 6.0) * 6.0
 		var tip := at + dn * (30.0 + bob)
 		c.draw_colored_polygon(PackedVector2Array([tip + dn * 6.0, at - side * 28.0 + dn * bob, at + side * 28.0 + dn * bob]), Color(0, 0, 0, 0.6))
 		c.draw_colored_polygon(PackedVector2Array([tip, at - side * 22.0 + dn * bob, at + side * 22.0 + dn * bob]), col)
@@ -2331,14 +2332,14 @@ func _draw_need_spot(c: Control) -> void:
 	var sp := get_viewport().get_canvas_transform() * WorldData.cell_to_pos(_need_spot)
 	if not WorldLabels.view_area().has_point(sp):
 		return
-	var k := fmod(time * 1.3, 1.0)
+	var k := GameSettings.beat(time * 1.3)
 	var col := UiColors.MINT
 	c.draw_arc(sp, 18.0 + 22.0 * k, 0, TAU, 32, Color(col, 0.9 * (1.0 - k)), 3.0)
 	c.draw_arc(sp, 18.0, 0, TAU, 32, Color(col, 0.95), 3.0)
 	var lbl := "BITE: +" + _need_res
 	var fs := 22
 	var tw := EconDraw.text_width(lbl, fs)
-	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, view_size.x - 80.0 - tw), sp.y - 34.0 + sin(time * 6.0) * 3.0)
+	var lp := Vector2(clampf(sp.x - tw * 0.5, 14.0, view_size.x - 80.0 - tw), sp.y - 34.0 + GameSettings.wave(time * 6.0) * 3.0)
 	var box := WorldLabels.fit(Rect2(lp.x - 10, lp.y - 25, tw + 20, 34))
 	if not WorldLabels.ask("need", WorldLabels.TUTOR, box):
 		return

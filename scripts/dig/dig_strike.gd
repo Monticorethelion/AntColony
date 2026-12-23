@@ -569,12 +569,15 @@ func _draw_ui() -> void:
 			c.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(UiColors.EDGE, a), 2.0)
 	# energy pips over the last strike (or while refilling)
 	var show := _time - _pips_t < 1.8 or (energy < MAX_ENERGY - 0.01 and _time - _pips_t < 6.0)
-	if show and strikes + int(_time - _pips_flash < 1.0) > 0:
+	var words := not _texts.is_empty()   # ("TOO HARD", "PERFECT!" ... has the spot to itself)
+	if show and not words and strikes + int(_time - _pips_flash < 1.0) > 0:
 		var a2 := clampf((6.0 - (_time - _pips_t)) / 0.5, 0.0, 1.0)
 		var sp := xf * _pips_world + Vector2(0, -Tiles.TILE_SIZE * zoom * 0.5 - 44)
-		sp.x = clampf(sp.x, 110, 610)
-		sp.y = clampf(sp.y, 220, 1000)
-		var red := _time - _pips_flash < 0.8 and fmod(_time * 8.0, 1.0) < 0.5
+		var va := WorldLabels.area()
+		sp.x = clampf(sp.x, va.position.x + 104.0, va.end.x - 104.0)
+		sp.y = clampf(sp.y, va.position.y + 48.0, va.end.y - 20.0)
+		WorldLabels.reserve(Rect2(sp.x - 90.0, sp.y - 46.0, 180.0, 62.0))
+		var red := _time - _pips_flash < 0.8 and GameSettings.beat(_time * 8.0) <= 0.5
 		var gap := 26.0
 		var x0 := sp.x - gap * (MAX_ENERGY - 1) * 0.5
 		c.draw_rect(Rect2(x0 - 20, sp.y - 15, gap * (MAX_ENERGY - 1) + 40, 30), Color(UiColors.EDGE, 0.6 * a2))
@@ -600,18 +603,19 @@ func _draw_ui() -> void:
 		var tw := _font.get_string_size(x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		sp2.x = clampf(sp2.x, tw * 0.5 + 12, get_viewport_rect().size.x - 80.0 - tw * 0.5)
 		var col: Color = x.col
+		WorldLabels.reserve(Rect2(sp2.x - tw * 0.5 - 6.0, sp2.y - 32.0, tw + 12.0, 44.0))
 		c.draw_string_outline(_font, sp2 - Vector2(tw * 0.5, 0), x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.1, 0.04, 0.0, a3))
 		c.draw_string(_font, sp2 - Vector2(tw * 0.5, 0), x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, a3))
 	# first-time hint: a pulsing finger ring on the live dig face
 	if _hint_cell.x >= 0 and strikes < 4 and not show and (allow.is_null() or allow.call()):
 		var hp2 := xf * WorldData.cell_to_pos(_hint_cell)
-		var k2 := fmod(_time * 1.4, 1.0)
+		var k2 := GameSettings.beat(_time * 1.4)
 		c.draw_arc(hp2, 22.0 + 26.0 * k2, 0, TAU, 32, Color(UiColors.HONEY, 0.9 * (1.0 - k2)), 4.0)
 		c.draw_arc(hp2, 22.0, 0, TAU, 32, Color(UiColors.HONEY, 0.9), 3.0)
 		var lbl := "TAP TO BITE!"
 		var fs2 := 26
 		var tw2 := _font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
-		var lp := Vector2(clampf(hp2.x - tw2 * 0.5, 12.0, get_viewport_rect().size.x - 80.0 - tw2), hp2.y - 44.0 + sin(_time * 6.0) * 4.0)
+		var lp := Vector2(clampf(hp2.x - tw2 * 0.5, 12.0, get_viewport_rect().size.x - 80.0 - tw2), hp2.y - 44.0 + GameSettings.wave(_time * 6.0) * 4.0)
 		var box := WorldLabels.fit(Rect2(lp.x - 12, lp.y - 28, tw2 + 24, 38))   # (the one alert lane)
 		if WorldLabels.ask("bite", WorldLabels.TUTOR, box):
 			lp = box.position + Vector2(12, 28)

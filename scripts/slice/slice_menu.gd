@@ -138,7 +138,7 @@ func _draw() -> void:
 			sy += lines[1] + 3.0
 		if hot:
 			var bc := Vector2(b.end.x - 18, b.position.y + 18)
-			draw_circle(bc, 14 + 2 * sin(_t * 5.0), Color(col, k))
+			draw_circle(bc, 14 + 2 * GameSettings.wave(_t * 5.0), Color(col, k))
 			EconDraw.text_c(self, bc, "!", 22, Color(UiColors.INK, k), 0)
 	draw_set_transform(Vector2.ZERO)
 
@@ -169,16 +169,11 @@ func _icon(id: String, c: Vector2, col: Color, a: float) -> void:
 				var ang := TAU * i / 8.0
 				draw_line(c + Vector2.from_angle(ang) * 12.0, c + Vector2.from_angle(ang) * 22.0, col, 8.0)
 			draw_circle(c, 7, Color(UiColors.SHEET, a))
-		"build":   # a brick wall
-			for row in 3:
-				var y0 := -19.0 + row * 13.0
-				if row % 2 == 0:
-					draw_rect(Rect2(c + Vector2(-20, y0), Vector2(19, 11)), col)
-					draw_rect(Rect2(c + Vector2(1, y0), Vector2(19, 11)), col)
-				else:
-					draw_rect(Rect2(c + Vector2(-20, y0), Vector2(9, 11)), col)
-					draw_rect(Rect2(c + Vector2(-9, y0), Vector2(19, 11)), col)
-					draw_rect(Rect2(c + Vector2(12, y0), Vector2(8, 11)), col)
+		"build":   # a hammer (bricks are the Wall job's)
+			var d := Vector2(1, 1).normalized()
+			var n := Vector2(d.y, -d.x)
+			draw_line(c - d * 4.0, c + d * 23.0, col, 7.0)
+			draw_colored_polygon(PackedVector2Array([c - d * 14.0 - n * 19.0, c - d * 14.0 + n * 15.0, c - d * 7.0 + n * 21.0, c - d * 1.0 + n * 15.0, c - d * 1.0 - n * 19.0]), col)
 
 ## [lines, font size] for a button's sub-line: shrink to fit, else wrap onto two lines (never clips).
 func _fit_sub(sub: String, max_w: float) -> Array:

@@ -235,7 +235,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 			_deposit_fx(data.get("ant"), str(data.get("res", "")), int(data.get("amount", 0)), false)
 		"stash_moved":
 			if data.get("first", false):
-				toast.show_toast("Dig-front stash: loads count where they land", "check", UiColors.GOLD, 3.5, true)
+				toast.show_toast("Shorter trips: haulers now drop loads near the dig, and they count at once", "check", UiColors.GOLD, 3.5, true)
 		"dig_rejected":
 			var c: Vector2i = data.get("cell", Vector2i(-1, -1))
 			var tier := Tiles.tier(Game.world.get_tile(c))

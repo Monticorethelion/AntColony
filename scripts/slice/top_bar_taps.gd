@@ -42,5 +42,4 @@ func _tap(p: Vector2) -> void:
 			bd = d
 			best = res
 	if best != "":
-		MsgLine.clear("%s: " % EconIcons.LABEL[best])
-		MsgLine.say(where(best), MsgLine.HIGH, 4.0, EconIcons.color(best).lightened(0.25), best)
+		MsgLine.answer(where(best), 4.0, EconIcons.color(best).lightened(0.25), best)

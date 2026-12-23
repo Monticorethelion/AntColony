@@ -627,4 +627,4 @@ func _announce_ore(t: int) -> void:
 	if _told.has(res) or js.time < 20.0:
 		return
 	_told[res] = true
-	js.toast.emit("Ants found %s by a tunnel and are mining it" % FOUND.get(res, res), 2)
+	js.toast.emit("Ants found %s by a tunnel and are digging it out" % FOUND.get(res, res), 2)

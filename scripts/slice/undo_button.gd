@@ -1,13 +1,14 @@
 class_name SliceUndo
 extends Control
-## "Undo 26 marks": for a few seconds after a stroke of dig marks, one tap takes that stroke back.
+## "Undo 26 marks": for a few seconds after a Mark, Wall or Clear stroke or a planted flag, one tap takes
+## it back.
 ## Sits over the bottom panel's left end, across from NEST and DIG FRONT.
 
 const SHOW := 7.0
 const H := 84.0
 
-var js: JobsSystem
-var _cells: Array[Vector2i] = []
+var _what := ""            ## "26 marks"
+var _back := Callable()    ## takes it back
 var _left := 0.0
 var _down := false
 
@@ -15,11 +16,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 
-## A stroke just ended: these cells got a mark from it.
-func offer(cells: Array[Vector2i]) -> void:
-	if cells.is_empty():
-		return
-	_cells = cells.duplicate()
+## Something just done that `back` can take back.
+func offer(what: String, back: Callable) -> void:
+	_what = what
+	_back = back
 	_left = SHOW
 	size = Vector2(EconDraw.text_width(_label(), 24) + 84.0, H)
 	visible = true
@@ -27,13 +27,13 @@ func offer(cells: Array[Vector2i]) -> void:
 
 func put_away() -> void:
 	visible = false
-	_cells.clear()
+	_back = Callable()
 
 func hit(p: Vector2) -> bool:
 	return visible and get_global_rect().grow(6).has_point(p)
 
 func _label() -> String:
-	return "Undo %d mark%s" % [_cells.size(), "" if _cells.size() == 1 else "s"]
+	return "Undo " + _what
 
 func _process(dt: float) -> void:
 	if not visible:
@@ -49,9 +49,8 @@ func _gui_input(e: InputEvent) -> void:
 			_down = true
 		elif _down:
 			_down = false
-			for c in _cells:
-				if js.dig_marks.has(c):   # (a tile dug or cleared meanwhile stays as it is)
-					js.clear_marks(c)
+			if _back.is_valid():
+				_back.call()
 			put_away()
 		queue_redraw()
 		accept_event()

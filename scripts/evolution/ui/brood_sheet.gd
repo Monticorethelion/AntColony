@@ -149,13 +149,12 @@ func _draw() -> void:
 	var TOP := _top()
 	draw_set_transform(Vector2(0, oy))
 	UiKit.panel(self, Rect2(0, TOP, size.x, H + 40), Color(UiColors.SHEET, 0.98), 30, Color(0.9, 0.65, 0.35, 0.7), 3, 14)
-	UiKit.panel(self, Rect2(size.x * 0.5 - 40, TOP + 10, 80, 8), Color(1, 1, 1, 0.2), 4)
 	if _note_t < NOTE_T:
 		var na := clampf((NOTE_T - _note_t) / 0.3, 0.0, 1.0)
 		UiKit.text(self, Vector2(32, TOP + 62), _note, 25, Color(_note_col, na), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
 		UiKit.text(self, Vector2(32, TOP + 98), _note_at, EconDraw.fit(_note_at, 21, close_button.position.x - 44.0), Color(UiColors.TEXT, na))
 	else:
-		UiKit.text(self, Vector2(32, TOP + 62), "Brood chamber", 36, UiColors.HONEY, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
+		UiKit.text(self, Vector2(32, TOP + 62), "Brood chamber", 34, UiColors.TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 5)
 		UiKit.text(self, Vector2(32, TOP + 98), _status(), EconDraw.fit(_status(), 22, close_button.position.x - 44.0), UiColors.MUTED)
 	for i in Castes.ORDER.size():
 		_card(Castes.ORDER[i], card_rect(i))

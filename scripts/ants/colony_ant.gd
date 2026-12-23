@@ -104,6 +104,7 @@ var _pull_at := Vector2.INF
 var _pull_rev := -1
 var fit_in := Vector2.INF     ## AntColony: where the crowd left it, and where that puts its feet
 var fit_out := Vector2.ZERO
+var seen := true              ## AntColony: on (or just off) the screen; the ones out of view skip what only shows
 var fit_rev := -1
 var _yaw := 0.0                    ## extra head-swing yaw during sniffs (radians)
 var _vel := 0.0                    ## actual ground speed (accelerates/brakes quickly, never teleports)
@@ -317,7 +318,8 @@ func tick(dt: float, t: float) -> void:
 		var striding := spd > 0.0 or (moving and _halt > 0.0)
 		stride_amt = move_toward(stride_amt, 1.0 if striding else 0.0, dt * 8.0)
 	gait = fmod(gait, TAU * 64.0)
-	_animate_antennae(t, spd > 0.0)
+	if seen:
+		_animate_antennae(t, spd > 0.0)
 	_sync_visual(dt)
 	if not managed:
 		queue_redraw()

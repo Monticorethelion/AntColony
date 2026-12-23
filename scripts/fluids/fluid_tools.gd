@@ -486,6 +486,12 @@ func _seal(c: Vector2i) -> bool:
 	_preview_t = 0.0
 	return false
 
+## "Cistern needs 6 dirt, have 2: loose soil, near the surface"
+func _short_of() -> String:
+	var miss := EconUpgrades.missing(build_cost)
+	var res := str(miss.keys()[0])
+	return "Cistern needs %d %s, have %d: %s" % [int(build_cost[res]), res, Game.get_res(res), TopBarTaps.WHERE.get(res, "")]
+
 func _drain(c: Vector2i) -> bool:
 	# second tap on the ghost grate (or on the spot first tapped) builds it
 	if _drain_prev.x >= 0:
@@ -497,7 +503,8 @@ func _drain(c: Vector2i) -> bool:
 			near_ghost = absi(g.x - c.x) <= 1 and absi(g.y - c.y) <= 1
 		if near_ghost or near_tap:
 			if not build_cost.is_empty() and not Game.can_afford(build_cost):
-				return _fail(c, "Needs " + ", ".join(build_cost.keys().map(func(k): return "%d %s" % [build_cost[k], k])))
+				_drain_prev = g   # (the ghost and its bubble stay: they say what is missing)
+				return false
 			if sim.add_drain(g, CISTERN_RATE if cistern_mode else FluidSim.DEFAULT_DRAIN_RATE):
 				if not build_cost.is_empty():
 					Game.spend(build_cost)
@@ -878,7 +885,8 @@ func _process(delta: float) -> void:
 		_place_bubble(_tip, _tip_label, _info_text, _info_cell)
 	elif _drain_prev.x >= 0 and tool == "drain":
 		var cost_s := "" if build_cost.is_empty() else "  (" + ", ".join(build_cost.keys().map(func(k): return "%d %s" % [build_cost[k], k])) + ")"
-		_place_bubble(_tip, _tip_label, ("Tap again: cistern holds %d water%s" % [roundi(sim.tank_cap), cost_s]) if cistern_mode else "Tap again to build a drain here", _drain_prev)
+		var short := cistern_mode and not build_cost.is_empty() and not Game.can_afford(build_cost)
+		_place_bubble(_tip, _tip_label, _short_of() if short else ("Tap again: cistern holds %d water%s" % [roundi(sim.tank_cap), cost_s]) if cistern_mode else "Tap again to build a drain here", _drain_prev)
 	elif not _preview.is_empty() and tool == "seal":
 		_place_bubble(_tip, _tip_label, "Tap again to seal (%d tile%s)" % [_preview.size(), "" if _preview.size() == 1 else "s"], _preview[0])
 	elif not _slope_prev.is_empty() and tool == "slope":

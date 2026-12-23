@@ -102,6 +102,10 @@ static func fs(size: int) -> int:
 static func wave(x: float) -> float:
 	return sin(x) if motion else 0.0
 
+## A loop's place in its cycle (0..1), or its middle with motion off: a ring that grows holds still.
+static func beat(x: float) -> float:
+	return fmod(x, 1.0) if motion else 0.5
+
 ## How far a sheet moves this frame on its way in or out: all the way at once with motion off.
 static func slide(step: float) -> float:
 	return step if motion else 1.0

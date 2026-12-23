@@ -37,7 +37,7 @@ static func build() -> WorldData:
 			# gently wavy band: straight under the chamber, undulating further out
 			var far := clampf((absf(x - 30.5) - 7.0) / 6.0, 0.0, 1.0)
 			var top := BAND_TOP + roundi(sin(x * 0.42) * 1.2 * far)
-			var bot := top + BAND_ROWS - 1 + roundi((0.5 + 0.5 * GameSettings.wave(x * 0.27 + 1.3)) * far)
+			var bot := top + BAND_ROWS - 1 + roundi((0.5 + 0.5 * sin(x * 0.27 + 1.3)) * far)
 			var shelf := SHELF_TOP + roundi(sin(x * 0.31 + 0.6) * 1.2)
 			var amb := AMBER_TOP + roundi(sin(x * 0.37 + 2.0) * 1.1 * far)
 			if y >= top and y <= bot:

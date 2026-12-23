@@ -65,7 +65,7 @@ func _draw() -> void:
 	var post := base + Vector2(-12, 0)
 	draw_line(post, post + Vector2(0, -22), Color(UiColors.SHEET, a), 3.2)
 	draw_line(post, post + Vector2(0, -22), Color(0.85, 0.7, 0.45, a), 1.8)
-	var wave := sin(_time * 4.0) * 1.5
+	var wave := GameSettings.wave(_time * 4.0) * 1.5
 	var flag := PackedVector2Array([post + Vector2(0, -22), post + Vector2(12, -18.5 + wave), post + Vector2(0, -15)])
 	draw_colored_polygon(flag, Color(UiColors.GOLD, a))
 	draw_polyline(PackedVector2Array([flag[0], flag[1], flag[2]]), Color(0.25, 0.12, 0.02, a), 1.0)

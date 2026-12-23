@@ -224,7 +224,7 @@ func compute() -> Dictionary:
 			return {"key": "reach%d" % tier, "kind": "reach", "text": "Dig down to the %s" % layer,
 				"prog": 1.0 - float(e) / float(g.earth0),
 				"detail": "%d tile%s of earth to go - follow the arrow" % [e, "" if e == 1 else "s"],
-				"short": "Dig to the %s: %d to go" % [layer, e],
+				"short": "Dig to the %s: %d tile%s" % [layer, e, "" if e == 1 else "s"],
 				"done": "Reached the %s!" % layer, "done_detail": "Now smash through it"}
 		var shown := mini(int(_shown), n)
 		return {"key": "break%d" % tier, "kind": "break", "text": "Smash into the %s!" % layer,
@@ -378,7 +378,7 @@ func _chip(at: Vector2, res: String, need: int) -> float:
 func _draw_flag(c: Vector2, ready: bool) -> void:
 	var col := UiColors.GOLD if ready else Color("e0a44a")
 	draw_line(c + Vector2(-9, 16), c + Vector2(-9, -16), UiColors.CREAM, 3.0)
-	var wave := sin(_time * 4.0) * 2.0
+	var wave := GameSettings.wave(_time * 4.0) * 2.0
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -16), c + Vector2(12, -12 + wave), c + Vector2(-8, -3)]), col)
 
 ## Points at the gate of the layer to reach / smash: a bouncing chevron over it when it is on screen,
@@ -393,7 +393,7 @@ func _draw_pointer() -> void:
 	# compact (main game): stay above the NEST / DIG FRONT buttons that sit over the bottom panel
 	var bottom := float(JobsBar.PANEL_H) + 110.0 if compact else 200.0
 	var safe := Rect2(40, top, size.x - 100, size.y - top - bottom)
-	var bob := sin(_time * 6.0) * 8.0
+	var bob := GameSettings.wave(_time * 6.0) * 8.0
 	if safe.has_point(sp):
 		var tip := sp + Vector2(0, -6 + bob)
 		for k in 2:

@@ -166,7 +166,6 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.01, 0.0, 0.55 * clampf(_open, 0.0, 1.0)))
 	var sr := sheet_rect()
 	EconDraw.panel(self, sr, Color("1d150f"), 28, Color("c08a4a"), 3, 16)
-	draw_rect(Rect2(sr.position.x + sr.size.x * 0.5 - 40, sr.position.y + 10, 80, 6), Color(1, 1, 1, 0.15))
 	var no := ""
 	var no_at := ""
 	var no_t := INF
@@ -176,7 +175,7 @@ func _draw() -> void:
 			no_at = c.denied_where()
 			no_t = c.denied_age()
 	if no == "" or no_at == "":
-		EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "Colony upgrades", 34, UiColors.CREAM, 5)
+		EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "Colony upgrades", 34, UiColors.TEXT, 5)
 	if no != "":   # the refusal takes the title's place, so the card it is about stays readable
 		var da := clampf((EconShopCard.DENY_T - no_t) / 0.3, 0.0, 1.0)
 		var fs := EconDraw.fit(no, 23, sr.size.x - 176.0)

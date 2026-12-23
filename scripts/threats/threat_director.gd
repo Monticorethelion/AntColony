@@ -52,8 +52,7 @@ const CARD_MAX_W := 800.0   ## a threat card's width on a wide screen (it stays 
 const LEAD := 30            ## rows above a band at which its threat is created (its telegraph can start)
 const TRAIL := 80           ## rows below a band's floor where its threat still ticks (then it sleeps)
 const KIND_COL := {"upgrade": UiColors.GOLD, "build": Color("86d46b"), "caste": UiColors.BAD, "tactic": UiColors.WATER}
-const KIND_TAG := {"upgrade": "SHOP", "build": "BUILD", "caste": "JOB", "tactic": "TACTIC"}
-const KIND_WHERE := {"upgrade": "Menu > Shop", "build": "Menu > Build", "caste": "Job cards / Menu > Evolve", "tactic": ""}
+const KIND_WHERE := {"upgrade": "Menu > Shop", "build": "Menu > Build", "caste": "Menu > Evolve", "tactic": ""}
 
 var _note := ""             ## the Build sheet's own line: why the last tap did nothing
 var _note_t := -9.0
@@ -108,6 +107,8 @@ var _scan_i := 0
 var _scan_wide := false               ## the scan in progress is the wide search (nothing valid in view)
 var _scan_found_wide := false         ## the wide search already moved the camera for this arming
 var _focus_hold := 0.0                ## s the camera stays on a threat the player asked to see
+var _layer_pace := RedrawPace.new()
+var _ui_pace := RedrawPace.new()
 var _arrow_r := Rect2()               ## the off-screen threat arrow (tap = fly there)
 
 # ------------------------------------------------------------------ static API
@@ -302,8 +303,10 @@ func _process(dt: float) -> void:
 	if not info.has("build"):
 		var n := _open_builds().size()
 		info["build"] = {"sub": ("%d to build: threat answers" % n) if n > 0 else "Answers to threats", "badge": false}
-	layer.queue_redraw()
-	ui.queue_redraw()
+	if _layer_pace.live(_arm != "" or not placed_list.is_empty()):
+		layer.queue_redraw()
+	if _ui_pace.live(_sheet_a > 0.0 or _arm != "" or _card != null or _chip_threat() != null):
+		ui.queue_redraw()
 
 func _apply_slow() -> void:
 	for key in _slow.keys():
@@ -402,7 +405,7 @@ func _card_show_rect(r: Rect2) -> Rect2:
 func _card_ok_rect(r: Rect2) -> Rect2:
 	return Rect2(r.get_center().x + 12, r.end.y - 94, r.size.x * 0.5 - 40, 72)
 
-## Tapping a BUILD or SHOP answer goes straight to where it is bought. -1: not on such a row.
+## Tapping an answer goes straight to where it is done. -1: not on such a row.
 func _card_row_at(p: Vector2) -> int:
 	var r := _card_rect(_card)
 	var rows: Array = _card_layout(_card, r.size.x).rows
@@ -412,14 +415,57 @@ func _card_row_at(p: Vector2) -> int:
 	return -1
 
 func _row_leads(a: Dictionary) -> bool:
-	return (str(a.get("kind", "")) == "build" and not a.has("where")) or (str(a.get("kind", "")) == "upgrade" and not a.has("where"))
+	return _row_target(a) != ""
 
-func _follow_row(kind: String) -> void:
+const CASTE_WORDS := {"diver": "diver", "divers": "diver", "digger": "digger", "diggers": "digger", "carrier": "carrier", "carriers": "carrier"}
+
+## Where an answer is done: "build", "shop", "evolve:<caste>", "brood", "water", "guard" (the job card and
+## the Rally flag), "mark" (the Mark tool), or "" (something to do in the world).
+func _row_target(a: Dictionary) -> String:
+	var where := str(a.get("where", ""))
+	if where.contains("Water tools"):
+		return "water"
+	if where.contains("Rally"):
+		return "guard"
+	if where.contains("Mark"):
+		return "mark"
+	match str(a.get("kind", "")):
+		"build": return "build"
+		"upgrade": return "shop"
+		"caste":
+			var caste: String = CASTE_WORDS.get(str(a.get("name", "")).to_lower(), "soldier")
+			return "brood" if caste != "soldier" and Castes.is_unlocked(caste) else "evolve:" + caste
+	return ""
+
+## What the little tag on an answer says: the menu or the control it is found under.
+func _row_tag(a: Dictionary) -> String:
+	var to := _row_target(a)
+	if to.begins_with("evolve"):
+		return "EVOLVE"
+	return {"build": "BUILD", "shop": "SHOP", "brood": "BROOD", "water": "WATER", "guard": "GUARD", "mark": "MARK"}.get(to, "TACTIC")
+
+func _follow_row(a: Dictionary) -> void:
+	var t := _card
 	_card = null
-	if kind == "build":
-		open_sheet()
-	else:
-		m.econ.shop.open()
+	var to := _row_target(a)
+	match to:
+		"build":
+			open_sheet()
+		"shop":
+			m.econ.shop.open()
+		"brood", "water":
+			m.menu.chosen.emit(to)
+		"guard":   # the two controls it takes light up, over the place they are for
+			focus_threat(t)
+			m.bar.point(["plusguard", "toolflag"], 9.0)
+			MsgLine.answer("Tap + on Guard, then Rally, then the tunnel to hold", 7.0, KIND_COL.caste)
+		"mark":
+			focus_threat(t)
+			m.bar.set_tool(JobsDef.TOOL_DIG)
+			m.bar.point(["tooldig"], 6.0)
+			MsgLine.answer("Tap or drag over the plug to mark it", 6.0, KIND_COL.caste)
+		_:
+			m.tree.open(to.trim_prefix("evolve:"))
 
 func _draw_card(c: Control) -> void:
 	var t := _card
@@ -446,7 +492,7 @@ func _draw_card(c: Control) -> void:
 		var a: Dictionary = row.a
 		var kind := str(a.get("kind", "tactic"))
 		var kc: Color = KIND_COL.get(kind, Color.WHITE)
-		var tag: String = KIND_TAG.get(kind, kind.to_upper())
+		var tag := _row_tag(a)
 		var tr := Rect2(r.position.x + 36, y, 100, 32)
 		EconDraw.panel(c, tr, Color(kc, 0.25 * k), 10, Color(kc, k), 2)
 		EconDraw.text_c(c, tr.get_center() + Vector2(0, 1), tag, 20, Color(kc.lightened(0.4), k), 3)
@@ -593,6 +639,8 @@ func arm(id: String) -> void:
 	MsgLine.say("%s: tap a green spot, then tap it again to build" % BUILDS[id].label, MsgLine.HIGH, 3.0, KIND_COL.build, "info")
 
 func disarm() -> void:
+	if _arm != "":
+		MsgLine.clear("%s: tap a green spot" % BUILDS[_arm].label)   # (built or put away: its instruction goes too)
 	_arm = ""
 	_ghost = Vector2i(-1, -1)
 
@@ -642,7 +690,8 @@ func _draw_sheet(c: Control) -> void:
 		EconDraw.text(c, r.position + Vector2(22, 58), _note_at, 21, Color(UiColors.TEXT, k), 3)
 	else:
 		EconDraw.text(c, r.position + Vector2(22, 40), "Build", 34, Color(UiColors.TEXT, k), 4)
-		EconDraw.text(c, r.position + Vector2(118, 42), "answers to threats, and a smelter", 21, Color(0.75, 0.9, 0.65, k), 3)
+		var said := "answers to threats, and a smelter"
+		EconDraw.text(c, r.position + Vector2(124, 42), said, EconDraw.fit(said, 21, _sheet_x().position.x - r.position.x - 136.0), Color(0.75, 0.9, 0.65, k), 3)
 	var ids := _sheet_ids()
 	if ids.is_empty():
 		EconDraw.text(c, r.position + Vector2(30, 130), "Nothing to build yet: answers appear with each threat", 22, Color(1, 1, 1, 0.6 * k), 3)
@@ -1120,7 +1169,7 @@ func _input(e: InputEvent) -> void:
 				var show := _card_show_rect(_card_rect(ct)).grow(6).has_point(p)
 				var ri := _card_row_at(p)
 				if ri >= 0:
-					_follow_row(str(ct.answers[ri].get("kind", "")))
+					_follow_row(ct.answers[ri])
 					return
 				_card = null
 				if show:

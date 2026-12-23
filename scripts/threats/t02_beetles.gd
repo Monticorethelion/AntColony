@@ -47,7 +47,8 @@ func _init() -> void:
 		{"kind": "caste", "name": "Guards at the breach", "how": "Give ants the Guard job and plant the Rally flag where they break in", "where": "Guard card + Rally tool"},
 		{"kind": "build", "name": "Beetle gate", "how": "Bars across their tunnel: ants pass, beetles ram it and give up"},
 		{"kind": "tactic", "name": "Smash the hive", "how": "Bite your way to the nest and break it: gone for good, its chitin pays iron"},
-		{"kind": "upgrade", "name": "Chitin Armour", "how": "Guards bite harder; a Shield Head soldier can plug their tunnel"},
+		{"kind": "upgrade", "name": "Chitin Armour", "how": "Guards bite harder"},
+		{"kind": "caste", "name": "Shield Head", "how": "A Shield Head soldier plugs their tunnel with her own head", "where": "Menu > Evolve"},
 	]
 
 func accent() -> Color:
@@ -390,6 +391,8 @@ func status() -> String:
 			out += 1
 	if out > 0:
 		return "Beetle raid! %s" % ("held at a gate" if not _held.is_empty() else "Send guards")
+	if raiding > 0 and digging > 0:   # (what is already open comes first: that is where guards go)
+		return "%d nest%s broke in, %d still digging" % [raiding, "" if raiding == 1 else "s", digging]
 	if digging > 0:
 		var n := _dig_nest()
 		return "Beetles digging in: %d tiles left" % maxi(0, (n.path as Array).size() - int(n.dug))
@@ -404,6 +407,9 @@ func callout() -> String:
 	for e: Dictionary in raiders:
 		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
 			return "BEETLE RAID"
+	for n in nests:
+		if n.state == "open":
+			return "BEETLE NEST"
 	for n in nests:
 		if n.state == "dig":
 			return "BREAK-IN HERE"
@@ -431,11 +437,11 @@ func focus_cell() -> Vector2i:
 		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
 			return (e.r as JobsRaider).cell
 	for n in nests:
-		if n.state == "dig":
-			return n.breach
-	for n in nests:
 		if n.state == "open":
 			return n.mouth
+	for n in nests:
+		if n.state == "dig":
+			return n.breach
 	return Vector2i(-1, -1)
 
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:

@@ -47,6 +47,8 @@ var scan_back := 0
 var world: WorldData
 var camera: Camera2D
 var _ctl: Control
+var _strip: Control        ## the depth strip (drawn apart: it need not follow every step of the camera)
+var _strip_pace := RedrawPace.new()
 var _font: Font
 var _hard_rows := PackedByteArray()   ## 1 per row that is mostly too hard for the current tier
 var _locks: Array = []                ## [row, tile, tier]: first row of each locked material / layer
@@ -85,6 +87,13 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 	_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ctl.draw.connect(_draw_hud)
 	add_child(_ctl)
+	_strip = Control.new()
+	_strip.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_strip.draw.connect(func() -> void:
+		if camera != null:
+			_draw_gauge(_strip, cam_depth() + world.surface_y))
+	add_child(_strip)
 	if chip:
 		var cl := CanvasLayer.new()
 		cl.layer = chip_layer
@@ -152,6 +161,8 @@ func _process(delta: float) -> void:
 		_open_shown = move_toward(_open_shown, float(_open_row), delta * maxf(6.0, absf(_open_row - _open_shown) * 1.6))
 	_tick_jump(delta)
 	_tick_tally()
+	if _strip_pace.due(not is_equal_approx(_shown_depth, dig_depth()) or _t - maxf(_pop_t, _open_pop_t) < 3.3, 50):
+		_strip.queue_redraw()
 	var moved := _pace.view_moved(_ctl)
 	if not _pace.due(moved or not is_equal_approx(_shown_depth, dig_depth()) or _t - _pop_t < 1.7 or _t - maxf(_tally_t, maxf(_open_pop_t, _reject_t)) < 3.3):
 		return
@@ -351,12 +362,26 @@ func _row_to_gauge(row: float) -> float:
 		k = pow(k, gauge_pow)
 	return gauge_top + k * (gauge_bottom - gauge_top)
 
+## The padlocks there is room for: each a finger's width from the one above it. The ones left out
+## come up as those above them open.
+const LOCK_GAP := 46.0
+
+func _locks_shown() -> Array:
+	var out: Array = []
+	var last := -INF
+	for l: Array in _locks:
+		var y := _row_to_gauge(l[0])
+		if y - last >= LOCK_GAP:
+			out.append(l)
+			last = y
+	return out
+
 ## The padlock on the strip under a finger: [row, tile, tier], or [] when the tap is not on one.
 func _lock_at(p: Vector2) -> Array:
 	var best: Array = []
 	var bd := 40.0
 	if p.x > gauge_x - 46.0:
-		for l: Array in _locks:
+		for l: Array in _locks_shown():
 			var d := absf(_row_to_gauge(l[0]) - p.y)
 			if d < bd:
 				bd = d
@@ -371,12 +396,11 @@ func tap_lock(p: Vector2) -> bool:
 	var l := _lock_at(p) if chip else []
 	if l.is_empty():
 		return false
-	MsgLine.say("%s, %.1f m down: opens with %s" % [Strata.material_name(l[1]).capitalize(), Strata.meters(l[0] - world.surface_y), EconUpgrades.tier_name(l[2])], MsgLine.HIGH, 4.0, TIER_COL[clampi(l[2], 0, 3)].lightened(0.3), "lock")
+	MsgLine.answer("%s, %.1f m down: opens with %s" % [Strata.material_name(l[1]).capitalize(), Strata.meters(l[0] - world.surface_y), EconUpgrades.tier_name(l[2])], 4.0, TIER_COL[clampi(l[2], 0, 3)].lightened(0.3), "lock")
 	return true
 
 func _draw_hud() -> void:
 	var c := _ctl
-	var cam_row := cam_depth() + world.surface_y
 	_strata_marks(c)
 	_draw_tally(c)
 	if _jump_shown:
@@ -392,7 +416,6 @@ func _draw_hud() -> void:
 	var panel := panel_rect
 	var pk := exp(-(_t - _pop_t) * 4.0)
 	if chip:
-		_draw_gauge(c, cam_row)
 		_draw_reject(c)
 		return
 	EconDraw.panel(c, panel, Color(UiColors.SHEET, 0.88), 16, Color(UiColors.HONEY, 0.35 + 0.5 * pk), 2 + int(pk * 2.0), 6)
@@ -410,7 +433,6 @@ func _draw_hud() -> void:
 	var front_d := maxf(_shown_depth, 0.0)
 	var band_col: Color = Strata.BANDS[Strata.band_at(maxf(front_d, 0.0))][3]
 	_txt(c, Vector2(px, panel.position.y + (94 if compact else 112)), Strata.name_at(front_d), 20 if compact else 24, band_col.lightened(0.6))
-	_draw_gauge(c, cam_row)
 	# ---- next wall below the dig front (a full layer; lone nodules don't stop a plunge)
 	var nl := next_gate(_deepest - 1)
 	if nl.is_empty():
@@ -454,7 +476,7 @@ func _draw_gauge(c: Control, cam_row: float) -> void:
 	c.draw_rect(Rect2(gx + gauge_w * 0.5 - 3, gauge_top, 6, yd - gauge_top), Color(UiColors.SHEET, 0.95))
 	c.draw_rect(Rect2(gx + gauge_w * 0.5 - 1, gauge_top, 2, yd - gauge_top), Color(UiColors.HONEY, 0.8))
 	# every locked material: a padlock in its tier colour at the depth it first appears
-	for l: Array in _locks:
+	for l: Array in _locks_shown():
 		var yl := _row_to_gauge(l[0])
 		var tc: Color = TIER_COL[clampi(l[2], 0, 3)]
 		c.draw_rect(Rect2(gx - 4, yl - 2, gauge_w + 8, 4), tc)
@@ -472,7 +494,7 @@ func _draw_gauge(c: Control, cam_row: float) -> void:
 		var oy := clampf(_row_to_gauge(_open_shown), gauge_top + (200.0 if chip else 40.0), gauge_bottom - 10.0)
 		var tag := "+%.1f m OPEN" % _open_gain
 		var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(26)).x
-		var r := Rect2(gx - 30 - tw - 24, oy - 22, tw + 24, 40)
+		var r := Rect2(gx - 44 - tw - 24, oy - 22, tw + 24, 40)
 		for k in 6:   # step up past DIG FRONT and anything else that owns its spot
 			if not WorldLabels.reserved_hit(r):
 				break

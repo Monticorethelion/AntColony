@@ -57,6 +57,15 @@ const WATER_TOOLS: Array[String] = ["w_back", "w_seal", "w_drain", "w_slope"]
 const WATER_NAME := {"w_back": "Back", "w_seal": "Seal", "w_drain": "Cistern", "w_slope": "Slope"}
 const WATER_COLOR := UiColors.STREAM
 
+var _point: Array = []           ## hit keys ("plusguard", "toolflag") with a ring round them, until ...
+var _point_until := -1.0
+
+## Ring these controls for a while ("this is where you do it"); touching one ends its ring.
+func point(keys: Array, secs: float) -> void:
+	_point = keys.duplicate()
+	_point_until = _t + secs
+	queue_redraw()
+
 func setup(sys: JobsSystem) -> void:
 	js = sys
 	font = ThemeDB.fallback_font
@@ -105,7 +114,7 @@ func _process(delta: float) -> void:
 				_hold = {}
 			else:
 				_activate(_hold)
-	if _pace.due(_t - _press_t < 0.4):
+	if _pace.due(_t - _press_t < 0.4 or not _point.is_empty()):
 		queue_redraw()
 
 # ---------------------------------------------------------------- input
@@ -127,6 +136,7 @@ func _gui_input(e: InputEvent) -> void:
 func _activate(h: Dictionary) -> void:
 	_flash[h.kind + h.id] = _t
 	_press_t = _t
+	_point.erase(h.kind + h.id)
 	match h.kind:
 		"tool":
 			set_tool(h.id)
@@ -208,6 +218,11 @@ func _draw() -> void:
 			cx += cw + mg
 		else:
 			_draw_card(Rect2(mg + i * (bw + mg), y, bw, CARD_H), job)
+	if _t > _point_until:
+		_point.clear()
+	for h: Dictionary in _hits:
+		if _point.has(h.kind + h.id):
+			JobsDef.draw_round_frame(self, (h.rect as Rect2).grow(-1.0), 16, Color(UiColors.HONEY, 0.12), Color(UiColors.HONEY, 0.75 + 0.25 * GameSettings.wave(_t * 6.0)), 5)
 
 func _flash_k(key: String) -> float:
 	return clampf(1.0 - (_t - float(_flash.get(key, -9.0))) / 0.25, 0.0, 1.0)
@@ -239,7 +254,7 @@ func _draw_extra(r: Rect2, e: Dictionary) -> void:
 	var badge: String = e.get("badge", "")
 	if badge != "":
 		var bc := Vector2(r.end.x - 14, r.position.y + 14)
-		draw_circle(bc, 14 + 2 * sin(_t * 5.0), UiColors.GOLD)
+		draw_circle(bc, 14 + 2 * GameSettings.wave(_t * 5.0), UiColors.GOLD)
 		_text_c(badge, bc + Vector2(0, 8), 22, UiColors.INK)
 
 func _draw_water_tool(r: Rect2, id: String) -> void:
@@ -329,14 +344,14 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 	if job == JobsDef.IDLE:
 		# no buttons: the whole narrow card arms the job; its name and status stand under the count
 		_hits.append({"rect": r, "kind": "card", "id": job})
-		_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 64), 22, col.lightened(0.25))
-		var y := r.position.y + 94.0
+		_text_c(JobsDef.NAME[job], Vector2(r.get_center().x, r.position.y + 66), _fit_fs(JobsDef.NAME[job], r.size.x - 12.0, 22), col.lightened(0.25))
+		var y := r.position.y + 98.0
 		for word: String in str(info[0]).split(" "):
-			_text_c(word, Vector2(r.get_center().x, y), _fit_fs(word, r.size.x - 8.0), ic)
-			y += 26.0
+			_text_c(word, Vector2(r.get_center().x, y), _fit_fs(word, r.size.x - 14.0), ic)
+			y += 29.0
 		return
 	draw_string(font, Vector2(r.position.x + 37, r.position.y + 30), JobsDef.NAME[job], HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(22), col.lightened(0.25))
-	_hits.append({"rect": Rect2(r.position, Vector2(r.size.x, C_BAND_H)), "kind": "card", "id": job})
+	_hits.append({"rect": Rect2(r.position - Vector2(C_MARGIN * 0.5, C_MARGIN), Vector2(r.size.x + C_MARGIN, C_BAND_H + C_MARGIN)), "kind": "card", "id": job})
 	_text_c(info[0], Vector2(r.get_center().x, r.position.y + C_BAND_H - 7), _fit_fs(info[0], r.size.x - 8.0), ic)
 	# each half of the lower part is one button, out to the middle of the gap beside the card; the drawn
 	# faces keep apart so a thumb aiming at one does not land on the other
@@ -351,8 +366,7 @@ func _draw_card_compact(r: Rect2, job: String) -> void:
 	_pm_button(Rect2(Vector2(r.end.x - 6.0 - face.x, by + 4.0), face), "+", Color(col, 0.35).lerp(Color(1, 1, 1, 0.5), _flash_k("plus" + job)), Color.WHITE)
 
 ## Status text size: C_FS, a little smaller only when a rare long word would leave its card.
-func _fit_fs(s: String, w: float) -> int:
-	var fs := C_FS
+func _fit_fs(s: String, w: float, fs := C_FS) -> int:
 	while fs > 16 and font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(fs)).x > w:
 		fs -= 1
 	return fs

@@ -149,7 +149,7 @@ func _process(delta: float) -> void:
 		s.v.y += 500.0 * delta
 		s.p += s.v * delta
 	_sparks = _sparks.filter(func(s: Dictionary) -> bool: return _time - s.t0 < s.life)
-	if _pace.due(dt < 1.0 or bt < 2.0 or not _sparks.is_empty()):
+	if _pace.due(dt < 1.0 or bt < 2.0 or not _sparks.is_empty() or _down):
 		queue_redraw()
 
 func _draw() -> void:
@@ -186,11 +186,12 @@ func _draw() -> void:
 	if id == "brood":
 		if lvl > 0:
 			EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width("x%d" % lvl, 22), 30), "x%d" % lvl, 22, UiColors.MUTED, 3)
+	elif EconUpgrades.max_level(id) > 6:   # a long ladder (the deep world's Mandibles): in words
+		var of := "%d of %d" % [lvl, EconUpgrades.max_level(id)]
+		EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width(of, 22), 30), of, 22, UiColors.MUTED, 3)
 	else:
-		# a long tier ladder (the deep world's Mandibles VI .. XV) shows a window of 6 pips round the level
-		var mx := EconUpgrades.max_level(id)
-		var shown := mini(mx, 6)
-		var first := clampi(lvl - 2, 0, maxi(mx - shown, 0))
+		var shown := EconUpgrades.max_level(id)
+		var first := 0
 		for i in range(first, first + shown):
 			# (no numerals in the pips: the title beside them names the tier in readable text)
 			var pc := Vector2(w - 32 - (first + shown - 1 - i) * 28, 30)
@@ -314,32 +315,33 @@ func _draw_costs(cost: Dictionary, at: Vector2, max_x: float) -> void:
 	var x := at.x
 	var dt := _time - _deny_t0
 	# every price is written the same way: have/need, a little smaller when many share the row
-	var full := false
-	var fs := 22
-	while fs >= 20 and not full:
-		var need_w := 0.0
+	# (size, icon, room after the number, gap between chips)
+	var way: Array = []
+	for t: Array in [[22, 36.0, 12.0, 8.0], [21, 36.0, 6.0, 6.0], [20, 34.0, 6.0, 5.0], [19, 28.0, 5.0, 4.0], [18, 25.0, 4.0, 3.0], [17, 24.0, 3.0, 3.0], [16, 23.0, 3.0, 2.0]]:
+		way = t
+		var need_w := -float(t[3])
 		for k: String in cost:
-			need_w += 36.0 + EconDraw.text_width("%d/%d" % [mini(Game.get_res(k), 9999), int(cost[k])], fs) + (20.0 if fs == 22 else 12.0)
-		full = at.x + need_w <= max_x + 8.0
-		if not full:
-			fs -= 1
-	fs = maxi(fs, 20)
-	var pad := 12.0 if fs == 22 else 6.0
+			need_w += float(t[1]) + EconDraw.text_width("%d/%d" % [mini(Game.get_res(k), 9999), int(cost[k])], int(t[0])) + float(t[2]) + float(t[3])
+		if at.x + need_w <= max_x + 4.0:
+			break
+	var fs: int = way[0]
+	var ir: float = (float(way[1]) - 4.0) * 0.5
 	for k: String in cost:
 		var need: int = cost[k]
 		var have := Game.get_res(k)
 		var ok := have >= need
-		var s := ("%d/%d" % [mini(have, 9999), need]) if full else str(need)
-		var cw := 36.0 + EconDraw.text_width(s, fs) + pad
+		var s := "%d/%d" % [mini(have, 9999), need]
+		var cw: float = float(way[1]) + EconDraw.text_width(s, fs) + float(way[2])
 		var chip := Rect2(x, at.y - 21, cw, 42)
 		var bg := Color(0.2, 0.32, 0.14, 0.75) if ok else Color(0.35, 0.12, 0.08, 0.6)
 		if not ok and dt < 0.8:
 			bg = bg.lerp(Color(0.9, 0.2, 0.15, 0.9), (0.5 + 0.5 * GameSettings.wave(dt * 30.0)) * (1.0 - dt / 0.8))
 		EconDraw.panel(self, chip, bg, 12, Color(EconIcons.color(k), 0.5), 1)
-		draw_circle(Vector2(x + 19, at.y), 16, EconIcons.color(k).darkened(0.55))
-		EconIcons.draw(self, k, Vector2(x + 19, at.y), 30.0)
-		EconDraw.text(self, Vector2(x + 36, at.y), s, fs, UiColors.MINT if ok else UiColors.PEACH, 3)
-		x += cw + (8 if fs == 22 else 6)
+		var ic := Vector2(x + ir + 2.0, at.y)
+		draw_circle(ic, ir, EconIcons.color(k).darkened(0.55))
+		EconIcons.draw(self, k, ic, ir * 1.9)
+		EconDraw.text(self, Vector2(x + float(way[1]), at.y), s, fs, UiColors.MINT if ok else UiColors.PEACH, 3)
+		x += cw + float(way[3])
 
 func _draw_buy(br: Rect2, can: bool) -> void:
 	var off := Vector2(0, 4) if _down else Vector2.ZERO

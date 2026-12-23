@@ -354,6 +354,10 @@ func _physics_process(dt: float) -> void:
 	var trail_on := trails and pheromones.is_ready()
 	if trail_on:
 		pheromones.begin(n)
+	var view := (get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()).grow(48.0)
+	var shown := is_visible_in_tree()
+	for a in ants:
+		a.seen = shown and view.has_point(a.position)
 	_crowd()
 	var zones: Array[Rect2] = props.reserved.duplicate()
 	for q in ants:
@@ -390,6 +394,8 @@ func _physics_process(dt: float) -> void:
 	var kf := 0
 	for pass_i in 2:
 		for a in ants:
+			if not a.seen:
+				continue
 			if a.far > 0.5:
 				if pass_i == 0:
 					_write(bb, kb * AntRenderer.FLOATS, a)
@@ -653,12 +659,15 @@ func _right_of_way(a: ColonyAnt) -> int:
 ## within a few px of it: feet always on a floor, wall or ceiling, never hanging in mid-air.
 func _project() -> void:
 	var n := ants.size()
-	if n >= 2:
+	# bodies are pushed apart every second frame; `push` carries that over the frame between
+	if n >= 2 and _frame % 2 == 0:
 		# who stands near whom, found once; the three passes then only look at those pairs
 		_hash(false)
 		var pairs := PackedInt32Array()
 		var near := PackedInt32Array()
 		for i in n:
+			if not ants[i].seen:
+				continue
 			var p := ants[i].position
 			var k := Vector2i((p / CROWD_CELL).floor())
 			for dy in range(-1, 2):
@@ -689,8 +698,15 @@ func _project() -> void:
 						moved = true
 				if not moved:
 					break
-	for a in ants:
+	for i in n:
+		var a := ants[i]
 		a.push = a.push.limit_length(14.0)
+		if not a.seen:
+			continue
+		# the ground under each ant is searched every second frame; between, the last correction holds
+		if (i + _frame) % 2 == 0 and a.fit_rev == ColonyAnt.ground_rev and a.position.distance_squared_to(a.fit_in) < 9.0:
+			a.position += a.fit_out - a.fit_in
+			continue
 		if a.position == a.fit_in and a.fit_rev == ColonyAnt.ground_rev:
 			a.position = a.fit_out
 			continue

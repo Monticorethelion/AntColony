@@ -613,6 +613,23 @@ func clear_marks(c: Vector2i) -> bool:
 		marks_changed.emit()
 	return changed
 
+## Take back the mark on one tile (flags stay).
+func unmark(c: Vector2i) -> void:
+	var g := guard_flag
+	var h := haul_flag
+	guard_flag = NO_CELL
+	haul_flag = NO_CELL
+	clear_marks(c)
+	guard_flag = g
+	haul_flag = h
+
+func drop_flag(guard: bool) -> void:
+	if guard:
+		guard_flag = NO_CELL
+	else:
+		haul_flag = NO_CELL
+	marks_changed.emit()
+
 func set_guard_flag(c: Vector2i) -> void:
 	var f := nearest_walkable(c, 6)
 	if f == NO_CELL:

@@ -62,7 +62,10 @@ func show_toast(text: String, kind: int) -> void:
 	_toast_t = 0.0
 
 func inspect_height() -> float:
-	return INSPECT_H + 8.0 if _inspect_target() != null else 0.0
+	return _inspect_h() + 8.0 if _inspect_target() != null else 0.0
+
+func _inspect_h() -> float:
+	return INSPECT_H * (1.2 if GameSettings.large else 1.0)
 
 func briefing_showing() -> bool:
 	return scen != null and not scen.started
@@ -147,7 +150,7 @@ func _draw() -> void:
 	var hy := size.y - JobsBar.PANEL_H - (54 if show_hint else 0)
 	var tgt := _inspect_target()
 	if tgt != null:
-		_draw_inspect(Rect2(10, hy - INSPECT_H - 8, w - 20, INSPECT_H), tgt)
+		_draw_inspect(Rect2(10, hy - _inspect_h() - 8, w - 20, _inspect_h()), tgt)
 	if not show_hint:
 		top_used = y
 		return
@@ -368,9 +371,10 @@ func _draw_inspect(r: Rect2, o: Object) -> void:
 		JobsDef.draw_icon(self, job, ic, 34, col)
 	else:
 		_threat_icon("raider", ic - Vector2(2, 0), col)
-	draw_string(font, r.position + Vector2(86, 32), title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(24), col.lightened(0.25))
-	draw_string(font, r.position + Vector2(86, 60), line, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 100, GameSettings.fs(22), Color(1, 1, 1, 0.95))
-	draw_string(font, r.position + Vector2(86, 86), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 100, GameSettings.fs(22), Color(1, 1, 1, 0.55))
+	var k := r.size.y / INSPECT_H
+	draw_string(font, r.position + Vector2(86, 32 * k), title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameSettings.fs(24), col.lightened(0.25))
+	draw_string(font, r.position + Vector2(86, 60 * k), line, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 100, GameSettings.fs(22), Color(1, 1, 1, 0.95))
+	draw_string(font, r.position + Vector2(86, 86 * k), sub, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 100, GameSettings.fs(22), UiColors.MUTED)
 
 ## What's queued for a job, in words.
 func _job_queue(job: String) -> String:

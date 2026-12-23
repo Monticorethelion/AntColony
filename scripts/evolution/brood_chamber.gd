@@ -266,7 +266,7 @@ func _process(dt: float) -> void:
 	var lively := not (_fx.is_empty() and _rings.is_empty() and _holding.is_empty())
 	for it in items:
 		lively = lively or it["lay"] < 1.0 or it["h"] > 0.0
-	if _pace.due(lively):
+	if _pace.due(false, 33 if lively else RedrawPace.CALM_MS):
 		queue_redraw()
 
 func _ring(p: Vector2, col: Color, r: float) -> void:

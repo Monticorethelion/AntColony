@@ -291,7 +291,7 @@ func _draw() -> void:
 	var ta := 1.0
 	if _unlock_id != "" and _unlock_t < 2.2:
 		ta = 1.0 - clampf((_unlock_t - 0.4) * 8.0, 0.0, 1.0) * clampf((2.2 - _unlock_t) * 4.0, 0.0, 1.0)
-	UiKit.text(self, Vector2(40, 74 + top), "Evolution", 44, Color(UiColors.HONEY, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
+	UiKit.text(self, Vector2(40, 74 + top), "Evolution", 44, Color(UiColors.TEXT, ta), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
 	UiKit.text(self, Vector2(42, 112 + top), _subtitle(), EconDraw.fit(_subtitle(), 22, close_button.position.x - 54.0), Color(UiColors.MUTED, ta))
 	var ids := _visible_ids()
 	_path_backdrop()
@@ -430,7 +430,7 @@ func _node_anim(id: String, tier: int) -> Array:
 
 func _halo(id: String, c: Vector2, r: float) -> void:
 	if id == selected:
-		draw_circle(c, r + 12 + 2 * sin(_t * 4.0), Color(UiColors.TEXT, 0.16))
+		draw_circle(c, r + 12 + 2 * GameSettings.wave(_t * 4.0), Color(UiColors.TEXT, 0.16))
 
 func _ring(id: String, c: Vector2, r: float, acc: Color) -> void:
 	var st := Castes.ui_state(id)

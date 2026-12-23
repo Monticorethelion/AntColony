@@ -199,7 +199,7 @@ func _pointer(k: float) -> void:
 	var bob := GameSettings.wave(_t * 6.0) * 7.0
 	var r := card_rect()
 	if p.y > r.end.y:   # below the card (the job panel, a sign): a pulsing ring on it (no room for an arrow)
-		var ph := fmod(_t * 1.2, 1.0)
+		var ph := GameSettings.beat(_t * 1.2)
 		draw_arc(p, 34.0 + bob * 0.4, 0, TAU, 32, col, 5.0)
 		draw_arc(p, 34.0 + ph * 26.0, 0, TAU, 32, Color(col, col.a * (1.0 - ph)), 3.0)
 	elif p.y < r.position.y:

@@ -50,6 +50,12 @@ static func say(text: String, pri := NORMAL, secs := 2.4, col := UiColors.GOLD, 
 	if active() and text != "":
 		_inst._push(text, pri, secs, col, icon)
 
+## The answer to something the player just tapped (what a resource is, what opens a padlock): shown at
+## once. What was up waits and comes back after it, an alarm included (the threat chip still shows that).
+static func answer(text: String, secs := 4.0, col := UiColors.GOLD, icon := "info") -> void:
+	if active() and text != "":
+		_inst._answer(text, secs, col, icon)
+
 ## The standing hint (coach / what a tap does now). Shown only while nothing else is queued; "" clears.
 ## urgent (e.g. "Rain! Seal the nest mouth"): LOW chatter is dropped instead of covering it.
 ## front (a job was just armed: what to tap now): it takes the line at once. What was already showing or
@@ -132,6 +138,20 @@ func _push(text: String, pri: int, secs: float, col: Color, icon: String) -> voi
 		_queue.pop_back()
 	if not _cur.is_empty() and pri > int(_cur.pri):
 		_cur.secs = minf(_cur.secs, maxf(_t, 0.7))   # let the current one finish quickly
+
+func _answer(text: String, secs: float, col: Color, icon: String) -> void:
+	_queue = _queue.filter(func(q: Dictionary) -> bool: return not q.get("answer", false))
+	if not _cur.is_empty() and not _cur.get("answer", false) and float(_cur.secs) - _t > 0.6:
+		var back: Dictionary = _cur.duplicate()
+		back.secs = maxf(float(_cur.secs) - _t, 1.6)
+		_queue.push_front(back)
+	var item := {"text": text, "pri": HIGH, "secs": secs, "col": col, "icon": icon, "at": _clock + 0.001, "answer": true}
+	if _held():
+		_queue.push_front(item)
+		_cur = {}
+	else:
+		_cur = item
+	_t = 0.0
 
 func _held() -> bool:
 	if _clock < _hold_until:

@@ -39,6 +39,9 @@ func _process(dt: float) -> void:
 
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
+	if icon == "close":   # the same X as on every other sheet
+		EconDraw.close_x(self, r.grow(-4.0), 1.0, _down)
+		return
 	var f := fill if enabled else fill.darkened(0.4)
 	UiKit.panel(self, Rect2(0, 6, size.x, size.y), f.darkened(0.55), 22)
 	UiKit.panel(self, r, f.lightened(0.12 * _press), 22, Color(accent, 0.9 if enabled else 0.3), 3)
@@ -58,7 +61,7 @@ func _draw() -> void:
 		UiKit.text(self, Vector2(x + icon_w + (12.0 if icon != "" else 0.0), size.y * 0.5 + 11), text, fs, UiColors.TEXT if enabled else UiColors.MUTED, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
 	if badge != "" and enabled:
 		var bc := Vector2(size.x - 16, 14)
-		draw_circle(bc, 15 + 2 * sin(_t * 5.0), accent)
+		draw_circle(bc, 15 + 2 * GameSettings.wave(_t * 5.0), accent)
 		UiKit.text(self, bc + Vector2(-20, 9), badge, 24, UiColors.INK, HORIZONTAL_ALIGNMENT_CENTER, 40, true)
 
 func _icon(c: Vector2, s: float) -> void:
@@ -87,6 +90,3 @@ func _icon(c: Vector2, s: float) -> void:
 			var a0 := c + Vector2(s * 0.3, s * 0.05)
 			draw_line(a0, a0 + Vector2(0, -s * 0.42), col, 5, true)
 			draw_colored_polygon(PackedVector2Array([a0 + Vector2(-s * 0.14, -s * 0.32), a0 + Vector2(s * 0.14, -s * 0.32), a0 + Vector2(0, -s * 0.5)]), col)
-		"close":
-			draw_line(c - Vector2(s, s) * 0.28, c + Vector2(s, s) * 0.28, col, 6, true)
-			draw_line(c + Vector2(-s, s) * 0.28, c + Vector2(s, -s) * 0.28, col, 6, true)
