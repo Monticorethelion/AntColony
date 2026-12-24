@@ -382,6 +382,9 @@ func _curtain_ok(c: Vector2i) -> String:
 		return "Curtains hang in an open tunnel"
 	if _span(c).size() > 4:
 		return "Too wide here: pick a narrow tunnel"
+	for k: Dictionary in ThreatDirector.placed("spore_curtain"):
+		if (k.data.cells as Array).has(c):
+			return "There is a curtain here already"
 	return ""
 
 func _curtain_place(c: Vector2i) -> Variant:
