@@ -3,8 +3,7 @@ class_name ResIcons
 
 const NAME := {"sugar": "Sugar", "fungus": "Fungus", "amber": "Amber", "iron": "Iron", "fiber": "Root fiber",
 	"clay": "Clay", "dirt": "Dirt", "stone": "Stone"}
-const COLOR := {"sugar": Color("f4efdc"), "fungus": Color("b9c46a"), "amber": Color("f0a024"), "iron": Color("b0644a"),
-	"fiber": Color("c8a46a"), "clay": Color("c27a52"), "dirt": Color("8a6440"), "stone": Color("9a969a")}
+const COLOR := EconIcons.COLOR   ## (one table for the whole game)
 
 static func label(id: String) -> String:
 	return NAME.get(id, id.capitalize())

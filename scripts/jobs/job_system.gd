@@ -299,7 +299,7 @@ func _tint(a: Ant) -> void:
 	var col: Color = JobsDef.COLOR.get(job, JobsDef.COLOR[JobsDef.IDLE])
 	var t := Color(1, 1, 1).lerp(Color(col.r * 1.5, col.g * 1.5, col.b * 1.5), k)
 	if self_running and b != null and b.warn and b.status != "":
-		t = t.lerp(Color(1.35, 0.75, 0.7), 0.35 + 0.25 * sin(time * 4.0))
+		t = t.lerp(Color(1.35, 0.75, 0.7), 0.35 + 0.25 * GameSettings.wave(time * 4.0))
 	ca.tint = t
 
 # ---------------------------------------------------------------- roster
@@ -375,7 +375,7 @@ func lose_ant(a: Ant, cause: String) -> void:
 	lost += 1
 	if selected == a:
 		select(null)
-	floater.emit("swept away!" if cause == "water" else "lost!", a.position, Color("9fd4ff"), null)
+	floater.emit("swept away!" if cause == "water" else "lost!", a.position, UiColors.WATER, null)
 	ant_lost.emit(a, cause)
 	Game.emit_event("ant_lost", {"ant": a, "cause": cause})
 	if self_running and job != JobsDef.IDLE:
@@ -514,6 +514,13 @@ func water_at(c: Vector2i) -> float:
 func is_dangerous(c: Vector2i) -> bool:
 	return water_at(c) >= DANGER_WATER
 
+## Beetles are after the stores right now.
+func raid_on() -> bool:
+	for r in raiders:
+		if is_instance_valid(r) and (r as JobsRaider).is_threat():
+			return true
+	return false
+
 ## The closest active raider within r tiles of a cell, or null.
 func raider_near(c: Vector2i, r: float) -> JobsRaider:
 	var best: JobsRaider = null
@@ -612,6 +619,23 @@ func clear_marks(c: Vector2i) -> bool:
 		_reach_dirty = true
 		marks_changed.emit()
 	return changed
+
+## Take back the mark on one tile (flags stay).
+func unmark(c: Vector2i) -> void:
+	var g := guard_flag
+	var h := haul_flag
+	guard_flag = NO_CELL
+	haul_flag = NO_CELL
+	clear_marks(c)
+	guard_flag = g
+	haul_flag = h
+
+func drop_flag(guard: bool) -> void:
+	if guard:
+		guard_flag = NO_CELL
+	else:
+		haul_flag = NO_CELL
+	marks_changed.emit()
 
 func set_guard_flag(c: Vector2i) -> void:
 	var f := nearest_walkable(c, 6)

@@ -10,13 +10,13 @@ const IDLE := "idle"
 const ORDER: Array[String] = [DIG, HAUL, BUILD, GUARD, IDLE]
 
 const COLOR := {
-	DIG: Color("f2a33a"),
-	HAUL: Color("4fc6e0"),
-	BUILD: Color("86d46b"),
-	GUARD: Color("ec5f5f"),
-	IDLE: Color("b3aca3"),
+	DIG: UiColors.DIG,
+	HAUL: UiColors.HAUL,
+	BUILD: UiColors.LEAF,
+	GUARD: UiColors.GUARD,
+	IDLE: UiColors.SPARE,
 }
-const NAME := {DIG: "Dig", HAUL: "Haul", BUILD: "Build", GUARD: "Guard", IDLE: "Idle"}
+const NAME := {DIG: "Dig", HAUL: "Haul", BUILD: "Wall", GUARD: "Guard", IDLE: "Spare"}
 
 ## Designation tools (bottom tool row). "look" = pan the camera with one finger.
 const TOOL_LOOK := "look"
@@ -27,15 +27,12 @@ const TOOL_CANCEL := "cancel"
 const TOOLS: Array[String] = [TOOL_LOOK, TOOL_DIG, TOOL_BUILD, TOOL_FLAG, TOOL_CANCEL]
 const TOOL_NAME := {TOOL_LOOK: "Look", TOOL_DIG: "Mark", TOOL_BUILD: "Wall", TOOL_FLAG: "Rally", TOOL_CANCEL: "Clear"}
 const TOOL_COLOR := {
-	TOOL_LOOK: Color("d9d2c5"), TOOL_DIG: Color("f2a33a"), TOOL_BUILD: Color("86d46b"),
-	TOOL_FLAG: Color("ec5f5f"), TOOL_CANCEL: Color("c9b8b0"),
+	TOOL_LOOK: UiColors.CREAM, TOOL_DIG: UiColors.DIG, TOOL_BUILD: UiColors.LEAF,
+	TOOL_FLAG: UiColors.GUARD, TOOL_CANCEL: UiColors.CLEAR,
 }
 
 ## Resource swatch colours for pickups / HUD.
-const RES_COLOR := {
-	"dirt": Color("9a6b40"), "clay": Color("c27a4e"), "stone": Color("9a958f"), "fiber": Color("b89a5a"),
-	"sugar": Color("f4efd8"), "iron": Color("c0644a"), "amber": Color("f0a830"), "fungus": Color("9db86a"),
-}
+const RES_COLOR := EconIcons.COLOR   ## (one table for the whole game)
 const BUILD_MATERIALS: Array[String] = ["dirt", "clay"]
 
 static func res_color(id: String) -> Color:
@@ -120,17 +117,7 @@ static func _z(ci: CanvasItem, c: Vector2, s: float, col: Color, w: float) -> vo
 
 ## Rounded rectangle helper (filled), used by HUD and bubbles.
 static func draw_round_rect(ci: CanvasItem, r: Rect2, rad: float, col: Color) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = col
-	sb.set_corner_radius_all(int(rad))
-	sb.anti_aliasing = true
-	ci.draw_style_box(sb, r)
+	EconDraw.panel(ci, r, col, rad)
 
 static func draw_round_frame(ci: CanvasItem, r: Rect2, rad: float, fill: Color, border: Color, bw: int) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(int(rad))
-	sb.anti_aliasing = true
-	ci.draw_style_box(sb, r)
+	EconDraw.panel(ci, r, fill, rad, border, bw)

@@ -9,6 +9,7 @@ var weather: FluidWeather
 var max_drops := 700
 
 var _pos := PackedVector2Array()
+var _pace := RedrawPace.new()
 var _vel := PackedVector2Array()
 var _spl_pos := PackedVector2Array()
 var _spl_vel := PackedVector2Array()
@@ -28,9 +29,17 @@ func _visible_rect() -> Rect2:
 	var vr := get_viewport_rect()
 	return Rect2(xf * vr.position, (xf * vr.end) - (xf * vr.position))
 
+var _wet := true
+
 func _process(delta: float) -> void:
 	if world == null:
 		return
+	if weather.intensity <= 0.0 and _pos.is_empty() and _spl_pos.is_empty():
+		if _wet:   # one last redraw to wipe the final drops
+			_wet = false
+			queue_redraw()
+		return
+	_wet = true
 	var ts := Tiles.TILE_SIZE
 	var vis := _visible_rect()
 	# ground line per column: first solid or noticeably wet cell from the top
@@ -86,7 +95,8 @@ func _process(delta: float) -> void:
 		_spl_vel[i] += Vector2(0, 600) * delta
 		_spl_pos[i] += _spl_vel[i] * delta
 		i += 1
-	queue_redraw()
+	if _pace.live(not (_pos.is_empty() and _spl_pos.is_empty())):
+		queue_redraw()
 
 func _draw() -> void:
 	if _pos.is_empty() and _spl_pos.is_empty():

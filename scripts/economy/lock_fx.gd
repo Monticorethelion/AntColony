@@ -43,7 +43,7 @@ func scrape(cell: Vector2i, from: Vector2) -> void:
 	for i in 2:
 		var v := (away * _rng.randf_range(40, 90)).rotated(_rng.randf_range(-1.0, 1.0)) + Vector2(0, -50)
 		_bits.append({"p": contact, "v": v, "t0": _time, "life": _rng.randf_range(0.25, 0.4), "r": 0.0,
-			"w": _rng.randf_range(-15, 15), "col": base.lightened(0.45) if i == 0 else Color(1, 0.85, 0.5), "s": _rng.randf_range(1.0, 1.8)})
+			"w": _rng.randf_range(-15, 15), "col": base.lightened(0.45) if i == 0 else UiColors.HONEY, "s": _rng.randf_range(1.0, 1.8)})
 	queue_redraw()
 
 ## Collect the tiles around the view that `new_tier` opened. They stay drawn as locked until start().
@@ -159,7 +159,7 @@ func _draw_reveal() -> void:
 		draw_arc(_origin, ring_r, 0, TAU, 96, Color(_col.lightened(0.4), 0.9 * ra), 4.0)
 		draw_arc(_origin, ring_r + 3.0, 0, TAU, 96, Color(1, 1, 1, 0.7 * ra), 1.5)
 		if el < 0.18:
-			draw_circle(_origin, 10.0 + el * 60.0, Color(1, 0.97, 0.85, 0.7 * (1.0 - el / 0.18)))
+			draw_circle(_origin, 10.0 + el * 60.0, Color(UiColors.TEXT, 0.7 * (1.0 - el / 0.18)))
 	for i in _cells.size():
 		var c := _cells[i]
 		if world.is_open(c):
@@ -180,8 +180,8 @@ func _draw_reveal() -> void:
 		var cp := p + Vector2(ts * 0.5, ts * 0.5)
 		draw_circle(cp, ts * 0.85, Color(_col.lightened(0.35), 0.22 * k * k * hot))
 		var h := TerrainTex._hash(c)
-		var hc := Color(1.0, 0.9, 0.6, 0.7 * k * hot)
-		var dc := Color(0.08, 0.05, 0.04, 0.6 * k)
+		var hc := Color(UiColors.SHINE, 0.7 * k * hot)
+		var dc := Color(UiColors.SHEET, 0.6 * k)
 		for j in 3:
 			var ang := float((h >> (j * 5)) & 31) / 31.0 * TAU
 			var mid := cp + Vector2(cos(ang), sin(ang)) * ts * 0.3 + Vector2(cos(ang + 1.3), sin(ang + 1.3)) * 1.5

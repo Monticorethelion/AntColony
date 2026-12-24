@@ -28,7 +28,7 @@ const CHITIN := {"iron": 10, "amber": 2}
 
 const SHELL := Color("6a2c1c")
 const SHELL_HI := Color("d0703a")
-const ACC := Color("ff7a4a")
+const ACC := UiColors.ALARM
 
 var js: JobsSystem
 var nests: Array[Dictionary] = []
@@ -47,7 +47,8 @@ func _init() -> void:
 		{"kind": "caste", "name": "Guards at the breach", "how": "Give ants the Guard job and plant the Rally flag where they break in", "where": "Guard card + Rally tool"},
 		{"kind": "build", "name": "Beetle gate", "how": "Bars across their tunnel: ants pass, beetles ram it and give up"},
 		{"kind": "tactic", "name": "Smash the hive", "how": "Bite your way to the nest and break it: gone for good, its chitin pays iron"},
-		{"kind": "upgrade", "name": "Chitin Armour", "how": "Guards bite harder; a Shield Head soldier can plug their tunnel"},
+		{"kind": "upgrade", "name": "Chitin Armour", "how": "Guards bite harder"},
+		{"kind": "caste", "name": "Shield Head", "how": "A Shield Head soldier plugs their tunnel with her own head", "where": "Menu > Evolve"},
 	]
 
 func accent() -> Color:
@@ -266,7 +267,7 @@ func _tick_raiders(dt: float) -> void:
 		elif not gate.is_empty() and (r.state == JobsRaider.S.ADVANCE or r.state == JobsRaider.S.FIGHT):
 			_held[r] = {"gate": gate, "t": 0.0}
 			r.set_physics_process(false)
-			js.floater.emit("BLOCKED!", r.position + Vector2(0, -16), Color("ffd27a"), null)
+			js.floater.emit("BLOCKED!", r.position + Vector2(0, -16), UiColors.HONEY, null)
 			main.fx.sfx.play("clink", 0.6, -2.0)
 		elif lv > 0 and r.state == JobsRaider.S.FIGHT:
 			var nb := _biters(r)
@@ -315,10 +316,10 @@ func _hold(r: JobsRaider, e: Dictionary, dt: float) -> void:
 		_held.erase(r)
 		r.state = JobsRaider.S.LEAVE
 		r._set_course(r.burrow)
-		js.floater.emit("gave up!", r.position + Vector2(0, -16), Color("9be07e"), null)
+		js.floater.emit("gave up!", r.position + Vector2(0, -16), UiColors.GOOD, null)
 		var n: Dictionary = e.nest
 		n.turned = int(n.turned) + 1
-		ThreatDirector.say("The gate holds: the beetle gives up", MsgLine.HIGH, Color("9be07e"), "check", 2.4)
+		ThreatDirector.say("The gate holds: the beetle gives up", MsgLine.HIGH, UiColors.GOOD, "check", 2.4)
 		if int(n.turned) >= TURNED_TO_QUIT and n.state == "open":
 			_resolve(n, "sealed", "Your gate holds: the beetles give up on that tunnel")
 
@@ -346,7 +347,7 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 					(e.r as JobsRaider)._rout()
 			for k: String in CHITIN:
 				Game.add_res(k, int(CHITIN[k]))
-			js.floater.emit("Nest smashed! +%d iron" % int(CHITIN.iron), WorldData.cell_to_pos(c) + Vector2(0, -14), Color("9be07e"), null)
+			js.floater.emit("Nest smashed! +%d iron" % int(CHITIN.iron), WorldData.cell_to_pos(c) + Vector2(0, -14), UiColors.GOOD, null)
 			main.fx.punch(0.5, Vector2(0, 4))
 			main.fx.sfx.play("fanfare", 1.2, -4.0)
 			_resolve(n, "dead", "Beetle nest smashed! Its chitin pays %d iron" % int(CHITIN.iron))
@@ -355,7 +356,7 @@ func _resolve(n: Dictionary, how: String, line: String) -> void:
 	if n.state == "dead" or (n.state == "sealed" and how == "sealed"):
 		return
 	n.state = how
-	ThreatDirector.say(line, MsgLine.HIGH, Color("9be07e"), "check", 3.2)
+	ThreatDirector.say(line, MsgLine.HIGH, UiColors.GOOD, "check", 3.2)
 
 func _tick_done() -> void:
 	if handled:
@@ -371,7 +372,7 @@ func _tick_done() -> void:
 	if near > 0 and left == 0 and near == nests.size():
 		handled = true
 		Game.add_res("iron", 6)
-		ThreatDirector.say("Rustvein's beetle nests are handled: +6 iron", MsgLine.HIGH, Color("9be07e"), "check", 3.5)
+		ThreatDirector.say("Rustvein's beetle nests are handled: +6 iron", MsgLine.HIGH, UiColors.GOOD, "check", 3.5)
 
 # ------------------------------------------------------------------ status / chip
 
@@ -389,10 +390,12 @@ func status() -> String:
 		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
 			out += 1
 	if out > 0:
-		return "Beetle raid! %s" % ("held at a gate" if not _held.is_empty() else "guards to it")
+		return "Beetle raid! %s" % ("held at a gate" if not _held.is_empty() else "Send guards")
+	if raiding > 0 and digging > 0:   # (what is already open comes first: that is where guards go)
+		return "%d nest%s broke in, %d still digging" % [raiding, "" if raiding == 1 else "s", digging]
 	if digging > 0:
 		var n := _dig_nest()
-		return "Beetles tunnelling: %d cells to go" % maxi(0, (n.path as Array).size() - int(n.dug))
+		return "Beetles digging in: %d tiles left" % maxi(0, (n.path as Array).size() - int(n.dug))
 	if raiding > 0:
 		return "%d beetle nest%s raiding" % [raiding, "" if raiding == 1 else "s"]
 	if done > 0 and not handled:
@@ -404,6 +407,9 @@ func callout() -> String:
 	for e: Dictionary in raiders:
 		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
 			return "BEETLE RAID"
+	for n in nests:
+		if n.state == "open":
+			return "BEETLE NEST"
 	for n in nests:
 		if n.state == "dig":
 			return "BREAK-IN HERE"
@@ -431,11 +437,11 @@ func focus_cell() -> Vector2i:
 		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
 			return (e.r as JobsRaider).cell
 	for n in nests:
-		if n.state == "dig":
-			return n.breach
-	for n in nests:
 		if n.state == "open":
 			return n.mouth
+	for n in nests:
+		if n.state == "dig":
+			return n.breach
 	return Vector2i(-1, -1)
 
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
@@ -465,7 +471,7 @@ func _draw() -> void:
 				draw_colored_polygon(PackedVector2Array([cp + Vector2(cos(a), sin(a)) * 9, cp + Vector2(cos(a + 0.4), sin(a + 0.4)) * 13, cp + Vector2(cos(a + 0.2), sin(a + 0.2)) * 4]), Color(0.3, 0.2, 0.17, 0.8))
 			continue
 		var live := st == "dig" or st == "open"
-		var pulse := 0.5 + 0.5 * sin(_t * 3.0)
+		var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 3.0)
 		if live:
 			draw_circle(cp, 22 + 3 * pulse, Color(1, 0.35, 0.15, 0.10 + 0.08 * pulse))
 		# the hive: a lumpy chitin mound across the two core cells, dotted with brood holes
@@ -475,12 +481,12 @@ func _draw() -> void:
 			var rr := 10.0 + 1.6 * sin(a * 3.0 + 1.0)
 			mound.append(cp + Vector2(cos(a) * rr * 0.9, sin(a) * rr * 1.25))
 		draw_colored_polygon(mound, SHELL if st != "sealed" else SHELL.darkened(0.4))
-		draw_polyline(mound + PackedVector2Array([mound[0]]), Color(0.1, 0.03, 0.02), 1.2)
+		draw_polyline(mound + PackedVector2Array([mound[0]]), UiColors.SHEET, 1.2)
 		for i in 4:
 			var hp := cp + Vector2(-3.0 + (i % 2) * 6.0, -6.0 + i * 4.0)
-			draw_circle(hp, 1.9, Color(0.05, 0.02, 0.02))
+			draw_circle(hp, 1.9, UiColors.EDGE)
 			if live:
-				draw_circle(hp, 0.9, Color(1, 0.55, 0.2, 0.5 + 0.5 * sin(_t * 5.0 + i)))
+				draw_circle(hp, 0.9, Color(UiColors.LAVA, 0.5 + 0.5 * GameSettings.wave(_t * 5.0 + i)))
 		draw_arc(cp + Vector2(-2, -3), 7, PI * 1.1, PI * 1.5, 6, Color(SHELL_HI, 0.8), 1.4)
 		if st == "sealed":
 			continue
@@ -492,19 +498,19 @@ func _draw() -> void:
 			for i in path.size():
 				var p := WorldData.cell_to_pos(path[i])
 				if i >= head and int(_t * 4.0 + i) % 2 == 0:
-					draw_line(prev, p, Color(1, 0.45, 0.25, 0.55), 1.6)
+					draw_line(prev, p, Color(UiColors.ALARM, 0.55), 1.6)
 				prev = p
 			if head < path.size():
 				var hp2 := WorldData.cell_to_pos(path[head])
 				for i in 6:
 					var a := _t * 9.0 + i * 1.1
-					draw_circle(hp2 + Vector2(cos(a), sin(a * 1.3)) * 4.0, 1.1, Color(0.6, 0.42, 0.3, 0.8))
+					draw_circle(hp2 + Vector2(cos(a), sin(a * 1.3)) * 4.0, 1.1, Color(UiColors.BRASS, 0.8))
 				draw_line(hp2 + Vector2(-4, -4), hp2 + Vector2(4, 4), Color(1, 0.8, 0.6, 0.7 * pulse), 1.0)
 			var bp := WorldData.cell_to_pos(n.breach)
 			draw_circle(bp, 9 + 2 * pulse, Color(1, 0.3, 0.1, 0.25))
-			draw_arc(bp, 9 + 2 * pulse, 0, TAU, 20, Color(1, 0.5, 0.25, 0.95), 1.6)
-			draw_line(bp + Vector2(0, -5), bp + Vector2(0, 1.5), Color(1, 0.95, 0.85), 2.0)
-			draw_circle(bp + Vector2(0, 4), 1.1, Color(1, 0.95, 0.85))
+			draw_arc(bp, 9 + 2 * pulse, 0, TAU, 20, Color(UiColors.LAVA, 0.95), 1.6)
+			draw_line(bp + Vector2(0, -5), bp + Vector2(0, 1.5), UiColors.TEXT, 2.0)
+			draw_circle(bp + Vector2(0, 4), 1.1, UiColors.TEXT)
 		elif st == "open":
 			var mp := WorldData.cell_to_pos(n.mouth)
 			draw_arc(mp, 8 + pulse * 2, PI, TAU, 10, Color(1, 0.45, 0.2, 0.6), 1.4)
@@ -583,7 +589,7 @@ func _gate_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 		cells = _span(c) if world.is_open(c) else [c]
 	var ghost: bool = data.get("ghost", false)
 	var a := 0.55 if ghost else 1.0
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color(1, 1, 1)
+	var tint := (UiColors.GAIN if data.get("ok", true) else UiColors.ALARM) if ghost else Color(1, 1, 1)
 	var bar := Color(Color("4a3a34") * tint, a)
 	var rim := Color(Color("c7684c") * tint, a)
 	var shake := Vector2.ZERO
@@ -613,7 +619,7 @@ func _gate_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 
 func _gate_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 48.0
-	ci.draw_rect(Rect2(c + Vector2(-16, -18) * k, Vector2(32, 36) * k), Color(0.15, 0.1, 0.08), true)
+	ci.draw_rect(Rect2(c + Vector2(-16, -18) * k, Vector2(32, 36) * k), UiColors.RAISED, true)
 	for i in 4:
 		var x := -12.0 + i * 8.0
 		ci.draw_line(c + Vector2(x, -18) * k, c + Vector2(x, 18) * k, Color("8a6a5a"), 3.5 * k)

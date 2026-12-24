@@ -60,9 +60,12 @@ func _process(delta: float) -> void:
 	else:
 		_flag_t = 0.0
 
+var put_back := false   ## the last tool change was the Rally tool putting itself away
+
 func _put_rally_away(why: String) -> void:
 	_flag_t = 0.0
 	if bar.tool == JobsDef.TOOL_FLAG:
+		put_back = true
 		bar.set_tool(rally_back)
 		if why != "":
 			js.toast.emit(why, 0)
@@ -78,7 +81,7 @@ var blocked := false            ## true while a cinematic owns the screen (world
 func _unhandled_input(e: InputEvent) -> void:
 	if blocked or Economy.is_staging():
 		_touches.clear()
-		_painting = false
+		_end_stroke()
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -134,10 +137,47 @@ func _begin_stroke(p: Vector2) -> void:
 	_stroke_cells.clear()
 	_stroke_moved = false
 	_stroke_first = true
+	_wiped = {"dig": [], "wall": [], "guard": js.guard_flag, "haul": js.haul_flag} if bar.tool == JobsDef.TOOL_CANCEL else {}
 	_last_cell = WorldData.pos_to_cell(_world(p))
 	_apply(_last_cell)
 
+## A finger just drew these dig marks (new ones only).
+signal stroke_marked(cells: Array[Vector2i])
+## A finger just changed the map's marks or flags: what it did ("26 marks") and how to take it back.
+signal can_undo(what: String, back: Callable)
+var _wiped := {}               ## what this Clear stroke rubbed out: {dig, wall: cells; guard, haul: flags}
+
+static func _n(count: int, thing: String) -> String:
+	return "%d %s%s" % [count, thing, "" if count == 1 else "s"]
+
+func _offer_marks(cells: Array[Vector2i], thing := "mark") -> void:
+	var mine := cells.duplicate()
+	can_undo.emit(_n(mine.size(), thing), func() -> void:
+		for c: Vector2i in mine:
+			if (js.dig_marks if thing == "mark" else js.build_marks).has(c):   # (a tile done or cleared meanwhile stays as it is)
+				js.unmark(c))
+
+func _offer_wiped() -> void:
+	var was := _wiped
+	_wiped = {}
+	var n: int = was.dig.size() + was.wall.size() + int(was.guard != js.guard_flag) + int(was.haul != js.haul_flag)
+	if n == 0:
+		return
+	can_undo.emit("clear", func() -> void:
+		for c: Vector2i in was.dig:
+			js.designate_dig(c)
+		for c: Vector2i in was.wall:
+			js.designate_build(c)
+		if js.guard_flag == JobsSystem.NO_CELL and was.guard != JobsSystem.NO_CELL:
+			js.set_guard_flag(was.guard)
+		if js.haul_flag == JobsSystem.NO_CELL and was.haul != JobsSystem.NO_CELL:
+			js.set_haul_flag(was.haul))
+
 func _end_stroke() -> void:
+	if _painting and bar.tool == JobsDef.TOOL_CANCEL and not _wiped.is_empty():
+		_offer_wiped()
+	elif _painting and not _stroke_cells.is_empty() and (_stroke_moved or bar.tool == JobsDef.TOOL_BUILD):
+		_offer_marks(_stroke_cells, "wall" if bar.tool == JobsDef.TOOL_BUILD else "mark")
 	if _painting and bar.tool == JobsDef.TOOL_DIG and not _stroke_cells.is_empty():
 		js.reach(true)
 		var cut := js.stranded()
@@ -146,7 +186,12 @@ func _end_stroke() -> void:
 			if cut.has(c):
 				n += 1
 		if n > 0:
-			js.toast.emit("%d mark%s can't be reached: start next to a tunnel" % [n, "" if n == 1 else "s"], 1)
+			# (the answer to this very stroke: said before anything about the rock it crossed)
+			MsgLine.answer("%d mark%s can't be reached: start next to a tunnel" % [n, "" if n == 1 else "s"], 3.5, UiColors.PEACH)
+		if _stroke_moved and n == 0:
+			var cells: Array[Vector2i] = []
+			cells.assign(_stroke_cells)
+			stroke_marked.emit(cells)
 	_painting = false
 
 func _paint_to(p: Vector2) -> void:
@@ -180,11 +225,17 @@ func _apply(c: Vector2i) -> void:
 			if r == "rejected":
 				_stroke_rejects += 1
 		JobsDef.TOOL_BUILD:
-			js.designate_build(c)
+			if js.designate_build(c):
+				_stroke_cells.append(c)
 		JobsDef.TOOL_CANCEL:
 			for dy in range(-1, 2):
 				for dx in range(-1, 2):
-					js.clear_marks(c + Vector2i(dx, dy))
+					var q := c + Vector2i(dx, dy)
+					if js.dig_marks.has(q):
+						_wiped.dig.append(q)
+					if js.build_marks.has(q):
+						_wiped.wall.append(q)
+					js.clear_marks(q)
 
 func _tap(p: Vector2) -> void:
 	if hud != null and hud.briefing_showing():
@@ -222,9 +273,9 @@ func _tap(p: Vector2) -> void:
 		if spot == JobsSystem.NO_CELL:
 			js.toast.emit("Rally flags go in a tunnel.", 0)
 		else:
-			js.set_guard_flag(spot)
 			if rally_once:
 				_put_rally_away.call_deferred("")
+			_plant(true, spot)   # (its Undo is offered after the tool is put away)
 	elif bar.tool == JobsDef.TOOL_LOOK:
 		# inspect: the raider wins if it's under the finger, else the nearest ant, else deselect
 		var wp := _world(p)
@@ -234,6 +285,27 @@ func _tap(p: Vector2) -> void:
 			return
 		js.select(js.ant_near(wp, ANT_PICK_PX / cam.zoom.x))
 
+## Plant the Rally (guard) or the Haul flag; for a while the old place, or no flag, is one tap away.
+func _plant(guard: bool, spot: Vector2i) -> void:
+	var was := js.guard_flag if guard else js.haul_flag
+	if guard:
+		js.set_guard_flag(spot)
+	else:
+		js.set_haul_flag(spot)
+	can_undo.emit.call_deferred("flag", func() -> void:   # (deferred: putting the Rally tool away clears the button)
+		if was == JobsSystem.NO_CELL:
+			js.drop_flag(guard)
+		elif guard:
+			js.set_guard_flag(was)
+		else:
+			js.set_haul_flag(was))
+	# say what the flag did
+	var n := js.count(JobsDef.GUARD if guard else JobsDef.HAUL)
+	if n == 0:
+		js.toast.emit("Rally flag set: + on Guard to post guards" if guard else "Haul flag set: + on Haul to send haulers", 0)
+	else:
+		js.toast.emit("%d %s will hold here" % [n, "guard" if n == 1 else "guards"] if guard else "%d %s will work here" % [n, "hauler" if n == 1 else "haulers"], 0)
+
 ## Armed Haul / Guard + a tap on the ground: plant that job's flag (snapped to a reachable floor).
 func _place_job_flag(job: String, fc: Vector2i) -> void:
 	var spot := js.nearest_walkable(fc, 3) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
@@ -241,13 +313,9 @@ func _place_job_flag(job: String, fc: Vector2i) -> void:
 		js.toast.emit("Tap a tunnel floor.", 0)
 		return
 	if job == JobsDef.HAUL:
-		js.set_haul_flag(spot)
-		if js.count(JobsDef.HAUL) == 0:
-			js.toast.emit("Haul flag set: + on Haul to send haulers", 0)
+		_plant(false, spot)
 	else:
-		js.set_guard_flag(spot)
-		if js.count(JobsDef.GUARD) == 0:
-			js.toast.emit("Rally flag set: + on Guard to post guards", 0)
+		_plant(true, spot)
 	cursor_cell = spot
 	cursor_alpha = 1.0
 
@@ -278,9 +346,13 @@ func mark_vein(c: Vector2i) -> int:
 	if q.size() > VEIN_MAX:
 		q = [c]
 	var n := 0
+	var fresh: Array[Vector2i] = q.filter(func(p: Vector2i) -> bool: return _stroke_cells.has(p))   # (the finger marked its own tile as it came down)
 	for p in q:
 		if js.designate_dig(p) != "":
 			n += 1
+			fresh.append(p)
+	if n > 0:
+		_offer_marks(fresh)
 	if n > 0 and q.size() > 1:
 		js.toast.emit("Marked the whole vein (%d tiles)" % q.size(), 0)
 	return n

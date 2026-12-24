@@ -11,6 +11,7 @@ extends Node2D
 
 var js: JobsSystem
 var _t := 0.0
+var _b: ShapeBatch   ## while _draw runs
 var _chips: Array = []          ## {p, v, t, life, col, r}
 var _emit := {}                 ## Ant -> seconds until next chip
 
@@ -69,11 +70,16 @@ func _spawn_chip(a: Ant, b: JobsBrain) -> void:
 func _draw() -> void:
 	if js == null:
 		return
+	_b = ShapeBatch.new(self)
 	for c in _chips:
 		var a := 1.0 - clampf((c.t / c.life - 0.6) / 0.4, 0.0, 1.0)
-		draw_circle(c.p, c.r, Color(c.col, a))
+		_b.draw_circle(c.p, c.r, Color(c.col, a))
+	var see := get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()
+	see = see.grow(24.0)
 	for a in js.ants:
-		_draw_ant(a)
+		if see.has_point(a.position):
+			_draw_ant(a)
+	_b.flush()
 
 func _draw_ant(a: Ant) -> void:
 	var b: JobsBrain = js.brains[a]
@@ -113,11 +119,11 @@ func _draw_ant(a: Ant) -> void:
 func _draw_vest(a: Ant, fwd: Vector2, up: Vector2, rot: float, s: float) -> void:
 	var col: Color = JobsDef.COLOR[a.job]
 	var g := a.position - fwd * GASTER_BACK * s + up * GASTER_UP * s
-	draw_set_transform(g, rot, Vector2(1.0, 0.72))
-	draw_circle(Vector2.ZERO, 2.9 * s, Color(0.06, 0.04, 0.03, 0.9))
-	draw_circle(Vector2.ZERO, 2.35 * s, col)
-	draw_circle(Vector2(0.4 * s, -0.9 * s), 0.9 * s, col.lightened(0.45))
-	draw_set_transform(Vector2.ZERO)
+	_b.draw_set_transform(g, rot, Vector2(1.0, 0.72))
+	_b.draw_circle(Vector2.ZERO, 2.9 * s, Color(0.06, 0.04, 0.03, 0.9))
+	_b.draw_circle(Vector2.ZERO, 2.35 * s, col)
+	_b.draw_circle(Vector2(0.4 * s, -0.9 * s), 0.9 * s, col.lightened(0.45))
+	_b.draw_set_transform(Vector2.ZERO)
 
 const GASTER_BACK := 4.3
 const GASTER_UP := 2.1
@@ -130,36 +136,36 @@ func _draw_lamp(a: Ant, b: JobsBrain, head: Vector2, fwd: Vector2, up: Vector2, 
 	var reach := (16.0 if busy else 11.0) * s * 0.6
 	var spread := fwd.orthogonal() * reach * 0.45
 	var tip := lamp + fwd * reach
-	draw_colored_polygon(PackedVector2Array([lamp, tip + spread, tip - spread]),
+	_b.draw_colored_polygon(PackedVector2Array([lamp, tip + spread, tip - spread]),
 		Color(1.0, 0.9, 0.5, (0.22 if busy else 0.12) * flick))
-	draw_circle(lamp, 1.9 * s * 0.6 + 0.6, Color(0.1, 0.07, 0.03, 0.9))
-	draw_circle(lamp, 1.4 * s * 0.6 + 0.3, Color(1.0, 0.92, 0.55, flick))
-	draw_circle(lamp, 3.2 * s * 0.6, Color(1.0, 0.85, 0.4, 0.18 * flick))
+	_b.draw_circle(lamp, 1.9 * s * 0.6 + 0.6, Color(0.1, 0.07, 0.03, 0.9))
+	_b.draw_circle(lamp, 1.4 * s * 0.6 + 0.3, Color(1.0, 0.92, 0.55, flick))
+	_b.draw_circle(lamp, 3.2 * s * 0.6, Color(1.0, 0.85, 0.4, 0.18 * flick))
 
 func _draw_clod(p: Vector2, res: String, s: float, n: int) -> void:
 	var col: Color = JobsDef.res_color(res)
 	var r := 2.4 * s * 0.6 + 1.2 + minf(n - 1, 3) * 0.4
-	draw_circle(p, r + 0.9, Color(0.06, 0.04, 0.03, 0.95))
-	draw_circle(p, r, col)
-	draw_circle(p + Vector2(-r * 0.3, -r * 0.35), r * 0.45, col.lightened(0.35))
+	_b.draw_circle(p, r + 0.9, Color(0.06, 0.04, 0.03, 0.95))
+	_b.draw_circle(p, r, col)
+	_b.draw_circle(p + Vector2(-r * 0.3, -r * 0.35), r * 0.45, col.lightened(0.35))
 	# a cyan haul rim so a hauler's load never blends into the soil
-	draw_arc(p, r + 1.6, 0, TAU, 16, Color(JobsDef.COLOR[JobsDef.HAUL], 0.95), 0.9)
+	_b.draw_arc(p, r + 1.6, 0, TAU, 16, Color(JobsDef.COLOR[JobsDef.HAUL], 0.95), 0.9)
 
 func _draw_brick(p: Vector2, rot: float, s: float, n: int, laying: bool) -> void:
 	var bob := absf(sin(_t * 12.0)) * 1.2 if laying else 0.0
-	draw_set_transform(p + Vector2(0, -bob), rot, Vector2.ONE)
+	_b.draw_set_transform(p + Vector2(0, -bob), rot, Vector2.ONE)
 	var w := 3.8 * s * 0.6 + 1.6
 	var h := 2.4 * s * 0.6 + 1.0
 	var r := Rect2(-w * 0.5, -h * 0.5, w, h)
-	draw_rect(r.grow(0.8), Color(0.06, 0.04, 0.03, 0.95))
-	draw_rect(r, Color("c89462"))
-	draw_line(Vector2(-w * 0.5, 0), Vector2(w * 0.5, 0), Color("6e4a2c"), 0.6)
-	draw_line(Vector2(0, -h * 0.5), Vector2(0, 0), Color("6e4a2c"), 0.6)
-	draw_rect(r.grow(1.4), Color(JobsDef.COLOR[JobsDef.BUILD], 0.95), false, 0.8)
-	draw_set_transform(Vector2.ZERO)
+	_b.draw_rect(r.grow(0.8), Color(0.06, 0.04, 0.03, 0.95))
+	_b.draw_rect(r, Color("c89462"))
+	_b.draw_line(Vector2(-w * 0.5, 0), Vector2(w * 0.5, 0), Color("6e4a2c"), 0.6)
+	_b.draw_line(Vector2(0, -h * 0.5), Vector2(0, 0), Color("6e4a2c"), 0.6)
+	_b.draw_rect(r.grow(1.4), Color(JobsDef.COLOR[JobsDef.BUILD], 0.95), false, 0.8)
+	_b.draw_set_transform(Vector2.ZERO)
 	# one green pip per extra brick still in the load
 	for i in mini(n - 1, 3):
-		draw_circle(p + Vector2(-2.4 + i * 2.4, -h - 2.6), 0.9, JobsDef.COLOR[JobsDef.BUILD])
+		_b.draw_circle(p + Vector2(-2.4 + i * 2.4, -h - 2.6), 0.9, JobsDef.COLOR[JobsDef.BUILD])
 
 func _draw_jaws(a: Ant, b: JobsBrain, head: Vector2, fwd: Vector2, side: Vector2, s: float) -> void:
 	var col: Color = JobsDef.COLOR[JobsDef.GUARD].lightened(0.1)
@@ -172,17 +178,17 @@ func _draw_jaws(a: Ant, b: JobsBrain, head: Vector2, fwd: Vector2, side: Vector2
 		var p0: Vector2 = base + side * sd * 1.0 * s
 		var p1: Vector2 = p0 + (fwd * 0.8 + side * sd * open).normalized() * L
 		var p2: Vector2 = p1 + (fwd - side * sd * 0.6).normalized() * L * 0.55
-		draw_polyline(PackedVector2Array([p0, p1, p2]), Color(0.08, 0.02, 0.02, 0.9), 2.2)
-		draw_polyline(PackedVector2Array([p0, p1, p2]), col, 1.2)
+		_b.draw_polyline(PackedVector2Array([p0, p1, p2]), Color(0.08, 0.02, 0.02, 0.9), 2.2)
+		_b.draw_polyline(PackedVector2Array([p0, p1, p2]), col, 1.2)
 		# flared fore-leg: the guard braces wide
 		var k0: Vector2 = a.position + fwd * 2.0 * s + side * sd * 1.5 * s
 		var k1: Vector2 = k0 + (side * sd * 1.2 - fwd * 0.2).normalized() * 3.2 * s
-		draw_line(k0, k1, Color(col, 0.75), 0.9)
+		_b.draw_line(k0, k1, Color(col, 0.75), 0.9)
 
 func _draw_brood_held(p: Vector2, rot: float) -> void:
-	draw_set_transform(p, rot, Vector2(1.6, 1.0))
-	draw_circle(Vector2.ZERO, 2.6, Color(0.06, 0.04, 0.03, 0.9))
-	draw_circle(Vector2.ZERO, 2.0, Color("f3ead2"))
-	draw_circle(Vector2(-0.5, -0.6), 0.8, Color(1, 1, 1))
-	draw_set_transform(Vector2.ZERO)
-	draw_arc(p, 5.0, 0, TAU, 18, Color(JobsDef.COLOR[JobsDef.HAUL], 0.95), 0.9)
+	_b.draw_set_transform(p, rot, Vector2(1.6, 1.0))
+	_b.draw_circle(Vector2.ZERO, 2.6, Color(0.06, 0.04, 0.03, 0.9))
+	_b.draw_circle(Vector2.ZERO, 2.0, UiColors.TEXT)
+	_b.draw_circle(Vector2(-0.5, -0.6), 0.8, Color(1, 1, 1))
+	_b.draw_set_transform(Vector2.ZERO)
+	_b.draw_arc(p, 5.0, 0, TAU, 18, Color(JobsDef.COLOR[JobsDef.HAUL], 0.95), 0.9)

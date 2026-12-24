@@ -68,7 +68,7 @@ func setup(m: Node) -> void:
 	_over = CThreatKit.overlay(self, _draw_over)
 
 func accent() -> Color:
-	return Color("ff7a3a")
+	return UiColors.ALARM
 
 func urgency() -> float:
 	if not tide.is_empty() and int(tide.stage) <= 2:
@@ -91,8 +91,8 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 		var r := s * (0.42 if i % 2 == 0 else 0.3)
 		fl.append(c + Vector2(cos(ang - PI / 2), sin(ang - PI / 2)) * r)
 	ci.draw_colored_polygon(fl, Color(1.0, 0.45, 0.12, 0.85))
-	ci.draw_line(c + Vector2(0, -0.3 * s), c + Vector2(0, 0.12 * s), Color(1, 0.95, 0.85), maxf(3.0, s * 0.16))
-	ci.draw_circle(c + Vector2(0, 0.2 * s), s * 0.13, Color(1, 0.95, 0.85))
+	ci.draw_line(c + Vector2(0, -0.3 * s), c + Vector2(0, 0.12 * s), UiColors.TEXT, maxf(3.0, s * 0.16))
+	ci.draw_circle(c + Vector2(0, 0.2 * s), s * 0.13, UiColors.TEXT)
 	ci.draw_line(c + Vector2(0, -0.1 * s), c + Vector2(0, 0.14 * s), Color(0.9, 0.15, 0.08), maxf(2.0, s * 0.08))
 	ci.draw_circle(c + Vector2(0, 0.2 * s), s * 0.08, Color(0.9, 0.15, 0.08))
 
@@ -140,21 +140,21 @@ func _vent_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_rect(Rect2(c + Vector2(-0.38, -0.05) * s, Vector2(0.76, 0.34) * s), Color("9fe8ff"), false, maxf(2.0, s * 0.05))
 	for k in 3:
 		var x := (-0.22 + 0.22 * k) * s
-		ci.draw_line(c + Vector2(x, -0.12 * s), c + Vector2(x + 0.06 * s, -0.42 * s), Color(0.75, 0.95, 1.0, 0.9), maxf(2.0, s * 0.05))
+		ci.draw_line(c + Vector2(x, -0.12 * s), c + Vector2(x + 0.06 * s, -0.42 * s), Color(UiColors.ICE, 0.9), maxf(2.0, s * 0.05))
 
 func _draw_vent(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var p := WorldData.cell_to_pos(c)
 	var ghost := bool(data.get("ghost", false))
 	var a := 0.6 if ghost else 1.0
-	ci.draw_circle(p, VENT_R * CThreatKit.T, Color(0.55, 0.85, 1.0, 0.06 * a))
-	ci.draw_arc(p, VENT_R * CThreatKit.T, 0, TAU, 48, Color(0.6, 0.9, 1.0, (0.3 + 0.12 * sin(_t * 2.0)) * a), 1.5)
+	ci.draw_circle(p, VENT_R * CThreatKit.T, Color(UiColors.WATER, 0.06 * a))
+	ci.draw_arc(p, VENT_R * CThreatKit.T, 0, TAU, 48, Color(0.6, 0.9, 1.0, (0.3 + 0.12 * GameSettings.wave(_t * 2.0)) * a), 1.5)
 	var base := Rect2(p + Vector2(-7, -1), Vector2(14, 7))
 	ci.draw_rect(base, Color(Color("2a4a5a"), a))
 	ci.draw_rect(base, Color(Color("9fe8ff"), a), false, 1.5)
 	for k in 3:
 		var ph := fmod(_t * 0.8 + k / 3.0, 1.0)
 		var q := p + Vector2(sin(_t + k * 2.0) * 3.0, -3.0 - ph * 18.0)
-		ci.draw_circle(q, 2.0 + ph * 3.0, Color(0.75, 0.95, 1.0, 0.45 * (1.0 - ph) * a))
+		ci.draw_circle(q, 2.0 + ph * 3.0, Color(UiColors.ICE, 0.45 * (1.0 - ph) * a))
 
 func _cool_spot(a: Ant) -> int:
 	## 1 = by a vent, 2 = by water, 0 = none
@@ -225,13 +225,13 @@ func _tick_heat(delta: float) -> void:
 			faint[a] = FAINT_T
 			faints += 1
 			_calm_t = 0.0
-			CThreatKit.floater(main, "fainted!", a.position + Vector2(0, -12), Color("ff7a4a"))
+			CThreatKit.floater(main, "fainted!", a.position + Vector2(0, -12), UiColors.ALARM)
 			if not _told_faint:
 				_told_faint = true
 				MsgLine.say("An ant fainted from the heat: build a Cooling Vent or buy a Heat Shield", MsgLine.HIGH, 4.0, Color("ff8a4a"), "info")
 		elif h > 0.6 and not _told_hot:
 			_told_hot = true
-			MsgLine.say("Ants are overheating in the Furnace: hot ants slow down", MsgLine.NORMAL, 3.0, Color("ffb04a"), "info")
+			MsgLine.say("Ants are overheating in the Furnace: hot ants slow down", MsgLine.NORMAL, 3.0, UiColors.AMBER, "info")
 		if h <= 0.0 and not faint.has(a):
 			heat.erase(a)
 		else:
@@ -346,7 +346,7 @@ func _start_tide(f: Vector2i) -> void:
 			floor_y = maxi(floor_y, n.y)
 			q.append(n)
 	tide = {"cells": seen, "floor": floor_y, "t": 0.0, "stage": 0, "at": best}
-	MsgLine.say("The cavern floor glows: a magma tide is coming", MsgLine.HIGH, 3.0, Color("ff8a3a"), "info")
+	MsgLine.say("The cavern floor glows: a magma tide is coming", MsgLine.HIGH, 3.0, UiColors.LAVA, "info")
 
 # ------------------------------------------------------------------ resolve
 
@@ -363,7 +363,7 @@ func _tick_resolve(delta: float) -> void:
 		resolved = true
 		Game.add_res("stone", 12)
 		Game.add_res("iron", 6)
-		MsgLine.say("Heat under control! The Furnace pays: +12 stone, +6 iron", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
+		MsgLine.say("Heat under control! The Furnace pays: +12 stone, +6 iron", MsgLine.HIGH, 3.6, UiColors.GOOD, "check")
 		CThreatKit.sfx(main, "chime", 1.0, 0.0)
 
 func _diver_share() -> float:
@@ -387,7 +387,7 @@ func _draw() -> void:
 		var y0 := maxf(v.position.y, gy - 26.0 * T)
 		var y1 := minf(v.end.y, (_last + 1) * T)
 		if y1 > y0:
-			var pulse := 0.5 + 0.5 * sin(tt * 2.2)
+			var pulse := 0.5 + 0.5 * GameSettings.wave(tt * 2.2)
 			for k in 6:
 				var hh := (6 - k) * 2.2 * T
 				draw_rect(Rect2(v.position.x, gy - hh, v.size.x, hh + 3.0 * T), Color(1.0, 0.4, 0.1, 0.025 + 0.012 * pulse))
@@ -400,12 +400,12 @@ func _draw() -> void:
 				for k in 7:
 					pts.append(Vector2(x + sin(tt * 3.0 + k * 1.3 + i) * 3.5, yy - k * 7.0))
 				var fade := clampf((yy - y0) / (3.0 * T), 0.0, 1.0)
-				draw_polyline(pts, Color(1.0, 0.6, 0.25, 0.32 * fade), 2.0)
+				draw_polyline(pts, Color(UiColors.LAVA, 0.32 * fade), 2.0)
 	# magma tide
 	if not tide.is_empty():
 		var lv := tide_level()
 		var floor_y := int(tide.floor)
-		var glow_a := 0.25 + 0.2 * sin(tt * 8.0) if int(tide.stage) == 0 else 0.0
+		var glow_a := 0.25 + 0.2 * GameSettings.wave(tt * 8.0) if int(tide.stage) == 0 else 0.0
 		for c: Vector2i in tide.cells:
 			var r := Rect2(Vector2(c) * CThreatKit.T, Vector2.ONE * CThreatKit.T)
 			if not v.intersects(r):
@@ -418,9 +418,9 @@ func _draw() -> void:
 			if lv > hgt:
 				var fill := clampf(lv - hgt, 0.0, 1.0)
 				var rr := Rect2(r.position + Vector2(0, r.size.y * (1.0 - fill)), Vector2(r.size.x, r.size.y * fill))
-				draw_rect(rr, Color(1.0, 0.42 + 0.08 * sin(tt * 3.0 + c.x), 0.08, 0.85))
+				draw_rect(rr, Color(1.0, 0.42 + 0.08 * GameSettings.wave(tt * 3.0 + c.x), 0.08, 0.85))
 				if fill < 1.0 or not world.is_open(c + Vector2i(0, -1)) or float(floor_y - c.y + 1) >= lv:
-					draw_line(rr.position, Vector2(rr.end.x, rr.position.y), Color(1.0, 0.85, 0.4, 0.9), 1.5)
+					draw_line(rr.position, Vector2(rr.end.x, rr.position.y), Color(UiColors.HONEY, 0.9), 1.5)
 
 ## Above the ants: heat bars, the glow of hot ants, steam / cool puffs.
 func _draw_over() -> void:
@@ -441,10 +441,10 @@ func _draw_over() -> void:
 		o.draw_rect(Rect2(bar.position, Vector2(bar.size.x * h, bar.size.y)), Color(1.0, 0.85, 0.2).lerp(Color(1.0, 0.25, 0.1), h))
 		if faint.has(a):
 			o.draw_circle(p + Vector2(0, -22), 5.0, Color(0.35, 0.08, 0.04, 0.85))
-			o.draw_string(ThemeDB.fallback_font, p + Vector2(-2.5, -18), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.7, 0.4))
+			o.draw_string(ThemeDB.fallback_font, p + Vector2(-2.5, -18), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, UiType.WORLD, UiColors.PEACH)
 	for pf in _puffs:
 		var k := float(pf.t) / 1.4
-		var col := Color(0.8, 0.95, 1.0, 0.55 * (1.0 - k)) if bool(pf.cool) else Color(0.9, 0.85, 0.8, 0.5 * (1.0 - k))
+		var col := Color(UiColors.ICE, 0.55 * (1.0 - k)) if bool(pf.cool) else Color(UiColors.CREAM, 0.5 * (1.0 - k))
 		o.draw_circle((pf.p as Vector2) + Vector2(sin(k * 6.0) * 2.0, -k * 16.0), 2.0 + k * 4.0, col)
 
 func _exit_tree() -> void:

@@ -116,7 +116,7 @@ func tick(dt: float) -> void:
 	steam = steam.filter(func(s: Dictionary) -> bool: return float(s.t) < 1.2)
 	if not handled and _made > 0 and (Game.level("carapace") > 0 or not ThreatDirector.placed("ember_door").is_empty() or not ThreatDirector.placed("quench_tank").is_empty()):
 		handled = true
-		ThreatDirector.say("Lava breaches answered: the colony can take the heat", MsgLine.HIGH, Color("9be07e"), "check", 3.0)
+		ThreatDirector.say("Lava breaches answered: the colony can take the heat", MsgLine.HIGH, UiColors.GOOD, "check", 3.0)
 	queue_redraw()
 
 func _new_breach() -> void:
@@ -189,7 +189,7 @@ func _flow(dt: float) -> void:
 				world.set_tile(c, Tiles.OBSIDIAN)
 			if not _quench_said:
 				_quench_said = true
-				ThreatDirector.say("Water quenches the lava into obsidian (it pays stone)", MsgLine.HIGH, Color("8fd0ff"), "check", 3.0)
+				ThreatDirector.say("Water quenches the lava into obsidian (it pays stone)", MsgLine.HIGH, UiColors.WATER, "check", 3.0)
 			main.fx.sfx.play("clink", 1.8, -8.0)
 			continue
 		var below := c + Vector2i(0, 1)
@@ -253,7 +253,7 @@ func _tick_ants(dt: float) -> void:
 		var bd: Dictionary = burns.get(a, {"t": 0.0, "hits": []})
 		var hits: Array = (bd.hits as Array).filter(func(h: float) -> bool: return _t - h < 40.0)
 		if armour:
-			js.floater.emit("too hot!", a.position + Vector2(0, -10), Color("ffd08a"), null)
+			js.floater.emit("too hot!", a.position + Vector2(0, -10), UiColors.HONEY, null)
 		else:
 			hits.append(_t)
 			bd.t = BURN
@@ -316,8 +316,8 @@ func _tick_tanks() -> void:
 			for i in 7:
 				main.sim.add_water(cc, TANK_WATER / 7.0)
 			main.fx.sfx.play("crunch", 1.2, -4.0)
-			js.floater.emit("SPLASH!", WorldData.cell_to_pos(cc) + Vector2(0, -12), Color("8fd0ff"), null)
-			ThreatDirector.say("The quench tank bursts over the lava", MsgLine.HIGH, Color("8fd0ff"), "check", 2.4)
+			js.floater.emit("SPLASH!", WorldData.cell_to_pos(cc) + Vector2(0, -12), UiColors.WATER, null)
+			ThreatDirector.say("The quench tank bursts over the lava", MsgLine.HIGH, UiColors.WATER, "check", 2.4)
 
 # ------------------------------------------------------------------ status / chip
 
@@ -359,8 +359,8 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-16, 14) * k, c + Vector2(-6, -14) * k, c + Vector2(0, -4) * k,
 		c + Vector2(6, -16) * k, c + Vector2(16, 14) * k]), Color("4a2a22"))
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-3, -6) * k, c + Vector2(3, -8) * k, c + Vector2(8, 14) * k, c + Vector2(-8, 14) * k]), ACC)
-	ci.draw_circle(c + Vector2(0, -12) * k, 3 * k, Color("ffd040"))
-	ci.draw_circle(c + Vector2(-7, -17) * k, 2 * k, Color("ffd040"))
+	ci.draw_circle(c + Vector2(0, -12) * k, 3 * k, UiColors.GOLD)
+	ci.draw_circle(c + Vector2(-7, -17) * k, 2 * k, UiColors.GOLD)
 
 # ------------------------------------------------------------------ world drawing
 
@@ -378,16 +378,16 @@ func _draw() -> void:
 			r = Rect2(p.x - w * 0.5, p.y - ts * 0.5, w, ts)
 		draw_circle(p, ts * 0.9, Color(1, 0.4, 0.1, 0.12 * (1.0 - setk)))
 		draw_rect(r, hot)
-		var fl := 0.5 + 0.5 * sin(_t * 6.0 + c.x * 1.7 + c.y)
-		draw_line(Vector2(r.position.x + 1, r.position.y + 1), Vector2(r.end.x - 1, r.position.y + 1), Color(1, 0.9, 0.4, (0.5 + 0.4 * fl) * (1.0 - setk)), 1.4)
+		var fl := 0.5 + 0.5 * GameSettings.wave(_t * 6.0 + c.x * 1.7 + c.y)
+		draw_line(Vector2(r.position.x + 1, r.position.y + 1), Vector2(r.end.x - 1, r.position.y + 1), Color(UiColors.HONEY, (0.5 + 0.4 * fl) * (1.0 - setk)), 1.4)
 		if setk > 0.4:
-			draw_line(r.position + Vector2(2, h * 0.5), r.end - Vector2(3, h * 0.3), Color(0.15, 0.06, 0.04, setk), 1.0)
+			draw_line(r.position + Vector2(2, h * 0.5), r.end - Vector2(3, h * 0.3), Color(UiColors.INK, setk), 1.0)
 	for br in breaches:
 		var wp := WorldData.cell_to_pos(br.wall)
 		match str(br.state):
 			"warn":
 				var k := clampf(float(br.t) / WARN, 0.0, 1.0)
-				var glow := Color(1, 0.3 + 0.3 * k, 0.05, 0.25 + 0.5 * k * (0.7 + 0.3 * sin(_t * 8.0)))
+				var glow := Color(1, 0.3 + 0.3 * k, 0.05, 0.25 + 0.5 * k * (0.7 + 0.3 * GameSettings.wave(_t * 8.0)))
 				draw_circle(wp, ts * (0.8 + 0.5 * k), Color(1, 0.35, 0.1, 0.18 + 0.2 * k))
 				draw_rect(Rect2(wp - Vector2(ts, ts) * 0.5, Vector2(ts, ts)), glow)
 				for i in int(2 + 4 * k):   # cracks spreading across the hot face
@@ -395,19 +395,19 @@ func _draw() -> void:
 					draw_line(wp, wp + Vector2(cos(ang), sin(ang)) * ts * (0.3 + 0.4 * k), Color(1, 0.85, 0.3, 0.9), 1.0)
 				for i in 3:   # sparks
 					var sk := fmod(_t * 1.5 + i * 0.33, 1.0)
-					draw_circle(wp + Vector2(sin(i * 3.1) * 6.0, -sk * 14.0), 0.9, Color(1, 0.8, 0.3, 1.0 - sk))
-				draw_arc(wp, ts * 1.3, -PI * 0.5, -PI * 0.5 + TAU * k, 24, Color(1, 0.55, 0.2, 0.9), 1.6)
+					draw_circle(wp + Vector2(sin(i * 3.1) * 6.0, -sk * 14.0), 0.9, Color(UiColors.GOLD, 1.0 - sk))
+				draw_arc(wp, ts * 1.3, -PI * 0.5, -PI * 0.5 + TAU * k, 24, Color(UiColors.LAVA, 0.9), 1.6)
 			"pour":
-				draw_circle(wp, ts * 0.9, Color(1, 0.5, 0.1, 0.4 + 0.2 * sin(_t * 10.0)))
+				draw_circle(wp, ts * 0.9, Color(UiColors.LAVA, 0.4 + 0.2 * GameSettings.wave(_t * 10.0)))
 	for s in steam:
 		var k := float(s.t) / 1.2
-		var col := Color(1, 0.6, 0.2, 0.8 * (1.0 - k)) if s.get("fire", false) else Color(0.9, 0.92, 0.95, 0.7 * (1.0 - k))
+		var col := Color(UiColors.LAVA, 0.8 * (1.0 - k)) if s.get("fire", false) else Color(0.9, 0.92, 0.95, 0.7 * (1.0 - k))
 		for i in 4:
 			draw_circle((s.p as Vector2) + Vector2(sin(i * 2.0) * 4.0 * (1.0 + k), -k * 16.0 - i * 2.0), 2.0 + k * 3.0, col)
 	for a in burns:
 		if is_instance_valid(a) and float(burns[a].t) > 0.0:
 			var fk := float(burns[a].t) / BURN
-			draw_circle(a.position + Vector2(0, -2), 3.0 + sin(_t * 12.0) * 0.8, Color(1, 0.5, 0.1, 0.5 * fk))
+			draw_circle(a.position + Vector2(0, -2), 3.0 + sin(_t * 12.0) * 0.8, Color(UiColors.LAVA, 0.5 * fk))
 
 # ------------------------------------------------------------------ Ember door (build)
 
@@ -446,7 +446,7 @@ func _door_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	var ghost: bool = data.get("ghost", false)
 	var cells: Array = (_span(c) if world.is_open(c) else [c]) if ghost else data.cells
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := (UiColors.GAIN if data.get("ok", true) else UiColors.ALARM) if ghost else Color.WHITE
 	var a := 0.6 if ghost else 1.0
 	for k: Vector2i in cells:
 		var p := WorldData.cell_to_pos(k)
@@ -461,14 +461,14 @@ func _door_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 		if not ghost:
 			for n: Vector2i in [k + Vector2i(1, 0), k + Vector2i(-1, 0), k + Vector2i(0, -1), k + Vector2i(0, 1)]:
 				if float(lava.get(n, 0.0)) > 0.1:
-					ci.draw_rect(r, Color(1, 0.5, 0.15, 0.4 + 0.2 * sin(_t * 7.0)), false, 1.6)
+					ci.draw_rect(r, Color(UiColors.LAVA, 0.4 + 0.2 * GameSettings.wave(_t * 7.0)), false, 1.6)
 					break
 
 func _door_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 48.0
 	ci.draw_rect(Rect2(c + Vector2(-14, -18) * k, Vector2(28, 36) * k), Color("3a2e2a"))
 	ci.draw_rect(Rect2(c + Vector2(-14, -18) * k, Vector2(28, 36) * k), Color("ff8a4a"), false, 2.5 * k)
-	ci.draw_line(c + Vector2(-12, 0) * k, c + Vector2(12, 0) * k, Color("9a8a80"), 2.5 * k)
+	ci.draw_line(c + Vector2(-12, 0) * k, c + Vector2(12, 0) * k, UiColors.DIM, 2.5 * k)
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-22, 18) * k, c + Vector2(-16, 8) * k, c + Vector2(-16, 18) * k]), ACC)
 
 # ------------------------------------------------------------------ Quench tank (build)
@@ -488,33 +488,33 @@ func _tank_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	var p := WorldData.cell_to_pos(c)
 	var ghost: bool = data.get("ghost", false)
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := (UiColors.GAIN if data.get("ok", true) else UiColors.ALARM) if ghost else Color.WHITE
 	var a := 0.6 if ghost else 1.0
 	if ghost:
 		ci.draw_arc(p, TANK_R * ts, 0, TAU, 36, Color(tint, 0.45), 1.0)
 	if data.get("burst", false):
-		ci.draw_arc(p + Vector2(0, 2), ts * 0.45, PI * 0.1, PI * 0.9, 8, Color(0.55, 0.38, 0.28, 0.8), 1.6)
+		ci.draw_arc(p + Vector2(0, 2), ts * 0.45, PI * 0.1, PI * 0.9, 8, Color(UiColors.BRASS, 0.8), 1.6)
 		return
 	var r := Rect2(p - Vector2(ts * 0.45, ts * 0.55), Vector2(ts * 0.9, ts * 1.0))
-	ci.draw_rect(r, Color(Color("8a5a3a") * tint, a))
+	ci.draw_rect(r, Color(UiColors.BRASS * tint, a))
 	ci.draw_rect(Rect2(r.position + Vector2(1.5, 3), Vector2(r.size.x - 3, r.size.y - 4.5)), Color(Color("4a9ad8") * tint, a))
-	ci.draw_line(r.position + Vector2(2, 4.5 + sin(_t * 3.0) * 0.5), Vector2(r.end.x - 2, r.position.y + 4.5), Color(0.8, 0.95, 1, 0.8 * a), 1.0)
+	ci.draw_line(r.position + Vector2(2, 4.5 + sin(_t * 3.0) * 0.5), Vector2(r.end.x - 2, r.position.y + 4.5), Color(UiColors.ICE, 0.8 * a), 1.0)
 	ci.draw_rect(r, Color(Color("d0a070") * tint, a), false, 1.0)
 
 func _tank_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 48.0
-	ci.draw_rect(Rect2(c + Vector2(-13, -16) * k, Vector2(26, 32) * k), Color("8a5a3a"))
+	ci.draw_rect(Rect2(c + Vector2(-13, -16) * k, Vector2(26, 32) * k), UiColors.BRASS)
 	ci.draw_rect(Rect2(c + Vector2(-10, -9) * k, Vector2(20, 22) * k), Color("4a9ad8"))
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(16, 18) * k, c + Vector2(22, 6) * k, c + Vector2(26, 18) * k]), ACC)
 
 func _carapace_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
 	# a glowing ember-plated shell
 	ci.draw_circle(c, s * 0.34, Color(0.25, 0.12, 0.08, a))
-	ci.draw_arc(c, s * 0.34, PI, TAU, 16, Color(1, 0.55, 0.2, a), maxf(2.0, s * 0.06))
+	ci.draw_arc(c, s * 0.34, PI, TAU, 16, Color(UiColors.LAVA, a), maxf(2.0, s * 0.06))
 	for i in 3:
 		var y := -s * 0.12 + i * s * 0.12
 		ci.draw_line(c + Vector2(-s * 0.26, y), c + Vector2(s * 0.26, y), Color(0.9, 0.4, 0.15, 0.8 * a), maxf(1.0, s * 0.035))
-	ci.draw_circle(c + Vector2(0, s * 0.4), s * 0.08, Color(1, 0.75, 0.3, a))
+	ci.draw_circle(c + Vector2(0, s * 0.4), s * 0.08, Color(UiColors.AMBER, a))
 
 # ------------------------------------------------------------------ pacing bot
 

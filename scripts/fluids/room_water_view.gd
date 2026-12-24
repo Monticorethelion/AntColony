@@ -10,6 +10,9 @@ var world: WorldData
 var sim: FluidSim
 var rooms: Array[Dictionary] = []   ## {c: floor centre px, r: radii px}
 var _t := 0.0
+var _pace := RedrawPace.new()
+var _scan_t := 0.0
+var _wet := false
 
 const SLICE := 3.0
 const TOP := Color(0.36, 0.68, 0.9, 0.62)
@@ -25,7 +28,24 @@ func add_dome(floor_c: Vector2, r: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	queue_redraw()
+	_scan_t -= delta
+	if _scan_t <= 0.0:
+		_scan_t = 0.2
+		_wet = _any_water()
+	if _pace.live(_wet):
+		queue_redraw()
+
+func _any_water() -> bool:
+	for room in rooms:
+		var c: Vector2 = room["c"]
+		var r: Vector2 = room["r"]
+		var a := WorldData.pos_to_cell(c - r)
+		var b := WorldData.pos_to_cell(c + Vector2(r.x, -1.0))
+		for y in range(maxi(a.y, 0), b.y + 1):
+			for x in range(maxi(a.x - 1, 0), mini(b.x + 2, world.width)):
+				if world.water[y * world.width + x] > 0.0:
+					return true
+	return false
 
 ## Water height (px) standing in column x over the floor row: the sum of the room's cells.
 func _col_h(x: int, floor_row: int, rows: int) -> float:

@@ -16,8 +16,8 @@ extends Node2D
 signal reveal_finished
 
 const REVEAL_SPEED := 330.0 ## world px / s of the veil front
-const WASH := {1: Color(1.0, 0.95, 0.86), 2: Color(1.0, 0.9, 0.55), 3: Color(0.82, 0.78, 1.0),
-	4: Color(0.8, 1.0, 0.92), 5: Color(1.0, 0.8, 0.7)}
+const WASH := {1: UiColors.TEXT, 2: UiColors.SHINE, 3: UiColors.LILAC,
+	4: UiColors.ICE, 5: Color(1.0, 0.8, 0.7)}
 const MAX_TIER := 5   ## B channel stores the opening tier / MAX_TIER
 
 const VEIL_SHADER := """
@@ -160,8 +160,8 @@ func setup(wd: WorldData) -> void:
 	_veil_mat.shader = Shader.new()
 	_veil_mat.shader.code = VEIL_SHADER
 	_veil_mat.set_shader_parameter("world_px", wpx)
-	_veil_mat.set_shader_parameter("veil_col", Color(0.045, 0.03, 0.025, 0.96))
-	_veil_mat.set_shader_parameter("edge_col", Color(1.0, 0.93, 0.62, 1.0))
+	_veil_mat.set_shader_parameter("veil_col", Color(UiColors.EDGE, 0.96))
+	_veil_mat.set_shader_parameter("edge_col", Color(UiColors.SHINE, 1.0))
 	_veil.material = _veil_mat
 	add_child(_veil)
 

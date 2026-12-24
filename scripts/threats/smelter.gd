@@ -26,7 +26,7 @@ static func register() -> void:
 	_work.clear()
 	_res.clear()
 	ThreatDirector.add_build(ID, "Iron Smelter", _icon, COST, _ok, _place, _draw,
-		"Burns spare iron into stone or clay", 0)
+		"Turns iron into stone or clay", 0)
 	ThreatDirector.BUILDS[ID]["when"] = func() -> bool: return Game.level("mandibles") >= 2
 
 static func _anchors() -> Array[Vector2i]:
@@ -117,27 +117,27 @@ static func _icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 48.0
 	ci.draw_rect(Rect2(c + Vector2(-15, -8) * k, Vector2(30, 24) * k), Color("5a4a3e"))
 	ci.draw_rect(Rect2(c + Vector2(-6, -20) * k, Vector2(12, 14) * k), Color("4a3c32"))
-	ci.draw_circle(c + Vector2(0, 6) * k, 7 * k, Color("ff9a3a"))
-	ci.draw_circle(c + Vector2(0, 7) * k, 4 * k, Color("ffe08a"))
+	ci.draw_circle(c + Vector2(0, 6) * k, 7 * k, UiColors.LAVA)
+	ci.draw_circle(c + Vector2(0, 7) * k, 4 * k, UiColors.HONEY)
 	ci.draw_circle(c + Vector2(4, -24) * k, 4 * k, Color(0.7, 0.7, 0.7, 0.6))
 
 static func _draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var ts := float(Tiles.TILE_SIZE)
 	var p := WorldData.cell_to_pos(c) + Vector2(0, ts * 0.5)   # its floor line
 	var ghost: bool = data.get("ghost", false)
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := (UiColors.GAIN if data.get("ok", true) else UiColors.ALARM) if ghost else Color.WHITE
 	var a := 0.6 if ghost else 1.0
 	var now := Time.get_ticks_msec() / 1000.0
 	var hot := 0.0 if ghost else clampf(1.0 - (now - float(_work.get(c, -99.0))) / 3.0, 0.0, 1.0)
 	# a squat clay furnace with a chimney and a glowing mouth
 	ci.draw_rect(Rect2(p + Vector2(-9, -13), Vector2(18, 13)), Color(Color("6a5646") * tint, a))
-	ci.draw_rect(Rect2(p + Vector2(-9, -13), Vector2(18, 13)), Color(Color("2a1e16") * tint, a), false, 1.2)
+	ci.draw_rect(Rect2(p + Vector2(-9, -13), Vector2(18, 13)), Color(UiColors.RAISED * tint, a), false, 1.2)
 	ci.draw_rect(Rect2(p + Vector2(2, -22), Vector2(5, 10)), Color(Color("54443a") * tint, a))
 	var glow := Color(1.0, 0.55 + 0.3 * hot, 0.15, a)
-	ci.draw_circle(p + Vector2(-2, -5), 4.0, Color(0.15, 0.06, 0.02, a))
+	ci.draw_circle(p + Vector2(-2, -5), 4.0, Color(UiColors.INK, a))
 	ci.draw_circle(p + Vector2(-2, -5), 3.0 * (0.5 + 0.5 * hot), glow)
 	if hot > 0.0:
-		ci.draw_circle(p + Vector2(-2, -5), 9.0, Color(1, 0.5, 0.1, 0.18 * hot))
+		ci.draw_circle(p + Vector2(-2, -5), 9.0, Color(UiColors.LAVA, 0.18 * hot))
 		for i in 3:   # smoke puffs from the chimney
 			var ph := fmod(now * 0.8 + i * 0.33, 1.0)
 			ci.draw_circle(p + Vector2(4.5 + sin(now * 2.0 + i) * 2.0, -24 - ph * 14.0), 2.0 + ph * 3.0, Color(0.6, 0.58, 0.55, 0.5 * (1.0 - ph) * hot))

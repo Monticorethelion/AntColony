@@ -39,6 +39,7 @@ var props: NestProps
 var life: AntLife
 var _t := 0.0
 var _frame := 0
+var _ground: WorldData = null
 var _buckets := {}
 var _met := {}                     ## "id:id" -> time a pair last resolved a head-on meeting
 var _claims := {}                  ## cell -> ColonyAnt that is heading to / resting on it
@@ -340,6 +341,11 @@ func nearest_food(from: Vector2i) -> Vector2i:
 func _physics_process(dt: float) -> void:
 	_t += dt
 	_frame += 1
+	if _ground != Game.world:
+		_ground = Game.world
+		_ground.tile_changed.connect(func(_c: Vector2i) -> void: ColonyAnt.ground_rev += 1)
+	if _frame % 30 == 0:
+		ColonyAnt.ground_rev += 1   # (rooms carved in one go do not report every tile)
 	var n := ants.size()
 	renderer.ensure_capacity(n)
 	renderer_back.ensure_capacity(n)
@@ -348,6 +354,10 @@ func _physics_process(dt: float) -> void:
 	var trail_on := trails and pheromones.is_ready()
 	if trail_on:
 		pheromones.begin(n)
+	var view := (get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()).grow(48.0)
+	var shown := is_visible_in_tree()
+	for a in ants:
+		a.seen = shown and view.has_point(a.position)
 	_crowd()
 	var zones: Array[Rect2] = props.reserved.duplicate()
 	for q in ants:
@@ -384,6 +394,8 @@ func _physics_process(dt: float) -> void:
 	var kf := 0
 	for pass_i in 2:
 		for a in ants:
+			if not a.seen:
+				continue
 			if a.far > 0.5:
 				if pass_i == 0:
 					_write(bb, kb * AntRenderer.FLOATS, a)
@@ -647,30 +659,62 @@ func _right_of_way(a: ColonyAnt) -> int:
 ## within a few px of it: feet always on a floor, wall or ceiling, never hanging in mid-air.
 func _project() -> void:
 	var n := ants.size()
-	if n >= 2:
-		var cen := PackedVector2Array()
-		var rad := PackedFloat32Array()
-		cen.resize(n * 3)
-		rad.resize(n * 3)
-		for it in 3:
-			_hash(false)
-			for i in n:
-				_circles(ants[i], cen, rad, i * 3)
-			for i in n:
-				var a := ants[i]
-				var k := Vector2i((a.position / CROWD_CELL).floor())
-				for dy in range(-1, 2):
-					for dx in range(-1, 2):
-						var b_list = _buckets.get(k + Vector2i(dx, dy))
-						if b_list == null:
-							continue
-						for j: int in b_list:
-							if j > i:
-								_separate(i, j, cen, rad)
-	for a in ants:
+	# bodies are pushed apart every second frame; `push` carries that over the frame between
+	if n >= 2 and _frame % 2 == 0:
+		# who stands near whom, found once; the three passes then only look at those pairs
+		_hash(false)
+		var pairs := PackedInt32Array()
+		var near := PackedInt32Array()
+		for i in n:
+			if not ants[i].seen:
+				continue
+			var p := ants[i].position
+			var k := Vector2i((p / CROWD_CELL).floor())
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var b_list = _buckets.get(k + Vector2i(dx, dy))
+					if b_list == null:
+						continue
+					for j: int in b_list:
+						if j > i and p.distance_squared_to(ants[j].position) < 1100.0:
+							pairs.append(i)
+							pairs.append(j)
+		var seen := {}
+		for i in pairs:
+			if not seen.has(i):
+				seen[i] = true
+				near.append(i)
+		if not pairs.is_empty():
+			var cen := PackedVector2Array()
+			var rad := PackedFloat32Array()
+			cen.resize(n * 3)
+			rad.resize(n * 3)
+			for it in 3:
+				for i in near:
+					_circles(ants[i], cen, rad, i * 3)
+				var moved := false
+				for p in range(0, pairs.size(), 2):
+					if _separate(pairs[p], pairs[p + 1], cen, rad):
+						moved = true
+				if not moved:
+					break
+	for i in n:
+		var a := ants[i]
 		a.push = a.push.limit_length(14.0)
+		if not a.seen:
+			continue
+		# the ground under each ant is searched every second frame; between, the last correction holds
+		if (i + _frame) % 2 == 0 and a.fit_rev == ColonyAnt.ground_rev and a.position.distance_squared_to(a.fit_in) < 9.0:
+			a.position += a.fit_out - a.fit_in
+			continue
+		if a.position == a.fit_in and a.fit_rev == ColonyAnt.ground_rev:
+			a.position = a.fit_out
+			continue
+		a.fit_in = a.position
+		a.fit_rev = ColonyAnt.ground_rev
 		_keep_out(a)
 		_stick(a)
+		a.fit_out = a.position
 
 func _circles(a: ColonyAnt, cen: PackedVector2Array, rad: PackedFloat32Array, o: int) -> void:
 	var f := Vector2.from_angle(a.body_rot) * a.size
@@ -684,15 +728,16 @@ func _circles(a: ColonyAnt, cen: PackedVector2Array, rad: PackedFloat32Array, o:
 	cen[o + 2] = a.position + f * (2.4 + 1.25 * sh.x)
 	rad[o + 2] = (1.2 * sh.x + 0.3) * a.size + 1.5
 
-func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array) -> void:
+## Push two overlapping ants apart; false when they do not touch.
+func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array) -> bool:
 	var a := ants[i]
 	var b := ants[j]
 	if a.zone_back and b.zone_back:
-		return
+		return false
 	if (a.far > 0.05) != (b.far > 0.05):
-		return   # one is on the far side of the open ground: they pass in depth
+		return false   # one is on the far side of the open ground: they pass in depth
 	if a.position.distance_squared_to(b.position) > 900.0:
-		return
+		return false
 	var best := 0.0
 	var nrm := Vector2.ZERO
 	for p in 3:
@@ -707,7 +752,7 @@ func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array)
 					best = pen
 					nrm = d / l if l > 0.01 else a.up.orthogonal()
 	if best <= 0.0:
-		return
+		return false
 	# walking head-on into each other: stop, antennate, one sidesteps instead of shoving
 	if a.moving and b.moving and a.meet_with != b and b.meet_with != a and a.up.dot(b.up) > 0.7 \
 			and Vector2.from_angle(a.body_rot).dot(Vector2.from_angle(b.body_rot)) < -0.3:
@@ -721,7 +766,7 @@ func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array)
 	var ma := _mobility(a)
 	var mb := _mobility(b)
 	if ma + mb <= 0.0:
-		return
+		return false
 	var wa := ma / (ma + mb)
 	var corr := nrm * best
 	var ca := _along(a, -corr * wa)
@@ -730,6 +775,7 @@ func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array)
 	a.position += ca
 	b.push += cb
 	b.position += cb
+	return true
 
 ## Keep only the part of a correction that slides the ant along its own surface, so crowding never
 ## lifts an ant off into the open tunnel nor presses it into the rock.

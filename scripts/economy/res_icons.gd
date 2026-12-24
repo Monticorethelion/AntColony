@@ -5,42 +5,56 @@ class_name EconIcons
 const ORDER: Array[String] = ["dirt", "clay", "stone", "fiber", "sugar", "iron", "amber", "fungus"]
 const COLOR := {
 	"dirt": Color("a0703f"), "clay": Color("d0764c"), "stone": Color("a9a9b0"), "fiber": Color("dcbc72"),
-	"sugar": Color("f6f2e4"), "iron": Color("c7684c"), "amber": Color("f7a928"), "fungus": Color("aac87c"),
+	"sugar": UiColors.TEXT, "iron": Color("c7684c"), "amber": Color("f7a928"), "fungus": Color("aac87c"),
 }
 const LABEL := {
 	"dirt": "Dirt", "clay": "Clay", "stone": "Stone", "fiber": "Fiber",
 	"sugar": "Sugar", "iron": "Iron", "amber": "Amber", "fungus": "Fungus",
 }
 
-static var _cache := {} ## res -> {"layers": Array[[PackedVector2Array, Color]], "outline": Array[PackedVector2Array]}
+static var _cache := {} ## res -> its triangles, see _shape()
 
 static func color(res: String) -> Color:
 	return COLOR.get(res, Color.WHITE)
 
-## Draw icon `res` centred at c with width ~s. Resets the canvas item's draw transform afterwards.
-static func draw(ci: CanvasItem, res: String, c: Vector2, s: float, rot := 0.0, a := 1.0, outline := true) -> void:
+## Draw icon `res` centred at c with width ~s, on a canvas item or a ShapeBatch. Resets its draw
+## transform afterwards.
+static func draw(ci, res: String, c: Vector2, s: float, rot := 0.0, a := 1.0, outline := true) -> void:
 	var d: Dictionary = _shape(res)
+	var pts: PackedVector2Array = d.pts if outline else d.plain
+	var cols: PackedColorArray = d.cols if outline else d.plain_cols
+	if a < 1.0:
+		cols = cols.duplicate()
+		for i in cols.size():
+			cols[i].a *= a
 	ci.draw_set_transform(c, rot, Vector2(s, s))
-	if outline:
-		var oc := Color(0.07, 0.04, 0.03, 0.92 * a)
-		for p: PackedVector2Array in d.outline:
-			ci.draw_colored_polygon(p, oc)
-	for l: Array in d.layers:
-		var col: Color = l[1]
-		col.a *= a
-		ci.draw_colored_polygon(l[0], col)
+	if ci is ShapeBatch:
+		ci.add_triangles(pts, cols)
+	else:
+		RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), d.order if outline else d.plain_order, pts, cols)
 	ci.draw_set_transform(Vector2.ZERO)
 
+## The whole icon as triangles, built once: with its dark outline, and plain (tiny pile chunks).
 static func _shape(res: String) -> Dictionary:
 	if not _cache.has(res):
 		var layers := _build(res)
-		var outline: Array[PackedVector2Array] = []
+		var d := {"pts": PackedVector2Array(), "cols": PackedColorArray(), "plain": PackedVector2Array(), "plain_cols": PackedColorArray()}
 		for l: Array in layers:
 			if l.size() > 2 and l[2]:
 				for p in Geometry2D.offset_polygon(l[0], 0.07, Geometry2D.JOIN_ROUND):
-					outline.append(p)
-		_cache[res] = {"layers": layers, "outline": outline}
+					_tris(d.pts, d.cols, p, Color(0.07, 0.04, 0.03, 0.92))
+		for l: Array in layers:
+			_tris(d.pts, d.cols, l[0], l[1])
+			_tris(d.plain, d.plain_cols, l[0], l[1])
+		d.order = PackedInt32Array(range(d.pts.size()))
+		d.plain_order = PackedInt32Array(range(d.plain.size()))
+		_cache[res] = d
 	return _cache[res]
+
+static func _tris(pts: PackedVector2Array, cols: PackedColorArray, poly: PackedVector2Array, col: Color) -> void:
+	for i in Geometry2D.triangulate_polygon(poly):
+		pts.append(poly[i])
+		cols.append(col)
 
 # ---------- shape helpers (unit space, icon spans roughly -0.45..0.45) ----------
 
@@ -168,8 +182,8 @@ static func _build(res: String) -> Array:
 				[_blob(9, 0.19, 0.1, 1.0, Vector2(0.02, 0.13)), Color("d9780c")],
 				[_circle(Vector2(0.04, 0.15), 0.045, 6), Color("4a2a10")],
 				[_ribbon(_poly([Vector2(-0.02, 0.1), Vector2(0.04, 0.15), Vector2(0.1, 0.12)]), 0.02), Color("4a2a10")],
-				[_blob(8, 0.07, 0.0, 0.0, Vector2(-0.12, -0.02), 0.6), Color(1, 0.97, 0.85, 0.85)],
-				[_circle(Vector2(-0.04, -0.22), 0.03, 6), Color(1, 1, 0.9, 0.8)],
+				[_blob(8, 0.07, 0.0, 0.0, Vector2(-0.12, -0.02), 0.6), Color(UiColors.TEXT, 0.85)],
+				[_circle(Vector2(-0.04, -0.22), 0.03, 6), Color(UiColors.TEXT, 0.8)],
 			]
 		"fungus":
 			var cap := PackedVector2Array()
@@ -189,3 +203,22 @@ static func _build(res: String) -> Array:
 				[_poly([Vector2(-0.1, 0.1), Vector2(-0.04, 0.1), Vector2(-0.05, 0.38), Vector2(-0.12, 0.38)]), Color("c9bfa3")],
 			]
 	return [[_circle(Vector2.ZERO, 0.35), c, true]]
+
+## One price, written the same way everywhere: a pill with the icon and have/need, green when there is enough.
+## `at` is the middle of its left edge; `deny` (0..1) lights it up after a refused tap; `brief` leaves out what the bank holds. Returns its width.
+static func price(ci: CanvasItem, at: Vector2, res: String, need: int, fs := UiType.BODY, a := 1.0, deny := 0.0, brief := false) -> float:
+	var have := Game.get_res(res)
+	var ok := have >= need
+	var w := price_w(res, need, fs, brief)
+	var bg := Color(UiColors.YES_BG if ok else UiColors.NO_BG, 0.75 * a)
+	if deny > 0.0 and not ok:
+		bg = bg.lerp(Color(UiColors.ALARM, 0.9), deny)
+	EconDraw.panel(ci, Rect2(at.x, at.y - 21.0, w, 42.0), bg, UiShape.CHIP, Color(color(res), 0.5 * a), 1)
+	var ic := at + Vector2(18, 0)
+	ci.draw_circle(ic, 16.0, Color(color(res).darkened(0.55), a))
+	draw(ci, res, ic, 30.0, 0.0, a)
+	EconDraw.text(ci, at + Vector2(37, 0), str(need) if brief else "%d/%d" % [mini(have, 9999), need], fs, Color(UiColors.MINT if ok else UiColors.PEACH, a), 3)
+	return w
+
+static func price_w(res: String, need: int, fs := UiType.BODY, brief := false) -> float:
+	return 47.0 + EconDraw.text_width(str(need) if brief else "%d/%d" % [mini(Game.get_res(res), 9999), need], fs)

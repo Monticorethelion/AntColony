@@ -6,7 +6,7 @@ extends BandThreat
 ## text / icons / rings, a phase for the chip, and a tiny world-space tap target ("world buttons").
 
 const TS := float(Tiles.TILE_SIZE)
-const FONT_PX := 11            ## world-space text size (x ~2.2 zoom = ~24 screen px)
+const FONT_PX := UiType.WORLD            ## world-space text size (x ~2.2 zoom = ~24 screen px)
 
 var t := 0.0                   ## seconds since setup
 var band: Dictionary
@@ -177,7 +177,7 @@ func clear_muls(key: String) -> void:
 			continue
 		set_mul(a, key, 1.0)
 
-func say(text: String, pri := MsgLine.HIGH, secs := 3.0, col := Color("f2c544"), icon := "info") -> void:
+func say(text: String, pri := MsgLine.HIGH, secs := 3.0, col := UiColors.GOLD, icon := "info") -> void:
 	MsgLine.say(text, pri, secs, col, icon)
 
 ## The first-encounter threat card (once), then a line on the message line.
@@ -216,7 +216,7 @@ func lose_ant(a: Ant, cause: String) -> void:
 			pick = o
 			if o.job == JobsDef.IDLE:
 				break
-	floater("lost!", a.position, Color("ff8a70"))
+	floater("lost!", a.position, UiColors.BAD)
 	if pick != null:
 		main.js.lose_ant(pick, cause)
 	var c := offscreen_above(a.cell, view_rect().grow(TS * 3.0))
@@ -247,6 +247,7 @@ func draw_fx() -> void:
 ## Centred world-space text with a dark outline (readable on any rock).
 func text_at(s: String, p: Vector2, col: Color, size := FONT_PX) -> void:
 	var f := ThemeDB.fallback_font
+	size = GameSettings.fs(size)
 	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := p - Vector2(w * 0.5, -size * 0.35)
 	# words (not glyphs like "!" or "z") go through the one alert lane (budget, priority, modal sheets)
@@ -257,13 +258,13 @@ func text_at(s: String, p: Vector2, col: Color, size := FONT_PX) -> void:
 
 ## A warning pin over a spot: pulsing ring, a "!" badge and an optional label under it.
 func warn_pin(p: Vector2, col: Color, label := "", urgent := 0.0) -> void:
-	var pulse := 0.5 + 0.5 * sin(t * (6.0 + urgent * 10.0))
+	var pulse := 0.5 + 0.5 * GameSettings.wave(t * (6.0 + urgent * 10.0))
 	draw_arc(p, 10.0 + pulse * 4.0, 0, TAU, 24, Color(col, 0.55 + 0.4 * pulse), 2.0)
 	var b := p + Vector2(0, -24)
 	draw_circle(b, 8.0, Color(0, 0, 0, 0.7))
 	draw_circle(b, 6.6, col)
-	draw_rect(Rect2(b + Vector2(-1.1, -4.2), Vector2(2.2, 5.0)), Color(0.1, 0.05, 0.02))
-	draw_rect(Rect2(b + Vector2(-1.1, 1.8), Vector2(2.2, 2.0)), Color(0.1, 0.05, 0.02))
+	draw_rect(Rect2(b + Vector2(-1.1, -4.2), Vector2(2.2, 5.0)), UiColors.SHEET)
+	draw_rect(Rect2(b + Vector2(-1.1, 1.8), Vector2(2.2, 2.0)), UiColors.SHEET)
 	if label != "":
 		text_at(label, b + Vector2(0, -16), col, 9)
 

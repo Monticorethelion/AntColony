@@ -25,23 +25,23 @@ const DEFS := {
 	# --- threat answers, bands 4-5 (THREATS A) ---------------------------------------------------
 	"filters": {
 		"name": "Spore Filters", "max": 1,
-		"desc": ["Ants sicken 4x slower in spore clouds"],
+		"desc": ["Spores sicken ants 4x slower"],
 		"cost": [{"fungus": 16, "fiber": 10}],
 	},
 	"carapace": {
 		"name": "Ember Carapace", "max": 1,
-		"desc": ["Ants caught by lava scramble out unhurt"],
+		"desc": ["Ants escape lava unhurt"],
 		"cost": [{"iron": 30, "stone": 36}],
 	},
 	# --- deep threat answers, bands 6-10 (scripts/threats/t06..t10, THREATS B) --------------------
 	"shoring": {
 		"name": "Shoring", "max": 2,
-		"desc": ["Ants shore wide roofs: safe span 10", "Crystal halls hold: safe span 16"],
+		"desc": ["Safe roof span: 10 wide", "Safe roof span: 16 wide"],
 		"cost": [{"stone": 30, "iron": 16}, {"amber": 24, "stone": 30}],
 	},
 	"repellent": {
 		"name": "Mite Repellent", "max": 2,
-		"desc": ["Bitter scent: mites shun the stash", "Mites flee any ant they meet"],
+		"desc": ["Mites shun the stash", "Mites flee any ant they meet"],
 		"cost": [{"amber": 18, "stone": 24}, {"sugar": 30, "stone": 30, "iron": 12}],
 	},
 	"cuticle": {
@@ -57,17 +57,17 @@ const DEFS := {
 	# --- deep threat answers, bands 11-15 (scripts/threats/t11..t15, THREATS C) ------------------
 	"heatshield": {
 		"name": "Heat Shield", "max": 2,
-		"desc": ["Furnace heat builds half as fast", "Ants never faint from heat"],
+		"desc": ["Heat builds half as fast", "Ants never faint from heat"],
 		"cost": [{"iron": 24, "amber": 16, "stone": 12}, {"stone": 36, "iron": 24, "amber": 10}],
 	},
 	"relief": {
 		"name": "Relief Bores", "max": 2,
-		"desc": ["Rock pressure bleeds off twice as fast", "Digging builds half the pressure"],
+		"desc": ["Pressure drops twice as fast", "Digs build half the pressure"],
 		"cost": [{"stone": 30, "amber": 14}, {"amber": 30, "sugar": 24}],
 	},
 	"ironhide": {
 		"name": "Ironhide", "max": 2,
-		"desc": ["Iron drops only stun, never kill", "Molten iron rolls off: no burns"],
+		"desc": ["Iron drops stun, never kill", "Molten iron rolls off ants"],
 		"cost": [{"amber": 26, "sugar": 20, "stone": 14}, {"iron": 40, "amber": 16}],
 	},
 	"compass": {
@@ -77,12 +77,12 @@ const DEFS := {
 	},
 	"quakesense": {
 		"name": "Quake Sense", "max": 2,
-		"desc": ["Ants brace before each quake", "Quakes shake loose half the rock"],
+		"desc": ["Ants brace before each quake", "Quakes drop half the rock"],
 		"cost": [{"iron": 40, "amber": 20}, {"amber": 30, "iron": 30, "stone": 20}],
 	},
 	"mandibles": {
 		"name": "Mandibles", "max": 5,
-		"desc": ["Bite through roots, rock & iron", "Smash amber seams & nodules", "Grind through the gneiss wall",
+		"desc": ["Bite roots, rock & iron", "Smash amber seams & nodules", "Grind the gneiss wall",
 			"Crack the basalt sill", "Shatter the obsidian crust"],
 		# Every tier is paid MOSTLY in what the layer right above its gate yields, so a player biting
 		# straight down always sees the goal chips climb (SliceWorld shaft corridor, per band):
@@ -121,7 +121,7 @@ const DEFS := {
 	},
 	"pumps": {
 		"name": "Bore Pumps", "max": 3,
-		"desc": ["Pumps water off the dig front", "Twice as fast, wider reach", "Pumps the whole bore dry"],
+		"desc": ["Drains the dig front", "Twice as fast, wider reach", "Pumps the whole bore dry"],
 		"cost": [{"iron": 36, "sugar": 6}, {"iron": 40, "amber": 12, "fiber": 10}, {"iron": 64, "stone": 40, "amber": 16}],
 	},
 	"nursery": {
@@ -135,7 +135,7 @@ const DEFS := {
 		"cost": [{"iron": 24, "fiber": 8}, {"iron": 38, "amber": 12, "stone": 20}, {"iron": 60, "stone": 50, "amber": 20}],
 	},
 	"brood": {
-		"name": "Brood Chamber", "max": 8,
+		"name": "More Workers", "max": 8,
 		"desc": ["Hatch 3 new workers"],
 		"cost": [],
 	},

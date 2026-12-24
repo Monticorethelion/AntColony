@@ -12,6 +12,7 @@ const MAX_SHEET_H := 1170.0   ## the sheet grows with the cards on sale, up to t
 const LIST_TOP := 104.0
 const CARD_GAP := 172.0
 
+var top := 0.0   ## the top bar's lower edge: the sheet never covers it
 var cards := {}  ## id -> EconShopCard
 var _clip: Control            ## the card list (clipped under the sheet's header)
 var _scroll := 0.0
@@ -23,6 +24,7 @@ var _target := 0.0
 var _time := 0.0
 var _close_at := -1.0
 var _x_down := false
+var _pace := RedrawPace.new()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -61,6 +63,10 @@ func close() -> void:
 	for c: EconShopCard in cards.values():
 		c.locked = true
 
+## Up and still: what is behind it only shows dimmed, round its edges.
+func settled() -> bool:
+	return is_open() and _open >= 1.0
+
 func is_open() -> bool:
 	return visible and _target > 0.5
 
@@ -92,12 +98,13 @@ func listed() -> Array[String]:
 	return out
 
 func sheet_h() -> float:
-	return clampf(LIST_TOP + 8.0 + _shown.size() * CARD_GAP + 12.0, SHEET_H, MAX_SHEET_H)
+	return minf(clampf(LIST_TOP + 8.0 + _shown.size() * CARD_GAP + 12.0, SHEET_H, MAX_SHEET_H), size.y - top - 8.0)
 
 func sheet_rect() -> Rect2:
 	var e := _ease_back(_open) if _target > 0.5 else _open * _open
 	var h := sheet_h()
-	return Rect2(12, size.y - h * e, size.x - 24, h + 60)
+	var w := minf(size.x - 24.0, UiShape.MAX_W)
+	return Rect2((size.x - w) * 0.5, size.y - h * e, w, h + 60)
 
 ## A finger dragging over the cards scrolls the list (EconShopCard forwards its drags here).
 func scroll_by(dy: float) -> void:
@@ -121,7 +128,7 @@ func _process(delta: float) -> void:
 	if _close_at > 0.0 and _time >= _close_at:
 		_close_at = -1.0
 		close()
-	_open = move_toward(_open, _target, delta / (0.3 if _target > 0.5 else 0.2))
+	_open = move_toward(_open, _target, GameSettings.slide(delta / (0.3 if _target > 0.5 else 0.2)))
 	if _open <= 0.0 and _target <= 0.0 and visible:
 		visible = false
 		_set_cam_drag(true)
@@ -141,8 +148,12 @@ func _process(delta: float) -> void:
 		c.size = Vector2(sr.size.x - 32, EconShopCard.H)
 		c.base_pos = Vector2(16, 8 + i * CARD_GAP - _scroll)
 		i += 1
-	queue_redraw()
-	_hints.queue_redraw()
+	var moving := _open != _target or _x_down
+	for c: EconShopCard in cards.values():
+		moving = moving or (c.visible and c.denied_text() != "")
+	if _pace.due(moving):
+		queue_redraw()
+		_hints.queue_redraw()
 
 func _gui_input(e: InputEvent) -> void:
 	if _target < 0.5:
@@ -160,19 +171,39 @@ func _gui_input(e: InputEvent) -> void:
 		accept_event()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.01, 0.0, 0.55 * clampf(_open, 0.0, 1.0)))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(UiColors.SHEET, 0.55 * clampf(_open, 0.0, 1.0)))
 	var sr := sheet_rect()
-	EconDraw.panel(self, sr, Color("1d150f"), 28, Color("c08a4a"), 3, 16)
-	draw_rect(Rect2(sr.position.x + sr.size.x * 0.5 - 40, sr.position.y + 10, 80, 6), Color(1, 1, 1, 0.15))
-	EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "COLONY UPGRADES", 32, Color("f2d9a8"), 5)
-	EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", 22,
-		Color(0.8, 0.72, 0.6), 3, Color(0, 0, 0, 0.6), EconDraw.font())
+	EconDraw.panel(self, sr, UiColors.SHEET, UiShape.SHEET, UiColors.TRIM, 3, 16)
+	var no := ""
+	var no_at := ""
+	var no_t := INF
+	for c: EconShopCard in cards.values():
+		if c.visible and c.denied_text() != "" and c.denied_age() < no_t:
+			no = c.denied_text()
+			no_at = c.denied_where()
+			no_t = c.denied_age()
+	if no == "" or no_at == "":
+		EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 56), "Shop", UiType.HEAD, UiColors.TEXT, 5)
+	if no != "":   # the refusal takes the title's place, so the card it is about stays readable
+		var da := clampf((EconShopCard.DENY_T - no_t) / 0.3, 0.0, 1.0)
+		var nw := _x_rect().position.x - sr.position.x - 82.0
+		if EconDraw.text_width(no, EconDraw.fit(no, UiType.BODY, nw)) > nw:
+			no = no.replace("needs", "Needs").substr(maxi(no.find("needs"), 0))   # (the card it is about shakes and glows)
+		var fs := EconDraw.fit(no, UiType.BODY, nw)
+		var ny := sr.position.y + (44.0 if no_at != "" else 92.0)
+		if no_at != "":   # and where to find it
+			var wr := _x_rect().position.x - sr.position.x - 40.0
+			no_at = EconDraw.fit_list(no_at, UiType.BODY, wr)
+			var ws := EconDraw.fit(no_at, UiType.BODY, wr)
+			EconDraw.text(self, Vector2(sr.position.x + 28, sr.position.y + 86), no_at, ws, Color(UiColors.TEXT, da), 3)
+		EconDraw.panel(self, Rect2(sr.position.x + 20, ny - 19, EconDraw.text_width(no, fs) + 54.0, 38), Color(UiColors.NO_BG, 0.96 * da), UiShape.CHIP, Color(UiColors.BAD, da), 2)
+		EconDraw.lock(self, Vector2(sr.position.x + 42, ny), 20.0, Color(UiColors.PEACH, da))
+		EconDraw.text(self, Vector2(sr.position.x + 62, ny), no, fs, Color(UiColors.TEXT, da), 4, Color(0, 0, 0, 0.7 * da))
+	else:
+		EconDraw.text(self, Vector2(sr.position.x + 30, sr.position.y + 92), "Haul resources to the nest to pay" if _scroll_max <= 0.0 else "Drag the list for more upgrades", UiType.BODY,
+		UiColors.MUTED, 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	var xr := _x_rect()
-	var xc := xr.get_center()
-	draw_circle(xc, 34, Color("3a2a1e") if not _x_down else Color("2a1c12"))
-	draw_arc(xc, 34, 0, TAU, 24, Color("c08a4a"), 2.0)
-	draw_line(xc + Vector2(-12, -12), xc + Vector2(12, 12), Color("f2d9a8"), 5.0)
-	draw_line(xc + Vector2(12, -12), xc + Vector2(-12, 12), Color("f2d9a8"), 5.0)
+	EconDraw.close_x(self, xr, 1.0, _x_down)
 
 ## Scroll hints over the clipped list: a fade + chevron where more cards hide (drawn by the clip's
 ## sibling overlay so it sits over the cards).
@@ -180,13 +211,13 @@ func _draw_hints(ci: CanvasItem) -> void:
 	if _scroll_max <= 0.0:
 		return
 	var r := Rect2(_clip.position, _clip.size)
-	var a := 0.5 + 0.5 * sin(_time * 4.0)
+	var a := 0.5 + 0.5 * GameSettings.wave(_time * 4.0)
 	if _scroll < _scroll_max - 2.0:
 		var y := r.end.y
 		for k in 6:
-			ci.draw_rect(Rect2(r.position.x + 6, y - 8.0 * (k + 1), r.size.x - 12, 8), Color(0.11, 0.08, 0.06, 0.16 * (6 - k)))
+			ci.draw_rect(Rect2(r.position.x + 6, y - 8.0 * (k + 1), r.size.x - 12, 8), Color(UiColors.SHEET, 0.16 * (6 - k)))
 		var c := Vector2(r.get_center().x, y - 20)
-		ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-18, -8), c + Vector2(18, -8), c + Vector2(0, 8)]), Color(0.95, 0.8, 0.5, 0.6 + 0.4 * a))
+		ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-18, -8), c + Vector2(18, -8), c + Vector2(0, 8)]), Color(UiColors.HONEY, 0.6 + 0.4 * a))
 	if _scroll > 2.0:
 		var c2 := Vector2(r.get_center().x, r.position.y + 14)
-		ci.draw_colored_polygon(PackedVector2Array([c2 + Vector2(-18, 8), c2 + Vector2(18, 8), c2 + Vector2(0, -8)]), Color(0.95, 0.8, 0.5, 0.6 + 0.4 * a))
+		ci.draw_colored_polygon(PackedVector2Array([c2 + Vector2(-18, 8), c2 + Vector2(18, 8), c2 + Vector2(0, -8)]), Color(UiColors.HONEY, 0.6 + 0.4 * a))

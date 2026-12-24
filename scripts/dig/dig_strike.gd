@@ -277,7 +277,7 @@ func strike(c: Vector2i) -> bool:
 		_snaps.append({"p": center, "face": face, "t": 0.0, "hard": 1.0, "bounce": true})
 		fx.punch(0.32, face * 5.0)
 		fx.sfx.play("clink", 0.8, 0.0)
-		_pop_text(center, "TOO HARD", Color(1, 0.45, 0.35))
+		_pop_text(center, "TOO HARD", UiColors.ALARM)
 		_hold_dead = true
 		bounced.emit(c)
 		return false
@@ -289,7 +289,7 @@ func strike(c: Vector2i) -> bool:
 			_last_strike = _time - HOLD_EVERY + 0.1   # a held finger just waits for its breath, quietly
 			return false
 		fx.sfx.play("puff", 1.0, -4.0)
-		_pop_text(center, "CATCH YOUR BREATH", Color(0.8, 0.8, 0.85))
+		_pop_text(center, "CATCH YOUR BREATH", UiColors.CREAM)
 		return false
 	energy -= cost
 	_pips_t = _time
@@ -325,7 +325,7 @@ func strike(c: Vector2i) -> bool:
 	_hold_cell = c
 	_hold_dir = into
 	if perfect:
-		_pop_text(center, "PERFECT!", Color(1, 0.84, 0.32))
+		_pop_text(center, "PERFECT!", UiColors.HONEY)
 	_beat_t = _time
 	_beat_cell = c
 	struck.emit(c, broke, perfect)
@@ -381,7 +381,7 @@ func _tick_hold() -> void:
 	if hold_rect.size.x > 0.0 and not hold_rect.has_point(get_viewport().get_canvas_transform() * WorldData.cell_to_pos(c)):
 		if not _hold_edge:
 			_hold_edge = true
-			_pop_text(get_viewport().get_canvas_transform().affine_inverse() * (_own_pos + Vector2(0, -40)), "LIFT TO FOLLOW", Color(1, 0.9, 0.6))
+			_pop_text(get_viewport().get_canvas_transform().affine_inverse() * (_own_pos + Vector2(0, -40)), "LIFT TO FOLLOW", UiColors.SHINE)
 		return
 	strike(c)
 
@@ -460,18 +460,21 @@ func _find_hint() -> Vector2i:
 	var xf := get_viewport().get_canvas_transform()
 	var best := Vector2i(-1, -1)
 	var bt := -1.0
-	for c: Vector2i in _recent:
+	var first := Vector2i(-1, -1)
+	if strikes == 0 and suggest.is_valid():   # before the first bite: the shaft's floor, wherever the ants are chewing
+		first = suggest.call()
+	for c: Vector2i in (_recent if first.x < 0 else {}):
 		var tm: float = _recent[c]
 		if _time - tm > 1.5 or tm <= bt or not _face_ok(c) or Tiles.tier(world.get_tile(c)) > Game.dig_tier:
 			continue
 		var sp := xf * WorldData.cell_to_pos(c)
-		if sp.y < hint_top or sp.y > hint_bottom or sp.x < 60 or sp.x > 600:
+		if sp.y < hint_top or sp.y > hint_bottom or sp.x < 60 or sp.x > get_viewport_rect().size.x - 120.0:
 			continue
 		best = c
 		bt = tm
-	if best.x < 0 and strikes == 0 and suggest.is_valid():
-		best = suggest.call()
-		if best.x < 0 or not _face_ok(best):
+	if first.x >= 0:
+		best = first
+		if not _face_ok(best):
 			return Vector2i(-1, -1)
 		var sp2 := xf * WorldData.cell_to_pos(best)
 		if sp2.y < hint_top or sp2.y > hint_bottom:
@@ -490,18 +493,18 @@ func _draw() -> void:
 		var e: Dictionary = _cracks[c]
 		var a := clampf((6.0 - (_time - float(e.t))) / 1.0, 0.0, 1.0)
 		for pts: PackedVector2Array in e.lines:
-			draw_polyline(pts, Color(0.04, 0.02, 0.01, 0.95 * a), 1.3)
+			draw_polyline(pts, Color(UiColors.EDGE, 0.95 * a), 1.3)
 			var lit := PackedVector2Array()
 			for p in pts:
 				lit.append(p + Vector2(0.5, 0.5))
-			draw_polyline(lit, Color(1, 0.9, 0.7, 0.35 * a), 0.5)
+			draw_polyline(lit, Color(UiColors.SHINE, 0.35 * a), 0.5)
 	# the beat ring: shrinks onto the last struck tile and meets it at the PERFECT moment
 	var bt := _time - _beat_t
 	if _beat_cell.x >= 0 and bt < BEAT + SWEET and world.is_solid(_beat_cell):
 		var k := clampf(bt / BEAT, 0.0, 1.0)
 		var r := lerpf(ts * 2.2, ts * 0.62, k)
 		var in_win := absf(bt - BEAT) <= SWEET
-		var col := Color(1, 0.84, 0.32, 0.95) if in_win else Color(1, 0.95, 0.85, 0.25 + 0.45 * k)
+		var col := Color(UiColors.HONEY, 0.95) if in_win else Color(UiColors.TEXT, 0.25 + 0.45 * k)
 		draw_arc(WorldData.cell_to_pos(_beat_cell), r, 0, TAU, 28, col, 1.6 if in_win else 1.0)
 	for s in _snaps:
 		_draw_snap(s)
@@ -519,8 +522,8 @@ func _draw_snap(s: Dictionary) -> void:
 	var a := clampf((0.3 - t) / 0.18, 0.0, 1.0)
 	var back := face * (ts * 0.9 + (sin(minf(t / 0.12, 1.0) * PI) * 4.0 if bounce else 0.0))
 	var root := p + back
-	var col := Color(0.16, 0.08, 0.04, 0.95 * a)
-	var rim := Color(1, 0.78, 0.4, 0.8 * a) if not bounce else Color(1, 0.4, 0.3, 0.9 * a)
+	var col := Color(UiColors.INK, 0.95 * a)
+	var rim := Color(UiColors.HONEY, 0.8 * a) if not bounce else Color(UiColors.ALARM, 0.9 * a)
 	for sg: float in [-1.0, 1.0]:
 		var spread := lerpf(1.25, 0.22, close) * sg
 		var base: Vector2 = root + side * sg * ts * 0.45
@@ -534,10 +537,10 @@ func _draw_snap(s: Dictionary) -> void:
 		draw_polyline(pts, rim, 1.4, true)
 	if close >= 1.0 and t < 0.12:
 		var f := 1.0 - (t - 0.06) / 0.06
-		draw_circle(p - face * 2.0, 5.0 + 9.0 * (1.0 - f), Color(1, 0.96, 0.85, 0.75 * f))
+		draw_circle(p - face * 2.0, 5.0 + 9.0 * (1.0 - f), Color(UiColors.TEXT, 0.75 * f))
 		for k in 6:   # impact star
 			var dir := Vector2.from_angle(TAU * k / 6.0 + 0.3)
-			draw_line(p - face * 2.0 + dir * 4.0, p - face * 2.0 + dir * (10.0 + 8.0 * (1.0 - f)), Color(1, 0.92, 0.7, 0.9 * f), 1.4)
+			draw_line(p - face * 2.0 + dir * 4.0, p - face * 2.0 + dir * (10.0 + 8.0 * (1.0 - f)), Color(UiColors.SHINE, 0.9 * f), 1.4)
 
 # ------------------------------------------------------------------ drawing (screen)
 
@@ -562,57 +565,65 @@ func _draw_ui() -> void:
 		var segs := int(ceil(hp / (STRIKE_DMG * (0.7 + 0.3 * Game.dig_power))))
 		var w := minf(18.0 * segs, 120.0)
 		var r := Rect2(sp.x - w * 0.5, sp.y - 6, w, 10)
-		c.draw_rect(r.grow(2), Color(0.05, 0.03, 0.02, 0.85 * a))
-		c.draw_rect(Rect2(r.position, Vector2(w * frac, r.size.y)), Color(1, 0.7, 0.3, a))
+		c.draw_rect(r.grow(2), Color(UiColors.EDGE, 0.85 * a))
+		c.draw_rect(Rect2(r.position, Vector2(w * frac, r.size.y)), Color(UiColors.AMBER, a))
 		for k in range(1, segs):
 			var x := r.position.x + w * k / segs
-			c.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(0.05, 0.03, 0.02, a), 2.0)
+			c.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(UiColors.EDGE, a), 2.0)
 	# energy pips over the last strike (or while refilling)
 	var show := _time - _pips_t < 1.8 or (energy < MAX_ENERGY - 0.01 and _time - _pips_t < 6.0)
-	if show and strikes + int(_time - _pips_flash < 1.0) > 0:
+	var words := not _texts.is_empty()   # ("TOO HARD", "PERFECT!" ... has the spot to itself)
+	if show and not words and strikes + int(_time - _pips_flash < 1.0) > 0:
 		var a2 := clampf((6.0 - (_time - _pips_t)) / 0.5, 0.0, 1.0)
 		var sp := xf * _pips_world + Vector2(0, -Tiles.TILE_SIZE * zoom * 0.5 - 44)
-		sp.x = clampf(sp.x, 110, 610)
-		sp.y = clampf(sp.y, 220, 1000)
-		var red := _time - _pips_flash < 0.8 and fmod(_time * 8.0, 1.0) < 0.5
+		var va := WorldLabels.area()
+		sp.x = clampf(sp.x, va.position.x + 104.0, va.end.x - 104.0)
+		sp.y = clampf(sp.y, va.position.y + 48.0, va.end.y - 20.0)
+		WorldLabels.reserve(Rect2(sp.x - 90.0, sp.y - 46.0, 180.0, 62.0))
+		var red := _time - _pips_flash < 0.8 and GameSettings.beat(_time * 8.0) <= 0.5
 		var gap := 26.0
 		var x0 := sp.x - gap * (MAX_ENERGY - 1) * 0.5
-		c.draw_rect(Rect2(x0 - 20, sp.y - 15, gap * (MAX_ENERGY - 1) + 40, 30), Color(0.05, 0.03, 0.02, 0.6 * a2))
+		c.draw_rect(Rect2(x0 - 20, sp.y - 15, gap * (MAX_ENERGY - 1) + 40, 30), Color(UiColors.EDGE, 0.6 * a2))
+		if strikes < 25:   # (what the dots are, while they are new)
+			EconDraw.text_c(c, Vector2(sp.x, sp.y - 30), "Bite strength", UiType.BODY, Color(UiColors.TEXT, a2), 4)
 		for k in MAX_ENERGY:
 			var p := Vector2(x0 + gap * k, sp.y)
 			var fill := clampf(energy - k, 0.0, 1.0)
-			c.draw_circle(p, 9.0, Color(0.15, 0.1, 0.06, 0.9 * a2))
+			c.draw_circle(p, 9.0, Color(UiColors.RAISED, 0.9 * a2))
 			if fill >= 1.0:
-				c.draw_circle(p, 7.5, Color(1, 0.78, 0.3, a2))
-				c.draw_circle(p + Vector2(-2, -2), 2.5, Color(1, 0.97, 0.8, a2))
+				c.draw_circle(p, 7.5, Color(UiColors.GOLD, a2))
+				c.draw_circle(p + Vector2(-2, -2), 2.5, Color(UiColors.TEXT, a2))
 			elif fill > 0.0:
-				c.draw_arc(p, 5.0, -PI * 0.5, -PI * 0.5 + TAU * fill, 16, Color(1, 0.78, 0.3, 0.7 * a2), 3.0)
-			c.draw_arc(p, 9.0, 0, TAU, 18, Color(1, 0.35, 0.25, a2) if red else Color(1, 0.85, 0.5, 0.5 * a2), 2.0)
+				c.draw_arc(p, 5.0, -PI * 0.5, -PI * 0.5 + TAU * fill, 16, Color(UiColors.GOLD, 0.7 * a2), 3.0)
+			c.draw_arc(p, 9.0, 0, TAU, 18, Color(UiColors.ALARM, a2) if red else Color(UiColors.HONEY, 0.5 * a2), 2.0)
 	# pop texts
 	for x in _texts:
+		if WorldLabels.modal():
+			break
 		var t2: float = x.t
 		var a3 := 1.0 - maxf(t2 - 0.6, 0.0) / 0.4
 		var sp2: Vector2 = xf * (x.w as Vector2) + Vector2(0, -Tiles.TILE_SIZE * zoom - 30.0 - 30.0 * minf(t2 * 3.0, 1.0))
 		var sc := 1.0 + 0.5 * exp(-t2 * 12.0)
-		var fs := int(30 * sc)
+		var fs := int(UiType.LABEL * sc)
 		var tw := _font.get_string_size(x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		sp2.x = clampf(sp2.x, tw * 0.5 + 12, 640 - tw * 0.5)
+		sp2.x = clampf(sp2.x, tw * 0.5 + 12, get_viewport_rect().size.x - 80.0 - tw * 0.5)
 		var col: Color = x.col
-		c.draw_string_outline(_font, sp2 - Vector2(tw * 0.5, 0), x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.1, 0.04, 0.0, a3))
+		WorldLabels.reserve(Rect2(sp2.x - tw * 0.5 - 6.0, sp2.y - 32.0, tw + 12.0, 44.0))
+		c.draw_string_outline(_font, sp2 - Vector2(tw * 0.5, 0), x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(UiColors.EDGE, a3))
 		c.draw_string(_font, sp2 - Vector2(tw * 0.5, 0), x.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, a3))
 	# first-time hint: a pulsing finger ring on the live dig face
-	if _hint_cell.x >= 0 and strikes < 4:
+	if _hint_cell.x >= 0 and strikes < 4 and not show and (allow.is_null() or allow.call()):
 		var hp2 := xf * WorldData.cell_to_pos(_hint_cell)
-		var k2 := fmod(_time * 1.4, 1.0)
-		c.draw_arc(hp2, 22.0 + 26.0 * k2, 0, TAU, 32, Color(1, 0.9, 0.5, 0.9 * (1.0 - k2)), 4.0)
-		c.draw_arc(hp2, 22.0, 0, TAU, 32, Color(1, 0.9, 0.5, 0.9), 3.0)
+		var k2 := GameSettings.beat(_time * 1.4)
+		c.draw_arc(hp2, 22.0 + 26.0 * k2, 0, TAU, 32, Color(UiColors.HONEY, 0.9 * (1.0 - k2)), 4.0)
+		c.draw_arc(hp2, 22.0, 0, TAU, 32, Color(UiColors.HONEY, 0.9), 3.0)
 		var lbl := "TAP TO BITE!"
-		var fs2 := 26
+		var fs2 := UiType.LABEL
 		var tw2 := _font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2).x
-		var lp := Vector2(clampf(hp2.x - tw2 * 0.5, 12.0, 640.0 - tw2), hp2.y - 44.0 + sin(_time * 6.0) * 4.0)
+		var lp := Vector2(clampf(hp2.x - tw2 * 0.5, 12.0, get_viewport_rect().size.x - 80.0 - tw2), hp2.y - 44.0 + GameSettings.wave(_time * 6.0) * 4.0)
 		var box := WorldLabels.fit(Rect2(lp.x - 12, lp.y - 28, tw2 + 24, 38))   # (the one alert lane)
 		if WorldLabels.ask("bite", WorldLabels.TUTOR, box):
 			lp = box.position + Vector2(12, 28)
-			c.draw_rect(box, Color(0.08, 0.05, 0.03, 0.85))
-			c.draw_rect(box, Color(1, 0.85, 0.4, 0.9), false, 2.0)
-			c.draw_string(_font, lp, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, Color(1, 0.95, 0.8))
+			c.draw_rect(box, Color(UiColors.SHEET, 0.85))
+			c.draw_rect(box, Color(UiColors.HONEY, 0.9), false, 2.0)
+			c.draw_string(_font, lp, lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, fs2, UiColors.TEXT)

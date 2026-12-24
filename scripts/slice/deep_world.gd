@@ -382,7 +382,7 @@ func _tick_record(deepest: int) -> void:
 		var togo := maxf(core - mm, 0.0)
 		var best := mm > _record_start + 0.05 and _record_start > 0.0
 		var text := "%d m down! %d m to the Heart%s" % [int(mm), int(togo), "  -  new record!" if best else ""]
-		MsgLine.say(text, MsgLine.HIGH, 3.4, Color("ffd27a"), "check")
+		MsgLine.say(text, MsgLine.HIGH, 3.4, UiColors.HONEY, "check")
 		m.fx.sfx.play("chime", 0.8 if int(mm) % 100 == 0 else 1.1, -2.0)
 	if meters > record_m:
 		record_m = meters
@@ -413,14 +413,14 @@ func _draw_ui() -> void:
 	while k * per < SliceDeepBands.CORE_BOTTOM:
 		var y: float = hud._row_to_gauge(surf + k * per)
 		var big := k % 2 == 0
-		c.draw_line(Vector2(gx - (7.0 if big else 4.0), y), Vector2(gx, y), Color(1, 0.95, 0.8, 0.55 if big else 0.35), 1.5)
+		c.draw_line(Vector2(gx - (7.0 if big else 4.0), y), Vector2(gx, y), Color(UiColors.TEXT, 0.55 if big else 0.35), 1.5)
 		k += 1
 	if record_m > 0.5:
 		var yr: float = hud._row_to_gauge(surf + record_m / Strata.METERS_PER_TILE)
 		c.draw_colored_polygon(PackedVector2Array([Vector2(gx - 12, yr - 6), Vector2(gx - 3, yr), Vector2(gx - 12, yr + 6)]), Color(0.7, 0.95, 1.0, 0.9))
 	var yc: float = hud._row_to_gauge(SliceDeepBands.HEART_C.y)
 	var p := Vector2(gx + gw * 0.5, yc)
-	var pulse := 0.5 + 0.5 * sin(_clock * 2.4)
-	c.draw_circle(p, 13.0 + 3.0 * pulse, Color(1, 0.6, 0.15, 0.25 + 0.15 * pulse))
-	c.draw_circle(p, 9.0, Color(1, 0.72, 0.25))
-	c.draw_circle(p, 5.0, Color(1, 0.95, 0.7))
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_clock * 2.4)
+	c.draw_circle(p, 13.0 + 3.0 * pulse, Color(UiColors.LAVA, 0.25 + 0.15 * pulse))
+	c.draw_circle(p, 9.0, UiColors.AMBER)
+	c.draw_circle(p, 5.0, UiColors.SHINE)

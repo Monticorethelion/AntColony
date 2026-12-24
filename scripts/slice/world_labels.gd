@@ -51,14 +51,14 @@ static func area() -> Rect2:
 	if m == null or not is_instance_valid(m):
 		return Rect2(0, 0, 720, 1280)
 	var top: float = float(m.TOP_H) + 34.0 + MsgLine.H + 6.0
-	var bottom: float = 1280.0 - JobsBar.PANEL_H - 6.0
-	return Rect2(6.0, top, 720.0 - 6.0 - 26.0, bottom - top)
+	var bottom: float = float(m.view_size.y) - JobsBar.PANEL_H - 6.0
+	return Rect2(6.0, top, float(m.view_size.x) - 6.0 - 26.0, bottom - top)
 
 ## The world view's rect for non-text overlays (ghost tiles, rings): between top bar and bottom panel.
 static func view_area() -> Rect2:
 	if m == null or not is_instance_valid(m):
 		return Rect2(0, 0, 720, 1280)
-	return Rect2(0, float(m.TOP_H), 720.0, 1280.0 - JobsBar.PANEL_H - float(m.TOP_H))
+	return Rect2(0, float(m.TOP_H), float(m.view_size.x), float(m.view_size.y) - JobsBar.PANEL_H - float(m.TOP_H))
 
 ## A rect moved (not resized) to sit inside area().
 static func fit(r: Rect2) -> Rect2:

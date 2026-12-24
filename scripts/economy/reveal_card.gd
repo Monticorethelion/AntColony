@@ -60,8 +60,10 @@ func _draw() -> void:
 	var kin := clampf(age / 0.3, 0.0, 1.0)
 	var drop := -40.0 * pow(1.0 - kin, 3.0) + 8.0 * sin(kin * PI) * (1.0 - kin)
 	var col := EconLockOverlay.tier_color(_tier)
-	var lr := Rect2(16, y + drop, size.x - 32, H)
-	EconDraw.panel(self, lr, Color(0.07, 0.045, 0.03, 0.93 * a), 22, Color(col, a), 3, 10)
+	var items := _items()
+	var rows := _chip_rows(items, size.x - 32.0 - 44.0)
+	var lr := Rect2(16, y + drop, size.x - 32, H + (rows.size() - 1) * 48.0)
+	EconDraw.panel(self, lr, Color(UiColors.EDGE, 0.93 * a), UiShape.SHEET, Color(col, a), 3, 10)
 	# shine sweeping across once
 	var sx := lerpf(lr.position.x - 80.0, lr.end.x + 80.0, clampf(age / 0.7, 0.0, 1.0))
 	if age < 0.7:
@@ -73,38 +75,54 @@ func _draw() -> void:
 	EconDraw.lock(self, ic + Vector2(0, 2), 38.0, Color(col, a), clampf(age / 0.35, 0.0, 1.0))
 	var x0 := lr.position.x + 104
 	var head := "NOW DIGGABLE" if _summary.get("unlocked", false) else "%s OPENED THE WAY" % EconUpgrades.tier_name(_tier).to_upper()
-	EconDraw.text(self, Vector2(x0, lr.position.y + 30), head, 22, Color(col.lightened(0.25), a), 4, Color(0, 0, 0, 0.8 * a))
+	EconDraw.text(self, Vector2(x0, lr.position.y + 30), head, UiType.BODY, Color(col.lightened(0.25), a), 4, Color(0, 0, 0, 0.8 * a))
 	var nm: String = layer_names.get(_tier, "")
 	if nm == "":
 		nm = layer_name(float(_summary.get("depth", 0.0)))
-	EconDraw.text(self, Vector2(x0, lr.position.y + 70), nm, 38,
-		Color(1, 0.96, 0.88, a), 5, Color(0, 0, 0, 0.85 * a))
+	EconDraw.text(self, Vector2(x0, lr.position.y + 70), nm, UiType.TITLE,
+		Color(UiColors.TEXT, a), 5, Color(0, 0, 0, 0.85 * a))
 	# chips: what can be hauled out of here, then what is still locked
 	var x := lr.position.x + 22
-	var y := lr.end.y - 34
+	var y := lr.end.y - 34 - (rows.size() - 1) * 48.0
+	if not items.is_empty():   # the numbers are what lies in the ground, not what is in store
+		EconDraw.text(self, Vector2(x, y), "In here:", UiType.BODY, Color(UiColors.CREAM, a), 3)
+		x += EconDraw.text_width("In here:", UiType.BODY) + 14.0
+	var i := 0
+	for row: Array in rows:
+		for it: Array in row:
+			x += _chip(Vector2(x, y), it[0], it[1], it[2], a, age - 0.25 - i * 0.09) + 8
+			i += 1
+		x = lr.position.x + 22
+		y += 48.0
+
+## What the card lists: [res, label, tier it still needs (0 = can be hauled out)].
+func _items() -> Array:
+	var items: Array = []
 	var res: Dictionary = _summary.get("res", {})
 	var locked: Dictionary = _summary.get("locked", {}) ## res -> tier needed
-	var items: Array = [] ## [res, label, lock_tier]
 	for k: String in EconIcons.ORDER:
 		if res.has(k) and not SKIP.has(k):
 			items.append([k, "%s %d" % [EconIcons.LABEL[k], int(res[k]) * _drop_amount(k)], 0])
 	for k: String in EconIcons.ORDER:
 		if locked.has(k):
 			items.append([k, EconIcons.LABEL[k], int(locked[k])])
-	# drop the names (keep icon + amount) if the full chips don't fit on one row
-	var total := 0.0
+	return items
+
+## The chips, broken into rows that fit (the first one starts after "In here:").
+static func _chip_rows(items: Array, w: float) -> Array:
+	var rows: Array = [[]]
+	var x := EconDraw.text_width("In here:", UiType.BODY) + 14.0
 	for it: Array in items:
-		total += _chip_w(it[1], it[2] > 0) + 8.0
-	var compact := total > lr.size.x - 40.0
-	for i in items.size():
-		var it: Array = items[i]
-		var label: String = it[1]
-		if compact:
-			label = label.get_slice(" ", 1) if it[2] == 0 else ""
-		x += _chip(Vector2(x, y), it[0], label, it[2], a, age - 0.25 - i * 0.09) + 8
+		var cw := _chip_w(it[1], it[2] > 0)
+		if x + cw > w and x > 0.0:
+			rows.append([])
+			x = 0.0
+		rows[-1].append(it)
+		x += cw + 8.0
+	return rows
 
 static func _chip_w(s: String, locked: bool) -> float:
-	return 44.0 + EconDraw.text_width(s, 22) + (58.0 if locked else 12.0)
+	return 44.0 + EconDraw.text_width(s, UiType.BODY) + (58.0 if locked else 12.0)
 
 static func _drop_amount(res: String) -> int:
 	for t in Tiles.DROP:
@@ -119,17 +137,17 @@ func _chip(at: Vector2, res: String, s: String, lock_tier: int, a: float, age: f
 	var locked := lock_tier > 0
 	var k := clampf(age / 0.18, 0.0, 1.0)
 	var pop := 1.0 + 0.4 * (1.0 - k) * (1.0 - k)
-	var tw := EconDraw.text_width(s, 22) if s != "" else -8.0
+	var tw := EconDraw.text_width(s, UiType.BODY) if s != "" else -8.0
 	var w := _chip_w(s, locked) if s != "" else 44.0 + 50.0
 	var lc := EconLockOverlay.tier_color(lock_tier)
-	var bg := Color(0.16, 0.11, 0.08, 0.92 * a) if not locked else Color(0.2, 0.14, 0.05, 0.92 * a)
-	EconDraw.panel(self, Rect2(at.x, at.y - 20 * pop, w, 40 * pop), bg, 20, Color(lc if locked else EconIcons.color(res), 0.7 * a * k), 2)
+	var bg := Color(UiColors.RAISED, 0.92 * a) if not locked else Color(UiColors.RAISED, 0.92 * a)
+	EconDraw.panel(self, Rect2(at.x, at.y - 20 * pop, w, 40 * pop), bg, UiShape.CARD, Color(lc if locked else EconIcons.color(res), 0.7 * a * k), 2)
 	var ic := Vector2(at.x + 21, at.y)
 	draw_circle(ic, 16 * pop, Color(EconIcons.color(res).darkened(0.55), a))
 	EconIcons.draw(self, res, ic, 26.0 * pop, 0.0, a * k)
-	EconDraw.text(self, Vector2(at.x + 42, at.y), s, 22, Color(1, 0.93, 0.8, a * k), 3)
+	EconDraw.text(self, Vector2(at.x + 42, at.y), s, UiType.BODY, Color(UiColors.TEXT, a * k), 3)
 	if locked:
 		var lp := Vector2(at.x + 42 + tw + 16, at.y)
 		EconDraw.lock(self, lp, 22.0, Color(lc, a * k))
-		EconDraw.text(self, lp + Vector2(12, 0), EconDraw.roman(lock_tier), 22, Color(lc.lightened(0.3), a * k), 3)
+		EconDraw.text(self, lp + Vector2(12, 0), EconDraw.roman(lock_tier), UiType.BODY, Color(lc.lightened(0.3), a * k), 3)
 	return w

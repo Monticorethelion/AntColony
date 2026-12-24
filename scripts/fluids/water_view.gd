@@ -108,6 +108,9 @@ func setup(wd: WorldData, s: FluidSim) -> void:
 		_body.resize(n)
 		_flow.resize(n))
 
+var _pace := RedrawPace.new()
+var _wet := true          ## the last frame drawn had water in it
+
 func _process(delta: float) -> void:
 	if world == null:
 		return
@@ -150,7 +153,9 @@ func _process(delta: float) -> void:
 	_p_pos.resize(j)
 	_p_vel.resize(j)
 	_p_life.resize(j)
-	queue_redraw()
+	# with no water in view it only looks for some, now and then
+	if _pace.due(_wet or j > 0, 100) or _pace.view_moved(self):
+		queue_redraw()
 
 func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2, ca: Color, cb: Color, cc: Color, cd: Color) -> void:
 	var k := _pts.size()
@@ -255,6 +260,7 @@ func _draw() -> void:
 	var ya := maxi(y0 - 16, 0)
 	var yb := mini(y1 + 2, h - 1)
 	_classify(x0, x1, ya, yb, colwet)
+	_wet = colwet.count(0) < w
 	var cls := _cls
 
 	# --- water, column by column (streams are queued and drawn over the pools)

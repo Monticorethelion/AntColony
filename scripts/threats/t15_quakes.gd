@@ -76,7 +76,7 @@ func _exit_tree() -> void:
 	CThreatKit.clear_key(main, KEY)
 
 func accent() -> Color:
-	return Color("ffc040")
+	return UiColors.AMBER
 
 func urgency() -> float:
 	if resolved:
@@ -104,8 +104,8 @@ func status() -> String:
 ## A heart-gold disc with a heartbeat line.
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var pulse := 1.0 + 0.08 * maxf(0.0, sin(_t * TAU / BEAT))
-	ci.draw_circle(c, s * 0.4 * pulse, Color(1.0, 0.7, 0.2))
-	ci.draw_circle(c, s * 0.3 * pulse, Color(1.0, 0.85, 0.45))
+	ci.draw_circle(c, s * 0.4 * pulse, UiColors.AMBER)
+	ci.draw_circle(c, s * 0.3 * pulse, UiColors.HONEY)
 	var pts := PackedVector2Array([c + Vector2(-0.34, 0.04) * s, c + Vector2(-0.12, 0.04) * s, c + Vector2(-0.04, -0.22) * s,
 		c + Vector2(0.06, 0.24) * s, c + Vector2(0.14, -0.04) * s, c + Vector2(0.34, -0.04) * s])
 	ci.draw_polyline(pts, Color(0.45, 0.15, 0.05), maxf(2.0, s * 0.07))
@@ -124,7 +124,7 @@ func _place_prop(c: Vector2i) -> Variant:
 
 func _prop_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_rect(Rect2(c + Vector2(-0.4, -0.42) * s, Vector2(0.8, 0.12) * s), Color("c8a060"))
-	ci.draw_rect(Rect2(c + Vector2(-0.08, -0.3) * s, Vector2(0.16, 0.62) * s), Color("8a6a3a"))
+	ci.draw_rect(Rect2(c + Vector2(-0.08, -0.3) * s, Vector2(0.16, 0.62) * s), UiColors.BRASS)
 	ci.draw_rect(Rect2(c + Vector2(-0.3, 0.32) * s, Vector2(0.6, 0.1) * s), Color("c8a060"))
 
 func _draw_prop(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
@@ -137,8 +137,8 @@ func _draw_prop(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 		top -= 1
 	var y0 := top * T + 1.0
 	var y1 := p.y + T * 0.5
-	ci.draw_arc(p, PROP_R * T, 0, TAU, 48, Color(1.0, 0.8, 0.4, (0.2 + (0.35 if stage >= 1 else 0.0)) * a), 1.5)
-	ci.draw_rect(Rect2(p.x - 2.0, y0, 4.0, y1 - y0), Color(Color("8a6a3a"), a))
+	ci.draw_arc(p, PROP_R * T, 0, TAU, 48, Color(UiColors.HONEY, (0.2 + (0.35 if stage >= 1 else 0.0)) * a), 1.5)
+	ci.draw_rect(Rect2(p.x - 2.0, y0, 4.0, y1 - y0), Color(UiColors.BRASS, a))
 	ci.draw_rect(Rect2(p.x - 6.0, y0, 12.0, 3.0), Color(Color("c8a060"), a))
 	ci.draw_rect(Rect2(p.x - 6.0, y1 - 3.0, 12.0, 3.0), Color(Color("c8a060"), a))
 
@@ -158,8 +158,8 @@ func _on_struck(c: Vector2i, _broke: bool, perfect: bool) -> void:
 				n += 1
 		_dust_at(WorldData.cell_to_pos(c), 14)
 		CThreatKit.sfx(main, "crunch", 0.7, 0.0)
-		CThreatKit.floater(main, "the face caves in!", WorldData.cell_to_pos(c) + Vector2(0, -18), Color("ffc060"))
-		MsgLine.say("You bit during the quake: the face caved in. Bite in the calm between quakes", MsgLine.HIGH, 3.4, Color("ffc040"), "info")
+		CThreatKit.floater(main, "the face caves in!", WorldData.cell_to_pos(c) + Vector2(0, -18), UiColors.AMBER)
+		MsgLine.say("You bit during the quake: the face caved in. Bite in the calm between quakes", MsgLine.HIGH, 3.4, UiColors.AMBER, "info")
 
 # ------------------------------------------------------------------ tick
 
@@ -170,7 +170,7 @@ func tick(delta: float) -> void:
 	if phase == 0 and f.y >= _gate - 60:
 		phase = 1
 		ThreatDirector.announce(self)
-		MsgLine.say("You can feel the Heart beating: quakes ahead", MsgLine.HIGH, 3.6, Color("ffc040"), "info")
+		MsgLine.say("You can feel the Heart beating: quakes ahead", MsgLine.HIGH, 3.6, UiColors.AMBER, "info")
 	if phase <= 1 and _in_band(f):
 		phase = 2
 	if m_heart_open() and not resolved:
@@ -193,10 +193,10 @@ func tick(delta: float) -> void:
 				if clock <= 0.0:
 					stage = 1
 					clock = WARN_T
-					MsgLine.say("The Heart races: a quake is coming! Stop biting", MsgLine.ALARM, 3.0, Color("ffc040"), "info")
+					MsgLine.say("The Heart races: a quake is coming! Stop biting", MsgLine.ALARM, 3.0, UiColors.AMBER, "info")
 					if sense() >= 1:
 						for a: Ant in _near_ants(f):
-							CThreatKit.floater(main, "brace!", a.position + Vector2(0, -12), Color("ffe090"))
+							CThreatKit.floater(main, "brace!", a.position + Vector2(0, -12), UiColors.SHINE)
 							break
 			1:
 				if clock <= 0.0:
@@ -285,7 +285,7 @@ func _quake(f: Vector2i) -> void:
 		fallen += 1
 		for a in near:
 			if not braced and Vector2(a.cell - c).length() <= 1.6:
-				_stun(a, STUN_T, "knocked down", Color("ffd080"))
+				_stun(a, STUN_T, "knocked down", UiColors.HONEY)
 	# 2. the echoes of the deep bands above (each stopped by its own answers)
 	report = []
 	var fc := f
@@ -330,7 +330,7 @@ func _quake(f: Vector2i) -> void:
 				hit += 1
 				_stunned[a] = maxf(float(_stunned.get(a, 0.0)), 2.5)
 				CThreatKit.slow(a, KEY, 0.3, 0.5)
-				CThreatKit.floater(main, "dizzy?", a.position + Vector2(0, -12), Color("c0c8ff"))
+				CThreatKit.floater(main, "dizzy?", a.position + Vector2(0, -12), UiColors.LILAC)
 	report.append({"name": "Drift", "ok": lode_ok})
 	report.append({"name": "Rock", "ok": dropped == 0 or braced})
 	report_t = _t
@@ -344,9 +344,9 @@ func _quake(f: Vector2i) -> void:
 			resolved = true
 			Game.add_res("amber", 16)
 			Game.add_res("iron", 16)
-			MsgLine.say("Every answer held through the quake! +16 amber, +16 iron", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
+			MsgLine.say("Every answer held through the quake! +16 amber, +16 iron", MsgLine.HIGH, 3.6, UiColors.GOOD, "check")
 	elif quakes == 1:
-		MsgLine.say("QUAKE! Props, Quake Sense and every earlier answer blunt the next one", MsgLine.ALARM, 4.0, Color("ffc040"), "info")
+		MsgLine.say("QUAKE! Props, Quake Sense and every earlier answer blunt the next one", MsgLine.ALARM, 4.0, UiColors.AMBER, "info")
 
 func _dust_at(p: Vector2, n: int) -> void:
 	for i in n:
@@ -362,7 +362,7 @@ func _draw() -> void:
 	if phase >= 1:
 		for b in _beats:
 			var k := (_t - b) / 1.6
-			var col := Color(1.0, 0.78, 0.3) if stage == 0 else Color(1.0, 0.45, 0.15)
+			var col := UiColors.GOLD if stage == 0 else Color(1.0, 0.45, 0.15)
 			draw_arc(fp, 18.0 + 120.0 * k, 0, TAU, 48, Color(col, 0.35 * (1.0 - k)), 2.0 + 2.0 * (1.0 - k))
 	if stage >= 1:
 		# the countdown ring round the front: biting is unsafe while it is red
@@ -370,7 +370,7 @@ func _draw() -> void:
 		draw_arc(fp, 24.0, 0, TAU, 40, Color(0, 0, 0, 0.4), 5.0)
 		draw_arc(fp, 24.0, -PI / 2, -PI / 2 + TAU * k, 40, Color(1.0, 0.35, 0.15, 0.9), 3.5)
 		if stage == 2 and WorldLabels.ask("quake_hold", WorldLabels.TUTOR, WorldLabels.world_rect(self, fp + Vector2(0, -34), 32, 14)):
-			draw_string(ThemeDB.fallback_font, fp + Vector2(-14, -30), "HOLD", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.5, 0.3))
+			draw_string(ThemeDB.fallback_font, fp + Vector2(-14, -30), "HOLD", HORIZONTAL_ALIGNMENT_LEFT, -1, UiType.WORLD, UiColors.BAD)
 	for d in _dust:
 		var k := float(d.t) / 1.2
 		draw_circle(d.p, 1.5 + 2.0 * k, Color(0.85, 0.7, 0.45, 0.6 * (1.0 - k)))
@@ -378,17 +378,18 @@ func _draw() -> void:
 		if is_instance_valid(a) and v.has_point(a.position):
 			for i in 3:
 				var ang := _t * 5.0 + i * TAU / 3.0
-				draw_circle(a.position + Vector2(cos(ang) * 6.0, -10 + sin(ang) * 2.0), 1.4, Color(1, 0.9, 0.5, 0.9))
+				draw_circle(a.position + Vector2(cos(ang) * 6.0, -10 + sin(ang) * 2.0), 1.4, Color(UiColors.HONEY, 0.9))
 	# the quake report: which answers held (over the front, a few seconds)
 	var age := _t - report_t
 	if age < 4.5 and not report.is_empty():
 		var a := clampf(1.0 - (age - 3.5), 0.0, 1.0)
-		var w := report.size() * 30.0
+		var col_w := 38.0 if GameSettings.large else 32.0
+		var w := report.size() * col_w
 		var o := fp + Vector2(-w * 0.5, -58)
-		draw_rect(Rect2(o + Vector2(-4, -12), Vector2(w + 8, 30)), Color(0.05, 0.04, 0.03, 0.75 * a))
+		draw_rect(Rect2(o + Vector2(-4, -12), Vector2(w + 8, 32)), Color(UiColors.EDGE, 0.75 * a))
 		for i in report.size():
 			var r: Dictionary = report[i]
-			var p := o + Vector2(i * 30.0 + 15.0, 0)
+			var p := o + Vector2((i + 0.5) * col_w, 0)
 			var ok := bool(r.ok)
 			draw_circle(p, 6.0, Color(0.45, 0.85, 0.35, a) if ok else Color(0.95, 0.35, 0.25, a))
 			if ok:
@@ -396,7 +397,7 @@ func _draw() -> void:
 			else:
 				draw_line(p + Vector2(-2.5, -2.5), p + Vector2(2.5, 2.5), Color(1, 1, 1, a), 1.5)
 				draw_line(p + Vector2(2.5, -2.5), p + Vector2(-2.5, 2.5), Color(1, 1, 1, a), 1.5)
-			draw_string(ThemeDB.fallback_font, p + Vector2(-13, 15), str(r.name), HORIZONTAL_ALIGNMENT_CENTER, 26, 8, Color(1, 0.95, 0.85, a))
+			draw_string(ThemeDB.fallback_font, p + Vector2(-col_w * 0.5, 17), str(r.name), HORIZONTAL_ALIGNMENT_CENTER, col_w, GameSettings.fs(UiType.WORLD), Color(UiColors.TEXT, a))
 
 ## Pacing bot: Quake Sense, a Quake Prop by the front; it lifts its finger while the beat races
 ## (hold_drill: the timing tactic).

@@ -6,8 +6,8 @@ signal pressed
 
 @export var text := ""
 @export var icon := ""          ## "evolve", "brood", "close" or ""
-@export var fill := Color("3a2a1e")
-@export var accent := Color("e8b04a")
+@export var fill := UiColors.BUTTON
+@export var accent := UiColors.TRIM
 var enabled := true
 var badge := ""                 ## small corner text (e.g. "!" when something is available)
 var _down := false
@@ -39,27 +39,33 @@ func _process(dt: float) -> void:
 
 func _draw() -> void:
 	var r := Rect2(Vector2.ZERO, size)
-	var f := fill if enabled else fill.darkened(0.4)
-	UiKit.panel(self, Rect2(0, 6, size.x, size.y), f.darkened(0.55), 22)
-	UiKit.panel(self, r, f.lightened(0.12 * _press), 22, Color(accent, 0.9 if enabled else 0.3), 3)
-	UiKit.panel(self, Rect2(6, 6, size.x - 12, size.y * 0.42), Color(1, 1, 1, 0.07), 16)
+	if icon == "close":   # the same X as on every other sheet
+		EconDraw.close_x(self, r.grow(-4.0), 1.0, _down)
+		return
+	var f := fill if enabled else UiColors.BUTTON   # (a grey button: not now, on every sheet)
+	UiKit.panel(self, Rect2(0, 6, size.x, size.y), f.darkened(0.55), UiShape.SHEET)
+	UiKit.panel(self, r, f.lightened(0.12 * _press), UiShape.SHEET, Color(accent, 0.9 if enabled else 0.3), 3)
+	UiKit.panel(self, Rect2(6, 6, size.x - 12, size.y * 0.42), Color(1, 1, 1, 0.07), UiShape.CARD)
 	var icon_w := 0.0
 	if icon != "":
 		icon_w = size.y * 0.62
-	var tw := UiKit.text_width(text, 30, true)
+	var fs := UiType.HEAD
+	while fs > 20 and UiKit.text_width(text, fs, true) > size.x - icon_w - 48.0:
+		fs -= 1
+	var tw := UiKit.text_width(text, fs, true)
 	var total := icon_w + (12.0 if icon != "" and text != "" else 0.0) + tw
 	var x := (size.x - total) * 0.5
 	if icon != "":
 		_icon(Vector2(x + icon_w * 0.5, size.y * 0.5), icon_w)
 	if text != "":
-		UiKit.text(self, Vector2(x + icon_w + (12.0 if icon != "" else 0.0), size.y * 0.5 + 11), text, 30, Color(1, 0.95, 0.85) if enabled else Color(0.6, 0.55, 0.5), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
+		UiKit.text(self, Vector2(x + icon_w + (12.0 if icon != "" else 0.0), size.y * 0.5 + 11), text, fs, UiColors.TEXT if enabled else UiColors.MUTED, HORIZONTAL_ALIGNMENT_LEFT, -1, true, 4)
 	if badge != "" and enabled:
 		var bc := Vector2(size.x - 16, 14)
-		draw_circle(bc, 15 + 2 * sin(_t * 5.0), accent)
-		UiKit.text(self, bc + Vector2(-20, 9), badge, 24, Color(0.15, 0.08, 0.02), HORIZONTAL_ALIGNMENT_CENTER, 40, true)
+		draw_circle(bc, 15 + 2 * GameSettings.wave(_t * 5.0), accent)
+		UiKit.text(self, bc + Vector2(-20, 9), badge, UiType.LEAD, UiColors.INK, HORIZONTAL_ALIGNMENT_CENTER, 40, true)
 
 func _icon(c: Vector2, s: float) -> void:
-	var col := Color(1, 0.95, 0.85)
+	var col := UiColors.TEXT
 	match icon:
 		"evolve":
 			# branching tree of nodes
@@ -84,6 +90,3 @@ func _icon(c: Vector2, s: float) -> void:
 			var a0 := c + Vector2(s * 0.3, s * 0.05)
 			draw_line(a0, a0 + Vector2(0, -s * 0.42), col, 5, true)
 			draw_colored_polygon(PackedVector2Array([a0 + Vector2(-s * 0.14, -s * 0.32), a0 + Vector2(s * 0.14, -s * 0.32), a0 + Vector2(0, -s * 0.5)]), col)
-		"close":
-			draw_line(c - Vector2(s, s) * 0.28, c + Vector2(s, s) * 0.28, col, 6, true)
-			draw_line(c + Vector2(-s, s) * 0.28, c + Vector2(s, -s) * 0.28, col, 6, true)

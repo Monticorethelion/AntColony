@@ -17,6 +17,7 @@ var _locked: Array[Vector2i] = []   ## visible ore that needs a higher tier
 var _badges: Array[Vector2i] = []   ## one per locked-ore cluster (its top tile)
 var _iron: Array[Vector2i] = []     ## visible, diggable iron: metallic flecks so seams read at a glance
 var _time := 0.0
+var _pace := RedrawPace.new()
 ## Below this row only iron with an open face gets flecks: deep layers are laced with iron and flecking
 ## every buried tile turns the rock into pale speckle (a game sets it; default: everywhere).
 var deep_row := 1 << 20
@@ -49,7 +50,7 @@ func _process(delta: float) -> void:
 		_dirty = false
 		_tier = Game.dig_tier
 		_scan()
-	if not _hidden.is_empty() or not _locked.is_empty() or not _iron.is_empty() or frontier.busy():
+	if (frontier.busy() or not (_hidden.is_empty() and _locked.is_empty() and _iron.is_empty())) and _pace.due(frontier.busy()):
 		queue_redraw()
 
 func _scan() -> void:
@@ -99,9 +100,9 @@ func _draw() -> void:
 				# the find glows in its own colour: soft overlapping discs, so a seam reads as one glowing
 				# vein (no tile squares / grid lines)
 				draw_circle(p, ts * 0.6, Color(col, 0.22 * k))
-				draw_circle(p, 2.2, Color(1, 0.97, 0.85, 0.8 * k))
+				draw_circle(p, 2.2, Color(UiColors.TEXT, 0.8 * k))
 				if TerrainTex._hash(c) % 3 == 0:
-					_star(p, 5.0 + 8.0 * k, Color(1, 0.97, 0.85, k))
+					_star(p, 5.0 + 8.0 * k, Color(UiColors.TEXT, k))
 				continue
 			if since >= 0.7:
 				continue
@@ -127,21 +128,21 @@ func _draw() -> void:
 		# crisp metal flecks: dark-backed bright chips that glint in turn
 		for j in 3:
 			var q := p0 + Vector2(2.0 + float((h >> (j * 4)) % 7), 2.0 + float((h >> (j * 4 + 2)) % 7))
-			var tw := 0.55 + 0.45 * sin(_time * 3.0 + float(j * 2 + h % 13))
-			draw_rect(Rect2(q + Vector2(0.6, 0.6), Vector2(3, 3)), Color(0.16, 0.07, 0.04, 0.8))
-			draw_rect(Rect2(q, Vector2(3, 3)), Color(0.86, 0.6, 0.48).lerp(Color(1.0, 0.93, 0.85), tw))
+			var tw := 0.55 + 0.45 * GameSettings.wave(_time * 3.0 + float(j * 2 + h % 13))
+			draw_rect(Rect2(q + Vector2(0.6, 0.6), Vector2(3, 3)), Color(UiColors.INK, 0.8))
+			draw_rect(Rect2(q, Vector2(3, 3)), Color(0.86, 0.6, 0.48).lerp(UiColors.TEXT, tw))
 	for c in _locked:
 		if frontier.is_hidden(c):
 			continue
 		var p := WorldData.cell_to_pos(c)
 		var tcol := EconLockOverlay.tier_color(Tiles.tier(world.get_tile(c)))
 		var h := TerrainTex._hash(c)
-		var pulse := 0.5 + 0.5 * sin(_time * 2.6 + float(h % 31) * 0.3)
+		var pulse := 0.5 + 0.5 * GameSettings.wave(_time * 2.6 + float(h % 31) * 0.3)
 		var tr := Rect2(Vector2(c) * ts, Vector2(ts, ts))
 		draw_rect(tr, Color(tcol.lightened(0.3), 0.10 + 0.14 * pulse))
 		var ph := fmod(_time * 0.6 + float(h % 53) / 53.0, 1.0)
 		if ph < 0.25:
-			_star(p + Vector2(float(h % 9) - 4.0, float((h >> 4) % 9) - 4.0), 3.0 + 6.0 * sin(ph / 0.25 * PI), Color(1, 0.95, 0.7, 0.9))
+			_star(p + Vector2(float(h % 9) - 4.0, float((h >> 4) % 9) - 4.0), 3.0 + 6.0 * sin(ph / 0.25 * PI), Color(UiColors.SHINE, 0.9))
 	for c in _badges:
 		if frontier.is_hidden(c):
 			continue

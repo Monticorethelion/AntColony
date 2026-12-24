@@ -20,7 +20,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 ## kind: "lock", "check", "up", "info", or a resource id (draws its icon).
-func show_toast(text: String, kind := "info", col := Color("f2c544"), hold := HOLD, urgent := false) -> void:
+func show_toast(text: String, kind := "info", col := UiColors.GOLD, hold := HOLD, urgent := false) -> void:
 	if MsgLine.active():   # the game has one message line: everything speaks through it
 		MsgLine.say(text, MsgLine.HIGH if urgent else MsgLine.NORMAL, hold, col, kind)
 		return
@@ -70,13 +70,13 @@ func _draw() -> void:
 	var col: Color = _cur[2]
 	var a := clampf(minf(_t / 0.15, (_hold + 0.3 - _t) / 0.3), 0.0, 1.0)
 	var pop := 1.0 + 0.12 * exp(-_t * 10.0)
-	var fs := 24
+	var fs := UiType.LEAD
 	var tw := EconDraw.text_width(text, fs)
 	var w := (tw + 92.0) * pop
 	var h := 58.0 * pop
 	var cy := Y - (1.0 - a) * 16.0
 	var r := Rect2(size.x * 0.5 - w * 0.5, cy - h * 0.5, w, h)
-	var bg := Color(0.08, 0.055, 0.04, 0.94 * a)
+	var bg := Color(UiColors.SHEET, 0.94 * a)
 	var bc := col
 	bc.a = a
 	EconDraw.panel(self, r, bg, h * 0.5, bc, 3, 10)
@@ -86,14 +86,14 @@ func _draw() -> void:
 			EconDraw.lock(self, ic, 28.0, bc)
 		"check":
 			draw_circle(ic, 15, bc)
-			draw_polyline(PackedVector2Array([ic + Vector2(-8, 0), ic + Vector2(-2, 7), ic + Vector2(9, -7)]), Color(0.1, 0.07, 0.05, a), 4.0)
+			draw_polyline(PackedVector2Array([ic + Vector2(-8, 0), ic + Vector2(-2, 7), ic + Vector2(9, -7)]), Color(UiColors.SHEET, a), 4.0)
 		"up":
 			draw_circle(ic, 15, bc)
-			draw_colored_polygon(PackedVector2Array([ic + Vector2(0, -10), ic + Vector2(9, 2), ic + Vector2(3, 2), ic + Vector2(3, 9), ic + Vector2(-3, 9), ic + Vector2(-3, 2), ic + Vector2(-9, 2)]), Color(0.1, 0.07, 0.05, a))
+			draw_colored_polygon(PackedVector2Array([ic + Vector2(0, -10), ic + Vector2(9, 2), ic + Vector2(3, 2), ic + Vector2(3, 9), ic + Vector2(-3, 9), ic + Vector2(-3, 2), ic + Vector2(-9, 2)]), Color(UiColors.SHEET, a))
 		"info":
 			draw_circle(ic, 15, bc)
-			EconDraw.text_c(self, ic, "!", 24, Color(0.1, 0.07, 0.05, a))
+			EconDraw.text_c(self, ic, "!", UiType.LEAD, Color(UiColors.SHEET, a))
 		_:
 			EconIcons.draw(self, kind, ic, 30.0, 0.0, a)
-	var tc := Color(1, 0.96, 0.88, a)
+	var tc := Color(UiColors.TEXT, a)
 	EconDraw.text(self, Vector2(r.position.x + 62 * pop, cy), text, fs, tc, 4, Color(0, 0, 0, 0.8 * a))

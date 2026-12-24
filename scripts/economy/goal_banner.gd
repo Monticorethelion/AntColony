@@ -16,7 +16,7 @@ const H := 104.0
 const BREAK_N := 12
 ## How the banner tells the player to open the shop (a game with a different menu can change it).
 static var shop_hint := "tap UPGRADES"
-static var LAYER := {1: "rock band", 2: "amber seam", 3: "granite shelf"}
+static var LAYER := {1: "slate shelf", 2: "amber seam", 3: "gneiss wall"}   ## as Strata.material_name says it
 ## Optional deep-game goals (a game's milestones once the Mandibles chain is done or waiting):
 ## func(ready_only: bool) -> Dictionary with the same shape as compute()'s goals (key, kind, text, short,
 ## prog, cost?, cell?, upg + lvl to tell "bought" from "replaced"). ready_only asks only for a goal that
@@ -31,6 +31,7 @@ var _prev := {}
 var _swap_t := -10.0
 var _done_t := -10.0
 var _time := 0.0
+var _pace := RedrawPace.new()
 var _hooked: WorldData
 var _broken := {}   ## tier -> tiles of that tier dug since it opened
 var _pulse := {}    ## res -> time a load of it landed
@@ -223,12 +224,12 @@ func compute() -> Dictionary:
 			return {"key": "reach%d" % tier, "kind": "reach", "text": "Dig down to the %s" % layer,
 				"prog": 1.0 - float(e) / float(g.earth0),
 				"detail": "%d tile%s of earth to go - follow the arrow" % [e, "" if e == 1 else "s"],
-				"short": "Dig to the %s: %d to go" % [layer, e],
+				"short": "Dig to the %s: %d tile%s" % [layer, e, "" if e == 1 else "s"],
 				"done": "Reached the %s!" % layer, "done_detail": "Now smash through it"}
 		var shown := mini(int(_shown), n)
 		return {"key": "break%d" % tier, "kind": "break", "text": "Smash into the %s!" % layer,
 			"prog": _shown / BREAK_N, "detail": "%d / %d tiles broken" % [shown, BREAK_N],
-			"short": "Smash the %s: %d/%d" % [layer, shown, BREAK_N],
+			"short": "Smash the %s: %d/%d tiles" % [layer, shown, BREAK_N],
 			"done": "%s%s broken open!" % [layer.left(1).to_upper(), layer.substr(1)],
 			"done_detail": "Haul the new finds up to the nest"}
 	if m < EconUpgrades.max_level("mandibles"):
@@ -293,7 +294,14 @@ func _process(delta: float) -> void:
 		else:
 			_swap_t = _time
 	_goal = g
-	queue_redraw()
+	var c := target_cell()
+	var busy := Economy.instance != null and (Economy.is_staging() or Economy.instance.shop.visible)
+	_arrow_a = move_toward(_arrow_a, 0.0 if (c.x < 0 or busy) else 1.0, delta * 4.0)
+	var lively := _shown < nb or _arrow_a > 0.0 or _time - maxf(_swap_t, _done_t) < 2.5
+	for res in _pulse:
+		lively = lively or _time - float(_pulse[res]) < 1.0
+	if _pace.due(lively):
+		queue_redraw()
 
 func _draw() -> void:
 	if _goal.is_empty():
@@ -309,43 +317,43 @@ func _draw() -> void:
 	var slide := 0.0 if showing_done else (1.0 - clampf(in_t / 0.25, 0.0, 1.0)) * -24.0
 	var kind: String = g.get("kind", "")
 	var hot: bool = kind == "ready" or kind == "break" or kind == "reach"
-	var border := Color(0.85, 0.65, 0.35, 0.45)
+	var border := Color(UiColors.TRIM, 0.45)
 	if hot:
-		border = Color("f2c544").lerp(Color.WHITE, 0.5 + 0.5 * sin(_time * 6.0))
+		border = UiColors.GOLD.lerp(Color.WHITE, 0.5 + 0.5 * GameSettings.wave(_time * 6.0))
 	if showing_done:
-		border = Color("8fe07a")
-	var bg := Color(0.07, 0.05, 0.035, 0.88)
+		border = UiColors.GOOD
+	var bg := Color(UiColors.SHEET, 0.88)
 	if showing_done:
-		bg = bg.lerp(Color("2f5a22"), 0.6 * exp(-(_time - _done_t) * 2.0) + 0.25)
-	EconDraw.panel(self, r, bg, 18, border, 2, 6)
+		bg = bg.lerp(UiColors.BUY_EDGE, 0.6 * exp(-(_time - _done_t) * 2.0) + 0.25)
+	EconDraw.panel(self, r, bg, UiShape.CARD, border, 2, 6)
 	var ic := Vector2(r.position.x + 36, r.position.y + 32 + slide)
 	if showing_done:
-		draw_circle(ic, 18, Color("8fe07a"))
-		draw_polyline(PackedVector2Array([ic + Vector2(-9, 0), ic + Vector2(-2, 8), ic + Vector2(10, -8)]), Color(0.08, 0.12, 0.05), 5.0)
+		draw_circle(ic, 18, UiColors.GOOD)
+		draw_polyline(PackedVector2Array([ic + Vector2(-9, 0), ic + Vector2(-2, 8), ic + Vector2(10, -8)]), UiColors.INK, 5.0)
 	elif kind == "break" or kind == "reach":
-		EconDraw.lock(self, ic, 30.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * sin(_time * 8.0))
+		EconDraw.lock(self, ic, 30.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * GameSettings.wave(_time * 8.0))
 	else:
 		_draw_flag(ic, hot)
 	var text: String = g.get("done", "Done!") if showing_done else g.text
-	EconDraw.text(self, Vector2(r.position.x + 66, r.position.y + 30 + slide), text, 26, Color(1, 0.96, 0.88), 4)
+	EconDraw.text(self, Vector2(r.position.x + 66, r.position.y + 30 + slide), text, UiType.LABEL, UiColors.TEXT, 4)
 	var by := r.position.y + 70 + slide
 	var x := r.position.x + 66
 	if g.has("cost") and not showing_done:
 		for k: String in g.cost:
 			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
 	elif g.has("detail") and not showing_done:
-		EconDraw.text(self, Vector2(x, by), g.detail, 24, Color(1, 0.9, 0.75), 3)
+		EconDraw.text(self, Vector2(x, by), g.detail, UiType.LEAD, UiColors.TEXT, 3)
 	elif showing_done and g.get("kind", "") == "need" and g.has("cost"):
 		# all the chips, now green: what was collected
 		for k: String in g.cost:
 			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
 	elif showing_done and g.has("done_detail"):
-		EconDraw.text(self, Vector2(x, by), g.done_detail, 24, Color("c9f0b0"), 3)
+		EconDraw.text(self, Vector2(x, by), g.done_detail, UiType.LEAD, UiColors.MINT, 3)
 	# thin progress bar along the bottom edge
 	var bar := Rect2(r.position.x + 16, r.end.y - 9, r.size.x - 32, 5)
 	draw_rect(bar, Color(0, 0, 0, 0.5))
 	var p: float = clampf(g.prog, 0.0, 1.0)
-	var fc := Color("8fe07a") if (showing_done or kind == "ready") else Color("e0a44a")
+	var fc := UiColors.GOOD if (showing_done or kind == "ready") else UiColors.TRIM
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * p, bar.size.y)), fc)
 
 ## Cost chip: icon on a coloured disc, resource name, have/need. Returns its width.
@@ -355,30 +363,28 @@ func _chip(at: Vector2, res: String, need: int) -> float:
 	var pt := _time - float(_pulse.get(res, -10.0))
 	var pop := exp(-pt * 8.0) if pt < 1.0 else 0.0
 	var s := "%s %d/%d" % [EconIcons.LABEL.get(res, res), mini(have, 999), need]
-	var tw := EconDraw.text_width(s, 22)
+	var tw := EconDraw.text_width(s, UiType.BODY)
 	var w := 46.0 + tw + 12.0
-	var bg := Color(0.2, 0.34, 0.14, 0.85) if ok else Color(0.16, 0.11, 0.08, 0.9)
+	var bg := Color(UiColors.YES_BG, 0.85) if ok else Color(UiColors.RAISED, 0.9)
 	if pop > 0.01:
 		bg = bg.lerp(EconIcons.color(res).darkened(0.2), pop * 0.7)
-	EconDraw.panel(self, Rect2(at.x, at.y - 19 - pop * 3.0, w, 38), bg, 19, Color(EconIcons.color(res), 0.6), 2)
+	EconDraw.panel(self, Rect2(at.x, at.y - 19 - pop * 3.0, w, 38), bg, UiShape.PILL, Color(EconIcons.color(res), 0.6), 2)
 	var ic := Vector2(at.x + 20, at.y - pop * 3.0)
 	draw_circle(ic, 16, EconIcons.color(res).darkened(0.55))
 	EconIcons.draw(self, res, ic, 26.0 * (1.0 + 0.35 * pop))
-	EconDraw.text(self, Vector2(at.x + 42, at.y - pop * 3.0), s, 22, Color("b8f09a") if ok else Color(1, 0.92, 0.82), 3)
+	EconDraw.text(self, Vector2(at.x + 42, at.y - pop * 3.0), s, UiType.BODY, UiColors.MINT if ok else UiColors.TEXT, 3)
 	return w
 
 func _draw_flag(c: Vector2, ready: bool) -> void:
-	var col := Color("f2c544") if ready else Color("e0a44a")
-	draw_line(c + Vector2(-9, 16), c + Vector2(-9, -16), Color(0.9, 0.85, 0.75), 3.0)
-	var wave := sin(_time * 4.0) * 2.0
+	var col := UiColors.GOLD if ready else UiColors.TRIM
+	draw_line(c + Vector2(-9, 16), c + Vector2(-9, -16), UiColors.CREAM, 3.0)
+	var wave := GameSettings.wave(_time * 4.0) * 2.0
 	draw_colored_polygon(PackedVector2Array([c + Vector2(-8, -16), c + Vector2(12, -12 + wave), c + Vector2(-8, -3)]), col)
 
 ## Points at the gate of the layer to reach / smash: a bouncing chevron over it when it is on screen,
 ## an arrow on the screen edge toward it when it is not. Hidden while a shop or cinematic is up.
 func _draw_pointer() -> void:
 	var c := target_cell()
-	var busy := Economy.instance != null and (Economy.is_staging() or Economy.instance.shop.visible)
-	_arrow_a = move_toward(_arrow_a, 0.0 if (c.x < 0 or busy) else 1.0, get_process_delta_time() * 4.0)
 	if _arrow_a <= 0.0 or c.x < 0:
 		return
 	var col := EconLockOverlay.tier_color(Game.dig_tier)
@@ -387,7 +393,7 @@ func _draw_pointer() -> void:
 	# compact (main game): stay above the NEST / DIG FRONT buttons that sit over the bottom panel
 	var bottom := float(JobsBar.PANEL_H) + 110.0 if compact else 200.0
 	var safe := Rect2(40, top, size.x - 100, size.y - top - bottom)
-	var bob := sin(_time * 6.0) * 8.0
+	var bob := GameSettings.wave(_time * 6.0) * 8.0
 	if safe.has_point(sp):
 		var tip := sp + Vector2(0, -6 + bob)
 		for k in 2:
@@ -403,7 +409,7 @@ func _draw_pointer() -> void:
 	var ty := INF if absf(dir.y) < 0.001 else (safe.size.y * 0.5) / absf(dir.y)
 	var at := ctr + dir * minf(tx, ty) - dir * bob * 0.6
 	var side := Vector2(-dir.y, dir.x)
-	draw_circle(at - dir * 14.0, 30.0, Color(0.07, 0.05, 0.035, 0.85 * _arrow_a))
+	draw_circle(at - dir * 14.0, 30.0, Color(UiColors.SHEET, 0.85 * _arrow_a))
 	draw_arc(at - dir * 14.0, 30.0, 0, TAU, 32, Color(col, _arrow_a), 2.5)
 	var tri := PackedVector2Array([at + dir * 6.0, at - dir * 24.0 + side * 15.0, at - dir * 24.0 - side * 15.0])
 	draw_colored_polygon(tri, Color(col, _arrow_a))
@@ -419,13 +425,13 @@ func _draw_compact() -> void:
 	var slide := 0.0 if showing_done else (1.0 - clampf((_time - _swap_t) / 0.25, 0.0, 1.0)) * -14.0
 	if showing_done:
 		var k := exp(-(_time - _done_t) * 2.0)
-		draw_rect(Rect2(r.position + Vector2(8, 3), r.size - Vector2(16, 6)), Color(0.3, 0.6, 0.2, 0.25 + 0.35 * k))
+		draw_rect(Rect2(r.position + Vector2(8, 3), r.size - Vector2(16, 6)), Color(UiColors.BUY, 0.25 + 0.35 * k))
 	var ic := Vector2(r.position.x + 30, cy + slide)
 	if showing_done:
-		draw_circle(ic, 15, Color("8fe07a"))
-		draw_polyline(PackedVector2Array([ic + Vector2(-7, 0), ic + Vector2(-2, 6), ic + Vector2(8, -6)]), Color(0.08, 0.12, 0.05), 4.0)
+		draw_circle(ic, 15, UiColors.GOOD)
+		draw_polyline(PackedVector2Array([ic + Vector2(-7, 0), ic + Vector2(-2, 6), ic + Vector2(8, -6)]), UiColors.INK, 4.0)
 	elif kind == "break" or kind == "reach":
-		EconDraw.lock(self, ic, 26.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * sin(_time * 8.0))
+		EconDraw.lock(self, ic, 26.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * GameSettings.wave(_time * 8.0))
 	else:
 		_draw_flag(ic, kind == "ready")
 	# chips first (right-aligned), then the text gets what is left
@@ -434,15 +440,13 @@ func _draw_compact() -> void:
 	var x0 := r.position.x + 54
 	# the title never runs under the chips: drop "Next: ", then tighten the chips, then leave out the
 	# chips already met (green), and only then shorten the title with an ellipsis
-	var chips: Array = cost.keys() if kind == "need" else []
+	var chips: Array = cost.keys() if kind == "need" and not showing_done else []
 	var tight := false
 	var chips_w := _chips_w(chips, cost, tight)
-	var fs := 24
+	var fs := UiType.LEAD
 	for step in 4:
 		var avail0 := r.end.x - x0 - chips_w - 12.0
-		fs = 24
-		while fs > 20 and EconDraw.text_width(text, fs) > avail0:
-			fs -= 1
+		fs = EconDraw.fit(text, UiType.LEAD, avail0)
 		if EconDraw.text_width(text, fs) <= avail0:
 			break
 		match step:
@@ -454,15 +458,19 @@ func _draw_compact() -> void:
 			2:
 				chips = chips.filter(func(k: String) -> bool: return Game.get_res(k) < int(cost[k]))
 		chips_w = _chips_w(chips, cost, tight)
+	# Still too long: the name comes first, the Shop lists every price
+	while chips.size() > 1 and EconDraw.text_width(text, fs) > r.end.x - x0 - chips_w - 12.0:
+		chips.pop_back()
+		chips_w = _chips_w(chips, cost, tight)
 	var avail := r.end.x - x0 - chips_w - 12.0
 	if EconDraw.text_width(text, fs) > avail:
 		while text.length() > 3 and EconDraw.text_width(text + "…", fs) > avail:
 			text = text.left(text.length() - 1)
 		text = text.strip_edges() + "…"
 	var hot := kind == "ready" or kind == "break" or kind == "reach"
-	var tc := Color(1, 0.96, 0.88)
+	var tc := UiColors.TEXT
 	if hot and not showing_done:
-		tc = Color(1, 0.86, 0.45).lerp(Color.WHITE, 0.35 + 0.35 * sin(_time * 5.0))
+		tc = UiColors.HONEY.lerp(Color.WHITE, 0.35 + 0.35 * GameSettings.wave(_time * 5.0))
 	EconDraw.text(self, Vector2(x0, cy + slide), text, fs, tc, 4)
 	var x := r.end.x - chips_w
 	for k: String in chips:
@@ -470,13 +478,13 @@ func _draw_compact() -> void:
 	var bar := Rect2(r.position.x + 14, r.end.y - 6, r.size.x - 28, 4)
 	draw_rect(bar, Color(0, 0, 0, 0.5))
 	var p: float = clampf(g.prog, 0.0, 1.0)
-	var fc := Color("8fe07a") if (showing_done or kind == "ready") else Color("e0a44a")
+	var fc := UiColors.GOOD if (showing_done or kind == "ready") else UiColors.TRIM
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * p, bar.size.y)), fc)
 
 func _mini_chip_w(res: String, need: int, tight := false) -> float:
 	if tight:
-		return 32.0 + EconDraw.text_width("%d/%d" % [mini(Game.get_res(res), 999), need], 20) + 7.0
-	return 40.0 + EconDraw.text_width("%d/%d" % [mini(Game.get_res(res), 999), need], 22) + 10.0
+		return 32.0 + EconDraw.text_width("%d/%d" % [mini(Game.get_res(res), 999), need], UiType.SMALL) + 7.0
+	return 40.0 + EconDraw.text_width("%d/%d" % [mini(Game.get_res(res), 999), need], UiType.BODY) + 10.0
 
 func _chips_w(chips: Array, cost: Dictionary, tight: bool) -> float:
 	var w := 0.0
@@ -492,13 +500,13 @@ func _mini_chip(at: Vector2, res: String, need: int, tight := false) -> float:
 	var pop := exp(-pt * 8.0) if pt < 1.0 else 0.0
 	var s := "%d/%d" % [mini(have, 999), need]
 	var w := _mini_chip_w(res, need, tight)
-	var bg := Color(0.2, 0.34, 0.14, 0.85) if ok else Color(0.16, 0.11, 0.08, 0.9)
+	var bg := Color(UiColors.YES_BG, 0.85) if ok else Color(UiColors.RAISED, 0.9)
 	if pop > 0.01:
 		bg = bg.lerp(EconIcons.color(res).darkened(0.2), pop * 0.7)
-	EconDraw.panel(self, Rect2(at.x, at.y - 17, w, 34), bg, 17, Color(EconIcons.color(res), 0.6), 2)
+	EconDraw.panel(self, Rect2(at.x, at.y - 17, w, 34), bg, UiShape.PILL, Color(EconIcons.color(res), 0.6), 2)
 	var ir := 12.0 if tight else 14.0
 	var ic := Vector2(at.x + ir + 3.0, at.y)
 	draw_circle(ic, ir, EconIcons.color(res).darkened(0.55))
 	EconIcons.draw(self, res, ic, (19.0 if tight else 22.0) * (1.0 + 0.35 * pop))
-	EconDraw.text(self, Vector2(at.x + (30.0 if tight else 36.0), at.y), s, 20 if tight else 22, Color("b8f09a") if ok else Color(1, 0.92, 0.82), 3)
+	EconDraw.text(self, Vector2(at.x + (30.0 if tight else 36.0), at.y), s, UiType.SMALL if tight else UiType.BODY, UiColors.MINT if ok else UiColors.TEXT, 3)
 	return w

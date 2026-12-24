@@ -76,7 +76,7 @@ func _icon_vent(ci: CanvasItem, c: Vector2, sz: float) -> void:
 
 
 func accent() -> Color:
-	return Color("a8e060")
+	return UiColors.GOOD
 
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	BThreatArt.gas_icon(ci, c, s)
@@ -159,8 +159,8 @@ func tick(delta: float) -> void:
 		resolved_n += 1
 		Game.add_res("amber", 5)
 		var f := WorldData.cell_to_pos(front())
-		floater("+5 amber", f + Vector2(0, -20), Color("ffc24a"))
-		say("The gas is gone: the tunnels are clear (+5 peridot amber)", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+		floater("+5 amber", f + Vector2(0, -20), UiColors.AMBER)
+		say("The gas is gone: the tunnels are clear (+5 peridot amber)", MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 		sfx("chime", 1.0, -4.0)
 	elif _pocket_near >= 0:
 		phase = "telegraph"
@@ -184,8 +184,8 @@ func _tick_telegraph(delta: float) -> void:
 			resolved_n += 1
 			phase = "resolved"
 			Game.add_res("amber", 5)
-			floater("+5 amber", WorldData.cell_to_pos(f) + Vector2(0, -20), Color("ffc24a"))
-			say("Skirted the gas pocket: the bore is past it, sealed (+5 peridot amber)", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+			floater("+5 amber", WorldData.cell_to_pos(f) + Vector2(0, -20), UiColors.AMBER)
+			say("Skirted the gas pocket: the bore is past it, sealed (+5 peridot amber)", MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 			sfx("chime", 1.0, -4.0)
 			continue
 		if c.y - f.y <= 12 and c.y - f.y >= -POCKET_R and absi(c.x - f.x) <= 12:
@@ -403,7 +403,7 @@ func _ignite(at: Vector2i, why: String) -> void:
 	sfx("boom", 0.7, 0.0)
 	if hurt == 0 and lost == 0:
 		burnoffs += 1
-		say("Clean burn-off: the gas is gone and nobody was in it", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
+		say("Clean burn-off: the gas is gone and nobody was in it", MsgLine.HIGH, 3.0, UiColors.GOOD, "check")
 		_had_gas = true   # the resolve beat (reward) fires next tick
 	else:
 		blasts += 1
@@ -413,8 +413,8 @@ func _ignite(at: Vector2i, why: String) -> void:
 			parts.append("an ant was lost")
 		if hurt > 0:
 			parts.append("%d knocked out" % hurt)
-		say("%s: BOOM! %s. Vent the gas, or clear the ants before a burn-off" % [why, ", ".join(parts)], MsgLine.ALARM, 4.0, Color("ffb040"), "lock")
-	floater("BOOM!" if hurt + lost > 0 else "whoosh", p + Vector2(0, -16), Color("ffb040"))
+		say("%s: BOOM! %s. Vent the gas, or clear the ants before a burn-off" % [why, ", ".join(parts)], MsgLine.ALARM, 4.0, UiColors.AMBER, "lock")
+	floater("BOOM!" if hurt + lost > 0 else "whoosh", p + Vector2(0, -16), UiColors.AMBER)
 
 func _tick_burn(_delta: float) -> void:
 	_burn = _burn.filter(func(b: Dictionary) -> bool: return t - float(b.t) < 0.7)
@@ -442,11 +442,11 @@ func _draw_vent(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	var ghost: bool = d.get("ghost", false)
 	var a := 0.55 if ghost else 1.0
 	if ghost:
-		ci.draw_arc(p, VENT_R * TS, 0, TAU, 40, Color(0.6, 1, 0.5, 0.4) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.4), 1.5)
+		ci.draw_arc(p, VENT_R * TS, 0, TAU, 40, Color(UiColors.GAIN, 0.4) if d.get("ok", false) else Color(UiColors.ALARM, 0.4), 1.5)
 	# a clay pipe up the wall with a cap, and swirls rising through it
 	ci.draw_rect(Rect2(p + Vector2(-3.5, -14), Vector2(7, 20)), Color(0.42, 0.36, 0.25, a))
 	ci.draw_rect(Rect2(p + Vector2(-5.5, -17), Vector2(11, 4)), Color(0.3, 0.26, 0.18, a))
-	ci.draw_rect(Rect2(p + Vector2(-2, -12), Vector2(4, 16)), Color(0.05, 0.05, 0.03, a))
+	ci.draw_rect(Rect2(p + Vector2(-2, -12), Vector2(4, 16)), Color(UiColors.EDGE, a))
 	if not ghost:
 		var busy := 0.0
 		for dc: Vector2i in [Vector2i.ZERO, Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
@@ -454,7 +454,7 @@ func _draw_vent(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 		for k in 3:
 			var ph := fmod(t * (0.8 + busy * 2.0) + k * 0.33, 1.0)
 			var q := p + Vector2(sin(t * 3.0 + k) * 1.5, 4.0 - ph * 22.0)
-			ci.draw_arc(q, 2.0, 0, PI * 1.5, 8, Color(0.65, 0.95, 0.45, (0.4 + busy) * (1.0 - ph)), 1.2)
+			ci.draw_arc(q, 2.0, 0, PI * 1.5, 8, Color(UiColors.GAIN, (0.4 + busy) * (1.0 - ph)), 1.2)
 
 # ------------------------------------------------------------------ drawing
 
@@ -477,7 +477,7 @@ func _draw() -> void:
 		for k in 2:
 			var ph := t * (0.6 + 0.25 * k) + c.x * 0.9 + c.y * 1.7 + k * 2.1
 			var q := p + Vector2(sin(ph) * TS * 0.3, -fmod(t * 3.0 + k * 4.0 + c.x, TS * 0.6) + TS * 0.2)
-			draw_circle(q, TS * (0.38 + 0.12 * sin(ph * 1.3)) * clampf(0.6 + v, 0.6, 1.3), Color(0.68, 0.95, 0.32, a * 0.55))
+			draw_circle(q, TS * (0.38 + 0.12 * GameSettings.wave(ph * 1.3)) * clampf(0.6 + v, 0.6, 1.3), Color(0.68, 0.95, 0.32, a * 0.55))
 		# the edge: where the next cell holds (almost) no gas, a bright wobbling rim
 		for d: Vector2i in dirs:
 			if gas_at(c + d) >= 0.08:
@@ -494,11 +494,11 @@ func _draw() -> void:
 		var pc := WorldData.cell_to_pos(pk.c)
 		var r := (POCKET_R + 0.5) * TS
 		# (big enough to read at play zoom: a thick hissing ring and a swelling green glow)
-		draw_circle(pc, r, Color(0.5, 0.8, 0.2, 0.16 + 0.08 * sin(t * 3.0)))
+		draw_circle(pc, r, Color(0.5, 0.8, 0.2, 0.16 + 0.08 * GameSettings.wave(t * 3.0)))
 		for i in 16:
 			var a0 := i * TAU / 16.0 + t * 0.4
 			draw_arc(pc, r, a0, a0 + TAU / 32.0, 4, Color(0.78, 1.0, 0.45, 0.9), 3.0)
-		draw_arc(pc, r + 4.0 + 3.0 * sin(t * 4.0), 0, TAU, 40, Color(0.7, 1.0, 0.4, 0.35), 2.0)
+		draw_arc(pc, r + 4.0 + 3.0 * sin(t * 4.0), 0, TAU, 40, Color(UiColors.GAIN, 0.35), 2.0)
 		warn_pin(pc + Vector2(0, -r * 0.4), accent(), "GAS", 0.3)
 	for b: Dictionary in _bubbles:
 		draw_arc(b.p, 1.8, 0, TAU, 8, Color(0.75, 1.0, 0.45, 1.0 - float(b.t) / 1.4), 1.0)
@@ -509,7 +509,7 @@ func _draw() -> void:
 			continue
 		var p := WorldData.cell_to_pos(b.c)
 		draw_circle(p, TS * (0.5 + 0.5 * k), Color(1.0, 0.6 - 0.3 * k, 0.15, 0.8 * (1.0 - k)))
-		draw_circle(p, TS * 0.35 * (1.0 - k), Color(1.0, 0.95, 0.6, 0.9 * (1.0 - k)))
+		draw_circle(p, TS * 0.35 * (1.0 - k), Color(UiColors.SHINE, 0.9 * (1.0 - k)))
 	for a: Ant in _out:
 		if is_instance_valid(a):
 			for i in 3:
@@ -528,7 +528,7 @@ func _draw() -> void:
 		var head := a.position + Vector2(cos(a.rotation), sin(a.rotation)) * 6.0 + Vector2(0, -3)
 		for k in 3:
 			var q := head + Vector2(cos(k * 2.1 + a.rotation) * 4.0, -2.0 - k * 1.5) * (0.6 + ph * 2.2)
-			draw_circle(q, 1.4 + ph * 2.6, Color(0.8, 1.0, 0.5, 0.85 * (1.0 - ph)))
+			draw_circle(q, 1.4 + ph * 2.6, Color(UiColors.MINT, 0.85 * (1.0 - ph)))
 		draw_arc(a.position, 7.0 + sin(t * 30.0) * 0.8, 0, TAU, 16, Color(0.75, 1.0, 0.4, 0.5), 1.2)
 	draw_fx()
 

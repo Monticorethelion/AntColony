@@ -21,10 +21,15 @@ func setup(wd: WorldData, wx: FluidWeather) -> void:
 	weather.lightning.connect(_on_lightning)
 	_rng.seed = 7
 
+var _pace := RedrawPace.new()
+
 func _process(delta: float) -> void:
 	_t += delta
 	_bolt_life = maxf(0.0, _bolt_life - delta)
-	queue_redraw()
+	if world == null or not RedrawPace.on_screen(self, Rect2(0, -900.0, world.width * Tiles.TILE_SIZE, 900.0 + (world.surface_y + 5) * Tiles.TILE_SIZE)):
+		return
+	if _pace.due(_bolt_life > 0.0 or (weather != null and (weather.flash > 0.0 or weather.cloud > 0.05))):
+		queue_redraw()
 
 func _on_lightning(_s: float) -> void:
 	var ts := Tiles.TILE_SIZE
@@ -42,7 +47,7 @@ func _draw() -> void:
 	var ts := Tiles.TILE_SIZE
 	var w := world.width * ts
 	var c := weather.cloud if weather else 0.0
-	var f := weather.flash if weather else 0.0
+	var f := weather.flash if weather and GameSettings.motion else 0.0
 	var top := CLEAR_TOP.lerp(STORM_TOP, c).lerp(Color("d8e2f0"), f * 0.6)
 	var low := CLEAR_LOW.lerp(STORM_LOW, c).lerp(Color("eef2ff"), f * 0.6)
 	var y0 := -900.0

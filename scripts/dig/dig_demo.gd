@@ -171,9 +171,9 @@ func _ready() -> void:
 	_setup_strike(wd)
 	wd.tile_dug.connect(_on_tile_dug)
 	Game.event.connect(func(kind: String, data: Dictionary) -> void:
-		# the economy calls every locked tile a "Rock band"; for ore nodules let the padlock speak
+		# the economy calls every locked tile a "Slate shelf"; for ore nodules let the padlock speak
 		if kind == "dig_rejected" and int(data.get("tile", Tiles.ROCK)) != Tiles.ROCK:
-			econ.toast.dismiss_prefix.call_deferred("Rock band"))
+			econ.toast.dismiss_prefix.call_deferred("Slate shelf"))
 	for arg in OS.get_cmdline_user_args():   # dev aid: --peek=row,zoom parks the camera to inspect strata
 		if arg.begins_with("--peek="):
 			var v := arg.substr(7).split(",")

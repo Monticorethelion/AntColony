@@ -11,6 +11,7 @@ extends Node2D
 var world: WorldData
 var sim: FluidSim
 var _t := 0.0
+var _pace := RedrawPace.new()
 
 const AMBER := Color(1.0, 0.82, 0.35)
 
@@ -20,7 +21,8 @@ func setup(wd: WorldData, s: FluidSim) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	queue_redraw()
+	if _pace.live(not (sim.gutters.is_empty() and sim.drains.is_empty())):
+		queue_redraw()
 
 ## Pixel y of a slope's plank top at the left and right edges of cell c. A run of
 ## slope cells in one row shares one straight incline from 0.2 to 0.85 of a tile.
@@ -165,7 +167,7 @@ func _draw_drain(c: Vector2i, flow: float) -> void:
 		draw_line(Vector2(wr.position.x, wr.position.y + 0.5), Vector2(wr.end.x, wr.position.y + 0.5), Color(0.7, 0.9, 1.0, 0.9), 1.0)
 	# rivets / band, and a warning glow when it is full
 	draw_line(Vector2(tank.position.x, tank.position.y + 3), Vector2(tank.end.x, tank.position.y + 3), Color("4a5258"), 1.0)
-	draw_rect(tank, Color(1.0, 0.45, 0.3, 0.6 + 0.3 * sin(_t * 5.0)) if full else Color("5d676e"), false, 1.2)
+	draw_rect(tank, Color(1.0, 0.45, 0.3, 0.6 + 0.3 * GameSettings.wave(_t * 5.0)) if full else Color("5d676e"), false, 1.2)
 	# seepage: a few dark damp specks spreading from the tank into the rock
 	for k in 3:
 		var ph := fposmod(_t * 0.35 + k * 0.33, 1.0)

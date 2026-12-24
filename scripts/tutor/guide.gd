@@ -8,10 +8,10 @@ extends Control
 
 const PERSONA := "The Queen"
 const ROLE := "mother of the colony"
-const ACCENT := Color("f2c544")
+const ACCENT := UiColors.GOLD
 const COOLDOWN := 12.0      ## game seconds between two calm tips (urgent ones skip the wait)
 const MIN_SHOW := 0.6       ## real seconds before a tap can put the card away (a tap already in flight can't)
-const FS := 27
+const FS := UiType.LABEL
 const PAD := 22.0
 
 var bottom := 290.0         ## height of the job panel the card sits on
@@ -33,6 +33,12 @@ var _mouse_down := false
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resized.connect(_break_lines)   # (a phone folded or turned while a tip is up)
+
+func _break_lines() -> void:
+	if showing():
+		_lines = GameSettings.wrap(_cur.text, _fs(), size.x - 32 - 150 - PAD)
+		queue_redraw()
 
 ## Register a tip. cond is polled a few times a second; target (optional) returns a screen point the
 ## card points at, or Vector2(-1, -1).
@@ -43,24 +49,43 @@ func add_tip(id: String, text: String, cond: Callable, urgent := false, target: 
 func pending(id: String) -> bool:
 	return GameSettings.tutorials and not GameSettings.seen.has(id)
 
+func _fs() -> int:
+	return int(FS * GameSettings.text_k())
+
+## What a tip says (the Help page shows them again).
+func tip_text(id: String) -> String:
+	for t: Dictionary in _tips:
+		if t.id == id:
+			return t.text
+	return ""
+
 func showing() -> bool:
 	return not _cur.is_empty()
 
 func card_rect() -> Rect2:
-	var h := PAD * 2.0 + 40.0 + _lines.size() * (FS + 8.0) + 78.0
-	return Rect2(16, size.y - bottom - h - 14.0, size.x - 32, h)
+	var h := PAD * 2.0 + 40.0 + _lines.size() * (_fs() + 8.0) + 86.0
+	var y := size.y - bottom - h - 14.0
+	var p := _target()
+	if p.y > y - 20.0 and p.y < size.y - bottom:   # what it talks about is down here too: stand above it
+		y = maxf(p.y - h - 60.0, 60.0)
+	return Rect2(16, y, size.x - 32, h)
+
+## The screen point the tip is about, or (-1, -1).
+func _target() -> Vector2:
+	var tgt: Callable = _cur.get("target", Callable())
+	return tgt.call() if tgt.is_valid() else Vector2(-1, -1)
 
 func _got_rect() -> Rect2:
 	var r := card_rect()
-	return Rect2(r.end.x - PAD - 190, r.end.y - PAD - 64, 190, 64)
+	return Rect2(r.end.x - PAD - 190, r.end.y - PAD - 72, 190, 72)
 
 func _off_rect() -> Rect2:
 	var r := card_rect()
-	return Rect2(r.end.x - PAD - 190 - 14 - 170, r.end.y - PAD - 64, 170, 64)
+	return Rect2(r.end.x - PAD - 190 - 14 - 170, r.end.y - PAD - 72, 170, 72)
 
 func show_tip(tip: Dictionary) -> void:
 	_cur = tip
-	_lines = _wrap(tip.text, size.x - 32 - 150 - PAD)
+	_break_lines()
 	_a = 0.0
 	_shown_t = 0.0
 	_mouse_down = false
@@ -149,41 +174,40 @@ func _draw() -> void:
 	# the world dims a little: it is holding still while the Queen speaks
 	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, size.y - bottom)), Color(0, 0, 0, 0.28 * k))
 	var r := card_rect()
-	draw_set_transform(Vector2(0, (1.0 - k) * 40.0))
-	EconDraw.panel(self, r, Color(0.09, 0.065, 0.045, 0.97 * k), 22, Color(ACCENT, 0.75 * k), 3, 10)
+	draw_set_transform(Vector2(0, (1.0 - k) * 40.0 if GameSettings.motion else 0.0))
+	EconDraw.panel(self, r, Color(UiColors.SHEET, 0.97 * k), UiShape.SHEET, Color(ACCENT, 0.75 * k), 3, 10)
 	var pc := r.position + Vector2(PAD + 56, PAD + 62)
 	_portrait(pc, 52.0, k)
 	var tx := r.position.x + PAD + 130
-	EconDraw.text(self, Vector2(tx, r.position.y + PAD + 18), PERSONA.to_upper(), 26, Color(ACCENT, k), 4)
-	EconDraw.text(self, Vector2(tx + EconDraw.text_width(PERSONA.to_upper(), 26) + 14, r.position.y + PAD + 20), ROLE, 21, Color(1, 0.86, 0.6, 0.75 * k), 3)
-	var y := r.position.y + PAD + 40.0 + FS * 0.5 + 10.0
+	EconDraw.text(self, Vector2(tx, r.position.y + PAD + 18), PERSONA.to_upper(), UiType.LABEL, Color(ACCENT, k), 4)
+	var rx := tx + EconDraw.text_width(PERSONA.to_upper(), UiType.LABEL) + 14.0
+	if rx + EconDraw.text_width(ROLE, UiType.BODY) < r.end.x - 12.0:
+		EconDraw.text(self, Vector2(rx, r.position.y + PAD + 20), ROLE, UiType.BODY, Color(UiColors.SHINE, 0.75 * k), 3)
+	var y := r.position.y + PAD + 40.0 + _fs() * 0.5 + 10.0
 	for l in _lines:
-		EconDraw.text(self, Vector2(tx, y), l, FS, Color(1, 0.96, 0.9, k), 4)
-		y += FS + 8.0
+		EconDraw.text(self, Vector2(tx, y), l, _fs(), Color(UiColors.TEXT, k), 4)
+		y += _fs() + 8.0
 	var ready := _shown_t >= MIN_SHOW
 	var g := _got_rect()
-	var pulse := 0.5 + 0.5 * sin(_t * 4.0)
-	EconDraw.panel(self, g, Color(ACCENT, (0.85 + 0.15 * pulse) * k if ready else 0.4 * k), 16)
-	EconDraw.text_c(self, g.get_center(), "Got it", 28, Color(0.16, 0.09, 0.02, k), 0)
+	var pulse := 0.5 + 0.5 * GameSettings.wave(_t * 4.0)
+	EconDraw.panel(self, g, Color(ACCENT, (0.85 + 0.15 * pulse) * k if ready else 0.4 * k), UiShape.CARD)
+	EconDraw.text_c(self, g.get_center(), "Got it", UiType.LABEL, Color(UiColors.INK, k), 0)
 	var o := _off_rect()
-	EconDraw.panel(self, o, Color(1, 1, 1, 0.06 * k), 16, Color(1, 1, 1, 0.35 * k), 2)
-	EconDraw.text_c(self, o.get_center(), "Tips off", 24, Color(1, 0.92, 0.82, 0.85 * k), 2)
+	EconDraw.panel(self, o, Color(1, 1, 1, 0.06 * k), UiShape.CARD, Color(1, 1, 1, 0.35 * k), 2)
+	EconDraw.text_c(self, o.get_center(), "Tips off", UiType.LEAD, Color(UiColors.TEXT, 0.85 * k), 2)
 	draw_set_transform(Vector2.ZERO)
 	_pointer(k)
 
 ## A bobbing arrow at the thing the tip talks about (a job card's +, the Menu button, ...).
 func _pointer(k: float) -> void:
-	var tgt: Callable = _cur.get("target", Callable())
-	if not tgt.is_valid():
-		return
-	var p: Vector2 = tgt.call()
+	var p := _target()
 	if p.x <= 0.0:   # (-1, -1) or a button that isn't drawn
 		return
 	var col := Color(ACCENT, 0.95 * k)
-	var bob := sin(_t * 6.0) * 7.0
+	var bob := GameSettings.wave(_t * 6.0) * 7.0
 	var r := card_rect()
-	if p.y > r.end.y:   # below the card (the job panel): a pulsing ring on the button (no room for an arrow)
-		var ph := fmod(_t * 1.2, 1.0)
+	if p.y > r.end.y:   # below the card (the job panel, a sign): a pulsing ring on it (no room for an arrow)
+		var ph := GameSettings.beat(_t * 1.2)
 		draw_arc(p, 34.0 + bob * 0.4, 0, TAU, 32, col, 5.0)
 		draw_arc(p, 34.0 + ph * 26.0, 0, TAU, 32, Color(col, col.a * (1.0 - ph)), 3.0)
 	elif p.y < r.position.y:
@@ -198,15 +222,15 @@ func _portrait(c: Vector2, s: float, k: float) -> void:
 	draw_circle(c, s, Color(0.16, 0.08, 0.12, k))
 	var body := Color(0.5, 0.2, 0.18, k)
 	var dark := Color(0.2, 0.06, 0.1, k)
-	var gold := Color(1, 0.82, 0.35, k)
-	var breathe := 1.0 + sin(_t * 1.3) * 0.02
+	var gold := Color(UiColors.HONEY, k)
+	var breathe := 1.0 + GameSettings.wave(_t * 1.3) * 0.02
 	var hc := c + Vector2(0, 10)
 	# shed-wing stubs behind the head
 	for sd in [-1.0, 1.0]:
 		var w := PackedVector2Array([hc + Vector2(sd * 18, 4), hc + Vector2(sd * 46, -10), hc + Vector2(sd * 44, 8), hc + Vector2(sd * 22, 16)])
 		draw_colored_polygon(w, Color(0.85, 0.8, 0.95, 0.28 * k))
 	# antennae, long and swept back
-	var sway := sin(_t * 1.1) * 0.06
+	var sway := GameSettings.wave(_t * 1.1) * 0.06
 	for sd in [-1.0, 1.0]:
 		var base := hc + Vector2(sd * 13.0, -24.0)
 		var mid := base + Vector2(sd * 6.0, -20.0).rotated(sway * sd)
@@ -230,8 +254,8 @@ func _portrait(c: Vector2, s: float, k: float) -> void:
 	for sd in [-1.0, 1.0]:
 		var ec := hc + Vector2(sd * 17.0, -1.0)
 		draw_set_transform(ec, sd * 0.35, Vector2(0.75, 1.25 * blink))
-		draw_circle(Vector2.ZERO, 7.0, Color(0.08, 0.02, 0.03, k))
-		draw_circle(Vector2.ZERO, 4.0, Color(1, 0.62, 0.15, k))
+		draw_circle(Vector2.ZERO, 7.0, Color(UiColors.EDGE, k))
+		draw_circle(Vector2.ZERO, 4.0, Color(UiColors.LAVA, k))
 		draw_circle(Vector2(-1.5, -2.0), 1.8, Color(1, 1, 1, 0.85 * k))
 		draw_set_transform(Vector2.ZERO)
 	# the crest: three gold points on the brow, one gem that glints
@@ -241,17 +265,3 @@ func _portrait(c: Vector2, s: float, k: float) -> void:
 	draw_colored_polygon(crest, gold)
 	draw_circle(Vector2(hc.x, cy + 1), 3.5, Color(0.65, 0.3, 1.0, k))
 	draw_circle(Vector2(hc.x - 1, cy), 1.4, Color(1, 1, 1, (0.4 + 0.6 * maxf(sin(_t * 2.2), 0.0)) * k))
-
-func _wrap(text: String, max_w: float) -> Array[String]:
-	var out: Array[String] = []
-	var line := ""
-	for w in text.split(" "):
-		var t := w if line == "" else line + " " + w
-		if line != "" and EconDraw.text_width(t, FS) > max_w:
-			out.append(line)
-			line = w
-		else:
-			line = t
-	if line != "":
-		out.append(line)
-	return out

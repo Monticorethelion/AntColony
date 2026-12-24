@@ -2,8 +2,8 @@ class_name EconShopCard
 extends Control
 ## One upgrade card: icon, tier pips, description, cost chips (have/need), big BUY button.
 ## Buying: white flash, scale punch, spark burst from the button and a rubber stamp.
-## Tapping BUY while short shakes the card, pulses the missing chips and writes, on the card itself,
-## what is missing for which upgrade ("Mandibles I needs 11 more dirt & 6 more clay").
+## Tapping BUY while short shakes the card and pulses the missing chips; EconShop writes, in its subtitle
+## line, what is missing for which upgrade ("Mandibles I needs 11 more dirt & 6 more clay").
 
 signal purchased(id: String)
 signal denied(id: String, missing: Dictionary)
@@ -15,6 +15,7 @@ var base_pos := Vector2.ZERO
 var _time := 0.0
 var _buy_t0 := -10.0
 var _deny_t0 := -10.0
+var _pace := RedrawPace.new()
 var _deny_msg := ""
 const DENY_T := 2.2
 var _down := false
@@ -40,7 +41,7 @@ func nudge() -> void:
 	_nudge_t = _time
 
 func buy_rect() -> Rect2:
-	return Rect2(size.x - 166, 66, 150, 80)
+	return Rect2(size.x - 166, 66, 150, 80) if size.x >= 600.0 else Rect2(size.x - 148, 74, 136, 76)
 
 ## Global centre of the BUY button (for scripted taps).
 func buy_center_global() -> Vector2:
@@ -86,13 +87,14 @@ func _try_buy() -> void:
 	if EconUpgrades.is_maxed(id):
 		return
 	var cost := EconUpgrades.next_cost(id)
+	_deny_at = ""
 	if EconUpgrades.buy(id):
 		_buy_t0 = _time
 		for i in 22:
 			var ang := _rng.randf_range(0, TAU)
 			_sparks.append({"p": buy_rect().get_center(), "v": Vector2(cos(ang), sin(ang)) * _rng.randf_range(160, 480),
 				"t0": _time, "life": _rng.randf_range(0.35, 0.7),
-				"col": [Color("f2c544"), Color.WHITE, Color("ffb050")][i % 3]})
+				"col": [UiColors.GOLD, Color.WHITE, UiColors.AMBER][i % 3]})
 		purchased.emit(id)
 	elif not EconUpgrades.is_open(id):
 		_deny_t0 = _time
@@ -102,8 +104,9 @@ func _try_buy() -> void:
 		_deny_t0 = _time
 		var miss := EconUpgrades.missing(cost)
 		_deny_msg = deny_text(id, miss)
-		if EconDraw.text_width(_deny_msg, 21) > size.x - 76.0:
+		if EconDraw.text_width(_deny_msg, UiType.BODY) > size.x - 160.0:
 			_deny_msg = deny_text(id, miss, true)
+		_deny_at = TopBarTaps.where_all(miss.keys())
 		denied.emit(id, miss)
 
 ## "Mandibles I needs 11 more dirt & 6 more clay" (compact: "... needs 11 dirt & 6 clay")
@@ -119,21 +122,35 @@ static func deny_text(uid: String, missing: Dictionary, compact := false) -> Str
 		nm += " " + EconDraw.roman(Game.level(uid) + 1)
 	return "%s needs %s" % [nm, txt]
 
+## What the last refused tap was missing, while it is news ("" = nothing), and how long ago that was.
+func denied_text() -> String:
+	return _deny_msg if _time - _deny_t0 < DENY_T else ""
+
+## ... and where the first of it is found.
+func denied_where() -> String:
+	return _deny_at if denied_text() != "" else ""
+
+var _deny_at := ""
+
+func denied_age() -> float:
+	return _time - _deny_t0
+
 func _process(delta: float) -> void:
 	_time += delta
 	var dt := _time - _deny_t0
-	var shake := sin(dt * 55.0) * 10.0 * exp(-dt * 7.0) if dt < 0.6 else 0.0
+	var shake := sin(dt * 55.0) * 10.0 * exp(-dt * 7.0) if dt < 0.6 and GameSettings.motion else 0.0
 	position = base_pos + Vector2(shake, 0)
 	pivot_offset = size * 0.5
 	var bt := _time - _buy_t0
-	var punch := 0.07 * exp(-bt * 7.0) * cos(bt * 24.0) if bt < 1.0 else 0.0
+	var punch := 0.07 * exp(-bt * 7.0) * cos(bt * 24.0) if bt < 1.0 and GameSettings.motion else 0.0
 	scale = Vector2.ONE * (1.0 + punch)
 	for s in _sparks:
 		s.v *= 0.93
 		s.v.y += 500.0 * delta
 		s.p += s.v * delta
 	_sparks = _sparks.filter(func(s: Dictionary) -> bool: return _time - s.t0 < s.life)
-	queue_redraw()
+	if _pace.due(dt < 1.0 or bt < 2.0 or not _sparks.is_empty() or _down):
+		queue_redraw()
 
 func _draw() -> void:
 	var lvl := Game.level(id)
@@ -145,17 +162,21 @@ func _draw() -> void:
 	var can := EconUpgrades.can_buy(id) and not just
 	var w := size.x
 	var r := Rect2(Vector2.ZERO, size)
-	var border := Color("4a3626")
+	var border := UiColors.STONE
 	if can:
-		border = Color("f2c544").lerp(Color("fff0b0"), 0.5 + 0.5 * sin(_time * 5.0))
-	EconDraw.panel(self, r, Color("3a2b1e") if can else Color("2a1f17"), 18, border, 3 if can else 2, 8)
+		border = UiColors.GOLD.lerp(UiColors.SHINE, 0.5 + 0.5 * GameSettings.wave(_time * 5.0))
+	EconDraw.panel(self, r, UiColors.BUTTON if can else UiColors.RAISED, UiShape.CARD, border, 3 if can else 2, 8)
 	var nt := _time - _nudge_t
 	if nt < 1.6:
-		var na := (0.5 + 0.5 * sin(nt * 14.0)) * (1.0 - nt / 1.6)
-		EconDraw.panel(self, r.grow(4.0), Color(0, 0, 0, 0), 20, Color(1, 0.9, 0.5, na), 4)
-	EconDraw.panel(self, Rect2(14, 14, 132, 132), Color("1a120c"), 14, Color(1, 1, 1, 0.05), 1)
+		var na := (0.5 + 0.5 * GameSettings.wave(nt * 14.0)) * (1.0 - nt / 1.6)
+		EconDraw.panel(self, r.grow(4.0), Color(0, 0, 0, 0), UiShape.CARD, Color(UiColors.HONEY, na), 4)
+	# (a narrow card, with the largest text on a phone: a smaller picture leaves the words their room)
+	var narrow := w < 600.0
+	var tx := 122.0 if narrow else 162.0
+	var box := Rect2(12, 32, 96, 96) if narrow else Rect2(14, 14, 132, 132)
+	EconDraw.panel(self, box, UiColors.SHEET, UiShape.CHIP, Color(1, 1, 1, 0.05), 1)
 	var ia := 0.55 if maxed else 1.0
-	EconUpgradeIcons.draw(self, id, Vector2(80, 82), 104.0, maxi(nxt, 1), ia)
+	EconUpgradeIcons.draw(self, id, box.get_center() + Vector2(0, 2), box.size.x * 0.79, maxi(nxt, 1), ia)
 	# title + tier
 	var title := EconUpgrades.title(id)
 	if id != "brood":
@@ -165,59 +186,45 @@ func _draw() -> void:
 	if bt >= JUST_T and bt < JUST_T + 0.35:
 		var kk := (bt - JUST_T) / 0.35
 		slide = 60.0 * (1.0 - kk) * (1.0 - kk)
-	EconDraw.text(self, Vector2(162 + slide, 30), title, 28, Color(1, 0.95, 0.85), 4)
+	EconDraw.text(self, Vector2(tx + slide, 30), title, EconDraw.fit(title, UiType.LABEL, w - tx - 116.0), UiColors.TEXT, 4)
 	if id == "brood":
 		if lvl > 0:
-			EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width("x%d" % lvl, 22), 30), "x%d" % lvl, 22, Color(0.8, 0.75, 0.65), 3)
+			EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width("x%d" % lvl, UiType.BODY), 30), "x%d" % lvl, UiType.BODY, UiColors.MUTED, 3)
 	else:
-		# a long tier ladder (the deep world's Mandibles VI .. XV) shows a window of 6 pips round the level
-		var mx := EconUpgrades.max_level(id)
-		var shown := mini(mx, 6)
-		var first := clampi(lvl - 2, 0, maxi(mx - shown, 0))
-		for i in range(first, first + shown):
-			var pc := Vector2(w - 32 - (first + shown - 1 - i) * 32, 30)
-			var owned := i < lvl
-			draw_circle(pc, 13, Color(0, 0, 0, 0.6))
-			draw_circle(pc, 11, EconLockOverlay.tier_color(i + 1) if owned else Color(1, 1, 1, 0.1))
-			EconDraw.text_c(self, pc, EconDraw.roman(i + 1), 14, Color(0.1, 0.06, 0.03) if owned else Color(1, 1, 1, 0.35))
-	EconDraw.text(self, Vector2(162 + slide, 62), EconUpgrades.desc(id, nxt), 22, Color("d4c3a6"), 3, Color(0, 0, 0, 0.6), EconDraw.font())
+		var of := "%d of %d" % [lvl, EconUpgrades.max_level(id)]
+		EconDraw.text(self, Vector2(w - 24 - EconDraw.text_width(of, UiType.BODY), 30), of, UiType.BODY, UiColors.MUTED, 3)
+	var desc := EconUpgrades.desc(id, nxt)
+	var room := (buy_rect().position.x if buy_rect().position.y < 76.0 else w) - tx - 12.0
+	var says_it := id in ["jaws", "loads", "brood", "nursery"] and not maxed and not just   # the before -> after line is the description
+	if not says_it:
+		EconDraw.text(self, Vector2(tx + slide, 58), desc, EconDraw.fit(desc, UiType.BODY, room, EconDraw.least(), EconDraw.font()), UiColors.MUTED, 3, Color(0, 0, 0, 0.6), EconDraw.font())
 	if not maxed and not just:
-		_draw_preview(Vector2(162 + slide, 94), buy_rect().position.x - 12)
-	var ddt := _time - _deny_t0
-	if ddt < DENY_T and _deny_msg != "" and not just:
-		# denied: a red strip across the card's title row names the upgrade and what is missing
-		var da := clampf((DENY_T - ddt) / 0.3, 0.0, 1.0) * clampf(ddt / 0.08, 0.0, 1.0)
-		var fs := 24
-		while fs > 17 and EconDraw.text_width(_deny_msg, fs) > w - 76.0:
-			fs -= 1
-		EconDraw.panel(self, Rect2(10, 8, w - 20, 50), Color(0.42, 0.07, 0.04, 0.96 * da), 12, Color(1, 0.5, 0.4, da), 2)
-		EconDraw.lock(self, Vector2(34, 33), 22.0, Color(1, 0.75, 0.65, da))
-		EconDraw.text(self, Vector2(56, 34), _deny_msg, fs, Color(1, 0.9, 0.85, da), 4, Color(0, 0, 0, 0.7 * da))
+		_draw_preview(Vector2(tx + slide, 76 if says_it else 87), buy_rect().position.x - 12)
 	var br := buy_rect()
 	if just:
-		EconDraw.text(self, Vector2(162, 126), "Owned", 24, Color("9be07a"), 3)
-		EconDraw.panel(self, br, Color(0.2, 0.36, 0.15, 0.85), 16, Color("9be07a"), 2)
+		EconDraw.text(self, Vector2(tx, 126), "Owned", UiType.LEAD, UiColors.GOOD, 3)
+		EconDraw.panel(self, br, Color(UiColors.YES_BG, 0.85), UiShape.CARD, UiColors.GOOD, 2)
 		var cc := br.get_center()
-		draw_polyline(PackedVector2Array([cc + Vector2(-18, 0), cc + Vector2(-5, 13), cc + Vector2(20, -13)]), Color("d8ffc0"), 7.0)
+		draw_polyline(PackedVector2Array([cc + Vector2(-18, 0), cc + Vector2(-5, 13), cc + Vector2(20, -13)]), UiColors.MINT, 7.0)
 	elif maxed:
-		EconDraw.text(self, Vector2(162, 126), "Fully upgraded", 22, Color("9be07a"), 3)
-		EconDraw.panel(self, br, Color(0.2, 0.3, 0.15, 0.6), 16, Color("9be07a"), 2)
-		EconDraw.text_c(self, br.get_center(), "MAX", 28, Color("c9f0b0"), 4)
+		EconDraw.text(self, Vector2(tx, 126), "Fully upgraded", UiType.BODY, UiColors.GOOD, 3)
+		EconDraw.panel(self, br, Color(UiColors.YES_BG, 0.6), UiShape.CARD, UiColors.GOOD, 2)
+		EconDraw.text_c(self, br.get_center(), "Max", UiType.LABEL, UiColors.MINT, 4)
 	elif not EconUpgrades.is_open(id):
 		# sold once the colony is deep enough: say which Mandibles opens it
 		var nm := EconUpgrades.tier_name(EconUpgrades.needs_mandibles(id))
 		if EconUpgrades.held_why(id) != "":
 			nm = "Dig deeper"
-		_draw_costs(EconUpgrades.next_cost(id), Vector2(162, 128), br.position.x - 10)
-		EconDraw.panel(self, br, Color("2a221c"), 16, Color("5a4636"), 2)
+		_draw_costs(EconUpgrades.next_cost(id), Vector2(tx, 130), br.position.x - 10)
+		EconDraw.panel(self, br, UiColors.RAISED, UiShape.CARD, UiColors.STONE, 2)
 		EconDraw.lock(self, br.get_center() + Vector2(0, -16), 22.0, EconLockOverlay.tier_color(EconUpgrades.needs_mandibles(id)))
-		EconDraw.text_c(self, br.get_center() + Vector2(0, 16), nm.replace("Mandibles", "Mand."), 20, Color("c8b8a4"), 3)
+		EconDraw.text_c(self, br.get_center() + Vector2(0, 16), nm.replace("Mandibles", "Mand."), UiType.SMALL, UiColors.ASH, 3)
 	else:
-		_draw_costs(EconUpgrades.next_cost(id), Vector2(162, 128), br.position.x - 10)
+		_draw_costs(EconUpgrades.next_cost(id), Vector2(tx, 130), br.position.x - 10)
 		_draw_buy(br, can)
 	# purchase flash + stamp
 	if bt < 0.5:
-		EconDraw.panel(self, r, Color(1, 0.97, 0.85, 0.85 * (1.0 - bt / 0.5)), 18)
+		EconDraw.panel(self, r, Color(UiColors.TEXT, 0.85 * (1.0 - bt / 0.5)), UiShape.CARD)
 	if bt < 1.3:
 		var st := {"mandibles": "BOUGHT!", "jaws": "STRONGER!", "loads": "BIGGER LOADS!", "brood": "HATCHING!",
 			"lanterns": "LIT!", "pumps": "PUMPING!", "nursery": "FASTER!", "armour": "ARMOURED!"}.get(id, "BOUGHT!") as String
@@ -225,12 +232,12 @@ func _draw() -> void:
 		var k := clampf(bt / 0.16, 0.0, 1.0)
 		var sc := lerpf(2.2, 1.0, k * k)
 		var a := clampf((1.3 - bt) / 0.35, 0.0, 1.0) * k
-		var fs := 26 if st.length() <= 9 else 19
+		var fs := UiType.LABEL if st.length() <= 9 else UiType.SMALL
 		var tw := EconDraw.text_width(st, fs)
 		var sw := minf(tw + 20, 150.0)
-		draw_set_transform(Vector2(80, 82), -0.2, Vector2(sc, sc))
-		EconDraw.panel(self, Rect2(-sw * 0.5, -22, sw, 44), Color(0.12, 0.3, 0.1, 0.92 * a), 10, Color(0.6, 1, 0.5, a), 3)
-		EconDraw.text_c(self, Vector2.ZERO, st, fs, Color(0.85, 1, 0.75, a), 4, Color(0, 0, 0, 0.8 * a))
+		draw_set_transform(box.get_center() + Vector2(0, 2), -0.2, Vector2(sc, sc))
+		EconDraw.panel(self, Rect2(-sw * 0.5, -22, sw, 44), Color(UiColors.YES_BG, 0.92 * a), UiShape.CHIP, Color(UiColors.GAIN, a), 3)
+		EconDraw.text_c(self, Vector2.ZERO, st, fs, Color(UiColors.MINT, a), 4, Color(0, 0, 0, 0.8 * a))
 		draw_set_transform(Vector2.ZERO)
 	for s in _sparks:
 		var kk: float = 1.0 - (_time - s.t0) / s.life
@@ -242,7 +249,7 @@ func _draw() -> void:
 ## tier opens and what lies there (EconFrontier.preview); the others show the stat change.
 func _draw_preview(at: Vector2, max_x: float) -> void:
 	var lvl := Game.level(id) + 1
-	var gold := Color("f2c544")
+	var gold := UiColors.GOLD
 	match id:
 		"mandibles":
 			var fr: EconFrontier = Economy.instance.frontier if Economy.instance != null else null
@@ -257,15 +264,19 @@ func _draw_preview(at: Vector2, max_x: float) -> void:
 			if nm == "" and int(_pv.get("cells", 0)) > 0:
 				nm = EconRevealCard.layer_name(float(_pv.depth))
 			var label := ("Opens " + nm) if nm != "" else "Opens new ground"
-			var fs := 21
+			var fs := UiType.BODY
 			var res: Dictionary = _pv.get("res", {})
 			var icons: Array[String] = []
 			for k: String in EconIcons.ORDER:
 				if res.has(k) and not EconRevealCard.SKIP.has(k):
 					icons.append(k)
-			var room := max_x - at.x - icons.size() * 26.0 - 8.0
-			while fs > 16 and EconDraw.text_width(label, fs) > room:
-				fs -= 1
+			var room := max_x - at.x - 34.0 - icons.size() * 26.0
+			if EconDraw.text_width(label, fs) > room:
+				if nm != "":
+					label = nm   # (the open padlock in front says "opens")
+				fs = EconDraw.fit(label, fs, room)
+				if EconDraw.text_width(label, fs) > room:   # (then the icons after it give way)
+					fs = EconDraw.fit(label, UiType.BODY, max_x - at.x - 26.0)
 			EconDraw.lock(self, at + Vector2(9, 0), 18.0, col, 1.0)
 			EconDraw.text(self, at + Vector2(24, 0), label, fs, col.lightened(0.2), 3)
 			var x := at.x + 24 + EconDraw.text_width(label, fs) + 10
@@ -277,54 +288,55 @@ func _draw_preview(at: Vector2, max_x: float) -> void:
 				x += 26
 		"jaws":
 			# relative to the colony's own base speed (a game may start Game.dig_power elsewhere)
-			EconDraw.text(self, at, "Dig speed x%s -> x%s" % [_num(EconUpgrades.jaws_power(lvl - 1)), _num(EconUpgrades.jaws_power(lvl))], 21, gold, 3)
+			_stat(at, "Dig speed x%s → x%s" % [_num(EconUpgrades.jaws_power(lvl - 1)), _num(EconUpgrades.jaws_power(lvl))], gold, max_x)
 		"loads":
-			EconDraw.text(self, at, "Carry %d -> %d per trip" % [Game.carry_capacity, 1 + lvl], 21, gold, 3)
+			_stat(at, "Carry %d → %d per trip" % [Game.carry_capacity, 1 + lvl], gold, max_x)
 		"brood":
-			EconDraw.text(self, at, "+%d workers for the colony" % EconUpgrades.BROOD_COUNT, 21, gold, 3)
+			_stat(at, "Hatches %d new workers" % EconUpgrades.BROOD_COUNT, gold, max_x)
 		"lanterns":
-			EconDraw.text(self, at, "Lamps, vault beacons, dig +25%", 20, EconUpgradeIcons.lantern_col(lvl), 3)
+			_stat(at, "Lamps, dig speed +25%", EconUpgradeIcons.lantern_col(lvl), max_x)
 		"pumps":
-			EconDraw.text(self, at, "Drains %s water / s at the front" % _num(EconUpgrades.pump_rate(lvl)), 21, Color("8fd0ff"), 3)
+			_stat(at, "Drains %s water / s" % _num(EconUpgrades.pump_rate(lvl)), UiColors.WATER, max_x)
 		"nursery":
-			EconDraw.text(self, at, "Hatch speed x%s -> x%s" % [_num(EconUpgrades.nursery_boost(lvl - 1)), _num(EconUpgrades.nursery_boost(lvl))], 21, gold, 3)
+			_stat(at, "Hatch speed x%s → x%s" % [_num(EconUpgrades.nursery_boost(lvl - 1)), _num(EconUpgrades.nursery_boost(lvl))], gold, max_x)
 		"armour":
-			EconDraw.text(self, at, "Raiders routed faster" if lvl < 3 else "No more raids on the nest", 21, gold, 3)
+			_stat(at, "Raiders routed faster" if lvl < 3 else "No more raids on the nest", gold, max_x)
 
 static func _num(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, roundf(v)) else "%.1f" % v
 
+func _stat(at: Vector2, s: String, col: Color, max_x: float) -> void:
+	EconDraw.text(self, at, s, EconDraw.fit(s, UiType.BODY, max_x - at.x), col, 3)
+
 func _draw_costs(cost: Dictionary, at: Vector2, max_x: float) -> void:
-	var x := at.x
 	var dt := _time - _deny_t0
+	var deny := (0.5 + 0.5 * GameSettings.wave(dt * 30.0)) * (1.0 - dt / 0.8) if dt < 0.8 else 0.0
+	# many big prices in one row: a little smaller, then without what the bank holds (the colour says it)
+	var fs := UiType.BODY
+	var brief := false
+	while true:
+		var w := -6.0
+		for k: String in cost:
+			w += EconIcons.price_w(k, int(cost[k]), fs, brief) + 6.0
+		if at.x + w <= max_x + 4.0 or (brief and GameSettings.fs(fs) <= EconDraw.least()):
+			break
+		if GameSettings.fs(fs) > EconDraw.least():
+			fs -= 1
+		else:
+			brief = true
+			fs = UiType.BODY
+	var x := at.x
 	for k: String in cost:
-		var need: int = cost[k]
-		var have := Game.get_res(k)
-		var ok := have >= need
-		var s := "%d/%d" % [mini(have, 9999), need]
-		var cw := 36.0 + EconDraw.text_width(s, 22) + 12.0
-		if x + cw > max_x:
-			s = str(need)
-			cw = 36.0 + EconDraw.text_width(s, 22) + 12.0
-		var chip := Rect2(x, at.y - 21, cw, 42)
-		var bg := Color(0.2, 0.32, 0.14, 0.75) if ok else Color(0.35, 0.12, 0.08, 0.6)
-		if not ok and dt < 0.8:
-			bg = bg.lerp(Color(0.9, 0.2, 0.15, 0.9), (0.5 + 0.5 * sin(dt * 30.0)) * (1.0 - dt / 0.8))
-		EconDraw.panel(self, chip, bg, 12, Color(EconIcons.color(k), 0.5), 1)
-		draw_circle(Vector2(x + 19, at.y), 16, EconIcons.color(k).darkened(0.55))
-		EconIcons.draw(self, k, Vector2(x + 19, at.y), 30.0)
-		EconDraw.text(self, Vector2(x + 36, at.y), s, 22, Color("b8f09a") if ok else Color("ffb0a0"), 3)
-		x += cw + 8
+		x += EconIcons.price(self, Vector2(x, at.y), k, int(cost[k]), fs, 1.0, deny, brief) + 6.0
 
 func _draw_buy(br: Rect2, can: bool) -> void:
 	var off := Vector2(0, 4) if _down else Vector2.ZERO
 	var r := Rect2(br.position + off, br.size)
 	if can:
-		EconDraw.panel(self, Rect2(br.position + Vector2(0, 6), br.size), Color("2b5a1c"), 16)
-		EconDraw.panel(self, r, Color("5cb83a") if not _down else Color("4a9a2e"), 16, Color("b8f09a"), 2)
-		EconDraw.panel(self, Rect2(r.position + Vector2(6, 5), Vector2(r.size.x - 12, r.size.y * 0.38)), Color(1, 1, 1, 0.16), 10)
-		EconDraw.text_c(self, r.get_center(), "BUY", 32, Color.WHITE, 5, Color(0.1, 0.25, 0.05, 0.9))
+		EconDraw.panel(self, Rect2(br.position + Vector2(0, 6), br.size), UiColors.BUY_EDGE, UiShape.CARD)
+		EconDraw.panel(self, r, UiColors.BUY if not _down else UiColors.BUY_DOWN, UiShape.CARD, UiColors.MINT, 2)
+		EconDraw.panel(self, Rect2(r.position + Vector2(6, 5), Vector2(r.size.x - 12, r.size.y * 0.38)), Color(1, 1, 1, 0.16), UiShape.CHIP)
+		EconDraw.text_c(self, r.get_center(), "Buy", UiType.HEAD, Color.WHITE, 5, Color(UiColors.BUY_EDGE, 0.9))
 	else:
-		EconDraw.panel(self, r, Color("3a2e26"), 16, Color("5a4636"), 2)
-		EconDraw.lock(self, r.get_center() + Vector2(-38, 0), 26.0, Color("9a8a78"))
-		EconDraw.text(self, r.get_center() + Vector2(-18, 0), "NEED", 24, Color("b8a894"), 3)
+		EconDraw.panel(self, r, UiColors.BUTTON, UiShape.CARD, UiColors.STONE, 2)
+		EconDraw.text_c(self, r.get_center(), "Need more", EconDraw.fit("Need more", UiType.LEAD, r.size.x - 20.0), UiColors.MUTED, 3)

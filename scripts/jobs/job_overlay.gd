@@ -12,9 +12,9 @@ var _t := 0.0
 var _built := {}                ## cells walled by builders -> time built (brick pattern + flash)
 
 const TS := Tiles.TILE_SIZE
-const COL_DIG := Color("f2a33a")
-const COL_BLOCK := Color("ff4d4d")
-const COL_BUILD := Color("86d46b")
+const COL_DIG := UiColors.DIG
+const COL_BLOCK := UiColors.ALARM
+const COL_BUILD := UiColors.LEAF
 
 func setup(sys: JobsSystem) -> void:
 	js = sys
@@ -70,10 +70,11 @@ func _pop(c: Vector2i) -> float:
 	return clampf(1.0 - age / 0.3, 0.0, 1.0)
 
 func _draw_dig_marks(vis: Rect2) -> void:
+	var b := ShapeBatch.new(self)
 	var hatch_live := PackedVector2Array()
 	var hatch_wait := PackedVector2Array()
 	var xs := PackedVector2Array()
-	var pulse := 0.75 + 0.25 * sin(_t * 5.0)
+	var pulse := 0.75 + 0.25 * GameSettings.wave(_t * 5.0)
 	var cut := js.stranded()
 	var cut_x := PackedVector2Array()
 	for c in js.dig_marks:
@@ -82,16 +83,16 @@ func _draw_dig_marks(vis: Rect2) -> void:
 			continue
 		var p := _pop(c)
 		if p > 0.0:
-			draw_rect(r.grow(p * 3.0), Color(1, 0.9, 0.6, 0.6 * p))
+			b.draw_rect(r.grow(p * 3.0), Color(1, 0.9, 0.6, 0.6 * p))
 		if js.rejected.has(c):
-			draw_rect(r, Color(COL_BLOCK, 0.28))
-			draw_rect(r.grow(-0.5), Color(COL_BLOCK, 0.95), false, 1.2)
+			b.draw_rect(r, Color(COL_BLOCK, 0.28))
+			b.draw_rect(r.grow(-0.5), Color(COL_BLOCK, 0.95), false, 1.2)
 			xs.append_array([r.position + Vector2(3, 3), r.end - Vector2(3, 3),
 				Vector2(r.end.x - 3, r.position.y + 3), Vector2(r.position.x + 3, r.end.y - 3)])
 			continue
 		if cut.has(c):
 			# unreachable: no tunnel leads here - a cold grey-violet wash, dashed outline, small slashes
-			draw_rect(r, Color(0.45, 0.4, 0.62, 0.42))
+			b.draw_rect(r, Color(0.45, 0.4, 0.62, 0.42))
 			_dashed_rect(r.grow(-0.5), Color(1.0, 0.45, 0.55, 0.75 + 0.25 * pulse), 1.2)
 			cut_x.append_array([r.position + Vector2(3, r.size.y * 0.5), r.position + Vector2(r.size.x - 3, r.size.y * 0.5)])
 			continue
@@ -105,13 +106,14 @@ func _draw_dig_marks(vis: Rect2) -> void:
 		if claimed:
 			var hp := Tiles.hp(js.world.get_tile(c))
 			var frac := clampf(js.world.damage[js.world.idx(c)] / hp, 0.0, 1.0) if hp > 0.0 else 0.0
-			draw_rect(r, Color(COL_DIG, 0.25))
-			draw_rect(Rect2(r.position.x + 1, r.end.y - 3, (TS - 2) * frac, 2), Color("fff1c4"))
-			draw_rect(r.grow(-0.5), Color(1, 0.95, 0.8, 1.0), false, 1.4)
+			b.draw_rect(r, Color(COL_DIG, 0.25))
+			b.draw_rect(Rect2(r.position.x + 1, r.end.y - 3, (TS - 2) * frac, 2), Color("fff1c4"))
+			b.draw_rect(r.grow(-0.5), Color(UiColors.TEXT, 1.0), false, 1.4)
 		elif frontier:
-			draw_rect(r.grow(-0.5), Color(COL_DIG, 0.9 * pulse), false, 1.0)
+			b.draw_rect(r.grow(-0.5), Color(COL_DIG, 0.9 * pulse), false, 1.0)
 		else:
-			draw_rect(r.grow(-0.5), Color(COL_DIG, 0.35), false, 1.0)
+			b.draw_rect(r.grow(-0.5), Color(COL_DIG, 0.35), false, 1.0)
+	b.flush()
 	if hatch_wait.size() > 0:
 		draw_multiline(hatch_wait, Color(COL_DIG, 0.28), 1.0)
 	if hatch_live.size() > 0:
@@ -190,13 +192,13 @@ func _draw_crumb(base: Vector2, it: Dictionary) -> void:
 	var ph := fmod(_t * 0.7 + float(it.cell.x) * 0.37, 1.0)
 	draw_circle(p + Vector2(0, 1.2), 3.6, Color(0, 0, 0, 0.35))
 	draw_colored_polygon(PackedVector2Array([p + Vector2(-3.2, 0.8), p + Vector2(-1.6, -2.6), p + Vector2(2.2, -2.9),
-		p + Vector2(3.4, 0.4), p + Vector2(0.4, 1.8)]), Color("f4efd8"))
+		p + Vector2(3.4, 0.4), p + Vector2(0.4, 1.8)]), UiColors.TEXT)
 	draw_colored_polygon(PackedVector2Array([p + Vector2(-1.6, -2.6), p + Vector2(2.2, -2.9), p + Vector2(0.6, -0.6)]), Color(1, 1, 1, 0.9))
 	if ph < 0.25:
 		var k := sin(ph / 0.25 * PI)
 		var g := p + Vector2(1.2, -2.6)
-		draw_line(g + Vector2(-3.5 * k, 0), g + Vector2(3.5 * k, 0), Color(1, 1, 0.9, 0.9 * k), 0.8)
-		draw_line(g + Vector2(0, -3.5 * k), g + Vector2(0, 3.5 * k), Color(1, 1, 0.9, 0.9 * k), 0.8)
+		draw_line(g + Vector2(-3.5 * k, 0), g + Vector2(3.5 * k, 0), Color(UiColors.TEXT, 0.9 * k), 0.8)
+		draw_line(g + Vector2(0, -3.5 * k), g + Vector2(0, 3.5 * k), Color(UiColors.TEXT, 0.9 * k), 0.8)
 	if it.claimed:
 		draw_arc(p, 5.0, 0, TAU, 14, Color(JobsDef.COLOR[JobsDef.HAUL], 0.6), 0.8)
 
@@ -292,7 +294,7 @@ func _draw_ants(vis: Rect2) -> void:
 			tethers.append(WorldData.cell_to_pos(b.target))
 	if tethers.size() > 0:
 		for i in range(0, tethers.size(), 2):
-			draw_dashed_line(tethers[i], tethers[i + 1], Color(1, 0.95, 0.8, 0.45), 0.8, 2.0)
+			draw_dashed_line(tethers[i], tethers[i + 1], Color(UiColors.TEXT, 0.45), 0.8, 2.0)
 
 func _draw_cursor() -> void:
 	if input == null or input.cursor_alpha <= 0.0:
@@ -340,7 +342,7 @@ func _draw_brood() -> void:
 				draw_set_transform(p, 0.3, Vector2(0.8, 1.15) * S)
 				draw_circle(Vector2.ZERO, 2.5, outline)
 				draw_circle(Vector2.ZERO, 1.9, Color("e9e0c8") * tint)
-				draw_circle(Vector2(-0.2, -0.2), 1.5, Color("f8f4ea") * tint)
+				draw_circle(Vector2(-0.2, -0.2), 1.5, UiColors.TEXT * tint)
 				draw_circle(Vector2(-0.6, -0.7), 0.5, Color(1, 1, 1))
 				draw_set_transform(Vector2.ZERO)
 			1:   # larva, curling

@@ -235,7 +235,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 			_deposit_fx(data.get("ant"), str(data.get("res", "")), int(data.get("amount", 0)), false)
 		"stash_moved":
 			if data.get("first", false):
-				toast.show_toast("Dig-front stash: loads count where they land", "check", Color("f2c544"), 3.5, true)
+				toast.show_toast("Shorter trips: haulers now drop loads near the dig, and they count at once", "check", UiColors.GOLD, 3.5, true)
 		"dig_rejected":
 			var c: Vector2i = data.get("cell", Vector2i(-1, -1))
 			var tier := Tiles.tier(Game.world.get_tile(c))
@@ -243,7 +243,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 				return
 			lock_fx.hit(c)
 			_last_reject = c
-			var layer := str(EconGoal.LAYER.get(tier, "rock band"))
+			var layer := str(EconGoal.LAYER.get(tier, "hard rock"))
 			_toast_once("%s%s: needs %s" % [layer.left(1).to_upper(), layer.substr(1), EconUpgrades.tier_name(tier)], "lock", EconLockOverlay.tier_color(tier), 8.0)
 
 func _toast_once(text: String, kind: String, col: Color, gap: float) -> void:
@@ -259,11 +259,11 @@ func _on_purchased(id: String) -> void:
 	if id == "mandibles":
 		shop.close_after(0.4) # get out of the way: the breakthrough plays in the world
 	elif id == "brood":
-		toast.show_toast("+%d workers hatching" % EconUpgrades.BROOD_COUNT, "up", Color("8fe07a"))
+		toast.show_toast("+%d workers hatching" % EconUpgrades.BROOD_COUNT, "up", UiColors.GOOD)
 	elif id in ["lanterns", "pumps", "nursery", "armour"] and EconGoal.late_goal.is_valid():
 		pass   # the game's deep-game layer (SliceLateGame) says what the purchase did
 	else:
-		toast.show_toast("%s %s" % [EconUpgrades.title(id), EconDraw.roman(Game.level(id))], "up", Color("8fe07a"))
+		toast.show_toast("%s %s" % [EconUpgrades.title(id), EconDraw.roman(Game.level(id))], "up", UiColors.GOOD)
 
 ## The card itself shakes and spells out what is missing (EconShopCard.deny_text); a toast would sit
 ## under the sheet and pop up stale after it closes.

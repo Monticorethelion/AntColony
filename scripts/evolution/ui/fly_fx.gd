@@ -10,6 +10,7 @@ const DUR := 0.75
 
 var res_bar: ResBar
 var _fly: Array[Dictionary] = []
+var _pace := RedrawPace.new()
 var _pops: Array[Dictionary] = []
 
 func _ready() -> void:
@@ -40,7 +41,8 @@ func _process(dt: float) -> void:
 	for p in _pops:
 		p["t"] += dt
 	_pops = _pops.filter(func(p): return p["t"] < 1.1)
-	queue_redraw()
+	if _pace.live(not (_fly.is_empty() and _pops.is_empty())):
+		queue_redraw()
 
 static func _ease(u: float) -> float:
 	return u * u * (3.0 - 2.0 * u)
@@ -63,7 +65,7 @@ func _draw() -> void:
 			draw_circle(trail[k], 4.0 + 7.0 * a, Color(col, 0.22 * a))
 		var p := _at(f, _ease(u))
 		var s := 34.0 + 22.0 * sin(u * PI)
-		draw_circle(p, s * 0.62, Color(0.06, 0.04, 0.03, 0.75))
+		draw_circle(p, s * 0.62, Color(UiColors.EDGE, 0.75))
 		draw_arc(p, s * 0.62, 0, TAU, 28, Color(col, 0.9), 3, true)
 		UiKit.res_icon(self, f["res"], p, s * 0.8)
 	for pp in _pops:
@@ -71,6 +73,6 @@ func _draw() -> void:
 		var a2 := clampf((1.0 - k) * 3.0, 0.0, 1.0)
 		var pos: Vector2 = pp["p"] + Vector2(18, 58 + 22.0 * UiKit.ease_out_back(minf(1.0, k * 3.0)))
 		var txt: String = pp["text"]
-		UiKit.text(self, pos, txt, 36, Color(EconIcons.color(pp["res"]).lightened(0.35), a2), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
+		UiKit.text(self, pos, txt, UiType.TITLE, Color(EconIcons.color(pp["res"]).lightened(0.35), a2), HORIZONTAL_ALIGNMENT_LEFT, -1, true, 6)
 		if k < 0.3:
-			draw_arc(pp["p"], 20.0 + k * 120.0, 0, TAU, 32, Color(1, 0.95, 0.8, 1.0 - k / 0.3), 4, true)
+			draw_arc(pp["p"], 20.0 + k * 120.0, 0, TAU, 32, Color(UiColors.TEXT, 1.0 - k / 0.3), 4, true)

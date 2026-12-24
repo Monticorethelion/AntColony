@@ -115,7 +115,7 @@ func _draw() -> void:
 		draw_set_transform(pos, 0.0, Vector2(s, s))
 		draw_circle(Vector2.ZERO, 20 * (0.6 + 0.4 * minf(1.0, t * 5.0)), Color(0.1, 0.12, 0.03, 0.55 * a))
 		ResIcons.draw(self, "fungus", Vector2(-8, 0), 22, a)
-		UiKit.text(self, Vector2(4, 9), "+%d" % YIELD, 24, Color(0.95, 1, 0.7, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+		UiKit.text(self, Vector2(4, 9), "+%d" % YIELD, UiType.LEAD, Color(0.95, 1, 0.7, a), HORIZONTAL_ALIGNMENT_LEFT, -1, true)
 		draw_set_transform(Vector2.ZERO)
 
 func _cap(c: Vector2, r: float) -> PackedVector2Array:

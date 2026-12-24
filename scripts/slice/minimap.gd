@@ -14,7 +14,7 @@ var cam: CameraRig
 var pockets: SlicePockets          ## sealed pockets read as solid ground until breached
 var nest := Vector2i(-1, -1)
 var beacons: Array[Vector2i] = []  ## cells marked with a pulsing dot (lit vaults, the Heart)
-var beacon_col := Color(1, 0.85, 0.4)
+var beacon_col := UiColors.HONEY
 var _img: Image
 var _tex: ImageTexture
 var _dirty := false
@@ -51,7 +51,7 @@ func _color(c: Vector2i) -> Color:
 	if c.y < world.surface_y:
 		return Color(0.35, 0.5, 0.62) if t == Tiles.AIR else Color(0.3, 0.42, 0.22)
 	if Economy.is_hidden(c):
-		return Color(0.03, 0.025, 0.03)
+		return UiColors.EDGE
 	var seen := world.has_flag(c, WorldData.FLAG_DISCOVERED)
 	var open := t == Tiles.AIR and not (pockets != null and pockets.is_sealed(c))
 	var band: Color = Strata.BANDS[Strata.band_at(float(c.y - world.surface_y))][3]
@@ -60,7 +60,7 @@ func _color(c: Vector2i) -> Color:
 	if not seen:
 		return band.darkened(0.55)
 	match t:
-		Tiles.ORE_SUGAR: return Color(0.95, 0.95, 0.85)
+		Tiles.ORE_SUGAR: return UiColors.TEXT
 		Tiles.ORE_IRON: return Color(0.85, 0.42, 0.3)
 		Tiles.ORE_AMBER: return Color(1.0, 0.66, 0.15)
 		Tiles.FUNGUS: return Color(0.55, 0.8, 0.45)
@@ -149,7 +149,7 @@ func _draw() -> void:
 		return
 	_window()
 	var r := Rect2(Vector2.ZERO, size)
-	draw_rect(r.grow(3), Color(0.05, 0.035, 0.025, 0.85))
+	draw_rect(r.grow(3), Color(UiColors.EDGE, 0.85))
 	draw_texture_rect_region(_tex, r, Rect2(0, _top - maxi(_view_top, 0), world.width, _rows))
 	var k := size.x / float(world.width)
 	# the camera's view
@@ -166,7 +166,7 @@ func _draw() -> void:
 		if r.has_point(np):
 			draw_circle(np, 3.0, Color(1, 0.85, 0.3))
 	# lit vaults / the Heart: pulsing dots
-	var pa := 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.006)
+	var pa := 0.55 + 0.45 * GameSettings.wave(Time.get_ticks_msec() * 0.006)
 	for b in beacons:
 		var bp := Vector2((b.x + 0.5) * k, (b.y + 0.5 - _top) * k)
 		if r.grow(-2).has_point(bp):
@@ -177,7 +177,7 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(size.x * 0.5, 3), Vector2(size.x * 0.5 - 6, 10), Vector2(size.x * 0.5 + 6, 10)]), Color(1, 1, 1, 0.5))
 	if _top + _rows < world.height - 0.5:
 		draw_colored_polygon(PackedVector2Array([Vector2(size.x * 0.5, size.y - 3), Vector2(size.x * 0.5 - 6, size.y - 10), Vector2(size.x * 0.5 + 6, size.y - 10)]), Color(1, 1, 1, 0.5))
-	draw_rect(r.grow(3), Color(0.95, 0.8, 0.5, 0.7), false, 2.0)
+	draw_rect(r.grow(3), Color(UiColors.HONEY, 0.7), false, 2.0)
 
 ## Map point (local px) -> world position.
 func to_world(p: Vector2) -> Vector2:
