@@ -962,8 +962,8 @@ func _input(e: InputEvent) -> void:
 	if not (e is InputEventScreenTouch):
 		return
 	var p: Vector2 = e.position
-	if e.pressed and not is_busy() and WorldLabels.modal():
-		return   # a page or a card is over the sign and the arrow: they are not drawn, so they are not tapped
+	if e.pressed and not is_busy() and (WorldLabels.modal() or Engine.get_process_frames() - m.menu._closed_frame <= 1):
+		return   # a page or a card is over the sign and the arrow (or this very tap closed the Menu over them)
 	if e.pressed:
 		if _card != null:
 			_own(e)
