@@ -1049,10 +1049,11 @@ func _tick_weather(delta: float) -> void:
 ## the camera shows it (then glides back to the dig). Falls back to the manual seal flow if it can't.
 func _one_tap_seal() -> void:
 	var neck := Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE)
+	var held := water_tools.tool
 	water_tools.set_tool("seal")
 	water_tools.apply_tool(neck)
 	water_tools.apply_tool(neck)
-	water_tools.set_tool("")
+	water_tools.set_tool(held, bar.slope_dir)   # the player's own tool, as the bar shows it
 	if _neck_sealed():
 		MsgLine.say("Nest mouth sealed: the rain stays outside", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
 		fx.sfx.play("clink", 1.0, -2.0)
