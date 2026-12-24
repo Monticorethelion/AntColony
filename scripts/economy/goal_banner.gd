@@ -22,6 +22,9 @@ static var LAYER := {1: "rock band", 2: "amber seam", 3: "granite shelf"}
 ## prog, cost?, cell?, upg + lvl to tell "bought" from "replaced"). ready_only asks only for a goal that
 ## can be bought right now; it then beats the "haul X for Mandibles N" goal.
 static var late_goal: Callable
+## Optional: func(tier: int) -> {cell, earth}, the gate of a layer so deep that the game has not made its
+## ground yet when its tier is bought ({} when the game cannot tell).
+static var far_gate: Callable
 ## Compact: one slim line inside a game's top bar (`row`) instead of the two-line card under it.
 var compact := false
 var row := Rect2(0, 62, 548, 50)
@@ -70,6 +73,7 @@ func _hook() -> void:
 ## opened, `earth` the plain ground still in between.
 func set_gate(tier: int, cell: Vector2i, earth: int) -> void:
 	if cell.x < 0:
+		_follow_far_gate(tier)
 		return
 	_gate[tier] = {"cell": cell, "earth": earth, "earth0": maxi(earth, 1)}
 	_shown = 0.0
@@ -149,12 +153,15 @@ func _source_of(res: String, need: int, front: int, band: int) -> Dictionary:
 ## Every so often: how far the colony still is from the gate, and whether it is through already.
 func _poll_gate(delta: float) -> void:
 	var tier := Game.dig_tier
-	if not _gate.has(tier) or int(_broken.get(tier, 0)) >= BREAK_N:
+	if int(_broken.get(tier, 0)) >= BREAK_N:
 		return
 	_poll_t -= delta
 	if _poll_t > 0.0:
 		return
 	_poll_t = 0.5
+	if not _gate.has(tier) or _gate[tier].has("far"):
+		_follow_far_gate(tier)
+		return
 	var fr: EconFrontier = Economy.instance.frontier if Economy.instance != null else null
 	if fr == null or fr.busy():
 		return
@@ -173,6 +180,13 @@ func _poll_gate(delta: float) -> void:
 	var e := fr.earth_to(cell)
 	if e >= 0:
 		g.earth = e
+
+## The way to a gate the frontier could not find: straight down from the dig, as the game tells it.
+func _follow_far_gate(tier: int) -> void:
+	var f: Dictionary = far_gate.call(tier) if far_gate.is_valid() else {}
+	if not f.is_empty():
+		var before: Dictionary = _gate.get(tier, {"earth0": maxi(int(f.earth), 1)})
+		_gate[tier] = {"cell": f.cell, "earth": f.earth, "earth0": before.earth0, "far": true}
 
 ## The game decides a layer is broken open (e.g. a breakthrough into a cave behind it): the "Smash
 ## into ..." goal completes even if fewer than BREAK_N tiles of that tier were dug.
