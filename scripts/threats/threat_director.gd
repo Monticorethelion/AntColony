@@ -28,6 +28,7 @@ extends Node
 ##    EconUpgradeIcons.custom[id] = Callable(ci, c, s, lvl, a). Read Game.level(id) in your threat.
 ## 6. Slowing / weakening ants: ThreatDirector.slow(ant, "my_key", speed_k, dig_k) (1, 1 clears). The
 ##    director multiplies every threat's factors and restores the ant's own stats when all are cleared.
+##    What a threat laid on ants in its tick() is lifted when it falls asleep (TRAIL).
 ## Nothing is saved (the game has no save).
 ## ===========================================================================================================
 
@@ -70,7 +71,8 @@ var known := {}             ## tier -> true once its card was shown
 var placed_list: Array = [] ## [{id, cell, data}]
 var _deepest := 0
 var _scan_t := 0.0
-var _slow := {}             ## Ant -> {key: [speed_k, dig_k]}
+var _slow := {}             ## Ant -> {key: [speed_k, dig_k, tier of the threat that laid it]}
+var _ticking := 0           ## tier of the threat whose tick() is running (0 = none)
 var _base := {}             ## Ant -> [speed, dig] before any threat touched it
 var _t := 0.0
 # card
@@ -150,7 +152,7 @@ static func slow(a: Ant, key: String, speed_k := 1.0, dig_k := 1.0) -> void:
 	if not inst._slow.has(a):
 		inst._slow[a] = {}
 		inst._base[a] = [float(a.stats.speed), float(a.stats.dig)]
-	inst._slow[a][key] = [speed_k, dig_k]
+	inst._slow[a][key] = [speed_k, dig_k, inst._ticking]
 
 ## The ant's own speed (before any threat slowed it).
 static func base_speed(a: Ant) -> float:
@@ -269,11 +271,16 @@ func _process(dt: float) -> void:
 		var r := t.rows()
 		if r == Vector2i.ZERO:
 			r = band_rows(tier)
-		t.active = _deepest >= r.x - LEAD and _deepest <= r.y + TRAIL
+		var awake := _deepest >= r.x - LEAD and _deepest <= r.y + TRAIL
+		if t.active and not awake:
+			_lift(tier)
+		t.active = awake
 		# fair clocks: threats wait while the player reads their card or picks a build, and run at
 		# half pace while a build is being placed (the answer can be put in place before the event)
 		if t.active and _card == null and not _sheet:
+			_ticking = tier
 			t.tick(dt * speed * (0.5 if _arm != "" else 1.0))
+			_ticking = 0
 	_apply_slow()
 	ThreatSmelter.tick(dt)
 	_tick_card(dt)
@@ -297,6 +304,13 @@ func _process(dt: float) -> void:
 		info["build"] = {"sub": ("%d to build: threat answers" % n) if n > 0 else "Answers to threats", "badge": false}
 	layer.queue_redraw()
 	ui.queue_redraw()
+
+## A threat that falls asleep never ticks again, so it can't clear its own slows: let its ants go.
+func _lift(tier: int) -> void:
+	for f: Dictionary in _slow.values():
+		for k: String in f.keys():
+			if int(f[k][2]) == tier:
+				f.erase(k)
 
 func _apply_slow() -> void:
 	for key in _slow.keys():

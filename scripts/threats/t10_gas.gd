@@ -337,7 +337,7 @@ func _lamps() -> void:
 			return
 
 func _on_strike(c: Vector2i, _broke: bool, _perfect: bool) -> void:
-	if gas.is_empty():
+	if gas.is_empty() or not active:   # (asleep, it could never wake the ants it knocks out)
 		return
 	var g := gas_near(c)
 	if g < SPARK:
