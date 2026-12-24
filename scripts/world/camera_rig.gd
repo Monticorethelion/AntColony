@@ -29,6 +29,13 @@ var _pin_zoom := Vector2.ONE
 func _ready() -> void:
 	make_current()
 	process_priority = 1000   # after every other mover, so a pin restore lands this frame
+	get_viewport().size_changed.connect(_refit)
+
+## A foldable was opened, a window resized: the view stays inside the world.
+func _refit() -> void:
+	set_zoom_level(zoom.x)
+	_pin_pos = position
+	_pin_zoom = zoom
 
 ## The player's own pan: moves even a pinned camera (and moves the pin with it).
 func pan_by(world_delta: Vector2) -> void:
