@@ -282,8 +282,10 @@ func joined(from: Array[Vector2i], box: Rect2i, to := Vector2i(-1, -1)) -> Dicti
 		if world.is_open(c) and box.has_point(c):
 			seen[c] = true
 	var todo := seen.keys()
-	while not todo.is_empty() and not seen.has(to):
-		var c: Vector2i = todo.pop_back()
+	var next := 0
+	while next < todo.size() and not seen.has(to):   # (nearest first: `to` is often close, and a colony can be deep)
+		var c: Vector2i = todo[next]
+		next += 1
 		for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
 			var n: Vector2i = c + d
 			if not seen.has(n) and box.has_point(n) and world.is_open(n):
