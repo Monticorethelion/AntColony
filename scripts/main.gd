@@ -715,8 +715,8 @@ func _on_upgrade(id: String) -> void:
 		raid_clock = RAID_DELAY
 
 func _on_dug(c: Vector2i, _old: int) -> void:
-	# the first tile of the slate shelf that opens onto the hidden hollow is the breakthrough
-	if not cave.is_open and cave.contains(c + Vector2i(0, 1)):
+	# the first dug tile that touches the hidden hollow is the breakthrough, from whichever side it comes
+	if not cave.is_open and JobsSystem.N8.any(func(d: Vector2i) -> bool: return cave.contains(c + d)):
 		cave.open(WorldData.cell_to_pos(c) + Vector2(0, 6))
 	if Tiles.tier(_old) == 2 and c.y >= SliceWorld.DEEP_BAND + 1:
 		econ.goal.finish_break(2)   # through the amber seam: that layer is broken open
