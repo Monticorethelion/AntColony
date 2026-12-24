@@ -875,6 +875,7 @@ func _on_tool_changed() -> void:
 			water_tools.set_tool("slope", bar.slope_dir)
 		_:
 			water_tools.set_tool("")
+			_seal_back = Vector2(-1, -1)   # (put away: a later build glides nowhere)
 
 ## The Drain (cistern) tool picked with no cistern yet: a ghost appears in the nest shaft under the mouth,
 ## where it catches the rain, so one tap on it builds; with a storm on the way the camera goes there.
