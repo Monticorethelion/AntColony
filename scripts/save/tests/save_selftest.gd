@@ -4,7 +4,8 @@ extends SceneTree
 ## Cases: files (cut-off, newer, empty and foreign files), young, water (seal, cistern, slope, storm,
 ## raider, gate), deep (as --dev-tier=8 --dev-bore=230, shield posts and
 ## threat builds), start (the save node and its card, as the player meets them), ending (closed while the
-## ending's card is up) and goal (closed after a layer was broken open), or abyss (bore to row 3000, not in "all").
+## ending's card is up), goal (closed after a layer was broken open) and no_ants (closed while only the queen's
+## eggs are left), or abyss (bore to row 3000, not in "all").
 ## --secs=N plays N seconds before the save (20). Writes only user://selftest*. Prints one line per
 ## check, sizes and times; ends with "SAVE SELFTEST PASS" (exit 0) or FAIL (exit 1).
 
@@ -50,7 +51,7 @@ func _run() -> void:
 		_files()
 		_check("files: no script errors", errors.n == 0)
 	for c: String in ["young", "water", "deep"] if which == "all" else [which]:
-		if not c in ["files", "start", "ending", "goal"]:
+		if not c in ["files", "start", "ending", "goal", "no_ants"]:
 			await _round_trip(c)
 	if which in ["all", "start"]:
 		await _start()
@@ -58,6 +59,8 @@ func _run() -> void:
 		await _ending()
 	if which in ["all", "goal"]:
 		await _goal()
+	if which in ["all", "no_ants"]:
+		await _no_ants()
 	_clean()
 	print("SAVE SELFTEST %s" % ("PASS" if failed == 0 else "FAIL (%d)" % failed))
 	quit(0 if failed == 0 else 1)
@@ -319,6 +322,53 @@ func _goal() -> void:
 	_check("goal: and still after loading (%s)" % ", ".join(said.keys()), not said.has("reach1") and not said.has("break1"))
 	_check("goal: no script errors (%d)" % errors.n, errors.n == 0)
 	main.free()
+
+## Closed while every ant is dead and only eggs are left: the colony is kept, and the eggs hatch.
+func _no_ants() -> void:
+	print("--- no_ants")
+	errors.n = 0
+	_clean()
+	await _scene()
+	await _with_save()
+	await _play(11.0)
+	main.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	var alive := FileAccess.get_file_as_bytes(file.path_of(SLOT))
+	for a: Object in main.js.ants.duplicate():
+		main.js.lose_ant(a, "gas")
+	await _play(1.0)
+	main.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	var none := FileAccess.get_file_as_bytes(file.path_of(SLOT))
+	# no_ants.save was written by the game that still refused such a save
+	var old := FileAccess.get_file_as_bytes("res://scripts/save/tests/no_ants.save")
+	var cut := none.slice(0, none.size() / 2)
+	for c: Array in [["no ants, both files", none, none, 0], ["no ants, an older game's file", old, PackedByteArray(), 0],
+			["newest cut off, no ants in the one before", cut, none, 1], ["newest cut off, ants in the one before", cut, alive, 1]]:
+		await _comes_back(c[0], c[1], c[2], c[3])
+	_check("no_ants: no script errors (%d)" % errors.n, errors.n == 0)
+	main.free()
+
+## The game starts with these two files (last, prev): the colony is there, `bad` files are set aside, and it lives.
+func _comes_back(what: String, last: PackedByteArray, prev: PackedByteArray, bad: int) -> void:
+	_clean()
+	_put(file.path_of(SLOT), last)
+	if not prev.is_empty():
+		_put(file.prev_of(SLOT), prev)
+	var want: Dictionary = file.unpack(prev if bad > 0 else last).data
+	await _reopen()
+	var line: Object = load("res://scripts/slice/msg_line.gd")._inst
+	var said: Array = ([line._cur] + line._queue).map(func(l: Dictionary) -> String: return l.get("text", "")) + line._recent.keys()
+	_check("no_ants: %s: %d set aside" % [what, bad], _bad_files().size() == bad)
+	_check("no_ants: %s: says %s" % [what, "that an older one was loaded" if bad > 0 else "nothing of damage"],
+		said.has("The last save was damaged: an older one was loaded") if bad > 0 else said.all(func(l: String) -> bool: return not l.contains("damaged")))
+	if main.get_node("SaveRun").card == null:
+		return
+	await _tap("keep")
+	_check("no_ants: %s: the same colony (%d ants, %d eggs)" % [what, main.js.ants.size(), main.brood.items.size()],
+		main.js.ants.size() == want.ants.size() and main.brood.items.size() >= want.brood.size() and main.time - want.main.time < 5.0)
+	if want.ants.is_empty():
+		while main.js.ants.is_empty() and main.time - want.main.time < 40.0:
+			await process_frame
+		_check("no_ants: %s: an egg hatched after %.0f s" % [what, main.time - want.main.time], not main.js.ants.is_empty())
 
 ## Let this scene's save node work, on the test's own file.
 func _with_save() -> void:

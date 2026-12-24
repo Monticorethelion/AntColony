@@ -151,7 +151,7 @@ static func usable(d: Dictionary) -> bool:
 	for k: String in ["tiles", "damage", "water", "flags"]:
 		if not (w.get(k) is PackedByteArray or w.get(k) is PackedFloat32Array) or w[k].size() != n:
 			return false
-	return not (d.ants as Array).is_empty()
+	return true   # (no ants is no damage: the queen's eggs bring the colony back)
 
 ## True once everything is in place. A script error only ends the function it happens in, so every step
 ## says that it came to its end.
