@@ -61,6 +61,8 @@ var single_tap_remove := false
 ## Optional (cell) -> cell: where a world tap really lands (a game snaps a seal tap on open ground to the
 ## nearest tunnel mouth). Unset: the tapped cell.
 var tap_snap := Callable()
+## Optional (cell) -> bool: open ground nobody has found yet. The tools answer a tap on it as on solid earth.
+var not_found := Callable()
 const HOLD_REMOVE := 0.7   ## seconds a finger rests on a structure to mark it for removal
 var _hold_t := -1.0        ## seconds the current press has rested on a removable structure (-1: none)
 var _hold_cell := Vector2i(-1, -1)
@@ -422,10 +424,8 @@ func _remove_at(q: Vector2i) -> void:
 		sim.remove_structure(q)
 
 func _nearest_open(c: Vector2i) -> Vector2i:
-	if world.is_open(c):
-		return c
-	for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
-		if world.is_open(c + d):
+	for d in [Vector2i.ZERO, Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+		if world.is_open(c + d) and not (not_found.is_valid() and not_found.call(c + d)):
 			return c + d
 	return Vector2i(-1, -1)
 

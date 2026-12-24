@@ -50,6 +50,7 @@ const BROOD_AT_FLAG := 2.6    ## brood this close to the haul flag counts as del
 var idle_help := true         ## idle ants with nothing to do help carry loose spoil (the game; demos turn it off)
 var dig_nudge := true         ## diggers with nothing marked say "mark earth to dig" (the game; puzzles turn it off)
 var alerts_off := false       ## the night is scored: cards stop raising alarms behind the result card
+var not_found := Callable()   ## optional (cell) -> bool: open ground nobody has found yet; orders treat it as solid earth
 var depot := Vector2i.ZERO ## walkable cell at the nest where goods are dropped / fetched
 var rest_spot := NO_CELL  ## where ants with nothing to do rest (out of the traffic); depot when unset
 var time := 0.0
@@ -235,12 +236,22 @@ func goal_needs() -> Dictionary:
 		return {}
 	return EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
 
-## How much of a spoil resource the store should hold: the most any next upgrade asks for, plus a margin.
+## How much of a spoil resource the store should hold: the most any next price asks for (shop, Evolve tree,
+## the threat answers in the Build list), plus a margin.
 func spoil_keep(res: String) -> int:
-	var k := 0
+	var costs: Array[Dictionary] = []
 	for id in EconUpgrades.IDS:
 		if not EconUpgrades.is_maxed(id):
-			k = maxi(k, int(EconUpgrades.next_cost(id).get(res, 0)))
+			costs.append(EconUpgrades.next_cost(id))
+	for id: String in Castes.ORDER + Castes.TRAITS.keys():
+		if Castes.is_available(id):
+			costs.append(Castes.cost(id))
+	if ThreatDirector.inst != null:
+		for id in ThreatDirector.inst._open_builds():
+			costs.append(ThreatDirector.BUILDS[id].cost)
+	var k := 0
+	for c in costs:
+		k = maxi(k, int(c.get(res, 0)))
 	return k + KEEP_MARGIN
 
 ## Plain spoil the colony has plenty of: the store (plus what is in jaws) already covers every next price.
@@ -586,7 +597,8 @@ func designate_dig(c: Vector2i) -> String:
 	return "ok"
 
 func designate_build(c: Vector2i) -> bool:
-	if not world.in_bounds(c) or c.y < world.surface_y - 1 or build_marks.has(c) or not world.is_open(c):
+	if not world.in_bounds(c) or c.y < world.surface_y - 1 or build_marks.has(c) or not world.is_open(c) \
+			or (not_found.is_valid() and not_found.call(c)):
 		return false
 	build_marks[c] = 0.0
 	marks_changed.emit()
@@ -951,6 +963,23 @@ func _recompute_reach() -> void:
 	for c in dig_marks:
 		if not rejected.has(c) and not ok.has(c):
 			_stranded[c] = true
+	_settle_flags()
+
+## A flag whose floor was dug away, or whose cell was filled in, moves to the nearest footing ants can get
+## to: nobody could stand by it where it was. With none near it is taken down, and the player is told.
+func _settle_flags() -> void:
+	var guard := guard_flag
+	var haul := haul_flag
+	if guard != NO_CELL and not nav.is_walkable(guard):
+		guard_flag = nearest_walkable(guard, 6, true)
+		if guard_flag == NO_CELL:
+			toast.emit("The rally flag lost its footing: plant it again", 1)
+	if haul != NO_CELL and not nav.is_walkable(haul):
+		haul_flag = nearest_walkable(haul, 6, true)
+		if haul_flag == NO_CELL:
+			toast.emit("The haul flag lost its footing: plant it again", 1)
+	if guard_flag != guard or haul_flag != haul:
+		marks_changed.emit()
 
 ## Adds every walkable cell connected to the cells in q to `seen`.
 func _spread(seen: Dictionary, q: Array[Vector2i]) -> void:
@@ -1167,15 +1196,17 @@ func find_build_site(a: Ant, skip: Dictionary) -> Dictionary:
 		return {"cell": cands[i][1], "stand": st}
 	return {}
 
-func nearest_walkable(c: Vector2i, r: int) -> Vector2i:
-	if nav.is_walkable(c):
+## The footing nearest to c within r tiles; `in_reach`: only where ants can get to from the store.
+func nearest_walkable(c: Vector2i, r: int, in_reach := false) -> Vector2i:
+	var known := reach(true) if in_reach else {}
+	if nav.is_walkable(c) and (not in_reach or known.has(c)):
 		return c
 	var best := NO_CELL
 	var bd := INF
 	for dy in range(-r, r + 1):
 		for dx in range(-r, r + 1):
 			var p := c + Vector2i(dx, dy)
-			if nav.is_walkable(p):
+			if nav.is_walkable(p) and (not in_reach or known.has(p)):
 				var d := Vector2(dx, dy).length_squared() + (0.0 if world.is_solid(p + Vector2i.DOWN) else 0.4)
 				if d < bd:
 					bd = d

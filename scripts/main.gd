@@ -237,6 +237,7 @@ func _ready() -> void:
 	js.compact_spoil = true    # surplus dirt left lying is packed into the floor instead of jamming the haul
 	js.deep_depot = true      # economy: haulers drop at a stash by a deep dig front (credited on landing)
 	js.self_running = true     # jobs: idle ants explore, forage and mine ore by the tunnels on their own; no per-ant tags
+	js.not_found = _not_found
 	js.spawn_ants(START_ANTS)
 	for a in js.ants:
 		Castes.apply(a, "worker")
@@ -286,6 +287,7 @@ func _ready() -> void:
 	water_tools.status_rect = Rect2(12, 1280.0 - JobsBar.PANEL_H - 158.0, 64, 64)
 	water_tools.harm = func() -> Dictionary: return _harm
 	water_tools.tap_snap = _seal_snap   # a seal tap on the open "neck" lands on the nearest tunnel mouth (flow)
+	water_tools.not_found = _not_found
 	water_tools.flood_focus.connect(func(c: Vector2i) -> void:
 		if c.x >= 0:
 			_glide_to(WorldData.cell_to_pos(c), PLAY_ZOOM, 1.4))
@@ -1914,6 +1916,13 @@ func _ghost_ok(c: Vector2i) -> bool:
 	if world.has_flag(c, WorldData.FLAG_STRUCTURE) or world.has_flag(c, WorldData.FLAG_DESIGNATED) or Economy.is_hidden(c) or pockets.is_sealed(c):
 		return false
 	return cave.is_open or not cave.contains(c)
+
+## Open ground the player cannot know about: a sealed hollow, or a cave under the veil of a layer still too
+## hard to dig. It looks like solid earth, so a tap on it is answered as one on solid earth.
+func _not_found(c: Vector2i) -> bool:
+	if js.reach().has(c):
+		return false
+	return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or Economy.is_hidden(c)
 
 ## A bite on the ghost: the whole stretch is marked, the diggers take it from there.
 func _on_ghost_bite(c: Vector2i, _broke: bool, _perfect: bool) -> void:
