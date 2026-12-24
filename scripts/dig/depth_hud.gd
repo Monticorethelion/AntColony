@@ -113,7 +113,7 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 				_haul_t0 = _t
 		if kind == "dig_rejected" and data.has("cell"):
 			_reject_row = (data.cell as Vector2i).y
-			_reject_tier = int(data.get("tier", 1))
+			_reject_tier = Tiles.tier(world.get_tile(data.cell))   # (not every sender names it)
 			_reject_t = _t)
 	_scan()
 
