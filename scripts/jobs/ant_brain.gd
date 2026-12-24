@@ -673,7 +673,7 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 				if not _walk(acc0, S.BROOD_GET):
 					_fail("no path")
 				return true
-	var it := js.find_pickup(ant, skip, [], max_d)
+	var it := _find_load([], max_d)
 	if it.is_empty():
 		if not is_helping:
 			_set_status("")
@@ -687,6 +687,16 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 	if not _walk(acc, S.PICKUP):
 		_fail("no path")
 	return true
+
+## The next loose load to fetch, {} when there is none. A load whose way leads through water is passed over
+## for a while: the ant would only run in, flee and set out for it again.
+func _find_load(only_res: Array, max_d := INF) -> Dictionary:
+	for i in 3:
+		var it := js.find_pickup(ant, skip, only_res, max_d)
+		if it.is_empty() or not js.nav.find_path(ant.cell, js.nearest_walkable(it.cell, 2)).any(js.is_dangerous):
+			return it
+		skip[it.cell] = js.time + 8.0
+	return {}
 
 func _grab_brood() -> void:
 	var b = brood_goal
@@ -801,7 +811,7 @@ func _think_build() -> void:
 			if not _walk(js.depot, S.FETCH):
 				_fail("no path home")
 			return
-		var it := js.find_pickup(ant, skip, JobsDef.BUILD_MATERIALS)
+		var it := _find_load(JobsDef.BUILD_MATERIALS)
 		if not it.is_empty():
 			it.claimed = true
 			item = it
