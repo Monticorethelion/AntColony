@@ -18,6 +18,8 @@ var world: WorldData
 var sim: FluidSim
 ## Extra veto for cells the colony may not open (sealed caves / pockets): (Vector2i) -> bool.
 var blocked := Callable()
+## Tiles that hold up what the player built: never cut either. (Vector2i) -> bool.
+var needed := Callable()
 ## (text) -> void: tells the player what the colony is doing (one line).
 var say := Callable()
 
@@ -84,7 +86,7 @@ func _process(delta: float) -> void:
 		return
 	_t = DIG_EVERY
 	var c: Vector2i = _queue.pop_front()
-	if world.is_solid(c):
+	if world.is_solid(c) and not (needed.is_valid() and needed.call(c)):   # (something may have been built since the plan)
 		world.apply_dig(c, 1.0e6, 99)
 	if _queue.is_empty():
 		_open_pit()
@@ -153,4 +155,4 @@ func _ok(c: Vector2i) -> bool:
 		return false
 	if not world.can_dig(c, Game.dig_tier):
 		return false
-	return not (blocked.is_valid() and blocked.call(c))
+	return not (blocked.is_valid() and blocked.call(c)) and not (needed.is_valid() and needed.call(c))

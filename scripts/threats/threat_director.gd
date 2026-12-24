@@ -228,13 +228,32 @@ func setup(main: Node) -> void:
 func _on_tile(c: Vector2i) -> void:
 	if world.is_solid(c):
 		return
-	for e: Dictionary in placed_list.duplicate():
-		var d: Dictionary = BUILDS[e.id]
-		var by: Vector2i = (e.cell - c).abs()
-		if by.x <= 4 and by.y <= 4 and d.stands.is_valid() and not d.stands.call(e):
-			remove_placed(e)
-			m.fx.sfx.play("crunch", 1.3, -8.0)
-			MsgLine.say("%s lost: the rock that held it was dug away" % d.label, MsgLine.HIGH, 3.0, Color("ffb08a"), "info")
+	for e in _fallen(c):
+		remove_placed(e)
+		m.fx.sfx.play("crunch", 1.3, -8.0)
+		MsgLine.say("%s lost: the rock that held it was dug away" % BUILDS[e.id].label, MsgLine.HIGH, 3.0, Color("ffb08a"), "info")
+
+## The builds near tile c that the ground, as it is now, does not hold.
+func _fallen(c: Vector2i) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e: Dictionary in placed_list:
+		if absi(e.cell.y - c.y) <= 4 and absi(e.cell.x - c.x) <= 4:
+			var stands: Callable = BUILDS[e.id].stands
+			if stands.is_valid() and not stands.call(e):
+				out.append(e)
+	return out
+
+## Would a build fall if tile c were dug away?
+static func holds_build(c: Vector2i) -> bool:
+	if inst == null or inst.placed_list.is_empty() or not inst.world.is_solid(c) or not inst.world.in_bounds(c):
+		return false
+	var w := inst.world
+	var i := w.idx(c)
+	var t := w.tiles[i]
+	w.tiles[i] = Tiles.AIR   # (asked of the ground as it would be; nobody is told, and it is put back at once)
+	var falls := not inst._fallen(c).is_empty()
+	w.tiles[i] = t
+	return falls
 
 func _exit_tree() -> void:
 	if inst == self:

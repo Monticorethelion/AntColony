@@ -321,8 +321,7 @@ func _ready() -> void:
 		return p.y > TOP_H and p.y < 1280.0 - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not hud.jump_hit(p) and not hud.panel_rect.has_point(p) and not nest_btn.hit(p) and not (minimap != null and minimap.get_global_rect().grow(6).has_point(p)) and not water_tools.icon_rect().grow(6).has_point(p)
 	strike.sealed = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or (water_play != null and water_play.lake_wall(c))
 	strike.on_strike = func(c: Vector2i) -> void:
-		if not world.has_flag(c, WorldData.FLAG_DESIGNATED):
-			js.designate_dig(c)   # the diggers follow up where you bit
+		js.designate_dig(c)   # the diggers follow up where you bit
 	strike.on_break = _widen          # the ants widen the bore behind your jaws (and haul its spoil)
 	strike.suggest = _shaft_face      # the first "TAP TO BITE" ring sits on the starter shaft's floor
 	strike.hold_rect = Rect2(24, TOP_H + 40.0, 650, 1280.0 - JobsBar.PANEL_H - TOP_H - 100.0)   # the held view never moves (_tick_pin)
@@ -355,6 +354,8 @@ func _ready() -> void:
 	water_play.front = func() -> Vector2i: return _front
 	water_play.floater = func(t: String, p: Vector2, col: Color) -> void: js.floater.emit(t, p, col, null)
 	js.hold_dig = water_play.hold_mark
+	js.needed = func(c: Vector2i) -> bool: return sim.is_tank_rock(c) or ThreatDirector.holds_build(c)
+	deep_flood.needed = js.needed
 	water_tools.shut_lake = func(c: Vector2i) -> bool: return water_play.shut_lake(c, js.reach())
 	water_play.on_breach = func(_c: Vector2i) -> void:
 		fx.punch(0.7, Vector2(0, 5))
@@ -1317,7 +1318,7 @@ func _widen(c: Vector2i, into: Vector2i) -> void:
 			continue
 		if (not cave.is_open and cave.contains(n)) or water_play.lake_wall(n):
 			continue
-		js.designate_dig(n)
+		js.designate_dig(n, true)
 
 ## The starter shaft's floor: the first tile to bite (the opening "TAP TO BITE" ring), or (-1, -1).
 func _shaft_face() -> Vector2i:
