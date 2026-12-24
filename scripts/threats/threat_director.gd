@@ -663,8 +663,7 @@ func _try_place(cell: Vector2i) -> void:
 		disarm()
 		return
 	_ghost = _snap(cell)
-	var why: Variant = d.can_place.call(_ghost)
-	_ghost_why = ("" if why else "Can't build there") if why is bool else str(why)
+	_ghost_why = _why_not(_ghost)
 	if _ghost_why == "" and not _bot_place and not _near_ok(_ghost):
 		_ghost_why = "Too far from the trouble: pick a green spot"
 
@@ -867,10 +866,18 @@ func _near_ok(cell: Vector2i) -> bool:
 	return false
 
 func _ok_at(cell: Vector2i) -> bool:
-	if not _near_ok(cell):
-		return false
+	return _near_ok(cell) and _why_not(cell) == ""
+
+## Why the armed build can't go there ("" = it can). A cave nobody has found is answered as the solid earth it
+## looks like: with what the build says of the rock beside it.
+func _why_not(cell: Vector2i) -> String:
+	var hidden: bool = world.is_open(cell) and m._not_found(cell)
+	while hidden and world.is_open(cell):
+		cell += Vector2i.LEFT
 	var why: Variant = BUILDS[_arm].can_place.call(cell)
-	return why if why is bool else str(why) == ""
+	if why is bool:
+		why = "" if why else "Can't build there"
+	return "Can't build there" if hidden and why == "" else str(why)
 
 func _tick_valid() -> void:
 	if _arm == "":
