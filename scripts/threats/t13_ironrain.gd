@@ -75,8 +75,12 @@ func setup(m: Node) -> void:
 func accent() -> Color:
 	return Color("ff9a3a")
 
+## Answered, and nobody burned since for a good while (a burn makes the sign warn again).
+func _tame() -> bool:
+	return resolved and _calm_t >= CALM_FOR
+
 func urgency() -> float:
-	if resolved or phase < 2:
+	if _tame() or phase < 2:
 		return 0.1
 	return 0.8 if not _stunned.is_empty() else 0.45
 
@@ -92,7 +96,7 @@ func focus_cell() -> Vector2i:
 	return best if best.x >= 0 else f
 
 func status() -> String:
-	if resolved:
+	if _tame():
 		return "Iron rain tamed (%d iron caught)" % (caught * 2) if caught > 0 else "Iron rain tamed"
 	if phase < 2:
 		return ""
@@ -368,13 +372,13 @@ func _splash(p: Vector2, col: Color, n: int) -> void:
 		sparks.append({"p": p, "v": Vector2(randf_range(-70, 70), randf_range(-110, -30)), "t": 0.0, "col": col})
 
 func _tick_resolve(delta: float) -> void:
-	if resolved or phase < 2:
+	if phase < 2:
 		return
 	handled = ironhide() >= 1 or not _aw.is_empty() or not _mo.is_empty()
 	if not handled:
 		return
 	_calm_t += delta
-	if _calm_t >= CALM_FOR:
+	if _calm_t >= CALM_FOR and not resolved:
 		resolved = true
 		Game.add_res("iron", 14)
 		MsgLine.say("The iron rain is tamed! Spilt iron gathered: +14 iron", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
