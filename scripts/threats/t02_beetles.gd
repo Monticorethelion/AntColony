@@ -8,7 +8,7 @@ extends BandThreat
 ##              their tunnel to the colony's stash, stealing sugar and scattering workers.
 ##   ANSWERS    Guards + a Rally flag at the breach (job): guards bite it, two shove it back, it is routed
 ##              Shield Head soldier posted in their tunnel (caste): a living door (ShieldPosts)
-##              Chitin Armour (shop): guards bite harder (III: much harder)
+##              Chitin Armour (shop): guards bite harder (III: beetles turn back by themselves)
 ##              Beetle gate (build): bars across a tunnel; ants pass, beetles ram it and give up
 ##              Dig to the hive and smash it (tactic): the nest is gone for good, its chitin pays iron
 ##              (or wall their tunnel shut: the nest gives up when it finds no way in)
@@ -22,6 +22,7 @@ const FIRST_RAID := 6.0
 const RAID_GAP := Vector2(38.0, 52.0)
 const GATE_HP := 26.0
 const GATE_GIVE_UP := 9.0     ## s a beetle rams a gate before it gives up
+const IRON_GATE_T := 2.5      ## s a beetle is out before Chitin Armour III turns it back (the surface raider's, SliceLateGame)
 const SEALED_FOR := 12.0      ## s a breached nest finds no way to the colony before it gives up
 const TURNED_TO_QUIT := 2     ## beetles turned back by gates before the nest gives up on that tunnel
 const CHITIN := {"iron": 10, "amber": 2}
@@ -266,8 +267,13 @@ func _tick_raiders(dt: float) -> void:
 			_held.erase(r)
 			continue
 		var gate := _gate_ahead(r)
+		e.t = float(e.get("t", 0.0)) + dt
 		if _held.has(r):
 			_hold(r, e, dt)
+		elif lv >= 3 and float(e.t) > IRON_GATE_T and r.is_threat() and r.is_physics_processing():   # (a Shield Head's catch is hers)
+			r.state = JobsRaider.S.LEAVE
+			r._set_course(r.burrow)
+			ThreatDirector.say("The iron gate turns the raider back", MsgLine.NORMAL, Color("ffb08a"), "check", 2.4)
 		elif not gate.is_empty() and (r.state == JobsRaider.S.ADVANCE or r.state == JobsRaider.S.FIGHT):
 			_held[r] = {"gate": gate, "t": 0.0}
 			r.set_physics_process(false)
