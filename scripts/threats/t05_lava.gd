@@ -63,10 +63,9 @@ func setup(main: Node) -> void:
 	js = main.js
 	_rng.seed = 5501
 	ThreatDirector.add_build("ember_door", "Ember door", _door_icon, {"stone": 16, "iron": 6}, _door_ok, _door_place, _door_draw,
-		"Ants pass, lava doesn't", 5)
+		"Ants pass, lava doesn't", 5, _spans)
 	ThreatDirector.add_build("quench_tank", "Quench tank", _tank_icon, {"clay": 12, "stone": 8}, _tank_ok, _tank_place, _tank_draw,
 		"Water bursts out when lava comes near", 5)
-	EconUpgradeIcons.custom["carapace"] = _carapace_icon
 	world.tile_changed.connect(func(c: Vector2i) -> void:
 		if world.is_solid(c):
 			lava.erase(c)
@@ -105,15 +104,9 @@ func tick(dt: float) -> void:
 				if float(br.t) >= POUR:
 					br.state = "spent"
 					ThreatDirector.say("The lava breach is spent: what's left will set into basalt", MsgLine.NORMAL, ACC, "info", 2.6)
-	_step_t += dt
-	while _step_t >= STEP:
-		_step_t -= STEP
-		_flow(STEP)
+	_run_lava(dt)
 	_tick_tanks()
 	_tick_ants(dt)
-	for s in steam:
-		s.t = float(s.t) + dt
-	steam = steam.filter(func(s: Dictionary) -> bool: return float(s.t) < 1.2)
 	if not handled and _made > 0 and (Game.level("carapace") > 0 or not ThreatDirector.placed("ember_door").is_empty() or not ThreatDirector.placed("quench_tank").is_empty()):
 		handled = true
 		ThreatDirector.say("Lava breaches answered: the colony can take the heat", MsgLine.HIGH, Color("9be07e"), "check", 3.0)
@@ -160,6 +153,24 @@ func _door_at(c: Vector2i) -> bool:
 func _open_for_lava(c: Vector2i) -> bool:
 	return world.is_open(c) and not _door_at(c)
 
+func _run_lava(dt: float) -> void:
+	_step_t += dt
+	while _step_t >= STEP:
+		_step_t -= STEP
+		_flow(STEP)
+	for s in steam:
+		s.t = float(s.t) + dt
+	steam = steam.filter(func(s: Dictionary) -> bool: return float(s.t) < 1.2)
+
+## No new breaches, but the lava that is out runs down and sets. (The ants it had burnt are well again: _lift().)
+func rest(dt: float) -> void:
+	if lava.is_empty() and steam.is_empty() and burns.is_empty():
+		return
+	_t += dt
+	burns.clear()
+	_run_lava(dt)
+	queue_redraw()
+
 ## Lava drops, then spreads to its sides (thinner than resin), quenches where it meets water, and sets
 ## into basalt where it comes to rest.
 func _flow(dt: float) -> void:
@@ -185,7 +196,7 @@ func _flow(dt: float) -> void:
 			lava.erase(c)
 			age.erase(c)
 			steam.append({"p": WorldData.cell_to_pos(c), "t": 0.0})
-			if a >= 0.3 and not _ant_in(c):
+			if a >= 0.3 and not ThreatDirector.ant_in(c):
 				world.set_tile(c, Tiles.OBSIDIAN)
 			if not _quench_said:
 				_quench_said = true
@@ -218,7 +229,7 @@ func _flow(dt: float) -> void:
 			age.erase(c)
 			continue
 		lava[c] = a
-		if float(age.get(c, 0.0)) >= SET_AGE and not _ant_in(c) and not _pouring_into(c):
+		if float(age.get(c, 0.0)) >= SET_AGE and not ThreatDirector.ant_in(c) and not _pouring_into(c):
 			lava.erase(c)
 			age.erase(c)
 			if a >= SET_MIN:
@@ -227,12 +238,6 @@ func _flow(dt: float) -> void:
 func _pouring_into(c: Vector2i) -> bool:
 	for br in breaches:
 		if br.state == "pour" and br.wall == c:
-			return true
-	return false
-
-func _ant_in(c: Vector2i) -> bool:
-	for a in js.ants:
-		if a.cell == c:
 			return true
 	return false
 
@@ -425,6 +430,9 @@ func _span(c: Vector2i) -> Array[Vector2i]:
 			k += 1
 	return hz if hz.size() <= vt.size() else vt
 
+func _spans(e: Dictionary) -> bool:
+	return _span(e.cell).size() <= 4
+
 func _door_ok(c: Vector2i) -> String:
 	if not world.is_open(c):
 		return "Doors go in an open tunnel"
@@ -507,7 +515,7 @@ func _tank_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_rect(Rect2(c + Vector2(-10, -9) * k, Vector2(20, 22) * k), Color("4a9ad8"))
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(16, 18) * k, c + Vector2(22, 6) * k, c + Vector2(26, 18) * k]), ACC)
 
-func _carapace_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
+static func _carapace_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
 	# a glowing ember-plated shell
 	ci.draw_circle(c, s * 0.34, Color(0.25, 0.12, 0.08, a))
 	ci.draw_arc(c, s * 0.34, PI, TAU, 16, Color(1, 0.55, 0.2, a), maxf(2.0, s * 0.06))

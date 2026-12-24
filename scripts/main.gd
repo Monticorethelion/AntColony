@@ -237,10 +237,11 @@ func _ready() -> void:
 	js.compact_spoil = true    # surplus dirt left lying is packed into the floor instead of jamming the haul
 	js.deep_depot = true      # economy: haulers drop at a stash by a deep dig front (credited on landing)
 	js.self_running = true     # jobs: idle ants explore, forage and mine ore by the tunnels on their own; no per-ant tags
+	js.not_found = _not_found
 	js.spawn_ants(START_ANTS)
 	for a in js.ants:
 		Castes.apply(a, "worker")
-		a.stats.speed = Game.rng.randf_range(0.95, 1.08)
+		a.stats.speed = Game.rng.randf_range(0.94, 1.06)
 	brood.setup(world, SliceWorld.CHAMBER, SliceWorld.BROOD_EXIT, colony)
 	room_water.add_dome(brood.dome_c, brood.dome_r)
 	brood.spawn_hook = _hatch
@@ -286,6 +287,8 @@ func _ready() -> void:
 	water_tools.status_rect = Rect2(12, 1280.0 - JobsBar.PANEL_H - 158.0, 64, 64)
 	water_tools.harm = func() -> Dictionary: return _harm
 	water_tools.tap_snap = _seal_snap   # a seal tap on the open "neck" lands on the nearest tunnel mouth (flow)
+	water_tools.not_found = _not_found
+	water_tools.pinching = func() -> bool: return input._multi   # (input hears every touch before the water tools do)
 	water_tools.flood_focus.connect(func(c: Vector2i) -> void:
 		if c.x >= 0:
 			_glide_to(WorldData.cell_to_pos(c), PLAY_ZOOM, 1.4))
@@ -318,8 +321,7 @@ func _ready() -> void:
 		return p.y > TOP_H and p.y < 1280.0 - JobsBar.PANEL_H and p.x < hud.gauge_x - 14.0 and not hud.jump_hit(p) and not hud.panel_rect.has_point(p) and not nest_btn.hit(p) and not (minimap != null and minimap.get_global_rect().grow(6).has_point(p)) and not water_tools.icon_rect().grow(6).has_point(p)
 	strike.sealed = func(c: Vector2i) -> bool: return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or (water_play != null and water_play.lake_wall(c))
 	strike.on_strike = func(c: Vector2i) -> void:
-		if not world.has_flag(c, WorldData.FLAG_DESIGNATED):
-			js.designate_dig(c)   # the diggers follow up where you bit
+		js.designate_dig(c)   # the diggers follow up where you bit
 	strike.on_break = _widen          # the ants widen the bore behind your jaws (and haul its spoil)
 	strike.suggest = _shaft_face      # the first "TAP TO BITE" ring sits on the starter shaft's floor
 	strike.hold_rect = Rect2(24, TOP_H + 40.0, 650, 1280.0 - JobsBar.PANEL_H - TOP_H - 100.0)   # the held view never moves (_tick_pin)
@@ -343,6 +345,7 @@ func _ready() -> void:
 	water_play = FluidWaterPlay.new()
 	add_child(water_play)
 	water_play.setup(world, sim, water_tools, sw.lakes)
+	storms.lakes = water_play._lake
 	water_play.strike = strike
 	water_play.weather = weather
 	water_play.mouth_sealed = _neck_sealed
@@ -350,6 +353,10 @@ func _ready() -> void:
 	water_play.bottom_y = 1280.0 - JobsBar.PANEL_H
 	water_play.front = func() -> Vector2i: return _front
 	water_play.floater = func(t: String, p: Vector2, col: Color) -> void: js.floater.emit(t, p, col, null)
+	js.hold_dig = water_play.hold_mark
+	js.needed = func(c: Vector2i) -> bool: return sim.is_tank_rock(c) or ThreatDirector.holds_build(c)
+	deep_flood.needed = js.needed
+	water_tools.shut_lake = func(c: Vector2i) -> bool: return water_play.shut_lake(c, js.reach())
 	water_play.on_breach = func(_c: Vector2i) -> void:
 		fx.punch(0.7, Vector2(0, 5))
 		fx.sfx.play("boom", 0.6, 0.0)
@@ -495,7 +502,7 @@ func _ready() -> void:
 	storm_prompt.wanted = func() -> bool:
 		if guide != null and (guide.showing() or guide.pending("storm")):
 			return false   # the Queen explains the storm first, then the one-tap card
-		if Game.autoplay or _neck_sealed() or menu.is_open() or Economy.is_staging() or econ.shop.is_open():
+		if Game.autoplay or _neck_sealed() or input.blocked or Economy.is_staging():   # (blocked: a page is open over it)
 			return false
 		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
 			return false
@@ -588,7 +595,7 @@ func _setup_guide() -> void:
 			return false
 		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
 			return false
-		return input._touches.is_empty()   # never mid-gesture (a held bite or a drag)
+		return input._touches.is_empty() and strike._own < 0   # never mid-gesture (a drag, or a held bite: the jaws keep that finger)
 	guide.on_hide = func() -> void: quiet_taps(0.3)
 	GuideTips.install(guide, self)
 	MsgLine.add_hold(guide.showing)
@@ -712,8 +719,8 @@ func _on_upgrade(id: String) -> void:
 		raid_clock = RAID_DELAY
 
 func _on_dug(c: Vector2i, _old: int) -> void:
-	# the first tile of the slate shelf that opens onto the hidden hollow is the breakthrough
-	if not cave.is_open and cave.contains(c + Vector2i(0, 1)):
+	# the first dug tile that touches the hidden hollow is the breakthrough, from whichever side it comes
+	if not cave.is_open and JobsSystem.N8.any(func(d: Vector2i) -> bool: return cave.contains(c + d)):
 		cave.open(WorldData.cell_to_pos(c) + Vector2(0, 6))
 	if Tiles.tier(_old) == 2 and c.y >= SliceWorld.DEEP_BAND + 1:
 		econ.goal.finish_break(2)   # through the amber seam: that layer is broken open
@@ -804,15 +811,25 @@ func _neck_sealed() -> bool:
 			return false
 	return true
 
-## Another way in for rain besides the nest mouth: the first column (outside the mouth) whose
-## tunnels open straight to the sky, or (-1, -1). Sealing the mouth alone would not keep it dry.
+var _leak := Vector2i(-1, -1)
+var _leak_v := -1   ## the js.world_version _leak was looked up at (the strip asks every frame)
+
+## Another way in for rain besides the nest mouth: the first column (outside the mouth) that is open to
+## the sky and leads into the nest, or (-1, -1). Sealing the mouth alone would not keep it dry.
 func _sky_leak() -> Vector2i:
+	if _leak_v == js.world_version:
+		return _leak
+	_leak_v = js.world_version
+	_leak = Vector2i(-1, -1)
+	var ground := Rect2i(0, SliceWorld.SURFACE, world.width, world.height - SliceWorld.SURFACE)
 	for x in range(1, world.width - 1):
 		if x >= SliceWorld.NECK_X.x and x <= SliceWorld.NECK_X.y:
 			continue
-		if world.is_open(Vector2i(x, SliceWorld.SURFACE)) and world.is_open(Vector2i(x, SliceWorld.SURFACE + 1)):
-			return Vector2i(x, SliceWorld.SURFACE)
-	return Vector2i(-1, -1)
+		var top := Vector2i(x, SliceWorld.SURFACE)
+		if world.is_open(top) and world.is_open(top + Vector2i.DOWN) and sim.joined([top], ground, js.depot).has(js.depot):
+			_leak = top   # (a hole walled off further down is shut)
+			break
+	return _leak
 
 # ------------------------------------------------------------------ menu / tools
 
@@ -861,6 +878,7 @@ func _on_tool_changed() -> void:
 			water_tools.set_tool("slope", bar.slope_dir)
 		_:
 			water_tools.set_tool("")
+			_seal_back = Vector2(-1, -1)   # (put away: a later build glides nowhere)
 
 ## The Drain (cistern) tool picked with no cistern yet: a ghost appears in the nest shaft under the mouth,
 ## where it catches the rain, so one tap on it builds; with a storm on the way the camera goes there.
@@ -1032,10 +1050,11 @@ func _tick_weather(delta: float) -> void:
 ## the camera shows it (then glides back to the dig). Falls back to the manual seal flow if it can't.
 func _one_tap_seal() -> void:
 	var neck := Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE)
+	var held := water_tools.tool
 	water_tools.set_tool("seal")
 	water_tools.apply_tool(neck)
 	water_tools.apply_tool(neck)
-	water_tools.set_tool("")
+	water_tools.set_tool(held, bar.slope_dir)   # the player's own tool, as the bar shows it
 	if _neck_sealed():
 		MsgLine.say("Nest mouth sealed: the rain stays outside", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
 		fx.sfx.play("clink", 1.0, -2.0)
@@ -1068,7 +1087,7 @@ func _tick_bore_sump(delta: float) -> void:
 			if not sim.pits.has(i):
 				sim.add_pit(c, 1.4)
 				_bore_pits.append(i)
-	elif not wet and not _bore_pits.is_empty() and sim.mass_underground() < 1.5:
+	elif not wet and not _bore_pits.is_empty() and sim.mass_underground(storms.lakes) < 1.5:
 		for i in _bore_pits:
 			sim.pits.erase(i)
 			sim.pit_flow.erase(i)
@@ -1297,9 +1316,9 @@ func _widen(c: Vector2i, into: Vector2i) -> void:
 			continue
 		if world.has_flag(n, WorldData.FLAG_DESIGNATED) or world.has_flag(n, WorldData.FLAG_STRUCTURE) or Economy.is_hidden(n):
 			continue
-		if not cave.is_open and cave.contains(n):
+		if (not cave.is_open and cave.contains(n)) or water_play.lake_wall(n):
 			continue
-		js.designate_dig(n)
+		js.designate_dig(n, true)
 
 ## The starter shaft's floor: the first tile to bite (the opening "TAP TO BITE" ring), or (-1, -1).
 func _shaft_face() -> Vector2i:
@@ -1372,6 +1391,15 @@ class TapGuard extends Node:
 				if _skip > 0:
 					_skip -= 1
 					return
+				if _held >= 0:   # a second finger: a pinch. The tools get the first one too, right before it
+					var first := InputEventScreenTouch.new()
+					first.index = _held
+					first.position = _held_at
+					first.pressed = true
+					_held = -1
+					m.cam._unhandled_input(first)
+					m.input._unhandled_input(first)
+					return
 				if m.input.blocked or Economy.is_staging() or m.bar.is_water_tool():
 					return
 				if e.position.y < m.TOP_H or e.position.y > 1280.0 - JobsBar.PANEL_H or not m.input._touches.is_empty():
@@ -1389,6 +1417,8 @@ class TapGuard extends Node:
 			elif e.index == _held:
 				_held = -1
 				get_viewport().set_input_as_handled()
+				if e.canceled:
+					return
 				var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
 				m.strike._pop_text(wp, "NO TUNNEL HERE", Color(0.85, 0.82, 0.75))
 		elif e is InputEventScreenDrag:
@@ -1399,17 +1429,18 @@ class TapGuard extends Node:
 				if e.position.distance_to(_held_at) > JobsInput.TAP_SLOP:
 					# a real stroke / pan: give the whole gesture back to the tools
 					_held = -1
+					var screen := get_viewport().get_final_transform()   # events are sent in screen pixels
 					var p := InputEventScreenTouch.new()
 					p.index = e.index
 					p.position = _held_at
 					p.pressed = true
 					_skip += 1
-					Input.parse_input_event(p)
+					Input.parse_input_event(p.xformed_by(screen))
 					var d := InputEventScreenDrag.new()
 					d.index = e.index
 					d.position = e.position
 					d.relative = e.position - _held_at
-					Input.parse_input_event(d)
+					Input.parse_input_event(d.xformed_by(screen))
 
 var _follow_cell := Vector2i(-1, -1)  ## the last bite made under a held finger (followed on release)
 var _was_held := false
@@ -1512,7 +1543,7 @@ func _setup_deep_ui() -> void:
 	add_child(layer)
 	minimap = SliceMinimap.new()
 	layer.add_child(minimap)
-	minimap.setup(world, cam, pockets)
+	minimap.setup(world, cam, pockets, cave)
 	minimap.nest = SliceWorld.NEST
 	minimap.position = Vector2(720.0 - SliceMinimap.SIZE.x - 14.0, TOP_H + 12.0)
 
@@ -1593,6 +1624,17 @@ func _set_front(c: Vector2i, bite: bool) -> void:
 	_front = c
 	if crew != null:
 		crew.front = c
+
+## The open cells round the dig front, `side` columns and `up` / `down` rows away at most, that its water can
+## reach. A lake behind the rock is not among them, however near it is.
+func front_space(side: int, up: int, down: int) -> Dictionary:
+	var from: Array[Vector2i] = [_front]
+	if world.is_solid(_front):   # a bitten tile not broken yet: the tunnel it is bitten from
+		from.clear()
+		for d: Vector2i in JobsSystem.N4:
+			if js.reach().has(_front + d):
+				from.append(_front + d)
+	return sim.joined(from, Rect2i(_front - Vector2i(side, up), Vector2i(2 * side + 1, up + down + 1)))
 
 ## A storm is announced, or it is raining now.
 func _storm_threat() -> bool:
@@ -1688,9 +1730,12 @@ func _flood_harm() -> Dictionary:
 	# only while the water really stops the diggers (they drop work at 0.45), and not while a sump
 	# beside it is already swallowing it
 	if _front.x >= 0 and not deep_flood.draining_near(_front, 5):
+		var space := front_space(2, 2, 2)
 		for dy in range(-2, 3):
 			for dx in range(-2, 3):
 				var d := _front + Vector2i(dx, dy)
+				if not space.has(d):
+					continue
 				if world.is_open(d) and sim.water_at(d) > 0.45:
 					return {"tag": "Dig flooded: tap to drain", "cell": d, "text": "Water stops the dig. Tap the drop: the diggers cut a sump"}
 	return {}
@@ -1901,9 +1946,16 @@ func _ghost_ok(c: Vector2i) -> bool:
 	var t := world.get_tile(c)
 	if t == Tiles.BEDROCK or t == Tiles.BUILT_WALL or Tiles.tier(t) > Game.dig_tier or not world.can_dig(c, Game.dig_tier):
 		return false
-	if world.has_flag(c, WorldData.FLAG_STRUCTURE) or world.has_flag(c, WorldData.FLAG_DESIGNATED) or Economy.is_hidden(c) or pockets.is_sealed(c):
+	if world.has_flag(c, WorldData.FLAG_STRUCTURE) or world.has_flag(c, WorldData.FLAG_DESIGNATED) or Economy.is_hidden(c) or pockets.is_sealed(c) or water_play.lake_wall(c):
 		return false
 	return cave.is_open or not cave.contains(c)
+
+## Open ground the player cannot know about: a sealed hollow, or a cave under the veil of a layer still too
+## hard to dig. It looks like solid earth, so a tap on it is answered as one on solid earth.
+func _not_found(c: Vector2i) -> bool:
+	if js.reach().has(c):
+		return false
+	return (not cave.is_open and cave.contains(c)) or pockets.is_sealed(c) or Economy.is_hidden(c)
 
 ## A bite on the ghost: the whole stretch is marked, the diggers take it from there.
 func _on_ghost_bite(c: Vector2i, _broke: bool, _perfect: bool) -> void:

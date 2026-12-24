@@ -61,10 +61,16 @@ var single_tap_remove := false
 ## Optional (cell) -> cell: where a world tap really lands (a game snaps a seal tap on open ground to the
 ## nearest tunnel mouth). Unset: the tapped cell.
 var tap_snap := Callable()
+## Optional (cell) -> bool: open ground nobody has found yet. The tools answer a tap on it as on solid earth.
+var not_found := Callable()
+## Optional (cell) -> bool: a lake with rock all round, which no ant can get into yet. No drain goes there.
+var shut_lake := Callable()
 const HOLD_REMOVE := 0.7   ## seconds a finger rests on a structure to mark it for removal
 var _hold_t := -1.0        ## seconds the current press has rested on a removable structure (-1: none)
 var _hold_cell := Vector2i(-1, -1)
 var _hold_done := false    ## the current press already marked something: its release is not a tap
+## Optional () -> bool: the touch going on has used a second finger. A pinch is neither a tap nor a hold.
+var pinching := Callable()
 var _info_t := 0.0         ## "Sealed" note over a tapped structure
 var _info_text := ""
 var _info_cell := Vector2i(-1, -1)
@@ -286,6 +292,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if not (e is InputEventScreenTouch):
 		return
+	if e.canceled and e.index == _press_index:   # (taken away: neither a tap nor a hold)
+		_press_index = -1
+		_hold_t = -1.0
+		return
 	var vp := get_viewport_rect().size
 	if e.position.y > vp.y - _bar_h or e.position.y < _hud_h:
 		return
@@ -308,11 +318,14 @@ func _unhandled_input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		# only a tap that began with this tool active builds (not the tap that picked the tool)
-		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0:
+		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0 and not _pinch():
 			var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
 			var tc := WorldData.pos_to_cell(wp)
 			apply_tool(tap_snap.call(tc) if tap_snap.is_valid() else tc)
 			get_viewport().set_input_as_handled()
+
+func _pinch() -> bool:
+	return pinching.is_valid() and pinching.call()
 
 func _screen_cell(p: Vector2) -> Vector2i:
 	return WorldData.pos_to_cell(get_viewport().get_canvas_transform().affine_inverse() * p)
@@ -422,10 +435,8 @@ func _remove_at(q: Vector2i) -> void:
 		sim.remove_structure(q)
 
 func _nearest_open(c: Vector2i) -> Vector2i:
-	if world.is_open(c):
-		return c
-	for d in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
-		if world.is_open(c + d):
+	for d in [Vector2i.ZERO, Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+		if world.is_open(c + d) and not (not_found.is_valid() and not_found.call(c + d)):
 			return c + d
 	return Vector2i(-1, -1)
 
@@ -507,6 +518,8 @@ func _drain(c: Vector2i) -> bool:
 	var o := _nearest_open(c)
 	if o.x < 0:
 		return _fail(c, "Solid ground: tap a tunnel floor")
+	if shut_lake.is_valid() and shut_lake.call(o):
+		return _fail(c, "No way into this lake yet: dig to it first")
 	if cistern_mode:
 		var side := shaft_side(o)
 		if side.x != 0:
@@ -862,6 +875,8 @@ func _process(delta: float) -> void:
 		if _toast_t <= 0.0:
 			_toast.visible = false
 	# a finger resting on a structure: the hold ring fills, then the structure is marked red
+	if _pinch():
+		_hold_t = -1.0
 	if _hold_t >= 0.0 and _press_index >= 0:
 		_hold_t += delta
 		if _hold_t >= HOLD_REMOVE:

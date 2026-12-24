@@ -25,7 +25,6 @@ static func lose(main: Node, a: Ant, cause: String) -> void:
 	var d := ThreatDirector.inst
 	if d != null:
 		d._slow.erase(a)
-		d._base.erase(a)
 	main.js.lose_ant(a, cause)
 
 ## Clear one threat's slow on every ant (resolved / torn down).
@@ -132,10 +131,7 @@ static func can_fill(main: Node, c: Vector2i) -> bool:
 		return false
 	if main.js != null and (c == main.js.stash or c == main.js.depot):
 		return false
-	for a: Ant in main.js.ants:
-		if is_instance_valid(a) and a.cell == c:
-			return false
-	return true
+	return not ThreatDirector.ant_in(c)
 
 ## Drop loose rock into an open cell: the band's body rock, already cracked (one quick bite clears it).
 static func fill_rubble(main: Node, c: Vector2i, tile: int) -> void:

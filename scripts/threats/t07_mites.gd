@@ -59,9 +59,9 @@ func setup(_main: Node) -> void:
 	_rng.seed = 7007
 	world.tile_dug.connect(_on_dug)
 	ThreatDirector.add_build("larder", "Sealed Larder", _icon_larder, LARDER_COST, larder_why, _place_larder, _draw_larder,
-		"Lidded jar by the stash: mites can't steal", band_tier)
+		"Lidded jar by the stash: mites can't steal", band_tier, ThreatDirector.on_floor)
 	ThreatDirector.add_build("pit", "Pit Trap", _icon_pit, PIT_COST, pit_why, _place_pit, _draw_pit,
-		"A pit in a tunnel floor: mites fall in", band_tier)
+		"A pit in a tunnel floor: mites fall in", band_tier, ThreatDirector.on_floor)
 
 func _icon_larder(ci: CanvasItem, c: Vector2, sz: float) -> void:
 	BThreatArt.larder_icon(ci, c, sz)
@@ -136,7 +136,11 @@ func tick(delta: float) -> void:
 		phase = "telegraph"
 		if fmod(t, 0.9) < delta:
 			sfx("clink", 1.6 + _rng.randf() * 0.4, -14.0)
-		if not world.is_solid(vault):   # cracked open before it hatched
+		if not world.is_solid(vault):   # gone, but not by jaws (_on_dug): nothing is left to hatch
+			_warn_t = -1.0
+			phase = "calm"
+			_clock = _rng.randf_range(GAP.x, GAP.y)
+			vault = Vector2i(-1, -1)
 			return
 		if t - _warn_t >= WARN:
 			_hatch()
@@ -156,6 +160,21 @@ func tick(delta: float) -> void:
 	_clock -= delta
 	if _clock <= 0.0:
 		_stir()
+
+## No vault hatches any more, and mites that are out turn back to theirs: the food has moved on.
+func rest(delta: float) -> void:
+	if mites.is_empty() and _to_spawn == 0 and _warn_t < 0.0 and _bite_fx.is_empty() and _fx.is_empty():
+		return
+	super.tick(delta)
+	if _frozen:
+		return
+	_warn_t = -1.0
+	_to_spawn = 0
+	for mt: Dictionary in mites:
+		if str(mt.state) in ["go", "steal"]:
+			_turn_back(mt, "")
+	_tick_mites(delta)
+	_bite_fx = _bite_fx.filter(func(e: Dictionary) -> bool: return t - float(e.t) < 0.5)
 
 func _stir() -> void:
 	var v := _find_vault()
@@ -187,7 +206,7 @@ func _find_vault() -> Array:
 		for dir: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP]:
 			var w := c + dir
 			var tl := world.get_tile(w)
-			if tl == Tiles.AIR or tl == Tiles.BEDROCK or Tiles.tier(tl) > band_tier or world.has_flag(w, WorldData.FLAG_DESIGNATED):
+			if tl == Tiles.AIR or tl == Tiles.BEDROCK or tl == Tiles.BUILT_WALL or Tiles.tier(tl) > band_tier or world.has_flag(w, WorldData.FLAG_DESIGNATED):
 				continue
 			if Game.nav.find_path(c, s).is_empty():
 				continue
@@ -384,6 +403,9 @@ func _step(mt: Dictionary, delta: float) -> void:
 	var path: Array = mt.path
 	var i := int(mt.i)
 	if i >= path.size():
+		return
+	if world.is_solid(path[i]):   # walled since it set out: look for another way
+		_route(mt, mt.goal)
 		return
 	var goal := WorldData.cell_to_pos(path[i]) + Vector2(mt.off)
 	var p: Vector2 = mt.p

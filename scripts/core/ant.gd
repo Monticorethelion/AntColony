@@ -14,6 +14,10 @@ var caste := "worker"           ## evolution piece owns meaning
 var carrying := ""              ## resource id being carried, "" if none
 var carry_amount := 0
 var stats := {"dig": 1.0, "speed": 1.0, "carry": 1, "swim": 0.0, "fight": 1.0}
+## stats are the ant's own (caste + traits). What only holds for a while goes in these factors instead.
+var pace := 1.0                 ## speed factor of what it is doing (its brain: fleeing, charging, swimming)
+var slow_speed := 1.0           ## speed and dig factors of the threats that have hold of it (ThreatDirector)
+var slow_dig := 1.0
 var heading := Vector2.RIGHT
 var moving := false
 
@@ -48,7 +52,7 @@ func _process(delta: float) -> void:
 		return
 	var target := WorldData.cell_to_pos(path[0])
 	var to := target - position
-	var step: float = speed * stats.speed * delta
+	var step: float = speed * stats.speed * pace * slow_speed * delta
 	if to.length() <= step:
 		position = target
 		cell = path[0]
@@ -66,3 +70,7 @@ func _draw() -> void:
 	draw_circle(Vector2(3, 0), 1.8, col)
 	if carrying != "":
 		draw_circle(Vector2(5.5, 0), 1.6, Color("e8e2c8"))
+
+## The cell this walk ends on (only while there is one).
+func path_end() -> Vector2i:
+	return cell if path.is_empty() else path.back()

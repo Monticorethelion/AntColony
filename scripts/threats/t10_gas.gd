@@ -167,6 +167,23 @@ func tick(delta: float) -> void:
 	elif phase != "resolved":
 		phase = "calm"
 
+## No pocket breaks any more, but the gas that is out thins away. (The ants it had choked are up again: _lift().)
+func rest(delta: float) -> void:
+	if gas.is_empty() and _burn.is_empty() and _release.is_empty() and _out.is_empty() and _fx.is_empty():
+		return
+	super.tick(delta)
+	if _frozen:
+		return
+	_out.clear()
+	_slowed.clear()
+	_tick_release(delta)
+	_step_t -= delta
+	if _step_t <= 0.0:
+		_step_t = STEP
+		_diffuse(STEP)
+		_remove(STEP)
+	_tick_burn(delta)
+
 func _tick_telegraph(delta: float) -> void:
 	var f := front()
 	_pocket_near = -1
@@ -337,7 +354,7 @@ func _lamps() -> void:
 			return
 
 func _on_strike(c: Vector2i, _broke: bool, _perfect: bool) -> void:
-	if gas.is_empty():
+	if gas.is_empty() or not active:   # (asleep, it could never wake the ants it knocks out)
 		return
 	var g := gas_near(c)
 	if g < SPARK:
@@ -461,6 +478,7 @@ func _draw_vent(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 func _draw() -> void:
 	if world == null:
 		return
+	drop_dead(_out)
 	var vr := view_rect()
 	# the haze: a thick, rolling green cloud. Each gassed cell is a filled square (so neighbours fuse
 	# into one body), with drifting puffs on top and a bright rim wherever the cloud meets clean air.

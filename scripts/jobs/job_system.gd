@@ -50,6 +50,10 @@ const BROOD_AT_FLAG := 2.6    ## brood this close to the haul flag counts as del
 var idle_help := true         ## idle ants with nothing to do help carry loose spoil (the game; demos turn it off)
 var dig_nudge := true         ## diggers with nothing marked say "mark earth to dig" (the game; puzzles turn it off)
 var alerts_off := false       ## the night is scored: cards stop raising alarms behind the result card
+var not_found := Callable()   ## optional (cell) -> bool: open ground nobody has found yet; orders treat it as solid earth
+var hold_dig := Callable()    ## optional (cell) -> bool: a mark on this tile waits for the player's word (a lake lies behind it)
+var needed := Callable()      ## optional (cell) -> bool: something the player built needs this tile; only the player may have it dug
+var own_marks := {}           ## Vector2i -> true: the dig marks the game set, not the player (the walls behind a bite)
 var depot := Vector2i.ZERO ## walkable cell at the nest where goods are dropped / fetched
 var rest_spot := NO_CELL  ## where ants with nothing to do rest (out of the traffic); depot when unset
 var time := 0.0
@@ -83,6 +87,7 @@ var _stash_t := 0.0
 ## Marks nobody can get at (no tunnel leads there) clear themselves after this long (self-running game).
 const STRANDED_TTL := 12.0
 var _stranded_since := {}
+var _loose_since := {}        ## the same for wall marks
 var _reach := {}              ## walkable cells connected to the store (recomputed about once a second)
 var _stranded := {}           ## live dig marks no tunnel leads to (directly or through other marks)
 var _reach_t := -10.0
@@ -191,9 +196,16 @@ func adopt(a: Ant, notify := true) -> void:
 func ant_number(a: Ant) -> int:
 	return _names.get(a, 0)
 
+const THINK_CELLS := 2500
+
 func _physics_process(delta: float) -> void:
 	time += delta
+	# deep down one walk home is thousands of cells: when several ants need a new plan at once, the ones
+	# past this frame's share of searching think a frame later
+	nav.walked = 0
 	for a in ants.duplicate():
+		if nav.walked > THINK_CELLS and brains[a].state == JobsBrain.S.THINK:
+			continue
 		brains[a].tick(delta)
 	if planner != null:
 		if planner.weather == null:
@@ -228,12 +240,22 @@ func goal_needs() -> Dictionary:
 		return {}
 	return EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
 
-## How much of a spoil resource the store should hold: the most any next upgrade asks for, plus a margin.
+## How much of a spoil resource the store should hold: the most any next price asks for (shop, Evolve tree,
+## the threat answers in the Build list), plus a margin.
 func spoil_keep(res: String) -> int:
-	var k := 0
+	var costs: Array[Dictionary] = []
 	for id in EconUpgrades.IDS:
 		if not EconUpgrades.is_maxed(id):
-			k = maxi(k, int(EconUpgrades.next_cost(id).get(res, 0)))
+			costs.append(EconUpgrades.next_cost(id))
+	for id: String in Castes.ORDER + Castes.TRAITS.keys():
+		if Castes.is_available(id):
+			costs.append(Castes.cost(id))
+	if ThreatDirector.inst != null:
+		for id in ThreatDirector.inst._open_builds():
+			costs.append(ThreatDirector.BUILDS[id].cost)
+	var k := 0
+	for c in costs:
+		k = maxi(k, int(c.get(res, 0)))
 	return k + KEEP_MARGIN
 
 ## Plain spoil the colony has plenty of: the store (plus what is in jaws) already covers every next price.
@@ -560,15 +582,21 @@ func refuge(from: Vector2i, avoid := NO_CELL, avoid_r := 0.0) -> Vector2i:
 
 # ---------------------------------------------------------------- designations
 
-## Returns "ok", "rejected", or "" (nothing changed).
-func designate_dig(c: Vector2i) -> String:
+## Returns "ok", "rejected", or "" (nothing changed). `own`: the game marks it, not the player.
+func designate_dig(c: Vector2i, own := false) -> String:
+	if not own:
+		own_marks.erase(c)
+	elif is_needed(c):
+		return ""
 	if not world.in_bounds(c) or c.y < world.surface_y or dig_marks.has(c):
 		return ""
 	var t := world.get_tile(c)
-	if t == Tiles.AIR or t == Tiles.BEDROCK:
+	if t == Tiles.AIR or t == Tiles.BEDROCK or (hold_dig.is_valid() and hold_dig.call(c)):
 		return ""
 	build_marks.erase(c)
 	dig_marks[c] = true
+	if own:
+		own_marks[c] = true
 	_reach_dirty = true
 	world.set_flag(c, WorldData.FLAG_DESIGNATED, true)
 	marks_changed.emit()
@@ -578,8 +606,26 @@ func designate_dig(c: Vector2i) -> String:
 		return "rejected"
 	return "ok"
 
+func is_needed(c: Vector2i) -> bool:
+	return needed.is_valid() and needed.call(c)
+
+## Drops an order the colony gave itself on a tile that something built since then needs. True when it did.
+func give_way(c: Vector2i) -> bool:
+	if (dig_marks.has(c) and not own_marks.has(c)) or not is_needed(c):
+		return false
+	if planner != null:
+		planner.forget(c)
+	if dig_marks.erase(c):
+		own_marks.erase(c)
+		rejected.erase(c)
+		world.set_flag(c, WorldData.FLAG_DESIGNATED, false)
+		_reach_dirty = true
+		marks_changed.emit()
+	return true
+
 func designate_build(c: Vector2i) -> bool:
-	if not world.in_bounds(c) or c.y < world.surface_y - 1 or build_marks.has(c) or not world.is_open(c):
+	if not world.in_bounds(c) or c.y < world.surface_y - 1 or build_marks.has(c) or not world.is_open(c) \
+			or (not_found.is_valid() and not_found.call(c)):
 		return false
 	build_marks[c] = 0.0
 	marks_changed.emit()
@@ -778,6 +824,7 @@ func _on_tile_changed(c: Vector2i) -> void:
 			dig_claims.erase(c)
 	if dig_marks.has(c) and world.is_open(c):
 		dig_marks.erase(c)
+		own_marks.erase(c)
 		rejected.erase(c)
 		dig_claims.erase(c)
 		marks_changed.emit()
@@ -859,6 +906,22 @@ func reach(force := false) -> Dictionary:
 		_recompute_reach()
 	return _reach
 
+## Can an ant walk from a to b? Answered from the reach where it can be (ants step in all eight
+## directions, as the reach does), so asking costs nothing however long the way is; only ants cut off
+## from the store, or ground that changed a moment ago, need a path searched.
+func can_reach(a: Vector2i, b: Vector2i) -> bool:
+	if a == b:
+		return true
+	var r := reach()
+	if not _reach_dirty:
+		var ra := r.has(a)
+		var rb := r.has(b)
+		if ra and rb:
+			return true
+		if ra or rb:
+			return false
+	return not nav.find_path(a, b).is_empty()
+
 ## Live dig marks the colony cannot get at: not touching any tunnel connected to the store, and not
 ## joined to such a mark through other marks either. Diggers skip them; the overlay and card flag them.
 func stranded() -> Dictionary:
@@ -875,6 +938,8 @@ var _reach_depot := Vector2i(-1, -1)
 func _recompute_reach() -> void:
 	_reach_dirty = false
 	_reach_t = time
+	if not (nav.is_walkable(depot) and world.is_solid(depot + Vector2i.DOWN)):
+		depot = _find_depot(Game.nest_cell)   # its floor was dug away, or the cell was filled in
 	var seen := {depot: true}
 	var q: Array[Vector2i] = [depot]
 	if not _reach_full and _reach_depot == depot and _reach.has(depot):
@@ -901,15 +966,7 @@ func _recompute_reach() -> void:
 	_reach_seeds.clear()
 	_reach_full = false
 	_reach_depot = depot
-	var i := 0
-	while i < q.size():
-		var c := q[i]
-		i += 1
-		for d in N8:
-			var n := c + d
-			if not seen.has(n) and nav.is_walkable(n):
-				seen[n] = true
-				q.append(n)
+	_spread(seen, q)
 	_reach = seen
 	_stranded.clear()
 	var ok := {}
@@ -934,6 +991,35 @@ func _recompute_reach() -> void:
 	for c in dig_marks:
 		if not rejected.has(c) and not ok.has(c):
 			_stranded[c] = true
+	_settle_flags()
+
+## A flag whose floor was dug away, or whose cell was filled in, moves to the nearest footing ants can get
+## to: nobody could stand by it where it was. With none near it is taken down, and the player is told.
+func _settle_flags() -> void:
+	var guard := guard_flag
+	var haul := haul_flag
+	if guard != NO_CELL and not nav.is_walkable(guard):
+		guard_flag = nearest_walkable(guard, 6, true)
+		if guard_flag == NO_CELL:
+			toast.emit("The rally flag lost its footing: plant it again", 1)
+	if haul != NO_CELL and not nav.is_walkable(haul):
+		haul_flag = nearest_walkable(haul, 6, true)
+		if haul_flag == NO_CELL:
+			toast.emit("The haul flag lost its footing: plant it again", 1)
+	if guard_flag != guard or haul_flag != haul:
+		marks_changed.emit()
+
+## Adds every walkable cell connected to the cells in q to `seen`.
+func _spread(seen: Dictionary, q: Array[Vector2i]) -> void:
+	var i := 0
+	while i < q.size():
+		var c := q[i]
+		i += 1
+		for d in N8:
+			var n := c + d
+			if not seen.has(n) and nav.is_walkable(n):
+				seen[n] = true
+				q.append(n)
 
 ## Nearest diggable frontier tile with room for another digger, by path length. {cell, stand} or {}.
 func find_dig_target(a: Ant, skip: Dictionary) -> Dictionary:
@@ -1035,7 +1121,7 @@ func find_pickup(a: Ant, skip: Dictionary, only_res: Array = [], max_d := INF) -
 		if acc == NO_CELL:
 			skip[it.cell] = time + 3.0
 			continue
-		if acc != a.cell and nav.find_path(a.cell, acc).is_empty():
+		if not can_reach(a.cell, acc):
 			skip[it.cell] = time + 3.0
 			continue
 		return it
@@ -1095,6 +1181,18 @@ func build_supported(c: Vector2i) -> bool:
 			return true
 	return false
 
+## Wall marks that touch no earth, nor a wall mark that leads to some: nobody can ever build them.
+func loose_walls() -> Dictionary:
+	var loose := build_marks.duplicate()
+	var q: Array[Vector2i] = []
+	q.assign(build_marks.keys().filter(build_supported))
+	while not q.is_empty():
+		var c: Vector2i = q.pop_back()
+		if loose.erase(c):
+			for d in N4:
+				q.append(c + d)
+	return loose
+
 func site_occupied(c: Vector2i) -> bool:
 	for a in ants:
 		if a.cell == c or (a.moving and not a.path.is_empty() and a.path[0] == c):
@@ -1132,21 +1230,23 @@ func find_build_site(a: Ant, skip: Dictionary) -> Dictionary:
 	cands.sort_custom(func(x, y): return x[0] < y[0])
 	for i in mini(5, cands.size()):
 		var st: Vector2i = cands[i][2]
-		if st != a.cell and nav.find_path(a.cell, st).is_empty():
+		if not can_reach(a.cell, st):
 			skip[cands[i][1]] = time + 3.0
 			continue
 		return {"cell": cands[i][1], "stand": st}
 	return {}
 
-func nearest_walkable(c: Vector2i, r: int) -> Vector2i:
-	if nav.is_walkable(c):
+## The footing nearest to c within r tiles; `in_reach`: only where ants can get to from the store.
+func nearest_walkable(c: Vector2i, r: int, in_reach := false) -> Vector2i:
+	var known := reach(true) if in_reach else {}
+	if nav.is_walkable(c) and (not in_reach or known.has(c)):
 		return c
 	var best := NO_CELL
 	var bd := INF
 	for dy in range(-r, r + 1):
 		for dx in range(-r, r + 1):
 			var p := c + Vector2i(dx, dy)
-			if nav.is_walkable(p):
+			if nav.is_walkable(p) and (not in_reach or known.has(p)):
 				var d := Vector2(dx, dy).length_squared() + (0.0 if world.is_solid(p + Vector2i.DOWN) else 0.4)
 				if d < bd:
 					bd = d
@@ -1181,7 +1281,7 @@ func post_near(a: Ant, center: Vector2i, r: int, floor_only: bool) -> Vector2i:
 		var sc := crowd * 10.0 + Vector2(p - center).length() * 0.3 + Game.rng.randf()
 		if not floor_only and a.job == JobsDef.IDLE and world.is_solid(p + Vector2i.DOWN) and world.is_open(p + Vector2i.UP):
 			sc += 4.0   # resting ants keep off the floor (the road everyone walks) and hang on walls/roof
-		if sc < bs and (p == a.cell or not nav.find_path(a.cell, p).is_empty()):
+		if sc < bs and can_reach(a.cell, p):
 			bs = sc
 			best = p
 			if crowd == 0:
@@ -1257,7 +1357,7 @@ func random_walkable_near(c: Vector2i, r: int, from: Vector2i) -> Vector2i:
 	for i in 14:
 		var p := c + Vector2i(Game.rng.randi_range(-r, r), Game.rng.randi_range(-r, r))
 		if nav.is_walkable(p) and world.is_solid(p + Vector2i.DOWN) and not is_dangerous(p) \
-				and (p == from or not nav.find_path(from, p).is_empty()):
+				and can_reach(from, p):
 			return p
 	return NO_CELL
 
@@ -1284,15 +1384,28 @@ func deposit(a: Ant, res: String, amount: int) -> void:
 	Game.emit_event("deposit", {"ant": a, "res": res, "amount": amount, "cell": depot})
 	floater.emit("+%d %s" % [amount, res], WorldData.cell_to_pos(depot) + Vector2(0, -12), JobsDef.res_color(res).lightened(0.2), null)
 
+## The floor cell nearest the nest; where a wall splits the nest, on the side with the most ants.
 func _find_depot(nest: Vector2i) -> Vector2i:
 	var best := nest
 	var bd := INF
+	var most := 0
+	var crowd := {}   # cell -> ants on its side
 	for dy in range(-2, 8):
 		for dx in range(-6, 7):
 			var p := nest + Vector2i(dx, dy)
 			if nav.is_walkable(p) and world.is_solid(p + Vector2i.DOWN):
+				if not crowd.has(p):
+					var side := {p: true}
+					var q: Array[Vector2i] = [p]
+					_spread(side, q)
+					var n := 0
+					for a in ants:
+						n += int(side.has(a.cell))
+					for c in side:
+						crowd[c] = n
 				var d := Vector2(dx, dy).length_squared()
-				if d < bd:
+				if crowd[p] > most or (crowd[p] == most and d < bd):
+					most = crowd[p]
 					bd = d
 					best = p
 	return best
@@ -1324,11 +1437,9 @@ func _place_stash() -> void:
 		var best := NO_CELL
 		var bd := INF
 		for c: Vector2i in r:
-			if not world.is_solid(c + Vector2i.DOWN) or is_dangerous(c):
-				continue
 			# nearest dry floor to the spot (water pooling at the front pushes it up a little)
 			var d := Vector2(c).distance_squared_to(want) + (0.0 if c.y <= want.y else 40.0)
-			if d < bd:
+			if d < bd and world.is_solid(c + Vector2i.DOWN) and not is_dangerous(c):
 				bd = d
 				best = c
 		if best != NO_CELL and (stash == NO_CELL or best.y > stash.y or not r.has(stash) or is_dangerous(stash)):
@@ -1338,8 +1449,8 @@ func _place_stash() -> void:
 		if stash != NO_CELL:
 			Game.emit_event("stash_moved", {"cell": stash, "first": old == NO_CELL})
 
-## Marks no tunnel leads to (or that no path reaches) for STRANDED_TTL seconds clear themselves, so the
-## Dig card never sits on a red "n unreachable" the player cannot do anything about.
+## Marks no tunnel leads to (or that no path reaches), and walls in mid-air, clear themselves after
+## STRANDED_TTL seconds, so the Dig card never sits on a red "n unreachable" the player cannot do anything about.
 func _expire_stranded() -> void:
 	if int(time * 2.0) == int((time - get_physics_process_delta_time()) * 2.0):
 		return   # twice a second is plenty
@@ -1357,3 +1468,10 @@ func _expire_stranded() -> void:
 	for c in gone:
 		_stranded_since.erase(c)
 		clear_marks(c)
+	var since := {}
+	for c: Vector2i in loose_walls():
+		since[c] = _loose_since.get(c, time)
+		if time - float(since[c]) > STRANDED_TTL:
+			build_marks.erase(c)   # (not clear_marks: a flag beside it stays)
+			marks_changed.emit()
+	_loose_since = since

@@ -64,7 +64,6 @@ func setup(m: Node) -> void:
 	_gate = r.x
 	_last = r.y
 	_register_build()
-	CThreatIcons.register()
 	_over = CThreatKit.overlay(self, _draw_over)
 
 func accent() -> Color:
@@ -97,18 +96,21 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_circle(c + Vector2(0, 0.2 * s), s * 0.08, Color(0.9, 0.15, 0.08))
 
 func status() -> String:
-	if resolved:
-		return "Heat under control"
+	# (what is happening now comes before the lasting good news)
 	if not tide.is_empty() and int(tide.stage) == 0:
 		return "Magma tide in %ds: get out!" % ceili(maxf(0.0, TIDE_WARN - float(tide.t)))
 	if not tide.is_empty() and int(tide.stage) <= 1:
 		return "Magma tide rising!"
+	if not tide.is_empty() and int(tide.stage) == 2:
+		return "Magma tide: keep out!"
 	var hot := 0
 	for a in heat:
 		if is_instance_valid(a) and float(heat[a]) > 0.6:
 			hot += 1
 	if faint.size() > 0:
 		return "%d fainted from heat" % faint.size()
+	if resolved:
+		return "Heat under control"
 	if hot > 0:
 		return "%d ants overheating" % hot
 	if phase >= 2:

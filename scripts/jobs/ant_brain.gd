@@ -28,7 +28,6 @@ var _check := 0.0
 var _hazard := 0.0
 var _wait_time := 0.0              ## pause length applied on arriving in WAIT
 var _swimming := false
-var _base_speed := 1.0              ## the ant's own speed stat (reflexes scale it)
 var brood_held = null              ## brood dict this ant is carrying to dry ground (haulers)
 var brood_goal = null              ## brood dict this ant is on its way to pick up
 var _post := JobsSystem.NO_CELL    ## where this ant parks while it waits
@@ -45,12 +44,12 @@ func _init(a: Ant, sys: JobsSystem) -> void:
 	js = sys
 	timer = Game.rng.randf_range(0.0, 0.4)
 	_hazard = Game.rng.randf_range(0.0, 0.2)
-	_base_speed = a.stats.speed
 
 func reset() -> void:
 	_release()
 	ant.stop()
 	ant.place(ant.cell)
+	_set_speed(1.0)   # (a charge or a flight ends here, also when the ant leaves the roster)
 	state = S.THINK
 	timer = 0.0
 	helping = ""
@@ -118,7 +117,8 @@ func tick(dt: float) -> void:
 		if js.self_running and _check_cut_off():
 			return
 		_check_new_orders()
-	_track_drowning(dt)
+	if _track_drowning(dt):
+		return
 	if brood_held != null:
 		brood_held.cell = ant.cell
 		brood_held.pos = ant.position
@@ -323,9 +323,10 @@ func _flee(why: String, avoid: Vector2i) -> void:
 		return
 	state = S.FLEE
 
-func _track_drowning(dt: float) -> void:
+## Returns true when the ant drowned: it is off the roster and must not claim any more work.
+func _track_drowning(dt: float) -> bool:
 	if js.sim == null:
-		return
+		return false
 	if js.water_at(ant.cell) >= JobsSystem.SUBMERGED:
 		submerged += dt
 		if not _swimming:
@@ -333,14 +334,16 @@ func _track_drowning(dt: float) -> void:
 			_set_speed(0.6)
 		if submerged >= JobsSystem.DROWN_TIME:
 			js.lose_ant(ant, "water")
+			return true
 	else:
 		submerged = maxf(0.0, submerged - dt * 2.0)
 		if _swimming:
 			_swimming = false
 			_set_speed(1.6 if state == S.FLEE else 1.0)
+	return false
 
 func _set_speed(k: float) -> void:
-	ant.stats.speed = _base_speed * k
+	ant.pace = k
 
 # ---------------------------------------------------------------- movement
 
@@ -533,7 +536,7 @@ func _think_dig() -> void:
 		_park(js.job_focus(JobsDef.DIG), 3, false, 0.4, 0.8)
 
 func _dig_tick(dt: float) -> void:
-	if not js.is_dig_order(target) or js.world.is_open(target):
+	if not js.is_dig_order(target) or js.world.is_open(target) or js.give_way(target):
 		_end_work()
 		return
 	if not js.world.can_dig(target, Game.dig_tier):
@@ -549,7 +552,7 @@ func _dig_tick(dt: float) -> void:
 	_pose(WorldData.cell_to_pos(target), 1.5 + 2.2 * absf(sin(work * 11.0)))
 	var wade := 1.0 if js.sim == null else js.sim.wade_factor(ant.cell)
 	var k := 0.7 if ant.job == JobsDef.IDLE else 1.0   # idle helpers dig at an easy pace; diggers put their backs in
-	if js.world.apply_dig(target, Game.dig_power * ant.stats.dig * wade * k * dt, Game.dig_tier):
+	if js.world.apply_dig(target, Game.dig_power * ant.stats.dig * ant.slow_dig * wade * k * dt, Game.dig_tier):
 		var dug := target
 		_end_work()
 		if _auto_dig and not (_auto_kind in ["sink", "widen", "room"]):
@@ -670,7 +673,7 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 				if not _walk(acc0, S.BROOD_GET):
 					_fail("no path")
 				return true
-	var it := js.find_pickup(ant, skip, [], max_d)
+	var it := _find_load([], max_d)
 	if it.is_empty():
 		if not is_helping:
 			_set_status("")
@@ -684,6 +687,16 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 	if not _walk(acc, S.PICKUP):
 		_fail("no path")
 	return true
+
+## The next loose load to fetch, {} when there is none. A load whose way leads through water is passed over
+## for a while: the ant would only run in, flee and set out for it again.
+func _find_load(only_res: Array, max_d := INF) -> Dictionary:
+	for i in 3:
+		var it := js.find_pickup(ant, skip, only_res, max_d)
+		if it.is_empty() or not js.nav.find_path(ant.cell, js.nearest_walkable(it.cell, 2)).any(js.is_dangerous):
+			return it
+		skip[it.cell] = js.time + 8.0
+	return {}
 
 func _grab_brood() -> void:
 	var b = brood_goal
@@ -782,8 +795,9 @@ func _do_deliver() -> void:
 
 func _think_build() -> void:
 	if js.build_marks.is_empty():
-		if ant.carrying != "" and not JobsDef.BUILD_MATERIALS.has(ant.carrying):
-			_walk(js.drop_cell(ant.carrying), S.DELIVER)
+		if ant.carrying != "":   # (also dirt for a wall that was taken back: it belongs in the store)
+			if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
+				_fail("no path home")
 			return
 		_set_status("")
 		_park(js.rest_cell(), 5, false, 0.8, 2.0)
@@ -798,7 +812,7 @@ func _think_build() -> void:
 			if not _walk(js.depot, S.FETCH):
 				_fail("no path home")
 			return
-		var it := js.find_pickup(ant, skip, JobsDef.BUILD_MATERIALS)
+		var it := _find_load(JobsDef.BUILD_MATERIALS)
 		if not it.is_empty():
 			it.claimed = true
 			item = it
@@ -939,7 +953,7 @@ func _fight_tick(dt: float) -> void:
 	if _check <= 0.0:
 		_check = 0.35
 		var slot: Vector2i = foe.attack_cell(ant)
-		if slot != JobsSystem.NO_CELL and slot != ant.cell and (not ant.moving or ant.path.is_empty() or ant.path.back() != slot):
+		if slot != JobsSystem.NO_CELL and slot != ant.cell and (not ant.moving or ant.path.is_empty() or ant.path_end() != slot):
 			if not ant.go_to(slot, js.nav) and ant.position.distance_to(foe.position) > JobsRaider.REACH:
 				_set_status("can't reach", true)
 	if not ant.moving and ant.position.distance_to(foe.position) <= JobsRaider.REACH + 2.0:

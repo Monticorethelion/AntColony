@@ -55,7 +55,6 @@ func setup(m: Node) -> void:
 	var r := CThreatKit.band_rows(band_tier)
 	_gate = r.x
 	_last = r.y
-	CThreatIcons.register()
 	ThreatDirector.add_build(BEACON, "Pheromone Beacon", _beacon_icon, BEACON_COST, _can_build, _place_beacon,
 		_draw_beacon, "Ants near it keep their way in magnetic storms", band_tier)
 	if Game.nav != null:
@@ -69,8 +68,12 @@ func _exit_tree() -> void:
 func accent() -> Color:
 	return Color("a8b4d8")
 
+## Answered, and the last storm (or the one under way) led hardly anybody astray.
+func _on_course() -> bool:
+	return resolved and detours <= 2
+
 func urgency() -> float:
-	if resolved:
+	if _on_course():
 		return 0.1
 	return [0.2, 0.7, 1.0][stage] if phase >= 2 else 0.1
 
@@ -84,10 +87,10 @@ func status() -> String:
 	if phase < 1:
 		return ""
 	if stage == 2:
-		return "Magnetic storm: %d ants lost their way" % detours if not resolved else "Magnetic storm (ants hold course)"
+		return "Magnetic storm: %d ants lost their way" % detours if not _on_course() else "Magnetic storm (ants hold course)"
 	if stage == 1:
 		return "Magnetic storm in %ds!" % ceili(clock)
-	if resolved:
+	if _on_course():
 		return "Ants hold their bearing"
 	return "Next magnetic storm in %ds" % ceili(clock) if phase >= 2 else "The rock hums"
 
@@ -177,9 +180,7 @@ func _hook(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	for c in p0:
 		x0 = mini(x0, c.x)
 		x1 = maxi(x1, c.x)
-	# a trip straight along one shaft is half as easy to knock off course (the field runs along it)
-	var straight := x1 - x0 <= 3
-	if straight and randf() < 0.5:
+	if x1 - x0 <= 3:
 		_d("straight")
 		return none
 	var why := ""

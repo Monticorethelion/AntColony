@@ -41,6 +41,11 @@ var _flag_t := 0.0
 
 const TAP_SLOP := 16.0
 const ANT_PICK_PX := 44.0
+const PINCH_SLOP := 48.0       ## px: how far the first finger may slide before the second one of a pinch lands
+
+var _strayed := false          ## the stroke went further than that: it stays when a second finger comes down
+var _was := {}                 ## what this stroke's tiles held before it: cell -> [dig mark?, wall progress or -1]
+var _flags_were: Array[Vector2i] = []   ## [guard flag, haul flag] before it
 
 func setup(sys: JobsSystem, b: JobsBar, c: CameraRig) -> void:
 	js = sys
@@ -96,14 +101,21 @@ func _unhandled_input(e: InputEvent) -> void:
 					_begin_stroke(e.position)
 			else:
 				_multi = true
+				if _painting and not _strayed:
+					_take_back()
+				_say_loose_walls()
 				_end_stroke()
 		else:
 			if not _touches.has(e.index):
 				return
 			_touches.erase(e.index)
 			if _touches.is_empty():
-				if not _moved and not _multi:
+				if e.canceled:   # taken away: no tap, and a stroke barely begun is none
+					if _painting and not _strayed:
+						_take_back()
+				elif not _moved and not _multi:
 					_tap(e.position)
+				_say_loose_walls()
 				_end_stroke()
 	elif e is InputEventScreenDrag:
 		if not _touches.has(e.index):
@@ -114,6 +126,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			_pan(e.relative / float(_touches.size()))
 			return
 		if _painting:
+			_strayed = _strayed or e.position.distance_to(_start) > PINCH_SLOP
 			_paint_to(e.position)
 			return
 		if e.position.distance_to(_start) > TAP_SLOP:
@@ -130,6 +143,9 @@ func _paints() -> bool:
 
 func _begin_stroke(p: Vector2) -> void:
 	_painting = true
+	_strayed = false
+	_was.clear()
+	_flags_were = [js.guard_flag, js.haul_flag]
 	_stroke_rejects = 0
 	_stroke_cells.clear()
 	_stroke_moved = false
@@ -148,6 +164,34 @@ func _end_stroke() -> void:
 		if n > 0:
 			js.toast.emit("%d mark%s can't be reached: start next to a tunnel" % [n, "" if n == 1 else "s"], 1)
 	_painting = false
+
+## Walls just marked in mid-air, with no earth to grow from, are never built: say why.
+func _say_loose_walls() -> void:
+	if not _painting or bar.tool != JobsDef.TOOL_BUILD:
+		return
+	var loose := js.loose_walls()
+	if _was.keys().any(func(c: Vector2i) -> bool: return loose.has(c) and _was[c][1] < 0.0):   # (new in this stroke)
+		js.toast.emit("A wall needs earth or a wall beside it", 1)
+
+## The first finger was half of a pinch, not a stroke: its tiles and flags are as they were before it.
+func _take_back() -> void:
+	_painting = false
+	var ask := js.hold_dig
+	js.hold_dig = Callable()   # (a mark that was there before needs no new answer)
+	for c: Vector2i in _was:
+		var dig: bool = _was[c][0]
+		var wall: float = _was[c][1]
+		if js.dig_marks.has(c) == dig and js.build_marks.has(c) == (wall >= 0.0):
+			continue
+		js.clear_marks(c)
+		if dig:
+			js.designate_dig(c)
+		elif wall >= 0.0 and js.designate_build(c):
+			js.build_marks[c] = wall
+	js.hold_dig = ask
+	js.guard_flag = _flags_were[0]
+	js.haul_flag = _flags_were[1]
+	js.marks_changed.emit()
 
 func _paint_to(p: Vector2) -> void:
 	var c := WorldData.pos_to_cell(_world(p))
@@ -172,6 +216,11 @@ func _paint_to(p: Vector2) -> void:
 func _apply(c: Vector2i) -> void:
 	cursor_cell = c
 	cursor_alpha = 1.0
+	for dy in range(-1, 2):   # (Clear rubs out this much)
+		for dx in range(-1, 2):
+			var q := c + Vector2i(dx, dy)
+			if not _was.has(q):
+				_was[q] = [js.dig_marks.has(q), js.build_marks.get(q, -1.0)]
 	match bar.tool:
 		JobsDef.TOOL_DIG:
 			var r := js.designate_dig(c)
@@ -218,7 +267,7 @@ func _tap(p: Vector2) -> void:
 	if bar.tool == JobsDef.TOOL_FLAG:
 		# the flag goes on a floor the guards can reach: snap to the nearest one, never the sky
 		var fc := WorldData.pos_to_cell(_world(p))
-		var spot := js.nearest_walkable(fc, 3) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
+		var spot := js.nearest_walkable(fc, 3, true) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
 		if spot == JobsSystem.NO_CELL:
 			js.toast.emit("Rally flags go in a tunnel.", 0)
 		else:
@@ -236,7 +285,7 @@ func _tap(p: Vector2) -> void:
 
 ## Armed Haul / Guard + a tap on the ground: plant that job's flag (snapped to a reachable floor).
 func _place_job_flag(job: String, fc: Vector2i) -> void:
-	var spot := js.nearest_walkable(fc, 3) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
+	var spot := js.nearest_walkable(fc, 3, true) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
 	if spot == JobsSystem.NO_CELL:
 		js.toast.emit("Tap a tunnel floor.", 0)
 		return
@@ -277,6 +326,8 @@ func mark_vein(c: Vector2i) -> int:
 				q.append(n)
 	if q.size() > VEIN_MAX:
 		q = [c]
+	if js.hold_dig.is_valid():   # (a lake's wall waits for the player's word)
+		q = q.filter(func(p: Vector2i) -> bool: return not js.hold_dig.call(p))
 	var n := 0
 	for p in q:
 		if js.designate_dig(p) != "":

@@ -1,11 +1,16 @@
 class_name CThreatIcons
-## Shop icons for the deep threat upgrades of bands 11-15 (EconUpgradeIcons.custom). register() is
-## idempotent; every band 11-15 threat calls it in setup() (a deep start may skip the earlier bands).
+## Shop icons for the deep threat upgrades of bands 11-15 (EconUpgradeIcons.custom), and the place where
+## every band's are registered. ThreatDirector calls register() at the start: the Shop lists an answer as soon
+## as its Mandibles are bought, often long before the threat it answers is loaded.
 
 static func register() -> void:
 	var c: Dictionary = EconUpgradeIcons.custom
-	if c.has("heatshield"):
-		return
+	c["filters"] = Callable(load(ThreatDirector.FILES[4]), "_filters_icon")
+	c["carapace"] = Callable(load(ThreatDirector.FILES[5]), "_carapace_icon")
+	c["shoring"] = BThreatArt.shoring_icon
+	c["repellent"] = BThreatArt.repellent_icon
+	c["cuticle"] = BThreatArt.cuticle_icon
+	c["gaspump"] = BThreatArt.gaspump_icon
 	c["heatshield"] = heatshield
 	c["relief"] = relief
 	c["ironhide"] = ironhide

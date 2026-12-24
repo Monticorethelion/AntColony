@@ -113,7 +113,7 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 				_haul_t0 = _t
 		if kind == "dig_rejected" and data.has("cell"):
 			_reject_row = (data.cell as Vector2i).y
-			_reject_tier = int(data.get("tier", 1))
+			_reject_tier = Tiles.tier(world.get_tile(data.cell))   # (not every sender names it)
 			_reject_t = _t)
 	_scan()
 
@@ -226,7 +226,8 @@ func _on_jump_input(e: InputEvent) -> void:
 			_jump_down = true
 		elif _jump_down:
 			_jump_down = false
-			jump_to_front()
+			if not e.canceled:
+				jump_to_front()
 		_jump.accept_event()
 
 ## True if a screen point is on the (visible) DIG FRONT button.

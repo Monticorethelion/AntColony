@@ -62,7 +62,7 @@ func setup(main: Node) -> void:
 	js = main.js
 	_rng.seed = 3301
 	ThreatDirector.add_build("drip_tray", "Drip tray", _tray_icon, {"clay": 8, "stone": 6}, _tray_ok, _tray_place, _tray_draw,
-		"Catches resin, pays it as amber", 3)
+		"Catches resin, pays it as amber", 3, ThreatDirector.on_floor)
 	world.tile_changed.connect(_on_tile)
 
 func _warm() -> bool:
@@ -100,14 +100,25 @@ func tick(dt: float) -> void:
 					s.t = 0.0
 					var c := int(s.caught)
 					ThreatDirector.say("The resin seep dried up" + (": your trays caught %d amber" % c if c > 0 else ""), MsgLine.NORMAL, ACC, "amber", 2.6)
-	_step_t += dt
-	while _step_t >= STEP:
-		_step_t -= STEP
-		_flow(STEP)
+	_run_resin(dt)
 	_tick_ants()
 	if not handled and (_warm() or not ThreatDirector.placed("drip_tray").is_empty()) and _made > 0:
 		handled = true
 		ThreatDirector.say("Resin seeps answered: %s" % ("the lamps keep it runny" if _warm() else "your drip trays catch it"), MsgLine.HIGH, Color("9be07e"), "check", 3.0)
+	queue_redraw()
+
+func _run_resin(dt: float) -> void:
+	_step_t += dt
+	while _step_t >= STEP:
+		_step_t -= STEP
+		_flow(STEP)
+
+## No new seeps, but the resin that is out runs down and sets.
+func rest(dt: float) -> void:
+	if resin.is_empty():
+		return
+	_t += dt
+	_run_resin(dt)
 	queue_redraw()
 
 ## A new seep on a wall by the tunnels near the dig front (resin runs down toward the work).
@@ -214,7 +225,7 @@ func _flow(dt: float) -> void:
 			age.erase(c)
 			continue
 		resin[c] = a
-		if float(age.get(c, 0.0)) >= SET_AGE and not _ant_in(c):
+		if float(age.get(c, 0.0)) >= SET_AGE and not ThreatDirector.ant_in(c):
 			resin.erase(c)
 			age.erase(c)
 			world.set_tile(c, Tiles.ORE_AMBER)
@@ -223,12 +234,6 @@ func _flow(dt: float) -> void:
 			js.floater.emit("amber plug!", WorldData.cell_to_pos(c) + Vector2(0, -10), Color("ffcf6a"), null)
 			if _plugs == 1 or _plugs % 4 == 0:
 				ThreatDirector.say("Resin set into an amber plug: Mark it, diggers break it for amber", MsgLine.HIGH, ACC, "amber", 3.2)
-
-func _ant_in(c: Vector2i) -> bool:
-	for a in js.ants:
-		if a.cell == c:
-			return true
-	return false
 
 func _tick_ants() -> void:
 	var now := {}

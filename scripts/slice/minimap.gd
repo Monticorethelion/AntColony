@@ -12,6 +12,7 @@ const UPLOAD_EVERY := 0.25
 var world: WorldData
 var cam: CameraRig
 var pockets: SlicePockets          ## sealed pockets read as solid ground until breached
+var cave: DigCaveBreach               ## and so does the crystal cave
 var nest := Vector2i(-1, -1)
 var beacons: Array[Vector2i] = []  ## cells marked with a pulsing dot (lit vaults, the Heart)
 var beacon_col := Color(1, 0.85, 0.4)
@@ -27,10 +28,11 @@ var _held := false
 var _row := -1                     ## next row of a spread-out full redraw (-1: none running)
 const ROWS_PER_FRAME := 20         ## a full redraw (new tier) is spread over frames: no hitch
 
-func setup(wd: WorldData, camera: CameraRig, pk: SlicePockets = null) -> void:
+func setup(wd: WorldData, camera: CameraRig, pk: SlicePockets = null, cv: DigCaveBreach = null) -> void:
 	world = wd
 	cam = camera
 	pockets = pk
+	cave = cv
 	size = SIZE
 	custom_minimum_size = SIZE
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -44,6 +46,18 @@ func setup(wd: WorldData, camera: CameraRig, pk: SlicePockets = null) -> void:
 			for dx in range(-3, 4):
 				_paint(c + Vector2i(dx, dy))
 		_dirty = true)
+	if pk != null:   # a vault broken open: all of it is open ground now, not only the patch round the bite
+		pk.opened.connect(func(_label: String, at: Vector2, _heart: bool) -> void:
+			for b in pk.breaches:
+				if b.bounds.has_point(WorldData.pos_to_cell(at)):
+					_repaint(b.cells.keys()))
+	if cv != null:
+		cv.opened.connect(func(_at: Vector2) -> void: _repaint(cv.cells.keys()))
+
+func _repaint(cells: Array) -> void:
+	for c: Vector2i in cells:
+		_paint(c)
+	_dirty = true
 
 ## The colour of one tile on the map.
 func _color(c: Vector2i) -> Color:
@@ -53,7 +67,8 @@ func _color(c: Vector2i) -> Color:
 	if Economy.is_hidden(c):
 		return Color(0.03, 0.025, 0.03)
 	var seen := world.has_flag(c, WorldData.FLAG_DISCOVERED)
-	var open := t == Tiles.AIR and not (pockets != null and pockets.is_sealed(c))
+	var open := t == Tiles.AIR and not (pockets != null and pockets.is_sealed(c)) \
+			and not (cave != null and not cave.is_open and cave.contains(c))
 	var band: Color = Strata.BANDS[Strata.band_at(float(c.y - world.surface_y))][3]
 	if open:
 		return Color(0.93, 0.82, 0.6) if seen else band.lightened(0.25)

@@ -38,6 +38,7 @@ var grow_slack := 768
 ## The world grew downward. Within the grid's slack only the new rows (and the old bottom row) are
 ## refreshed; past it the grid is reallocated and re-marked: all solid (native), then only open cells.
 func _on_grown(old_h: int) -> void:
+	_forget()
 	if split > 0:
 		var y0 := maxi(old_h - 2, 0)
 		for g: AStarGrid2D in [astar, win]:
@@ -74,6 +75,7 @@ func _mark_rows(g: AStarGrid2D, y0: int, y1: int) -> void:
 		i = t.find(Tiles.AIR, i + 1)
 
 func _on_tile_changed(c: Vector2i) -> void:
+	_forget()
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
 			_refresh(c + Vector2i(dx, dy))
@@ -108,12 +110,29 @@ func is_walkable(c: Vector2i) -> bool:
 ## result replaces the path (it must run from a to b); empty = the normal path.
 var path_hook: Callable
 
+## The last path found: ants ask "can I get there?" and then for the way itself.
+var _last_a := Vector2i(-1, -1)
+var _last_b := Vector2i(-1, -1)
+var _last_p: Array[Vector2i] = []
+var walked := 0   ## cells of paths searched out since somebody last set this to 0 (a cheap, repeatable cost)
+
 ## Path of cells from a to b (inclusive). Empty if unreachable.
 func find_path(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	if path_hook.is_valid():
 		var hooked: Array[Vector2i] = path_hook.call(a, b)
 		if not hooked.is_empty():
 			return hooked
+	if a != _last_a or b != _last_b:
+		_last_p = _search(a, b)
+		_last_a = a
+		_last_b = b
+		walked += _last_p.size() + 60
+	return _last_p.duplicate()
+
+func _forget() -> void:
+	_last_a = Vector2i(-1, -1)
+
+func _search(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	if not is_walkable(a) or not is_walkable(b):
 		return out
@@ -412,6 +431,7 @@ func _tree_step(budget: int) -> void:
 	if _bqi < _bqn:
 		return
 	# done: swap in (with the next window, if this build was for it)
+	_forget()
 	_tree_building = false
 	if _tree_for_next:
 		win = _next

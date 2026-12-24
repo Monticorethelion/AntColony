@@ -65,6 +65,7 @@ func _setup(main: Node) -> void:
 	m.hud.gauge_pow = 0.5
 	m.hud.scan_back = 160
 	m.econ.frontier.flood_top = _flood_top
+	EconGoal.far_gate = _far_gate
 	EconUpgrades.gate_why = _held_why
 	EconUpgrades.price_hook = _price
 	# --- deep glow zones (the mantle's lava light stops at gate VI)
@@ -151,6 +152,15 @@ func _flood_top(tier: int) -> int:
 	if b.is_empty():
 		b = SliceDeepBands.by_tier(tier)
 	return 0 if b.is_empty() else maxi(int(b["gate"]) - 2, 0)
+
+## A deep gate for the goal line: it runs the whole width of the world, so the way is straight down.
+func _far_gate(tier: int) -> Dictionary:
+	var b := SliceDeepBands.by_tier(tier)
+	if b.is_empty():
+		return {}
+	var row := int(b["gate"])
+	var x: int = m._front.x if m._front.x >= 0 else SliceWorld.SHAFT_X
+	return {"cell": Vector2i(x, row), "earth": maxi(row - deepest_row() - 1, 0)}
 
 # ------------------------------------------------------------------ upgrades
 

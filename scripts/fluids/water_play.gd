@@ -12,7 +12,8 @@ extends Node2D
 ##    player's DigStrike and swallows that one) and a card says how much will pour in and how much the
 ##    cisterns can take; a second tap breaks in. Damp, dripping rock warns a few tiles ahead, and a held
 ##    finger stops drilling next to it. The colony's diggers never open a lake (lake_wall()), nor does
-##    a PERFECT bite's carried force (main adds lake_wall to DigStrike.sealed).
+##    a PERFECT bite's carried force (main adds lake_wall to DigStrike.sealed). A Mark on such a wall is
+##    held in the same way (hold_mark()).
 ##  - One line afterwards says what the cisterns caught (storm_caught(), and after a breach).
 ## Drawn in the world (tanks, gardens, seeping walls) plus one screen-space card for the breach.
 
@@ -47,7 +48,8 @@ var _armed := Vector2i(-1, -1)       ## a held breach waiting for the second tap
 var _armed_t := -1.0
 var _armed_spill := 0.0
 var _armed_dir := Vector2i.ZERO
-var _confirmed := {}                 ## idx -> true: lake walls the player chose to break (bites there go through)
+var _confirmed := {}                 ## idx -> lake walls the player chose to break: true by a bite, false by a mark (good while that mark stands)
+var _yes := Vector2i(-1, -1)         ## the wall this touch's mark said yes to
 var _damp: Array[Vector2i] = []      ## lake walls near the dig front (drip warning)
 var _damp_t := 0.0
 var _told := {}                      ## lake cell idx -> already said "damp rock"
@@ -55,6 +57,7 @@ var _breach_t := -1.0                ## seconds since a breach (report after a w
 var _breach_d0 := 0.0
 var _storm_d0 := -1.0
 var _eat := -1                       ## touch index whose drags / release we swallow (a held breach tap)
+var _asked := false                  ## this touch has put the question about a lake already, or answered it
 var _hold_off := false               ## we switched the strike's hold-to-drill off next to a lake
 var _full_said := false
 var _ui: CanvasLayer
@@ -110,6 +113,15 @@ func lake_side(c: Vector2i) -> Vector2i:
 func lake_wall(c: Vector2i) -> bool:
 	return lake_side(c).x >= 0
 
+## Is c in a lake with rock all round? No cell the water there could run to is in `reach`, where ants can walk.
+func shut_lake(c: Vector2i, reach: Dictionary) -> bool:
+	var wet := false
+	for p: Vector2i in sim.joined([c], Rect2i(c - Vector2i(20, 20), Vector2i(41, 41))):
+		if reach.has(p):
+			return false
+		wet = wet or _lake.has(world.idx(p))
+	return wet
+
 ## The open cell in the nest shaft (under the mouth) best for a rain cistern, or (-1, -1).
 func rain_spot(shaft_x: int, from_y: int, to_y: int) -> Vector2i:
 	for y in range(from_y, to_y):
@@ -128,6 +140,8 @@ func _input(e: InputEvent) -> void:
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
+			_asked = false
+			_yes = Vector2i(-1, -1)
 			if _eat >= 0 or Economy.is_staging():
 				return
 			if (strike.allow.is_valid() and not strike.allow.call()) or (strike.screen_ok.is_valid() and not strike.screen_ok.call(e.position)):
@@ -142,11 +156,15 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventScreenDrag and e.index == _eat:
 		get_viewport().set_input_as_handled()
 
+## The player has already chosen to break this wall. A yes given with a mark is gone once the mark is taken back.
+func _said_yes(c: Vector2i) -> bool:
+	return _confirmed.has(world.idx(c)) and (_confirmed[world.idx(c)] or c == _yes or world.has_flag(c, WorldData.FLAG_DESIGNATED))
+
 ## Before the player's jaws bite tile c: true holds the bite. The first bite into a wall with a
 ## lake behind it is held and a card explains; a second tap on it within CONFIRM_T breaks in.
 func veto(c: Vector2i) -> bool:
 	var n := lake_side(c)
-	if n.x < 0 or _confirmed.has(world.idx(c)):
+	if n.x < 0 or _said_yes(c):
 		return false
 	if c == _armed and _armed_t >= 0.0 and _armed_t < CONFIRM_T:
 		_disarm()
@@ -161,6 +179,22 @@ func veto(c: Vector2i) -> bool:
 	_armed_dir = n - c
 	# the card (_draw_card) says it all: how much pours in, what the cisterns take, tap again
 	return true
+
+## A mark on tile c, treated like a bite there: true leaves it unmarked while the card asks, and a second tap
+## on it marks it. A stroke over many of the lake's walls asks about the first one only, and never answers itself.
+func hold_mark(c: Vector2i) -> bool:
+	var n := lake_side(c)
+	if n.x < 0 or _said_yes(c):
+		return false
+	if _asked:
+		return _spill(c, n) >= MIN_SPILL
+	_confirmed.erase(world.idx(c))
+	var held := veto(c)
+	if _confirmed.has(world.idx(c)):
+		_confirmed[world.idx(c)] = false
+		_yes = c
+	_asked = held or c == _yes
+	return held
 
 func _disarm() -> void:
 	_armed = Vector2i(-1, -1)

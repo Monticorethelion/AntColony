@@ -23,28 +23,6 @@ func setup(_main: Node) -> void:
 	top_row = int(band["gate"]) + 2
 	bot_row = SliceDeepBands.last_row(i)
 	z_index = 3
-	_register_icons()
-
-## Shop icons of every band VI..X answer upgrade, whichever of these threats loads first (the shop
-## may list an upgrade before its own band's threat exists).
-func _register_icons() -> void:
-	var ic: Dictionary = EconUpgradeIcons.custom
-	for k: String in ["shoring", "repellent", "cuticle", "gaspump"]:
-		var cb: Variant = ic.get(k)
-		if cb == null or not (cb as Callable).is_valid():
-			ic[k] = Callable(self, "_icon_" + k)
-
-func _icon_shoring(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.shoring_icon(ci, c, sz, lvl, a)
-
-func _icon_repellent(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.repellent_icon(ci, c, sz, lvl, a)
-
-func _icon_cuticle(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.cuticle_icon(ci, c, sz, lvl, a)
-
-func _icon_gaspump(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.gaspump_icon(ci, c, sz, lvl, a)
 
 func rows() -> Vector2i:
 	return Vector2i(top_row, bot_row + 1)
@@ -169,8 +147,15 @@ func get_mul(a: Ant, key: String) -> float:
 	var mine: Dictionary = _muls.get(a, {})
 	return float(mine[key][0]) if mine.has(key) else 1.0
 
+## Take the ants that have died out of `d` (Ant -> anything), before a loop puts its keys into an Ant variable.
+func drop_dead(d: Dictionary) -> void:
+	for a in d.keys():
+		if not is_instance_valid(a):
+			d.erase(a)
+
 ## Drop every multiplier this threat set under `key`.
 func clear_muls(key: String) -> void:
+	drop_dead(_muls)
 	for a: Ant in _muls.keys():
 		if not is_instance_valid(a):
 			_muls.erase(a)

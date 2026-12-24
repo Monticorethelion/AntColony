@@ -36,6 +36,11 @@ func setup(_main: Node) -> void:
 func tick(_delta: float) -> void:
 	pass
 
+## Every frame while the threat sleeps (the colony has dug on far past the band). Start nothing new here:
+## only see to the end what was already out when it fell asleep.
+func rest(_delta: float) -> void:
+	pass
+
 ## Rows [top, bottom) this threat cares about (defaults to the band's rows via ThreatDirector).
 func rows() -> Vector2i:
 	return Vector2i(0, 0)

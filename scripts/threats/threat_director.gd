@@ -22,11 +22,16 @@ extends Node
 ##      draw       Callable(ci: CanvasItem, cell: Vector2i, data: Dictionary): draws in world coords; the
 ##                 preview ghost is drawn with data {"ghost": true, "ok": bool}
 ##      tier       the band whose threat unlocks it in the Build sheet (0 = always listed)
+##      stands     Callable(entry: Dictionary) -> bool: optional, for a build that needs the ground round it
+##                 (on_floor() for one on a floor). Asked when a tile near it is dug; false takes it away.
+##                 A method, not a lambda: BUILDS outlives the threat, and a lambda in it crashes the exit
 ##    The player picks it in Menu > Build, taps a spot (ghost preview), taps it again (built, paid).
 ##    ThreatDirector.placed(id) lists what stands: [{id, cell, data}]; remove_placed(entry) takes one away.
-## 5. Shop upgrades: scripts/economy/upgrade_defs.gd (IDS + DEFS + NEEDS_MANDIBLES), icon via
-##    EconUpgradeIcons.custom[id] = Callable(ci, c, s, lvl, a). Read Game.level(id) in your threat.
-## 6. Slowing / weakening ants: ThreatDirector.slow(ant, "my_key", speed_k, dig_k) (1, 1 clears). The
+## 5. Shop upgrades: scripts/economy/upgrade_defs.gd (IDS + DEFS + NEEDS_MANDIBLES), icon in
+##    CThreatIcons.register(), a static func(ci, c, s, lvl, a). Read Game.level(id) in your threat.
+## 6. Slowing / weakening ants: ThreatDirector.slow(ant, "my_key", speed_k, dig_k) (1, 1 clears).
+##    It goes into the ant's slow_speed / slow_dig, never into its stats. What a threat laid on ants in
+##    its tick() is also cleared when the threat falls asleep (TRAIL). The
 ##    director multiplies every threat's factors and restores the ant's own stats when all are cleared.
 ## Nothing is saved (the game has no save).
 ## ===========================================================================================================
@@ -58,7 +63,7 @@ static var inst: ThreatDirector
 static var speed := 1.0     ## dev aid (--threat-speed=4): threats tick this much faster, for screenshots
 static var only := 0        ## dev aid (--threat-only=3): run just that band's threat (clean screenshots)
 static var _registry := {}  ## tier -> Script (register())
-static var BUILDS := {}     ## id -> {id, label, icon, cost, can_place, place, draw, desc, tier}
+static var BUILDS := {}     ## id -> {id, label, icon, cost, can_place, place, draw, desc, tier, stands}
 static var _build_order: Array[String] = []
 
 var m: Node                 ## main.gd
@@ -70,8 +75,8 @@ var known := {}             ## tier -> true once its card was shown
 var placed_list: Array = [] ## [{id, cell, data}]
 var _deepest := 0
 var _scan_t := 0.0
-var _slow := {}             ## Ant -> {key: [speed_k, dig_k]}
-var _base := {}             ## Ant -> [speed, dig] before any threat touched it
+var _slow := {}             ## Ant -> {key: [speed_k, dig_k, tier of the threat that laid it]}
+var _ticking := 0           ## tier of the threat whose tick() is running (0 = none)
 var _t := 0.0
 # card
 var _card_q: Array = []     ## BandThreat waiting for their card
@@ -116,11 +121,11 @@ static func register(tier: int, script: Script) -> void:
 	_registry[tier] = script
 
 static func add_build(id: String, label: String, icon: Variant, cost: Dictionary, can_place: Callable,
-		place: Callable, draw: Callable, desc := "", tier := 0) -> void:
+		place: Callable, draw: Callable, desc := "", tier := 0, stands := Callable()) -> void:
 	if not BUILDS.has(id):
 		_build_order.append(id)
 	BUILDS[id] = {"id": id, "label": label, "icon": icon, "cost": cost, "can_place": can_place, "place": place,
-		"draw": draw, "desc": desc, "tier": tier}
+		"draw": draw, "desc": desc, "tier": tier, "stands": stands}
 
 static func placed(id: String) -> Array:
 	if inst == null:
@@ -130,6 +135,15 @@ static func placed(id: String) -> Array:
 static func remove_placed(entry: Dictionary) -> void:
 	if inst != null:
 		inst.placed_list.erase(entry)
+
+## An ant is in cell c or stepping into it, of the jobs roster or of the crew at the dig front: nothing may set or fall solid there.
+static func ant_in(c: Vector2i) -> bool:
+	var all: Array = inst.m.js.ants + (inst.m.crew.ants if inst.m.crew != null else [])
+	return all.any(func(a: Ant) -> bool: return is_instance_valid(a) and (a.cell == c or (not a.path.is_empty() and a.path[0] == c)))
+
+## The `stands` of a build that needs the floor under it.
+static func on_floor(entry: Dictionary) -> bool:
+	return inst.world.is_solid(entry.cell + Vector2i.DOWN)
 
 static func announce(t: BandThreat) -> void:
 	if inst == null or inst.known.has(t.band_tier):
@@ -149,14 +163,7 @@ static func slow(a: Ant, key: String, speed_k := 1.0, dig_k := 1.0) -> void:
 		return
 	if not inst._slow.has(a):
 		inst._slow[a] = {}
-		inst._base[a] = [float(a.stats.speed), float(a.stats.dig)]
-	inst._slow[a][key] = [speed_k, dig_k]
-
-## The ant's own speed (before any threat slowed it).
-static func base_speed(a: Ant) -> float:
-	if inst != null and inst._base.has(a):
-		return float(inst._base[a][0])
-	return float(a.stats.speed)
+	inst._slow[a][key] = [speed_k, dig_k, inst._ticking]
 
 ## A live threat says biting now is unsafe (thick gas at the face, a quake about to hit): the
 ## "TAP TO BITE" prompt stands down.
@@ -215,11 +222,44 @@ func setup(main: Node) -> void:
 	ui.draw.connect(_draw_ui)
 	cl.add_child(ui)
 	world.tile_dug.connect(func(c: Vector2i, _o: int) -> void: _deepest = maxi(_deepest, c.y))
+	world.tile_changed.connect(_on_tile)
 	m.menu.chosen.connect(func(id: String) -> void:
 		if id == "build":
 			open_sheet())
 	MsgLine.add_hold(func() -> bool: return _card != null or _sheet)
+	CThreatIcons.register()
 	ThreatSmelter.register()   # the iron sink: spare iron -> stone / clay (Menu > Build, from Mandibles II)
+
+## Tile c changed. A build that needed the ground dug away there has nothing to hold it, and is gone.
+func _on_tile(c: Vector2i) -> void:
+	if world.is_solid(c):
+		return
+	for e in _fallen(c):
+		remove_placed(e)
+		m.fx.sfx.play("crunch", 1.3, -8.0)
+		MsgLine.say("%s lost: the rock that held it was dug away" % BUILDS[e.id].label, MsgLine.HIGH, 3.0, Color("ffb08a"), "info")
+
+## The builds near tile c that the ground, as it is now, does not hold.
+func _fallen(c: Vector2i) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e: Dictionary in placed_list:
+		if absi(e.cell.y - c.y) <= 4 and absi(e.cell.x - c.x) <= 4:
+			var stands: Callable = BUILDS[e.id].stands
+			if stands.is_valid() and not stands.call(e):
+				out.append(e)
+	return out
+
+## Would a build fall if tile c were dug away?
+static func holds_build(c: Vector2i) -> bool:
+	if inst == null or inst.placed_list.is_empty() or not inst.world.is_solid(c) or not inst.world.in_bounds(c):
+		return false
+	var w := inst.world
+	var i := w.idx(c)
+	var t := w.tiles[i]
+	w.tiles[i] = Tiles.AIR   # (asked of the ground as it would be; nobody is told, and it is put back at once)
+	var falls := not inst._fallen(c).is_empty()
+	w.tiles[i] = t
+	return falls
 
 func _exit_tree() -> void:
 	if inst == self:
@@ -269,11 +309,18 @@ func _process(dt: float) -> void:
 		var r := t.rows()
 		if r == Vector2i.ZERO:
 			r = band_rows(tier)
+		var was: bool = t.active
+		_ticking = tier
 		t.active = _deepest >= r.x - LEAD and _deepest <= r.y + TRAIL
 		# fair clocks: threats wait while the player reads their card or picks a build, and run at
 		# half pace while a build is being placed (the answer can be put in place before the event)
 		if t.active and _card == null and not _sheet:
 			t.tick(dt * speed * (0.5 if _arm != "" else 1.0))
+		_ticking = 0
+		if was and not t.active:
+			_lift(tier)
+		if not t.active:
+			t.rest(dt)
 	_apply_slow()
 	ThreatSmelter.tick(dt)
 	_tick_card(dt)
@@ -298,31 +345,35 @@ func _process(dt: float) -> void:
 	layer.queue_redraw()
 	ui.queue_redraw()
 
+## A threat that falls asleep never ticks again, so it can't clear its own slows: let its ants go.
+func _lift(tier: int) -> void:
+	for f: Dictionary in _slow.values():
+		for k: String in f.keys():
+			if int(f[k][2]) == tier:
+				f.erase(k)
+
 func _apply_slow() -> void:
 	for key in _slow.keys():
 		if not is_instance_valid(key):
 			_slow.erase(key)
-			_base.erase(key)
 			continue
 		var a: Ant = key
 		var f: Dictionary = _slow[a]
-		var b: Array = _base[a]
 		var sk := 1.0
 		var dk := 1.0
 		for k: String in f:
 			sk *= float(f[k][0])
 			dk *= float(f[k][1])
-		a.stats.speed = float(b[0]) * sk
-		a.stats.dig = float(b[1]) * dk
+		a.slow_speed = sk
+		a.slow_dig = dk
 		if f.is_empty():
 			_slow.erase(a)
-			_base.erase(a)
 
 # ------------------------------------------------------------------ card
 
 func _tick_card(dt: float) -> void:
 	if _card == null and not _card_q.is_empty() and not Economy.is_staging() and not m.econ.shop.is_open() and not m.menu.is_open() \
-			and not (m.late != null and m.late.card_showing()) and not m.tree.is_shown() and not m.sheet.visible:
+			and not (m.late != null and m.late.card_showing()) and not m.tree.is_shown() and not m.sheet.visible and not m.settings.is_open():
 		_card = _card_q.pop_front()
 		_card_t = 0.0
 		m.fx.sfx.play("clink", 0.7, -4.0)
@@ -661,6 +712,8 @@ func _try_place(cell: Vector2i) -> void:
 	_ghost_why = ("" if why else "Can't build there") if why is bool else str(why)
 	if _ghost_why == "" and not _bot_place and not _near_ok(_ghost):
 		_ghost_why = "Too far from the trouble: pick a green spot"
+	if world.is_open(_ghost) and m._not_found(_ghost):
+		_ghost_why = _why_not(_ghost)
 
 ## Place a build without the tool (scripted players): preview + confirm in one call. "" = built.
 func place_now(id: String, cell: Vector2i) -> String:
@@ -861,10 +914,18 @@ func _near_ok(cell: Vector2i) -> bool:
 	return false
 
 func _ok_at(cell: Vector2i) -> bool:
-	if not _near_ok(cell):
-		return false
+	return _near_ok(cell) and _why_not(cell) == ""
+
+## Why the armed build can't go there ("" = it can). A cave nobody has found is answered as the solid earth it
+## looks like: with what the build says of the rock beside it.
+func _why_not(cell: Vector2i) -> String:
+	var hidden: bool = world.is_open(cell) and m._not_found(cell)
+	while hidden and world.is_open(cell):
+		cell += Vector2i.LEFT
 	var why: Variant = BUILDS[_arm].can_place.call(cell)
-	return why if why is bool else str(why) == ""
+	if why is bool:
+		why = "" if why else "Can't build there"
+	return "Can't build there" if hidden and why == "" else str(why)
 
 func _tick_valid() -> void:
 	if _arm == "":
@@ -962,6 +1023,8 @@ func _input(e: InputEvent) -> void:
 	if not (e is InputEventScreenTouch):
 		return
 	var p: Vector2 = e.position
+	if e.pressed and not is_busy() and (WorldLabels.modal() or Engine.get_process_frames() - m.menu._closed_frame <= 1):
+		return   # a page or a card is over the sign and the arrow (or this very tap closed the Menu over them)
 	if e.pressed:
 		if _card != null:
 			_own(e)
@@ -984,7 +1047,7 @@ func _input(e: InputEvent) -> void:
 				_own(e)
 				_touch = e.index
 				_touch_start = p
-				_touch_moved = false
+				_touch_moved = _swallow.size() > 1   # (a second finger is down: a pinch, not a tap)
 				return
 			return
 		if _chip_threat() != null and _chip_hit().has_point(p):
@@ -998,6 +1061,11 @@ func _input(e: InputEvent) -> void:
 			return
 		_swallow.erase(e.index)
 		get_viewport().set_input_as_handled()
+		if e.canceled:
+			_card_press.erase(e.index)
+			if e.index == _touch:
+				_touch = -1
+			return
 		if _card != null:
 			var fresh: bool = _card_press.get(e.index, false)
 			_card_press.erase(e.index)

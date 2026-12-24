@@ -65,18 +65,21 @@ func setup(m: Node) -> void:
 	var r := CThreatKit.band_rows(band_tier)
 	_gate = r.x
 	_last = r.y
-	CThreatIcons.register()
 	_over = CThreatKit.overlay(self, _draw_over)
 	ThreatDirector.add_build(AWNING, "Iron Awning", _awning_icon, AWNING_COST, _can_build, _place_awning,
 		_draw_awning, "Catches molten drops over 7 columns", band_tier)
 	ThreatDirector.add_build(MOLD, "Ingot Mold", _mold_icon, MOLD_COST, _can_mold, _place_mold,
-		_draw_mold, "Under a drip: turns the drops into iron", band_tier)
+		_draw_mold, "Under a drip: turns the drops into iron", band_tier, ThreatDirector.on_floor)
 
 func accent() -> Color:
 	return Color("ff9a3a")
 
+## Answered, and nobody burned since for a good while (a burn makes the sign warn again).
+func _tame() -> bool:
+	return resolved and _calm_t >= CALM_FOR
+
 func urgency() -> float:
-	if resolved or phase < 2:
+	if _tame() or phase < 2:
 		return 0.1
 	return 0.8 if not _stunned.is_empty() else 0.45
 
@@ -92,7 +95,7 @@ func focus_cell() -> Vector2i:
 	return best if best.x >= 0 else f
 
 func status() -> String:
-	if resolved:
+	if _tame():
 		return "Iron rain tamed (%d iron caught)" % (caught * 2) if caught > 0 else "Iron rain tamed"
 	if phase < 2:
 		return ""
@@ -275,8 +278,7 @@ func _release(c: Vector2i) -> void:
 	var y := c.y
 	var what := "floor"
 	var at := Vector2i(-1, -1)
-	while y < c.y + 60 and world.is_open(Vector2i(c.x, y + 1)):
-		y += 1
+	while true:   # (from the bead's own row: the marker points there, so an awning often stands in it)
 		var hit := false
 		for a in _aw:
 			if a.y == y and absi(a.x - c.x) <= AWN_HALF:
@@ -284,8 +286,9 @@ func _release(c: Vector2i) -> void:
 				at = a
 				hit = true
 				break
-		if hit:
+		if hit or y >= c.y + 60 or not world.is_open(Vector2i(c.x, y + 1)):
 			break
+		y += 1
 	if what == "floor":
 		for m2 in _mo:
 			if absi(m2.x - c.x) <= MOLD_HALF and absi(m2.y - y) <= 1:
@@ -295,7 +298,7 @@ func _release(c: Vector2i) -> void:
 	var stop_y := (float(y) + (0.0 if what == "awning" else 0.85)) * T
 	if what == "awning":
 		stop_y = (float(y) - 0.4) * T
-	drops.append({"x": (c.x + 0.5) * T, "y": (c.y + 0.6) * T, "cx": c.x, "stop": stop_y, "what": what, "at": at, "v": 30.0})
+	drops.append({"x": (c.x + 0.5) * T, "y": minf((c.y + 0.6) * T, stop_y), "cx": c.x, "stop": stop_y, "what": what, "at": at, "v": 30.0})
 
 func _tick_drops(delta: float) -> void:
 	var keep: Array[Dictionary] = []
@@ -368,13 +371,13 @@ func _splash(p: Vector2, col: Color, n: int) -> void:
 		sparks.append({"p": p, "v": Vector2(randf_range(-70, 70), randf_range(-110, -30)), "t": 0.0, "col": col})
 
 func _tick_resolve(delta: float) -> void:
-	if resolved or phase < 2:
+	if phase < 2:
 		return
 	handled = ironhide() >= 1 or not _aw.is_empty() or not _mo.is_empty()
 	if not handled:
 		return
 	_calm_t += delta
-	if _calm_t >= CALM_FOR:
+	if _calm_t >= CALM_FOR and not resolved:
 		resolved = true
 		Game.add_res("iron", 14)
 		MsgLine.say("The iron rain is tamed! Spilt iron gathered: +14 iron", MsgLine.HIGH, 3.6, Color("9be07e"), "check")

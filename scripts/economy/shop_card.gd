@@ -60,7 +60,7 @@ func _gui_input(e: InputEvent) -> void:
 			_body_tap = not inside and Rect2(Vector2.ZERO, size).has_point(e.position) and not EconUpgrades.is_maxed(id)
 		else:
 			# a drag over the cards scrolls the list (EconShop) and is not a tap
-			if _dragged < DRAG_SLOP:
+			if _dragged < DRAG_SLOP and not e.canceled:
 				if _down and inside:
 					_try_buy()
 				elif _body_tap:

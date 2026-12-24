@@ -50,6 +50,7 @@ func setup(world_px: Vector2) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_2D
 	mm.use_colors = true
+	mm.visible_instance_count = 0   # nothing until the first commit: unset stamps are random memory, and the map keeps them
 	mm.mesh = _quad(DOT_R)
 	mm.custom_aabb = AABB(Vector3(-100000, -100000, -1), Vector3(200000, 200000, 2))
 	_dots.multimesh = mm

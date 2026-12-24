@@ -51,7 +51,8 @@ func _on_input(e: InputEvent) -> void:
 			_down = true
 		elif _down:
 			_down = false
-			go_home()
+			if not e.canceled:
+				go_home()
 		accept_event()
 
 func _draw() -> void:

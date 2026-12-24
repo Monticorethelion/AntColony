@@ -13,7 +13,6 @@ extends Node2D
 ## Also owns the slim layer-arrival card (top of the screen, never over the dig face) and the ending.
 
 const LAMP_GRID := 10         ## at most one lamp per 10x10 cells of tunnel (sparse: a few warm pools, not a fence)
-const MAX_LAMPS := 420
 const CARD_T := 4.2           ## seconds an arrival card stays up
 const LIGHT_BONUS := 1.25     ## dig speed at a lit dig front
 ## Short goal-row names of the biomes the lantern tiers light.
@@ -188,8 +187,6 @@ func _place_lamps(rows: Vector2i, col: Color, cascade: bool) -> void:
 		fresh.append(c)
 	fresh.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y)
 	for c in fresh:
-		if lamps.size() >= MAX_LAMPS:
-			break
 		var delay := clampf(float(c.y - rows.x) * 0.03, 0.0, 3.0) if cascade else 0.0
 		var side := _mount(c)
 		var p := WorldData.cell_to_pos(c) + (Vector2(0, float(Tiles.TILE_SIZE) * 0.5 - 7.0) if side == 0 else Vector2(side * 2.5, -1.0))
@@ -288,14 +285,10 @@ func _tick_pumps() -> void:
 	var side: int = [0, 3, 5, 9, 12, 16, 22][clampi(lv, 0, 6)]
 	var budget := EconUpgrades.pump_rate(lv) * 0.25
 	var cells: Array = []
-	for y in range(f.y - up, f.y + 4):
-		for x in range(f.x - side, f.x + side + 1):
-			var c := Vector2i(x, y)
-			if not world.in_bounds(c) or not world.is_open(c):
-				continue
-			var w := sim.water_at(c)
-			if w > 0.02:
-				cells.append([w, c])
+	for c: Vector2i in m.front_space(side, up, 3):
+		var w := sim.water_at(c)
+		if w > 0.02:
+			cells.append([w, c])
 	if cells.is_empty():
 		return
 	cells.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
@@ -450,7 +443,7 @@ func _ui_input(e: InputEvent) -> void:
 	if not _end_shown or _end_closing:
 		return
 	if (e is InputEventMouseButton and not e.pressed) or (e is InputEventScreenTouch and not e.pressed):
-		if _heart_t > 4.2:
+		if _heart_t > 4.2 and not e.canceled:
 			_close_end()
 	_ui.accept_event()
 
