@@ -1416,6 +1416,8 @@ class TapGuard extends Node:
 			elif e.index == _held:
 				_held = -1
 				get_viewport().set_input_as_handled()
+				if e.canceled:
+					return
 				var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
 				m.strike._pop_text(wp, "NO TUNNEL HERE", Color(0.85, 0.82, 0.75))
 		elif e is InputEventScreenDrag:

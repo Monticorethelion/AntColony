@@ -117,7 +117,8 @@ func _input(e: InputEvent) -> void:
 		elif not e.pressed and _swallow.has(e.index):
 			_swallow.erase(e.index)
 			get_viewport().set_input_as_handled()
-			_release(e.position)
+			if not e.canceled:
+				_release(e.position)
 	elif e is InputEventScreenDrag and _swallow.has(e.index):
 		get_viewport().set_input_as_handled()
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:

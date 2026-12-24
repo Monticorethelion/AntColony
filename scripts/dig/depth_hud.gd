@@ -226,7 +226,8 @@ func _on_jump_input(e: InputEvent) -> void:
 			_jump_down = true
 		elif _jump_down:
 			_jump_down = false
-			jump_to_front()
+			if not e.canceled:
+				jump_to_front()
 		_jump.accept_event()
 
 ## True if a screen point is on the (visible) DIG FRONT button.

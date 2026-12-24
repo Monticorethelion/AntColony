@@ -292,6 +292,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if not (e is InputEventScreenTouch):
 		return
+	if e.canceled and e.index == _press_index:   # (taken away: neither a tap nor a hold)
+		_press_index = -1
+		_hold_t = -1.0
+		return
 	var vp := get_viewport_rect().size
 	if e.position.y > vp.y - _bar_h or e.position.y < _hud_h:
 		return

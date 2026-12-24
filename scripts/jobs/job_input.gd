@@ -109,7 +109,10 @@ func _unhandled_input(e: InputEvent) -> void:
 				return
 			_touches.erase(e.index)
 			if _touches.is_empty():
-				if not _moved and not _multi:
+				if e.canceled:   # taken away: no tap, and a stroke barely begun is none
+					if _painting and not _strayed:
+						_take_back()
+				elif not _moved and not _multi:
 					_tap(e.position)
 				_end_stroke()
 	elif e is InputEventScreenDrag:

@@ -33,6 +33,13 @@ func _ready() -> void:
 	rng.seed = 1337
 	var args := OS.get_cmdline_user_args()
 	autoplay = args.has("--autoplay")
+	get_window().window_input.connect(_taken_away)
+
+## Android takes a touch away (a Back swipe from the edge, a call): it ends off the screen, where no button is.
+## Whatever acts on a release anywhere has to look at e.canceled itself.
+func _taken_away(e: InputEvent) -> void:
+	if (e is InputEventScreenTouch or e is InputEventMouseButton) and e.canceled:
+		e.position = Vector2(1.0e6, 1.0e6)
 
 func reset() -> void:
 	resources.clear()
