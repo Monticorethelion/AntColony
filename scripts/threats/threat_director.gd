@@ -26,9 +26,10 @@ extends Node
 ##    ThreatDirector.placed(id) lists what stands: [{id, cell, data}]; remove_placed(entry) takes one away.
 ## 5. Shop upgrades: scripts/economy/upgrade_defs.gd (IDS + DEFS + NEEDS_MANDIBLES), icon via
 ##    EconUpgradeIcons.custom[id] = Callable(ci, c, s, lvl, a). Read Game.level(id) in your threat.
-## 6. Slowing / weakening ants: ThreatDirector.slow(ant, "my_key", speed_k, dig_k) (1, 1 clears). The
-##    director multiplies every threat's factors into the ant's slow_speed / slow_dig (never its own stats).
-##    What a threat laid on ants in its tick() is lifted when it falls asleep (TRAIL).
+## 6. Slowing / weakening ants: ThreatDirector.slow(ant, "my_key", speed_k, dig_k) (1, 1 clears).
+##    It goes into the ant's slow_speed / slow_dig, never into its stats. What a threat laid on ants in
+##    its tick() is also cleared when the threat falls asleep (TRAIL). The
+##    director multiplies every threat's factors and restores the ant's own stats when all are cleared.
 ## Nothing is saved (the game has no save).
 ## ===========================================================================================================
 
@@ -263,16 +264,16 @@ func _process(dt: float) -> void:
 		var r := t.rows()
 		if r == Vector2i.ZERO:
 			r = band_rows(tier)
-		var awake := _deepest >= r.x - LEAD and _deepest <= r.y + TRAIL
-		if t.active and not awake:
-			_lift(tier)
-		t.active = awake
+		var was: bool = t.active
+		_ticking = tier
+		t.active = _deepest >= r.x - LEAD and _deepest <= r.y + TRAIL
 		# fair clocks: threats wait while the player reads their card or picks a build, and run at
 		# half pace while a build is being placed (the answer can be put in place before the event)
 		if t.active and _card == null and not _sheet:
-			_ticking = tier
 			t.tick(dt * speed * (0.5 if _arm != "" else 1.0))
-			_ticking = 0
+		_ticking = 0
+		if was and not t.active:
+			_lift(tier)
 	_apply_slow()
 	ThreatSmelter.tick(dt)
 	_tick_card(dt)
