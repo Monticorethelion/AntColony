@@ -101,7 +101,7 @@ static func fmt(n: int, tight := false) -> String:
 	if n >= 10000:
 		return "%dk" % (n / 1000)
 	if n >= 1000:
-		return "%.1fk" % (n / 1000.0)
+		return "%.1fk" % (n / 100 / 10.0)   # rounded down like the rest: 9999 is "9.9k", as "10.0k" has no room
 	return str(n)
 
 func _draw() -> void:
