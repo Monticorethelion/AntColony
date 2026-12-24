@@ -112,6 +112,15 @@ func lake_side(c: Vector2i) -> Vector2i:
 func lake_wall(c: Vector2i) -> bool:
 	return lake_side(c).x >= 0
 
+## Is c in a lake with rock all round? No cell the water there could run to is in `reach`, where ants can walk.
+func shut_lake(c: Vector2i, reach: Dictionary) -> bool:
+	var wet := false
+	for p: Vector2i in sim.joined([c], Rect2i(c - Vector2i(20, 20), Vector2i(41, 41))):
+		if reach.has(p):
+			return false
+		wet = wet or _lake.has(world.idx(p))
+	return wet
+
 ## The open cell in the nest shaft (under the mouth) best for a rain cistern, or (-1, -1).
 func rain_spot(shaft_x: int, from_y: int, to_y: int) -> Vector2i:
 	for y in range(from_y, to_y):

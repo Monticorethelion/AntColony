@@ -63,6 +63,8 @@ var single_tap_remove := false
 var tap_snap := Callable()
 ## Optional (cell) -> bool: open ground nobody has found yet. The tools answer a tap on it as on solid earth.
 var not_found := Callable()
+## Optional (cell) -> bool: a lake with rock all round, which no ant can get into yet. No drain goes there.
+var shut_lake := Callable()
 const HOLD_REMOVE := 0.7   ## seconds a finger rests on a structure to mark it for removal
 var _hold_t := -1.0        ## seconds the current press has rested on a removable structure (-1: none)
 var _hold_cell := Vector2i(-1, -1)
@@ -507,6 +509,8 @@ func _drain(c: Vector2i) -> bool:
 	var o := _nearest_open(c)
 	if o.x < 0:
 		return _fail(c, "Solid ground: tap a tunnel floor")
+	if shut_lake.is_valid() and shut_lake.call(o):
+		return _fail(c, "No way into this lake yet: dig to it first")
 	if cistern_mode:
 		var side := shaft_side(o)
 		if side.x != 0:
