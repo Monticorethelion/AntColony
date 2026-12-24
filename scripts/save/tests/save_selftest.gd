@@ -331,12 +331,12 @@ func _no_ants() -> void:
 	await _scene()
 	await _with_save()
 	await _play(11.0)
-	main.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	main.get_node("SaveRun").save_now()   # (as when the app goes to the background)
 	var alive := FileAccess.get_file_as_bytes(file.path_of(SLOT))
 	for a: Object in main.js.ants.duplicate():
 		main.js.lose_ant(a, "gas")
 	await _play(1.0)
-	main.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	main.get_node("SaveRun").save_now()
 	var none := FileAccess.get_file_as_bytes(file.path_of(SLOT))
 	# no_ants.save was written by the game that still refused such a save
 	var old := FileAccess.get_file_as_bytes("res://scripts/save/tests/no_ants.save")
