@@ -235,12 +235,22 @@ func goal_needs() -> Dictionary:
 		return {}
 	return EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
 
-## How much of a spoil resource the store should hold: the most any next upgrade asks for, plus a margin.
+## How much of a spoil resource the store should hold: the most any next price asks for (shop, Evolve tree,
+## the threat answers in the Build list), plus a margin.
 func spoil_keep(res: String) -> int:
-	var k := 0
+	var costs: Array[Dictionary] = []
 	for id in EconUpgrades.IDS:
 		if not EconUpgrades.is_maxed(id):
-			k = maxi(k, int(EconUpgrades.next_cost(id).get(res, 0)))
+			costs.append(EconUpgrades.next_cost(id))
+	for id: String in Castes.ORDER + Castes.TRAITS.keys():
+		if Castes.is_available(id):
+			costs.append(Castes.cost(id))
+	if ThreatDirector.inst != null:
+		for id in ThreatDirector.inst._open_builds():
+			costs.append(ThreatDirector.BUILDS[id].cost)
+	var k := 0
+	for c in costs:
+		k = maxi(k, int(c.get(res, 0)))
 	return k + KEEP_MARGIN
 
 ## Plain spoil the colony has plenty of: the store (plus what is in jaws) already covers every next price.
