@@ -279,8 +279,7 @@ func _release(c: Vector2i) -> void:
 	var y := c.y
 	var what := "floor"
 	var at := Vector2i(-1, -1)
-	while y < c.y + 60 and world.is_open(Vector2i(c.x, y + 1)):
-		y += 1
+	while true:   # (from the bead's own row: the marker points there, so an awning often stands in it)
 		var hit := false
 		for a in _aw:
 			if a.y == y and absi(a.x - c.x) <= AWN_HALF:
@@ -288,8 +287,9 @@ func _release(c: Vector2i) -> void:
 				at = a
 				hit = true
 				break
-		if hit:
+		if hit or y >= c.y + 60 or not world.is_open(Vector2i(c.x, y + 1)):
 			break
+		y += 1
 	if what == "floor":
 		for m2 in _mo:
 			if absi(m2.x - c.x) <= MOLD_HALF and absi(m2.y - y) <= 1:
@@ -299,7 +299,7 @@ func _release(c: Vector2i) -> void:
 	var stop_y := (float(y) + (0.0 if what == "awning" else 0.85)) * T
 	if what == "awning":
 		stop_y = (float(y) - 0.4) * T
-	drops.append({"x": (c.x + 0.5) * T, "y": (c.y + 0.6) * T, "cx": c.x, "stop": stop_y, "what": what, "at": at, "v": 30.0})
+	drops.append({"x": (c.x + 0.5) * T, "y": minf((c.y + 0.6) * T, stop_y), "cx": c.x, "stop": stop_y, "what": what, "at": at, "v": 30.0})
 
 func _tick_drops(delta: float) -> void:
 	var keep: Array[Dictionary] = []
