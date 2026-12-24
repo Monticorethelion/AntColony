@@ -103,6 +103,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				_multi = true
 				if _painting and not _strayed:
 					_take_back()
+				_say_loose_walls()
 				_end_stroke()
 		else:
 			if not _touches.has(e.index):
@@ -111,6 +112,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			if _touches.is_empty():
 				if not _moved and not _multi:
 					_tap(e.position)
+				_say_loose_walls()
 				_end_stroke()
 	elif e is InputEventScreenDrag:
 		if not _touches.has(e.index):
@@ -159,6 +161,14 @@ func _end_stroke() -> void:
 		if n > 0:
 			js.toast.emit("%d mark%s can't be reached: start next to a tunnel" % [n, "" if n == 1 else "s"], 1)
 	_painting = false
+
+## Walls just marked in mid-air, with no earth to grow from, are never built: say why.
+func _say_loose_walls() -> void:
+	if not _painting or bar.tool != JobsDef.TOOL_BUILD:
+		return
+	var loose := js.loose_walls()
+	if _was.keys().any(func(c: Vector2i) -> bool: return loose.has(c) and _was[c][1] < 0.0):   # (new in this stroke)
+		js.toast.emit("A wall needs earth or a wall beside it", 1)
 
 ## The first finger was half of a pinch, not a stroke: its tiles and flags are as they were before it.
 func _take_back() -> void:
