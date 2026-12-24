@@ -26,8 +26,9 @@ static func register() -> void:
 	_work.clear()
 	_res.clear()
 	ThreatDirector.add_build(ID, "Iron Smelter", _icon, COST, _ok, _place, _draw,
-		"Burns spare iron into stone or clay", 0, ThreatDirector.on_floor)
+		"Burns spare iron into stone or clay", 0)
 	ThreatDirector.BUILDS[ID]["when"] = func() -> bool: return Game.level("mandibles") >= 2
+	ThreatDirector.BUILDS[ID]["stands"] = ThreatDirector.on_floor
 
 static func _anchors() -> Array[Vector2i]:
 	var out: Array[Vector2i] = []

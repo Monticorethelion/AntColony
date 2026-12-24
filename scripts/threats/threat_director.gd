@@ -683,9 +683,12 @@ func _try_place(cell: Vector2i) -> void:
 		disarm()
 		return
 	_ghost = _snap(cell)
-	_ghost_why = _why_not(_ghost)
+	var why: Variant = d.can_place.call(_ghost)
+	_ghost_why = ("" if why else "Can't build there") if why is bool else str(why)
 	if _ghost_why == "" and not _bot_place and not _near_ok(_ghost):
 		_ghost_why = "Too far from the trouble: pick a green spot"
+	if world.is_open(_ghost) and m._not_found(_ghost):
+		_ghost_why = _why_not(_ghost)
 
 ## Place a build without the tool (scripted players): preview + confirm in one call. "" = built.
 func place_now(id: String, cell: Vector2i) -> String:

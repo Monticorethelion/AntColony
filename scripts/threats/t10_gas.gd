@@ -478,6 +478,7 @@ func _draw_vent(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 func _draw() -> void:
 	if world == null:
 		return
+	drop_dead(_out)
 	var vr := view_rect()
 	# the haze: a thick, rolling green cloud. Each gassed cell is a filled square (so neighbours fuse
 	# into one body), with drifting puffs on top and a bright rim wherever the cloud meets clean air.
@@ -527,10 +528,8 @@ func _draw() -> void:
 		var p := WorldData.cell_to_pos(b.c)
 		draw_circle(p, TS * (0.5 + 0.5 * k), Color(1.0, 0.6 - 0.3 * k, 0.15, 0.8 * (1.0 - k)))
 		draw_circle(p, TS * 0.35 * (1.0 - k), Color(1.0, 0.95, 0.6, 0.9 * (1.0 - k)))
-	for a in _out.keys():
-		if not is_instance_valid(a):
-			_out.erase(a)
-		else:
+	for a: Ant in _out:
+		if is_instance_valid(a):
 			for i in 3:
 				var ang := t * 4.0 + i * TAU / 3.0
 				draw_circle(a.position + Vector2(cos(ang) * 6.0, -12 + sin(ang) * 2.0), 1.5, Color("d8ff90"))

@@ -169,9 +169,16 @@ func get_mul(a: Ant, key: String) -> float:
 	var mine: Dictionary = _muls.get(a, {})
 	return float(mine[key][0]) if mine.has(key) else 1.0
 
+## Take the ants that have died out of `d` (Ant -> anything), before a loop puts its keys into an Ant variable.
+func drop_dead(d: Dictionary) -> void:
+	for a in d.keys():
+		if not is_instance_valid(a):
+			d.erase(a)
+
 ## Drop every multiplier this threat set under `key`.
 func clear_muls(key: String) -> void:
-	for a in _muls.keys():   # (untyped: an ant that died can't go into an Ant variable)
+	drop_dead(_muls)
+	for a: Ant in _muls.keys():
 		if not is_instance_valid(a):
 			_muls.erase(a)
 			continue
