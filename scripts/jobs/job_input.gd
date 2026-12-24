@@ -109,7 +109,10 @@ func _unhandled_input(e: InputEvent) -> void:
 				return
 			_touches.erase(e.index)
 			if _touches.is_empty():
-				if not _moved and not _multi:
+				if e.canceled:   # taken away: no tap, and a stroke barely begun is none
+					if _painting and not _strayed:
+						_take_back()
+				elif not _moved and not _multi:
 					_tap(e.position)
 				_end_stroke()
 	elif e is InputEventScreenDrag:
@@ -163,6 +166,8 @@ func _end_stroke() -> void:
 ## The first finger was half of a pinch, not a stroke: its tiles and flags are as they were before it.
 func _take_back() -> void:
 	_painting = false
+	var ask := js.hold_dig
+	js.hold_dig = Callable()   # (a mark that was there before needs no new answer)
 	for c: Vector2i in _was:
 		var dig: bool = _was[c][0]
 		var wall: float = _was[c][1]
@@ -173,6 +178,7 @@ func _take_back() -> void:
 			js.designate_dig(c)
 		elif wall >= 0.0 and js.designate_build(c):
 			js.build_marks[c] = wall
+	js.hold_dig = ask
 	js.guard_flag = _flags_were[0]
 	js.haul_flag = _flags_were[1]
 	js.marks_changed.emit()

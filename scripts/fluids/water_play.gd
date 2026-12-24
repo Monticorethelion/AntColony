@@ -48,7 +48,8 @@ var _armed := Vector2i(-1, -1)       ## a held breach waiting for the second tap
 var _armed_t := -1.0
 var _armed_spill := 0.0
 var _armed_dir := Vector2i.ZERO
-var _confirmed := {}                 ## idx -> true: lake walls the player chose to break (bites there go through)
+var _confirmed := {}                 ## idx -> lake walls the player chose to break: true by a bite, false by a mark (good while that mark stands)
+var _yes := Vector2i(-1, -1)         ## the wall this touch's mark said yes to
 var _damp: Array[Vector2i] = []      ## lake walls near the dig front (drip warning)
 var _damp_t := 0.0
 var _told := {}                      ## lake cell idx -> already said "damp rock"
@@ -140,6 +141,7 @@ func _input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
 		if e.pressed:
 			_asked = false
+			_yes = Vector2i(-1, -1)
 			if _eat >= 0 or Economy.is_staging():
 				return
 			if (strike.allow.is_valid() and not strike.allow.call()) or (strike.screen_ok.is_valid() and not strike.screen_ok.call(e.position)):
@@ -154,11 +156,15 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventScreenDrag and e.index == _eat:
 		get_viewport().set_input_as_handled()
 
+## The player has already chosen to break this wall. A yes given with a mark is gone once the mark is taken back.
+func _said_yes(c: Vector2i) -> bool:
+	return _confirmed.has(world.idx(c)) and (_confirmed[world.idx(c)] or c == _yes or world.has_flag(c, WorldData.FLAG_DESIGNATED))
+
 ## Before the player's jaws bite tile c: true holds the bite. The first bite into a wall with a
 ## lake behind it is held and a card explains; a second tap on it within CONFIRM_T breaks in.
 func veto(c: Vector2i) -> bool:
 	var n := lake_side(c)
-	if n.x < 0 or _confirmed.has(world.idx(c)):
+	if n.x < 0 or _said_yes(c):
 		return false
 	if c == _armed and _armed_t >= 0.0 and _armed_t < CONFIRM_T:
 		_disarm()
@@ -178,12 +184,16 @@ func veto(c: Vector2i) -> bool:
 ## on it marks it. A stroke over many of the lake's walls asks about the first one only, and never answers itself.
 func hold_mark(c: Vector2i) -> bool:
 	var n := lake_side(c)
-	if n.x < 0 or _confirmed.has(world.idx(c)):
+	if n.x < 0 or _said_yes(c):
 		return false
 	if _asked:
 		return _spill(c, n) >= MIN_SPILL
+	_confirmed.erase(world.idx(c))
 	var held := veto(c)
-	_asked = held or _confirmed.has(world.idx(c))
+	if _confirmed.has(world.idx(c)):
+		_confirmed[world.idx(c)] = false
+		_yes = c
+	_asked = held or c == _yes
 	return held
 
 func _disarm() -> void:

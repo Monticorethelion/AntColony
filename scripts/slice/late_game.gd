@@ -443,7 +443,7 @@ func _ui_input(e: InputEvent) -> void:
 	if not _end_shown or _end_closing:
 		return
 	if (e is InputEventMouseButton and not e.pressed) or (e is InputEventScreenTouch and not e.pressed):
-		if _heart_t > 4.2:
+		if _heart_t > 4.2 and not e.canceled:
 			_close_end()
 	_ui.accept_event()
 

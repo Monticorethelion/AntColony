@@ -414,7 +414,7 @@ func _input(e: InputEvent) -> void:
 			var tr := _track
 			_track = {}
 			get_viewport().set_input_as_handled()
-			if not tr.moved:
+			if not tr.moved and not st.canceled:
 				_tap(st.position, tr.ant)
 	elif e is InputEventScreenDrag and not _track.is_empty():
 		var sd := e as InputEventScreenDrag

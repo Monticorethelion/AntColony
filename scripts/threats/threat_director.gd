@@ -1036,6 +1036,11 @@ func _input(e: InputEvent) -> void:
 			return
 		_swallow.erase(e.index)
 		get_viewport().set_input_as_handled()
+		if e.canceled:
+			_card_press.erase(e.index)
+			if e.index == _touch:
+				_touch = -1
+			return
 		if _card != null:
 			var fresh: bool = _card_press.get(e.index, false)
 			_card_press.erase(e.index)
