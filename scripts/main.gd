@@ -1604,6 +1604,17 @@ func _set_front(c: Vector2i, bite: bool) -> void:
 	if crew != null:
 		crew.front = c
 
+## The open cells round the dig front, `side` columns and `up` / `down` rows away at most, that its water can
+## reach. A lake behind the rock is not among them, however near it is.
+func front_space(side: int, up: int, down: int) -> Dictionary:
+	var from: Array[Vector2i] = [_front]
+	if world.is_solid(_front):   # a bitten tile not broken yet: the tunnel it is bitten from
+		from.clear()
+		for d: Vector2i in JobsSystem.N4:
+			if js.reach().has(_front + d):
+				from.append(_front + d)
+	return sim.joined(from, Rect2i(_front - Vector2i(side, up), Vector2i(2 * side + 1, up + down + 1)))
+
 ## A storm is announced, or it is raining now.
 func _storm_threat() -> bool:
 	return weather.state != FluidWeather.State.CLEAR or (storm_clock > 0.0 and storm_clock < _warn_time())
@@ -1698,9 +1709,12 @@ func _flood_harm() -> Dictionary:
 	# only while the water really stops the diggers (they drop work at 0.45), and not while a sump
 	# beside it is already swallowing it
 	if _front.x >= 0 and not deep_flood.draining_near(_front, 5):
+		var space := front_space(2, 2, 2)
 		for dy in range(-2, 3):
 			for dx in range(-2, 3):
 				var d := _front + Vector2i(dx, dy)
+				if not space.has(d):
+					continue
 				if world.is_open(d) and sim.water_at(d) > 0.45:
 					return {"tag": "Dig flooded: tap to drain", "cell": d, "text": "Water stops the dig. Tap the drop: the diggers cut a sump"}
 	return {}
