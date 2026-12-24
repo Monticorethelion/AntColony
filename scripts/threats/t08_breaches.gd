@@ -418,8 +418,4 @@ func _front_wet() -> bool:
 	var f := front()
 	if f.x < 0:
 		return false
-	for dy in range(-2, 1):
-		for dx in range(-1, 2):
-			if main.sim.water_at(f + Vector2i(dx, dy)) > 0.5:
-				return true
-	return false
+	return main.front_space(1, 2, 0).keys().any(func(c: Vector2i) -> bool: return main.sim.water_at(c) > 0.5)

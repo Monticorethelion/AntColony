@@ -345,6 +345,7 @@ func _ready() -> void:
 	water_play = FluidWaterPlay.new()
 	add_child(water_play)
 	water_play.setup(world, sim, water_tools, sw.lakes)
+	storms.lakes = water_play._lake
 	water_play.strike = strike
 	water_play.weather = weather
 	water_play.mouth_sealed = _neck_sealed
@@ -806,15 +807,25 @@ func _neck_sealed() -> bool:
 			return false
 	return true
 
-## Another way in for rain besides the nest mouth: the first column (outside the mouth) whose
-## tunnels open straight to the sky, or (-1, -1). Sealing the mouth alone would not keep it dry.
+var _leak := Vector2i(-1, -1)
+var _leak_v := -1   ## the js.world_version _leak was looked up at (the strip asks every frame)
+
+## Another way in for rain besides the nest mouth: the first column (outside the mouth) that is open to
+## the sky and leads into the nest, or (-1, -1). Sealing the mouth alone would not keep it dry.
 func _sky_leak() -> Vector2i:
+	if _leak_v == js.world_version:
+		return _leak
+	_leak_v = js.world_version
+	_leak = Vector2i(-1, -1)
+	var ground := Rect2i(0, SliceWorld.SURFACE, world.width, world.height - SliceWorld.SURFACE)
 	for x in range(1, world.width - 1):
 		if x >= SliceWorld.NECK_X.x and x <= SliceWorld.NECK_X.y:
 			continue
-		if world.is_open(Vector2i(x, SliceWorld.SURFACE)) and world.is_open(Vector2i(x, SliceWorld.SURFACE + 1)):
-			return Vector2i(x, SliceWorld.SURFACE)
-	return Vector2i(-1, -1)
+		var top := Vector2i(x, SliceWorld.SURFACE)
+		if world.is_open(top) and world.is_open(top + Vector2i.DOWN) and sim.joined([top], ground, js.depot).has(js.depot):
+			_leak = top   # (a hole walled off further down is shut)
+			break
+	return _leak
 
 # ------------------------------------------------------------------ menu / tools
 
@@ -1070,7 +1081,7 @@ func _tick_bore_sump(delta: float) -> void:
 			if not sim.pits.has(i):
 				sim.add_pit(c, 1.4)
 				_bore_pits.append(i)
-	elif not wet and not _bore_pits.is_empty() and sim.mass_underground() < 1.5:
+	elif not wet and not _bore_pits.is_empty() and sim.mass_underground(storms.lakes) < 1.5:
 		for i in _bore_pits:
 			sim.pits.erase(i)
 			sim.pit_flow.erase(i)
@@ -1299,7 +1310,7 @@ func _widen(c: Vector2i, into: Vector2i) -> void:
 			continue
 		if world.has_flag(n, WorldData.FLAG_DESIGNATED) or world.has_flag(n, WorldData.FLAG_STRUCTURE) or Economy.is_hidden(n):
 			continue
-		if not cave.is_open and cave.contains(n):
+		if (not cave.is_open and cave.contains(n)) or water_play.lake_wall(n):
 			continue
 		js.designate_dig(n)
 
@@ -1606,6 +1617,17 @@ func _set_front(c: Vector2i, bite: bool) -> void:
 	if crew != null:
 		crew.front = c
 
+## The open cells round the dig front, `side` columns and `up` / `down` rows away at most, that its water can
+## reach. A lake behind the rock is not among them, however near it is.
+func front_space(side: int, up: int, down: int) -> Dictionary:
+	var from: Array[Vector2i] = [_front]
+	if world.is_solid(_front):   # a bitten tile not broken yet: the tunnel it is bitten from
+		from.clear()
+		for d: Vector2i in JobsSystem.N4:
+			if js.reach().has(_front + d):
+				from.append(_front + d)
+	return sim.joined(from, Rect2i(_front - Vector2i(side, up), Vector2i(2 * side + 1, up + down + 1)))
+
 ## A storm is announced, or it is raining now.
 func _storm_threat() -> bool:
 	return weather.state != FluidWeather.State.CLEAR or (storm_clock > 0.0 and storm_clock < _warn_time())
@@ -1700,9 +1722,12 @@ func _flood_harm() -> Dictionary:
 	# only while the water really stops the diggers (they drop work at 0.45), and not while a sump
 	# beside it is already swallowing it
 	if _front.x >= 0 and not deep_flood.draining_near(_front, 5):
+		var space := front_space(2, 2, 2)
 		for dy in range(-2, 3):
 			for dx in range(-2, 3):
 				var d := _front + Vector2i(dx, dy)
+				if not space.has(d):
+					continue
 				if world.is_open(d) and sim.water_at(d) > 0.45:
 					return {"tag": "Dig flooded: tap to drain", "cell": d, "text": "Water stops the dig. Tap the drop: the diggers cut a sump"}
 	return {}
@@ -1913,7 +1938,7 @@ func _ghost_ok(c: Vector2i) -> bool:
 	var t := world.get_tile(c)
 	if t == Tiles.BEDROCK or t == Tiles.BUILT_WALL or Tiles.tier(t) > Game.dig_tier or not world.can_dig(c, Game.dig_tier):
 		return false
-	if world.has_flag(c, WorldData.FLAG_STRUCTURE) or world.has_flag(c, WorldData.FLAG_DESIGNATED) or Economy.is_hidden(c) or pockets.is_sealed(c):
+	if world.has_flag(c, WorldData.FLAG_STRUCTURE) or world.has_flag(c, WorldData.FLAG_DESIGNATED) or Economy.is_hidden(c) or pockets.is_sealed(c) or water_play.lake_wall(c):
 		return false
 	return cave.is_open or not cave.contains(c)
 

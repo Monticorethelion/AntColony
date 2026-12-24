@@ -111,7 +111,8 @@ var frame_usec := 0               ## sim CPU time spent in the last physics fram
 var scan_rows := 0
 ## A tall (streamed) world: water only moves in rows above keep_top and inside `band` (the rows round
 ## the dig front); elsewhere it freezes where it stands (costs nothing) and resumes when set_band()
-## brings the band over it again. band.x < 0 = all water moves (the default).
+## brings the band over it again. band.x < 0 = all water moves (the default). Water set free out there, by
+## opening the wall that held it, does move on (`_loose`), so a lake passed long ago still pours out.
 var keep_top := 0
 var band := Vector2i(-1, -1)
 
@@ -128,6 +129,7 @@ var _rain_acc := 0.0
 var _acc := 0.0
 var _scan_row := 0
 var _lmark := PackedInt32Array()
+var _loose := PackedByteArray()     ## 1: water outside the live band that moves all the same (it was set free there)
 var _w := 0
 var _h := 0
 
@@ -143,6 +145,7 @@ func setup(wd: WorldData) -> void:
 	_mark.resize(n)
 	_tmark.resize(n)
 	_lmark.resize(n)
+	_loose.resize(n)
 	vflow.resize(n)
 	rain_profile.resize(_w)
 	rain_profile.fill(1.0)
@@ -173,6 +176,7 @@ func _on_world_grown(_old_h: int) -> void:
 	_mark.resize(n)
 	_tmark.resize(n)
 	_lmark.resize(n)
+	_loose.resize(n)
 	vflow.resize(n)
 	# water the new rows start with (sealed flooded caves, set at rest) stays asleep until a dig
 	# beside it wakes it (_on_tile_changed): far-off aquifers cost nothing
@@ -270,6 +274,23 @@ func _open_seep() -> float:
 		return open_seep_rate
 	return maxf(rain_soak, open_seep_rate * clampf(1.0 - rain_rate / 0.35, 0.0, 1.0))
 
+## The open cells inside `box` that water in the cells `from` could run to, or come from: `from` and all open
+## ground joined to it. (Ants step past a corner where two tiles meet, water does not.) Stops once it finds `to`.
+func joined(from: Array[Vector2i], box: Rect2i, to := Vector2i(-1, -1)) -> Dictionary:
+	var seen := {}
+	for c in from:
+		if world.is_open(c) and box.has_point(c):
+			seen[c] = true
+	var todo := seen.keys()
+	while not todo.is_empty() and not seen.has(to):
+		var c: Vector2i = todo.pop_back()
+		for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if not seen.has(n) and box.has_point(n) and world.is_open(n):
+				seen[n] = true
+				todo.append(n)
+	return seen
+
 ## Fill of a drain's soak tank, 0..1.
 func drain_fill(c: Vector2i) -> float:
 	if not world.in_bounds(c):
@@ -284,8 +305,8 @@ func is_underground(x: int, y: int) -> bool:
 	return y >= world.surface_y and y >= _under[x]
 
 ## Water mass inside tunnels (excludes surface puddles and lakes; with scan_rows set, also the still
-## water sealed in deep caves below it).
-func mass_underground() -> float:
+## water sealed in deep caves below it, and without the cells in `but`: idx -> true).
+func mass_underground(but := {}) -> float:
 	var s := 0.0
 	var m := world.water
 	var y_end := _h if scan_rows <= 0 else mini(scan_rows, _h)
@@ -296,7 +317,7 @@ func mass_underground() -> float:
 		if m.slice(row + 1, row + _w - 1).count(0.0) == span:
 			continue
 		for x in range(1, _w - 1):
-			if y >= _under[x]:
+			if y >= _under[x] and not but.has(row + x):
 				s += m[row + x]
 	return s
 
@@ -368,8 +389,25 @@ func remove_structure(c: Vector2i) -> bool:
 	structures_changed.emit()
 	return true
 
+## Tile c is open now. A drain whose tank lay in that rock (three tiles deep from the grate, or from the edge
+## of the shaft it hangs in and then three high: what FluidTools asks for) has nothing to hold it, and is gone.
+func _dig_up_tanks(c: Vector2i) -> void:
+	for i: int in drains.keys():
+		var cell := Vector2i(i % _w, i / _w)
+		var d: Vector2i = tank_dir.get(i, Vector2i(0, 1))
+		var edge := cell
+		while d.y == 0 and edge + d != c and world.is_open(edge + d):
+			edge += d
+		var at := c - edge
+		var deep := at.x * d.x + at.y * d.y
+		if deep >= 1 and deep <= 3 and absi(at.x * d.y + at.y * d.x) <= absi(d.x):
+			remove_structure(cell)
+			_emit("fluid_removed", {"tool": "cistern" if keep_tanks else "drain", "cell": cell})
+
 func _on_tile_changed(c: Vector2i) -> void:
 	var i := world.idx(c)
+	if world.tiles[i] == Tiles.AIR:
+		_dig_up_tanks(c)
 	if world.tiles[i] != Tiles.AIR:
 		if _kind[i] != K_NONE:
 			remove_structure(c)
@@ -389,6 +427,10 @@ func _on_tile_changed(c: Vector2i) -> void:
 				m[j] += v / targets.size()
 			world.water = m
 		wet[i] = maxf(wet[i], 0.0)
+	elif _frozen_row(c.y):
+		for j in [i - 1, i + 1, i - _w, i + _w]:
+			if j >= 0 and j < _loose.size() and world.water[j] > 0.0:
+				_loose[j] = 1
 	_refresh_rain_cells()
 	_wake_around(i)
 
@@ -435,7 +477,7 @@ func step(dt: float) -> void:
 		if rem <= 0.0 or t[i] != air:
 			continue
 		var y: int = i / w
-		if frz and y >= keep_top and (y < band.x or y > band.y):
+		if frz and y >= keep_top and (y < band.x or y > band.y) and _loose[i] == 0:
 			continue   # outside the live band: frozen until set_band() wakes it
 		var x: int = i - y * w
 		var k: int = kind[i]
@@ -629,6 +671,12 @@ func step(dt: float) -> void:
 		if tm[i] == stamp:
 			continue
 		tm[i] = stamp
+		if frz and _loose[i] == 1:   # loose water carries on into the cells it runs to
+			for j in [i - 1, i + 1, i - w, i + w]:
+				if j >= 0 and j < nmax and nw[j] > 0.0 and _frozen_row(j / w):
+					_loose[j] = 1
+			if nw[i] <= 0.0:
+				_loose[i] = 0
 		if mark[i] != stamp and nw[i] > 0.0:
 			mark[i] = stamp
 			nxt.append(i)

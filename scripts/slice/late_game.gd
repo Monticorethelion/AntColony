@@ -288,14 +288,10 @@ func _tick_pumps() -> void:
 	var side: int = [0, 3, 5, 9, 12, 16, 22][clampi(lv, 0, 6)]
 	var budget := EconUpgrades.pump_rate(lv) * 0.25
 	var cells: Array = []
-	for y in range(f.y - up, f.y + 4):
-		for x in range(f.x - side, f.x + side + 1):
-			var c := Vector2i(x, y)
-			if not world.in_bounds(c) or not world.is_open(c):
-				continue
-			var w := sim.water_at(c)
-			if w > 0.02:
-				cells.append([w, c])
+	for c: Vector2i in m.front_space(side, up, 3):
+		var w := sim.water_at(c)
+		if w > 0.02:
+			cells.append([w, c])
 	if cells.is_empty():
 		return
 	cells.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
