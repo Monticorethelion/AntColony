@@ -13,7 +13,6 @@ extends Node2D
 ## Also owns the slim layer-arrival card (top of the screen, never over the dig face) and the ending.
 
 const LAMP_GRID := 10         ## at most one lamp per 10x10 cells of tunnel (sparse: a few warm pools, not a fence)
-const MAX_LAMPS := 420
 const CARD_T := 4.2           ## seconds an arrival card stays up
 const LIGHT_BONUS := 1.25     ## dig speed at a lit dig front
 ## Short goal-row names of the biomes the lantern tiers light.
@@ -188,8 +187,6 @@ func _place_lamps(rows: Vector2i, col: Color, cascade: bool) -> void:
 		fresh.append(c)
 	fresh.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y)
 	for c in fresh:
-		if lamps.size() >= MAX_LAMPS:
-			break
 		var delay := clampf(float(c.y - rows.x) * 0.03, 0.0, 3.0) if cascade else 0.0
 		var side := _mount(c)
 		var p := WorldData.cell_to_pos(c) + (Vector2(0, float(Tiles.TILE_SIZE) * 0.5 - 7.0) if side == 0 else Vector2(side * 2.5, -1.0))
