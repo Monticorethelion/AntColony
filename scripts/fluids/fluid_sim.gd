@@ -270,6 +270,23 @@ func _open_seep() -> float:
 		return open_seep_rate
 	return maxf(rain_soak, open_seep_rate * clampf(1.0 - rain_rate / 0.35, 0.0, 1.0))
 
+## The open cells inside `box` that water in the cells `from` could run to, or come from: `from` and all open
+## ground joined to it. (Ants step past a corner where two tiles meet, water does not.) Stops once it finds `to`.
+func joined(from: Array[Vector2i], box: Rect2i, to := Vector2i(-1, -1)) -> Dictionary:
+	var seen := {}
+	for c in from:
+		if world.is_open(c) and box.has_point(c):
+			seen[c] = true
+	var todo := seen.keys()
+	while not todo.is_empty() and not seen.has(to):
+		var c: Vector2i = todo.pop_back()
+		for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if not seen.has(n) and box.has_point(n) and world.is_open(n):
+				seen[n] = true
+				todo.append(n)
+	return seen
+
 ## Fill of a drain's soak tank, 0..1.
 func drain_fill(c: Vector2i) -> float:
 	if not world.in_bounds(c):
