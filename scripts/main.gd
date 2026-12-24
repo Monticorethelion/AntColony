@@ -1159,7 +1159,7 @@ func _refresh_menu_info() -> void:
 			ready_evo = id
 			break
 	var miss := Castes.shortfall(Castes.cost("soldier"))
-	var evo_sub := "Soldier needs %s" % ", ".join(miss.keys().map(func(k): return "%d %s" % [miss[k], k])) if not Castes.is_unlocked("soldier") and not miss.is_empty() else "Castes & traits"
+	var evo_sub := "Soldier needs %s more" % ", ".join(miss.keys().map(func(k): return "%d %s" % [miss[k], k])) if not Castes.is_unlocked("soldier") and not miss.is_empty() else "Castes & traits"
 	if ready_evo != "":
 		evo_sub = "%s ready!" % Castes.display_name(ready_evo)
 	info["evolve"] = {"sub": evo_sub, "badge": ready_evo != ""}
