@@ -812,6 +812,7 @@ func _go_back() -> void:
 	if pause == null:
 		return
 	var td := ThreatDirector.inst
+	var posts := get_node_or_null("ShieldPosts") as ShieldPosts   # (there once a Shield Head has hatched)
 	if pause.is_open():
 		pause.resume()
 	elif guide.showing():
@@ -828,6 +829,8 @@ func _go_back() -> void:
 		menu.close()
 	elif td != null and td.go_back():
 		pass
+	elif posts != null and posts.placing != null:
+		posts.cancel_placing()
 	elif bar.armed_job != "" or bar.is_water_tool():
 		bar.set_water_mode(false)
 	elif js.selected != null:
