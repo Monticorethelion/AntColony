@@ -1535,7 +1535,7 @@ func _setup_deep_ui() -> void:
 	add_child(layer)
 	minimap = SliceMinimap.new()
 	layer.add_child(minimap)
-	minimap.setup(world, cam, pockets)
+	minimap.setup(world, cam, pockets, cave)
 	minimap.nest = SliceWorld.NEST
 	minimap.position = Vector2(720.0 - SliceMinimap.SIZE.x - 14.0, TOP_H + 12.0)
 
