@@ -394,7 +394,7 @@ func _fall() -> void:
 		rubble[c3] = t
 
 func _tick_knocked() -> void:
-	for ant: Ant in _knocked.keys():
+	for ant in _knocked.keys():
 		if not is_instance_valid(ant):
 			_knocked.erase(ant)
 		elif t >= float(_knocked[ant]):
@@ -554,7 +554,7 @@ func _draw() -> void:
 			var q := rp + Vector2(rr.randf_range(1, 8), rr.randf_range(1, 8))
 			draw_rect(Rect2(q, Vector2(4, 3)), Color(0.75, 0.7, 0.9, 0.55))
 		draw_rect(Rect2(rp + Vector2(0.5, 0.5), Vector2(TS - 1, TS - 1)), Color(0.85, 0.75, 1.0, 0.35), false, 1.0)
-	for ant: Ant in _knocked:
+	for ant in _knocked:
 		if is_instance_valid(ant):
 			_draw_stars(ant.position + Vector2(0, -12))
 	draw_fx()

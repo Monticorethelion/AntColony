@@ -171,7 +171,7 @@ func get_mul(a: Ant, key: String) -> float:
 
 ## Drop every multiplier this threat set under `key`.
 func clear_muls(key: String) -> void:
-	for a: Ant in _muls.keys():
+	for a in _muls.keys():   # (untyped: an ant that died can't go into an Ant variable)
 		if not is_instance_valid(a):
 			_muls.erase(a)
 			continue

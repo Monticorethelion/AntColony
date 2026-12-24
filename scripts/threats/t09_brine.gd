@@ -64,7 +64,7 @@ func urgency() -> float:
 	return clampf((_avg - 0.3) * 1.5, 0.0, 0.8)
 
 func focus_cell() -> Vector2i:
-	for a: Ant in fainted:
+	for a in fainted:
 		if is_instance_valid(a):
 			return a.cell
 	return front()
@@ -186,7 +186,7 @@ func _tick_thirst(dt: float) -> void:
 		_good_t = 0.0
 		if phase == "resolved" and _avg > 0.5:
 			phase = "telegraph"
-	for a: Ant in thirst.keys():
+	for a in thirst.keys():
 		if not is_instance_valid(a):
 			thirst.erase(a)
 			fainted.erase(a)
@@ -259,15 +259,15 @@ func _draw() -> void:
 		var k := (t - float(e.t)) / 0.8
 		var q: Vector2 = Vector2(e.a).lerp(e.b, k)
 		BThreatArt.drop(self, q + Vector2(0, -4), 1.6, Color(0.5, 0.85, 1.0, 1.0 - k * 0.5))
-	for a: Ant in thirst:
+	for a in thirst:
 		if not is_instance_valid(a) or not vr.has_point(a.position):
 			continue
 		var th: float = thirst[a]
-		var p := a.position + Vector2(0, -13)
+		var p: Vector2 = a.position + Vector2(0, -13)
 		if fainted.has(a):
 			# salt crust and a dizzy ring
 			for i in 4:
-				var q := a.position + Vector2(_hash(a, i) * 8.0 - 4.0, _hash(a, i + 5) * 5.0 - 3.0)
+				var q: Vector2 = a.position + Vector2(_hash(a, i) * 8.0 - 4.0, _hash(a, i + 5) * 5.0 - 3.0)
 				draw_rect(Rect2(q, Vector2(2, 2)), Color(0.96, 0.92, 0.92, 0.9))
 			for i in 3:
 				var ang := t * 4.0 + i * TAU / 3.0
