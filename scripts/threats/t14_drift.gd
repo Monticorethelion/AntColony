@@ -69,8 +69,12 @@ func _exit_tree() -> void:
 func accent() -> Color:
 	return Color("a8b4d8")
 
+## Answered, and the last storm (or the one under way) led hardly anybody astray.
+func _on_course() -> bool:
+	return resolved and detours <= 2
+
 func urgency() -> float:
-	if resolved:
+	if _on_course():
 		return 0.1
 	return [0.2, 0.7, 1.0][stage] if phase >= 2 else 0.1
 
@@ -84,10 +88,10 @@ func status() -> String:
 	if phase < 1:
 		return ""
 	if stage == 2:
-		return "Magnetic storm: %d ants lost their way" % detours if not resolved else "Magnetic storm (ants hold course)"
+		return "Magnetic storm: %d ants lost their way" % detours if not _on_course() else "Magnetic storm (ants hold course)"
 	if stage == 1:
 		return "Magnetic storm in %ds!" % ceili(clock)
-	if resolved:
+	if _on_course():
 		return "Ants hold their bearing"
 	return "Next magnetic storm in %ds" % ceili(clock) if phase >= 2 else "The rock hums"
 

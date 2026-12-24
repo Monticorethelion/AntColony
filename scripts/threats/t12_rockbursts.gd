@@ -96,10 +96,10 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 		ci.draw_line(c + d * s * 0.36, c + d * s * 0.48, Color(0.85, 0.9, 1.0), maxf(1.5, s * 0.05))
 
 func status() -> String:
-	if resolved:
-		return "The Starstone is calm"
 	if _crackle >= 0.0:
 		return "The rock is about to burst!"
+	if resolved and _calm_t >= CALM_FOR:   # (a burst starts the wait for calm again)
+		return "The Starstone is calm"
 	if phase >= 2:
 		return "Rock pressure %d%%" % roundi(pressure * 100.0)
 	return ""
@@ -302,7 +302,7 @@ func _burst(at: Vector2i) -> void:
 		MsgLine.say("ROCK BURST! Bite on the beat, place a Rock Brace, or buy Relief Bores", MsgLine.ALARM, 4.0, Color("aac4ff"), "info")
 
 func _tick_resolve(delta: float, f: Vector2i) -> void:
-	if resolved or phase < 2 or not _in_band(f):
+	if phase < 2 or not _in_band(f):
 		return
 	handled = relief() >= 1 or not braces.is_empty() or perfects >= 6
 	if not handled:
@@ -313,7 +313,7 @@ func _tick_resolve(delta: float, f: Vector2i) -> void:
 	if not handled:
 		return
 	_calm_t += delta
-	if _calm_t >= CALM_FOR:
+	if _calm_t >= CALM_FOR and not resolved:
 		resolved = true
 		Game.add_res("amber", 10)
 		Game.add_res("sugar", 10)
