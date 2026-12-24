@@ -288,7 +288,7 @@ func tick(dt: float, t: float) -> void:
 				_burst = randf_range(0.4, 1.25)
 			if _halt <= 0.0:
 				var j := 1.0 + 0.1 * sin(t * _jf + _seed)
-				want = speed * stats.speed * _speed_mul * j * block * 1.12
+				want = speed * stats.speed * pace * slow_speed * _speed_mul * j * block * 1.12
 				if carrying != "":
 					want *= 0.85   # laden ants are a little slower
 				if rush_t > 0.0:

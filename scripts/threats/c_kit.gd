@@ -25,7 +25,6 @@ static func lose(main: Node, a: Ant, cause: String) -> void:
 	var d := ThreatDirector.inst
 	if d != null:
 		d._slow.erase(a)
-		d._base.erase(a)
 	main.js.lose_ant(a, cause)
 
 ## Clear one threat's slow on every ant (resolved / torn down).

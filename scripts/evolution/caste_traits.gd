@@ -33,11 +33,7 @@ func _ready() -> void:
 
 func _on_event(kind: String, data: Dictionary) -> void:
 	if kind == "trait_unlocked" and _ant != null and str(data.get("caste", "")) == _ant.caste:
-		# speed is managed by the jobs brain (it scales a cached base), so leave it alone
-		var s := Castes.stats_of(_ant.caste)
-		for k in s:
-			if k != "speed":
-				_ant.stats[k] = s[k]
+		_ant.stats = Castes.stats_of(_ant.caste)
 
 static func find_jobs(from: Node) -> Node:
 	var n := from.get_parent()

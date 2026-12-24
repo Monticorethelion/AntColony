@@ -28,7 +28,6 @@ var _check := 0.0
 var _hazard := 0.0
 var _wait_time := 0.0              ## pause length applied on arriving in WAIT
 var _swimming := false
-var _base_speed := 1.0              ## the ant's own speed stat (reflexes scale it)
 var brood_held = null              ## brood dict this ant is carrying to dry ground (haulers)
 var brood_goal = null              ## brood dict this ant is on its way to pick up
 var _post := JobsSystem.NO_CELL    ## where this ant parks while it waits
@@ -45,7 +44,6 @@ func _init(a: Ant, sys: JobsSystem) -> void:
 	js = sys
 	timer = Game.rng.randf_range(0.0, 0.4)
 	_hazard = Game.rng.randf_range(0.0, 0.2)
-	_base_speed = a.stats.speed
 
 func reset() -> void:
 	_release()
@@ -345,7 +343,7 @@ func _track_drowning(dt: float) -> bool:
 	return false
 
 func _set_speed(k: float) -> void:
-	ant.stats.speed = _base_speed * k
+	ant.pace = k
 
 # ---------------------------------------------------------------- movement
 
@@ -554,7 +552,7 @@ func _dig_tick(dt: float) -> void:
 	_pose(WorldData.cell_to_pos(target), 1.5 + 2.2 * absf(sin(work * 11.0)))
 	var wade := 1.0 if js.sim == null else js.sim.wade_factor(ant.cell)
 	var k := 0.7 if ant.job == JobsDef.IDLE else 1.0   # idle helpers dig at an easy pace; diggers put their backs in
-	if js.world.apply_dig(target, Game.dig_power * ant.stats.dig * wade * k * dt, Game.dig_tier):
+	if js.world.apply_dig(target, Game.dig_power * ant.stats.dig * ant.slow_dig * wade * k * dt, Game.dig_tier):
 		var dug := target
 		_end_work()
 		if _auto_dig and not (_auto_kind in ["sink", "widen", "room"]):

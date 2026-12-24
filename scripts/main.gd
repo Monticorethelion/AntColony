@@ -240,7 +240,7 @@ func _ready() -> void:
 	js.spawn_ants(START_ANTS)
 	for a in js.ants:
 		Castes.apply(a, "worker")
-		a.stats.speed = Game.rng.randf_range(0.95, 1.08)
+		a.stats.speed = Game.rng.randf_range(0.94, 1.06)
 	brood.setup(world, SliceWorld.CHAMBER, SliceWorld.BROOD_EXIT, colony)
 	room_water.add_dome(brood.dome_c, brood.dome_r)
 	brood.spawn_hook = _hatch

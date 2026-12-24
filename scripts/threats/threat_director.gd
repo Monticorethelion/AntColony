@@ -27,7 +27,7 @@ extends Node
 ## 5. Shop upgrades: scripts/economy/upgrade_defs.gd (IDS + DEFS + NEEDS_MANDIBLES), icon via
 ##    EconUpgradeIcons.custom[id] = Callable(ci, c, s, lvl, a). Read Game.level(id) in your threat.
 ## 6. Slowing / weakening ants: ThreatDirector.slow(ant, "my_key", speed_k, dig_k) (1, 1 clears). The
-##    director multiplies every threat's factors and restores the ant's own stats when all are cleared.
+##    director multiplies every threat's factors into the ant's slow_speed / slow_dig (never its own stats).
 ##    What a threat laid on ants in its tick() is lifted when it falls asleep (TRAIL).
 ## Nothing is saved (the game has no save).
 ## ===========================================================================================================
@@ -73,7 +73,6 @@ var _deepest := 0
 var _scan_t := 0.0
 var _slow := {}             ## Ant -> {key: [speed_k, dig_k, tier of the threat that laid it]}
 var _ticking := 0           ## tier of the threat whose tick() is running (0 = none)
-var _base := {}             ## Ant -> [speed, dig] before any threat touched it
 var _t := 0.0
 # card
 var _card_q: Array = []     ## BandThreat waiting for their card
@@ -151,14 +150,7 @@ static func slow(a: Ant, key: String, speed_k := 1.0, dig_k := 1.0) -> void:
 		return
 	if not inst._slow.has(a):
 		inst._slow[a] = {}
-		inst._base[a] = [float(a.stats.speed), float(a.stats.dig)]
 	inst._slow[a][key] = [speed_k, dig_k, inst._ticking]
-
-## The ant's own speed (before any threat slowed it).
-static func base_speed(a: Ant) -> float:
-	if inst != null and inst._base.has(a):
-		return float(inst._base[a][0])
-	return float(a.stats.speed)
 
 ## A live threat says biting now is unsafe (thick gas at the face, a quake about to hit): the
 ## "TAP TO BITE" prompt stands down.
@@ -316,21 +308,18 @@ func _apply_slow() -> void:
 	for key in _slow.keys():
 		if not is_instance_valid(key):
 			_slow.erase(key)
-			_base.erase(key)
 			continue
 		var a: Ant = key
 		var f: Dictionary = _slow[a]
-		var b: Array = _base[a]
 		var sk := 1.0
 		var dk := 1.0
 		for k: String in f:
 			sk *= float(f[k][0])
 			dk *= float(f[k][1])
-		a.stats.speed = float(b[0]) * sk
-		a.stats.dig = float(b[1]) * dk
+		a.slow_speed = sk
+		a.slow_dig = dk
 		if f.is_empty():
 			_slow.erase(a)
-			_base.erase(a)
 
 # ------------------------------------------------------------------ card
 
