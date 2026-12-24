@@ -81,7 +81,7 @@ var blocked := false            ## true while a cinematic owns the screen (world
 func _unhandled_input(e: InputEvent) -> void:
 	if blocked or Economy.is_staging():
 		_touches.clear()
-		_painting = false
+		_end_stroke()
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:

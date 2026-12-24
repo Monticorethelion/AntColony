@@ -764,7 +764,7 @@ func _setup_guide() -> void:
 func _let_go() -> void:
 	strike._own = -1
 	input._touches.clear()
-	input._painting = false
+	input._end_stroke()   # (what it drew stays, with its Undo)
 	cam._touches.clear()
 	cam._pinch_start = 0.0
 	bar._hold = {}
