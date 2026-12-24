@@ -36,6 +36,7 @@ func _run() -> void:
 	main.bar.set_tool("dig")
 	await _frames(60)
 	var wall := _wall_from(START)
+	print("  the lake's wall beside %s is %s" % [START, wall])
 	await _look(wall)
 	await _touch(START, true)
 	for x in range(START.x + 1, wall.x + 3):
@@ -80,8 +81,9 @@ func _walls() -> Array:
 	return js.dig_marks.keys().filter(func(c: Vector2i) -> bool: return play.lake_wall(c))
 
 func _look(c: Vector2i) -> void:
-	main._glide_to(WorldData.cell_to_pos(c), main.PLAY_ZOOM, 0.3)
-	await _frames(150)            # (the view comes to rest)
+	for i in 4:                   # (left alone, the view drifts off again)
+		main._glide_to(WorldData.cell_to_pos(c), main.PLAY_ZOOM, 0.3)
+		await _frames(40)
 
 func _touch(c: Vector2i, down: bool) -> void:
 	var e := InputEventScreenTouch.new()
