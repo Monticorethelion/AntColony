@@ -63,7 +63,6 @@ func setup(m: Node) -> void:
 	_gate = r.x
 	_last = r.y
 	_register_build()
-	CThreatIcons.register()
 	_over = CThreatKit.overlay(self, _draw_over)
 	world.tile_dug.connect(_on_dug)
 	if main.strike != null:

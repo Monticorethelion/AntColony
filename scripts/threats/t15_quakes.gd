@@ -66,7 +66,6 @@ func setup(m: Node) -> void:
 	var r := CThreatKit.band_rows(band_tier)
 	_gate = r.x
 	_last = r.y
-	CThreatIcons.register()
 	ThreatDirector.add_build(PROP, "Quake Prop", _prop_icon, PROP_COST, _can_build, _place_prop,
 		_draw_prop, "No rock falls within 6 cells in a quake", band_tier)
 	if main.strike != null:

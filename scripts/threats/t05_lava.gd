@@ -66,7 +66,6 @@ func setup(main: Node) -> void:
 		"Ants pass, lava doesn't", 5, _spans)
 	ThreatDirector.add_build("quench_tank", "Quench tank", _tank_icon, {"clay": 12, "stone": 8}, _tank_ok, _tank_place, _tank_draw,
 		"Water bursts out when lava comes near", 5)
-	EconUpgradeIcons.custom["carapace"] = _carapace_icon
 	world.tile_changed.connect(func(c: Vector2i) -> void:
 		if world.is_solid(c):
 			lava.erase(c)
@@ -197,7 +196,7 @@ func _flow(dt: float) -> void:
 			lava.erase(c)
 			age.erase(c)
 			steam.append({"p": WorldData.cell_to_pos(c), "t": 0.0})
-			if a >= 0.3 and not _ant_in(c):
+			if a >= 0.3 and not ThreatDirector.ant_in(c):
 				world.set_tile(c, Tiles.OBSIDIAN)
 			if not _quench_said:
 				_quench_said = true
@@ -230,7 +229,7 @@ func _flow(dt: float) -> void:
 			age.erase(c)
 			continue
 		lava[c] = a
-		if float(age.get(c, 0.0)) >= SET_AGE and not _ant_in(c) and not _pouring_into(c):
+		if float(age.get(c, 0.0)) >= SET_AGE and not ThreatDirector.ant_in(c) and not _pouring_into(c):
 			lava.erase(c)
 			age.erase(c)
 			if a >= SET_MIN:
@@ -239,12 +238,6 @@ func _flow(dt: float) -> void:
 func _pouring_into(c: Vector2i) -> bool:
 	for br in breaches:
 		if br.state == "pour" and br.wall == c:
-			return true
-	return false
-
-func _ant_in(c: Vector2i) -> bool:
-	for a in js.ants:
-		if a.cell == c:
 			return true
 	return false
 
@@ -522,7 +515,7 @@ func _tank_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_rect(Rect2(c + Vector2(-10, -9) * k, Vector2(20, 22) * k), Color("4a9ad8"))
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(16, 18) * k, c + Vector2(22, 6) * k, c + Vector2(26, 18) * k]), ACC)
 
-func _carapace_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
+static func _carapace_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
 	# a glowing ember-plated shell
 	ci.draw_circle(c, s * 0.34, Color(0.25, 0.12, 0.08, a))
 	ci.draw_arc(c, s * 0.34, PI, TAU, 16, Color(1, 0.55, 0.2, a), maxf(2.0, s * 0.06))

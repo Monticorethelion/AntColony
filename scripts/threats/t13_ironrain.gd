@@ -65,7 +65,6 @@ func setup(m: Node) -> void:
 	var r := CThreatKit.band_rows(band_tier)
 	_gate = r.x
 	_last = r.y
-	CThreatIcons.register()
 	_over = CThreatKit.overlay(self, _draw_over)
 	ThreatDirector.add_build(AWNING, "Iron Awning", _awning_icon, AWNING_COST, _can_build, _place_awning,
 		_draw_awning, "Catches molten drops over 7 columns", band_tier)

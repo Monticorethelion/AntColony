@@ -87,6 +87,7 @@ var _stash_t := 0.0
 ## Marks nobody can get at (no tunnel leads there) clear themselves after this long (self-running game).
 const STRANDED_TTL := 12.0
 var _stranded_since := {}
+var _loose_since := {}        ## the same for wall marks
 var _reach := {}              ## walkable cells connected to the store (recomputed about once a second)
 var _stranded := {}           ## live dig marks no tunnel leads to (directly or through other marks)
 var _reach_t := -10.0
@@ -1180,6 +1181,18 @@ func build_supported(c: Vector2i) -> bool:
 			return true
 	return false
 
+## Wall marks that touch no earth, nor a wall mark that leads to some: nobody can ever build them.
+func loose_walls() -> Dictionary:
+	var loose := build_marks.duplicate()
+	var q: Array[Vector2i] = []
+	q.assign(build_marks.keys().filter(build_supported))
+	while not q.is_empty():
+		var c: Vector2i = q.pop_back()
+		if loose.erase(c):
+			for d in N4:
+				q.append(c + d)
+	return loose
+
 func site_occupied(c: Vector2i) -> bool:
 	for a in ants:
 		if a.cell == c or (a.moving and not a.path.is_empty() and a.path[0] == c):
@@ -1436,8 +1449,8 @@ func _place_stash() -> void:
 		if stash != NO_CELL:
 			Game.emit_event("stash_moved", {"cell": stash, "first": old == NO_CELL})
 
-## Marks no tunnel leads to (or that no path reaches) for STRANDED_TTL seconds clear themselves, so the
-## Dig card never sits on a red "n unreachable" the player cannot do anything about.
+## Marks no tunnel leads to (or that no path reaches), and walls in mid-air, clear themselves after
+## STRANDED_TTL seconds, so the Dig card never sits on a red "n unreachable" the player cannot do anything about.
 func _expire_stranded() -> void:
 	if int(time * 2.0) == int((time - get_physics_process_delta_time()) * 2.0):
 		return   # twice a second is plenty
@@ -1455,3 +1468,10 @@ func _expire_stranded() -> void:
 	for c in gone:
 		_stranded_since.erase(c)
 		clear_marks(c)
+	var since := {}
+	for c: Vector2i in loose_walls():
+		since[c] = _loose_since.get(c, time)
+		if time - float(since[c]) > STRANDED_TTL:
+			build_marks.erase(c)   # (not clear_marks: a flag beside it stays)
+			marks_changed.emit()
+	_loose_since = since

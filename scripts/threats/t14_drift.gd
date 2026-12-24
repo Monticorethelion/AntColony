@@ -55,7 +55,6 @@ func setup(m: Node) -> void:
 	var r := CThreatKit.band_rows(band_tier)
 	_gate = r.x
 	_last = r.y
-	CThreatIcons.register()
 	ThreatDirector.add_build(BEACON, "Pheromone Beacon", _beacon_icon, BEACON_COST, _can_build, _place_beacon,
 		_draw_beacon, "Ants near it keep their way in magnetic storms", band_tier)
 	if Game.nav != null:
