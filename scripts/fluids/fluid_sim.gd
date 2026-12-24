@@ -111,7 +111,8 @@ var frame_usec := 0               ## sim CPU time spent in the last physics fram
 var scan_rows := 0
 ## A tall (streamed) world: water only moves in rows above keep_top and inside `band` (the rows round
 ## the dig front); elsewhere it freezes where it stands (costs nothing) and resumes when set_band()
-## brings the band over it again. band.x < 0 = all water moves (the default).
+## brings the band over it again. band.x < 0 = all water moves (the default). Water set free out there, by
+## opening the wall that held it, does move on (`_loose`), so a lake passed long ago still pours out.
 var keep_top := 0
 var band := Vector2i(-1, -1)
 
@@ -128,6 +129,7 @@ var _rain_acc := 0.0
 var _acc := 0.0
 var _scan_row := 0
 var _lmark := PackedInt32Array()
+var _loose := PackedByteArray()     ## 1: water outside the live band that moves all the same (it was set free there)
 var _w := 0
 var _h := 0
 
@@ -143,6 +145,7 @@ func setup(wd: WorldData) -> void:
 	_mark.resize(n)
 	_tmark.resize(n)
 	_lmark.resize(n)
+	_loose.resize(n)
 	vflow.resize(n)
 	rain_profile.resize(_w)
 	rain_profile.fill(1.0)
@@ -173,6 +176,7 @@ func _on_world_grown(_old_h: int) -> void:
 	_mark.resize(n)
 	_tmark.resize(n)
 	_lmark.resize(n)
+	_loose.resize(n)
 	vflow.resize(n)
 	# water the new rows start with (sealed flooded caves, set at rest) stays asleep until a dig
 	# beside it wakes it (_on_tile_changed): far-off aquifers cost nothing
@@ -406,6 +410,10 @@ func _on_tile_changed(c: Vector2i) -> void:
 				m[j] += v / targets.size()
 			world.water = m
 		wet[i] = maxf(wet[i], 0.0)
+	elif _frozen_row(c.y):
+		for j in [i - 1, i + 1, i - _w, i + _w]:
+			if j >= 0 and j < _loose.size() and world.water[j] > 0.0:
+				_loose[j] = 1
 	_refresh_rain_cells()
 	_wake_around(i)
 
@@ -452,7 +460,7 @@ func step(dt: float) -> void:
 		if rem <= 0.0 or t[i] != air:
 			continue
 		var y: int = i / w
-		if frz and y >= keep_top and (y < band.x or y > band.y):
+		if frz and y >= keep_top and (y < band.x or y > band.y) and _loose[i] == 0:
 			continue   # outside the live band: frozen until set_band() wakes it
 		var x: int = i - y * w
 		var k: int = kind[i]
@@ -646,6 +654,12 @@ func step(dt: float) -> void:
 		if tm[i] == stamp:
 			continue
 		tm[i] = stamp
+		if frz and _loose[i] == 1:   # loose water carries on into the cells it runs to
+			for j in [i - 1, i + 1, i - w, i + w]:
+				if j >= 0 and j < nmax and nw[j] > 0.0 and _frozen_row(j / w):
+					_loose[j] = 1
+			if nw[i] <= 0.0:
+				_loose[i] = 0
 		if mark[i] != stamp and nw[i] > 0.0:
 			mark[i] = stamp
 			nxt.append(i)
