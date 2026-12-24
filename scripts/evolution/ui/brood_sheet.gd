@@ -91,7 +91,7 @@ func _offset() -> float:
 	return (1.0 - UiKit.ease_out_back(_open)) * 520.0
 
 func _gui_input(e: InputEvent) -> void:
-	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed and not e.canceled:   # (a touch Android took away is no tap)
 		if e.position.y < _top() or e.position.x < _x0() or e.position.x > size.x - _x0():
 			close()
 		elif _note_leads != "" and _note_t < NOTE_T and _note_rect().has_point(e.position - Vector2(0, _offset())):
