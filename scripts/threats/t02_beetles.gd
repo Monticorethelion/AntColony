@@ -189,6 +189,11 @@ func tick(dt: float) -> void:
 	_tick_done()
 	queue_redraw()
 
+## The nests send no more beetles, but one still out is held, bitten and let go like any other.
+func rest(dt: float) -> void:
+	_t += dt
+	_tick_raiders(dt)
+
 func _dig_step(n: Dictionary) -> void:
 	var path: Array[Vector2i] = n.path
 	while int(n.dug) < path.size() and world.is_open(path[int(n.dug)]):

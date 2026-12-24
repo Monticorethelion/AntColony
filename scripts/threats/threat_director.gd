@@ -274,6 +274,8 @@ func _process(dt: float) -> void:
 		_ticking = 0
 		if was and not t.active:
 			_lift(tier)
+		if not t.active:
+			t.rest(dt)
 	_apply_slow()
 	ThreatSmelter.tick(dt)
 	_tick_card(dt)
