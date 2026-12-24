@@ -77,7 +77,8 @@ func _pages() -> void:
 	var was: int = settings.speed_i
 	await _away(main.settings._rects()["speed%d" % (0 if was != 0 else 1)].get_center())
 	_check("Settings: a speed: a touch taken away does nothing", settings.speed_i == was)   # (a tap would write the player's settings)
-	await _twice("Settings: Close", main.settings._rects().close.get_center(), func() -> Variant: return main.settings.is_open())
+	var x: Rect2 = main.settings._x_rect() if main.settings.has_method("_x_rect") else main.settings._rects().close   # (an X or a button)
+	await _twice("Settings: Close", x.get_center(), func() -> Variant: return main.settings.is_open())
 	game.add_res("sugar", 60)
 	game.add_res("fungus", 60)
 	main.brood.items.clear()
