@@ -805,15 +805,25 @@ func _neck_sealed() -> bool:
 			return false
 	return true
 
-## Another way in for rain besides the nest mouth: the first column (outside the mouth) whose
-## tunnels open straight to the sky, or (-1, -1). Sealing the mouth alone would not keep it dry.
+var _leak := Vector2i(-1, -1)
+var _leak_v := -1   ## the js.world_version _leak was looked up at (the strip asks every frame)
+
+## Another way in for rain besides the nest mouth: the first column (outside the mouth) that is open to
+## the sky and leads into the nest, or (-1, -1). Sealing the mouth alone would not keep it dry.
 func _sky_leak() -> Vector2i:
+	if _leak_v == js.world_version:
+		return _leak
+	_leak_v = js.world_version
+	_leak = Vector2i(-1, -1)
+	var ground := Rect2i(0, SliceWorld.SURFACE, world.width, world.height - SliceWorld.SURFACE)
 	for x in range(1, world.width - 1):
 		if x >= SliceWorld.NECK_X.x and x <= SliceWorld.NECK_X.y:
 			continue
-		if world.is_open(Vector2i(x, SliceWorld.SURFACE)) and world.is_open(Vector2i(x, SliceWorld.SURFACE + 1)):
-			return Vector2i(x, SliceWorld.SURFACE)
-	return Vector2i(-1, -1)
+		var top := Vector2i(x, SliceWorld.SURFACE)
+		if world.is_open(top) and world.is_open(top + Vector2i.DOWN) and sim.joined([top], ground, js.depot).has(js.depot):
+			_leak = top   # (a hole walled off further down is shut)
+			break
+	return _leak
 
 # ------------------------------------------------------------------ menu / tools
 
