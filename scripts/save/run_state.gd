@@ -78,6 +78,7 @@ static func pack(m: Node) -> Dictionary:
 	d.late = SaveCodec.grab(m.late, LATE)
 	d.goal = SaveCodec.grab(m.econ.goal, GOAL)
 	d.known_res = SaveCodec.pack(m.econ._known_res)
+	d.bar_res = SaveCodec.pack(m.econ.hud._known)
 	d.hollows = [m.cave].map(_hollow) + m.pockets.breaches.map(_hollow)
 	d.sim = SaveCodec.grab(m.sim, SIM)
 	d.weather = SaveCodec.grab(m.weather, WEATHER)
@@ -176,6 +177,7 @@ static func unpack(m: Node, d: Dictionary) -> bool:
 	# --- economy
 	m.econ._known_tier = Game.dig_tier
 	SaveCodec.put(m.econ, {"_known_res": d.get("known_res", {})})
+	SaveCodec.put(m.econ.hud, {"_known": d.get("bar_res", d.get("known_res", {}))})   # (older saves have no list of the bar)
 	SaveCodec.put(m.econ.goal, d.get("goal", {}))
 	m.econ.goal._shown = float(m.econ.goal._broken.get(Game.dig_tier, 0))   # (counted up before: not again)
 	for k: String in Game.resources:

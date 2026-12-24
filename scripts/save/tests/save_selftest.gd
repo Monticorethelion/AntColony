@@ -141,6 +141,10 @@ func _round_trip(c: String) -> void:
 	await _play(secs * 0.5)
 	if c == "water":
 		await _water_events()
+	game.add_res("amber", 1)
+	await process_frame
+	game.add_res("amber", -1)   # found and spent again: the top bar keeps it
+	var bar: Array = main.econ.hud.visible_res()
 	# --- save
 	var t0 := Time.get_ticks_usec()
 	var d: Dictionary = state.pack(main)
@@ -162,6 +166,7 @@ func _round_trip(c: String) -> void:
 	saved = file.read(SLOT).data   # (the scene now lives on the arrays it was given)
 	_check("%s: every stored part is the same" % c, _same("", saved, state.pack(main)) == 0)
 	_check("%s: water map agrees with the saved one" % c, main.sim.flooded_count == saved.sim.flooded_count)
+	_check("%s: the top bar shows the same resources %s" % [c, bar], "amber" in bar and main.econ.hud.visible_res() == bar)
 	# --- play on
 	var ants: int = main.js.ants.size()
 	SceneBot.start(main)
@@ -169,6 +174,12 @@ func _round_trip(c: String) -> void:
 	print("PLAYED ON %s: ants %d -> %d, stores %s" % [c, ants, main.js.ants.size(), game.resources])
 	_check("%s: the colony lives on" % c, main.js.ants.size() >= ants / 2 and float(main.time) > float(saved.main.time))
 	_check("%s: saved again" % c, file.write(SLOT, state.pack(main)) and not file.read(SLOT, state.usable).data.is_empty())
+	if c == "young":
+		var old: Dictionary = file.read(SLOT).data
+		old.erase("bar_res")
+		main.free()
+		await _scene()
+		_check("young: a save from before the top bar's list loads too", state.unpack(main, old))
 	_check("%s: no script errors (%d)" % [c, errors.n], errors.n == 0)
 	main.free()
 
