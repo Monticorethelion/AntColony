@@ -389,8 +389,25 @@ func remove_structure(c: Vector2i) -> bool:
 	structures_changed.emit()
 	return true
 
+## Tile c is open now. A drain whose tank lay in that rock (three tiles deep from the grate, or from the edge
+## of the shaft it hangs in and then three high: what FluidTools asks for) has nothing to hold it, and is gone.
+func _dig_up_tanks(c: Vector2i) -> void:
+	for i: int in drains.keys():
+		var cell := Vector2i(i % _w, i / _w)
+		var d: Vector2i = tank_dir.get(i, Vector2i(0, 1))
+		var edge := cell
+		while d.y == 0 and edge + d != c and world.is_open(edge + d):
+			edge += d
+		var at := c - edge
+		var deep := at.x * d.x + at.y * d.y
+		if deep >= 1 and deep <= 3 and absi(at.x * d.y + at.y * d.x) <= absi(d.x):
+			remove_structure(cell)
+			_emit("fluid_removed", {"tool": "cistern" if keep_tanks else "drain", "cell": cell})
+
 func _on_tile_changed(c: Vector2i) -> void:
 	var i := world.idx(c)
+	if world.tiles[i] == Tiles.AIR:
+		_dig_up_tanks(c)
 	if world.tiles[i] != Tiles.AIR:
 		if _kind[i] != K_NONE:
 			remove_structure(c)
