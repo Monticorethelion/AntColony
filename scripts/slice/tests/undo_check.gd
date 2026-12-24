@@ -1,5 +1,5 @@
 extends SceneTree
-## Undo takes back all of a stroke that Back or a call cut short.
+## Undo takes back all of what the finger just did: a stroke that Back or a call cut short, and a whole vein.
 ##   godot --headless --fixed-fps 60 --path . -s res://scripts/slice/tests/undo_check.gd -- x
 ## Real touches in scenes/main.tscn. Ends with "UNDO PASS" (exit 0) or "UNDO FAIL (n)" (exit 1).
 
@@ -43,6 +43,22 @@ func _run() -> void:
 	_check("... which brings the marks back", js.dig_marks.size() == marks.size() and js.dig_marks.has_all(marks))
 	for c: Vector2i in marks:
 		js.unmark(c)
+
+	main.bar.set_tool("dig")
+	var c := Vector2i(20, 32)
+	for y in range(c.y - 1, c.y + 4):
+		for x in range(c.x - 2, c.x + 5):
+			main.world.set_tile(Vector2i(x, y), Tiles.SOIL)
+	var vein: Array[Vector2i] = [c, c + Vector2i(1, 0), c + Vector2i(2, 0), c + Vector2i(2, 1), c + Vector2i(1, 1)]
+	for v in vein:
+		main.world.set_tile(v, Tiles.ROOT)
+	_look(c)
+	await _touch(main._cell_screen(c), true)
+	await _touch(main._cell_screen(c), false)
+	_check("a tap on a vein marks its %d tiles" % vein.size(), js.dig_marks.size() == vein.size())
+	_check("Undo counts them all: '%s'" % main.undo._label(), main.undo.visible and main.undo._label() == "Undo %d marks" % vein.size())
+	await _undo()
+	_check("a tap takes back the whole vein", js.dig_marks.is_empty())
 	print("UNDO %s" % ("PASS" if failed == 0 else "FAIL (%d)" % failed))
 	quit(0 if failed == 0 else 1)
 

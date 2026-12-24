@@ -346,7 +346,7 @@ func mark_vein(c: Vector2i) -> int:
 	if q.size() > VEIN_MAX:
 		q = [c]
 	var n := 0
-	var fresh: Array[Vector2i] = []
+	var fresh: Array[Vector2i] = q.filter(func(p: Vector2i) -> bool: return _stroke_cells.has(p))   # (the finger marked its own tile as it came down)
 	for p in q:
 		if js.designate_dig(p) != "":
 			n += 1
