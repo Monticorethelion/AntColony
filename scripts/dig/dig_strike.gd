@@ -146,22 +146,23 @@ func _input(e: InputEvent) -> void:
 func _handoff(now: Vector2, extra: InputEvent) -> void:
 	var idx := _own
 	_own = -1
+	var screen := get_viewport().get_final_transform()   # events are sent in screen pixels
 	var p := InputEventScreenTouch.new()
 	p.index = idx
 	p.position = _own_start
 	p.pressed = true
 	_skip += 1
-	Input.parse_input_event(p)
+	Input.parse_input_event(p.xformed_by(screen))
 	if now.distance_to(_own_start) > 0.5:
 		var d := InputEventScreenDrag.new()
 		d.index = idx
 		d.position = now
 		d.relative = now - _own_start
-		Input.parse_input_event(d)
+		Input.parse_input_event(d.xformed_by(screen))
 	if extra != null:
 		get_viewport().set_input_as_handled()
 		_skip += 1
-		Input.parse_input_event(extra)
+		Input.parse_input_event(extra.xformed_by(screen))
 
 func _can_take(p: Vector2) -> bool:
 	if world == null or Economy.is_staging():

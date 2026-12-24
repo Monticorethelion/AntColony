@@ -1408,17 +1408,18 @@ class TapGuard extends Node:
 				if e.position.distance_to(_held_at) > JobsInput.TAP_SLOP:
 					# a real stroke / pan: give the whole gesture back to the tools
 					_held = -1
+					var screen := get_viewport().get_final_transform()   # events are sent in screen pixels
 					var p := InputEventScreenTouch.new()
 					p.index = e.index
 					p.position = _held_at
 					p.pressed = true
 					_skip += 1
-					Input.parse_input_event(p)
+					Input.parse_input_event(p.xformed_by(screen))
 					var d := InputEventScreenDrag.new()
 					d.index = e.index
 					d.position = e.position
 					d.relative = e.position - _held_at
-					Input.parse_input_event(d)
+					Input.parse_input_event(d.xformed_by(screen))
 
 var _follow_cell := Vector2i(-1, -1)  ## the last bite made under a held finger (followed on release)
 var _was_held := false
