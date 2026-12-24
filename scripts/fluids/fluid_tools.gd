@@ -67,6 +67,8 @@ const HOLD_REMOVE := 0.7   ## seconds a finger rests on a structure to mark it f
 var _hold_t := -1.0        ## seconds the current press has rested on a removable structure (-1: none)
 var _hold_cell := Vector2i(-1, -1)
 var _hold_done := false    ## the current press already marked something: its release is not a tap
+## Optional () -> bool: the touch going on has used a second finger. A pinch is neither a tap nor a hold.
+var pinching := Callable()
 var _info_t := 0.0         ## "Sealed" note over a tapped structure
 var _info_text := ""
 var _info_cell := Vector2i(-1, -1)
@@ -310,11 +312,14 @@ func _unhandled_input(e: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		# only a tap that began with this tool active builds (not the tap that picked the tool)
-		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0:
+		if tool != "" and tool == _press_tool and e.position.distance_to(_press_pos) < 24.0 and not _pinch():
 			var wp: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * (e.position as Vector2)
 			var tc := WorldData.pos_to_cell(wp)
 			apply_tool(tap_snap.call(tc) if tap_snap.is_valid() else tc)
 			get_viewport().set_input_as_handled()
+
+func _pinch() -> bool:
+	return pinching.is_valid() and pinching.call()
 
 func _screen_cell(p: Vector2) -> Vector2i:
 	return WorldData.pos_to_cell(get_viewport().get_canvas_transform().affine_inverse() * p)
@@ -862,6 +867,8 @@ func _process(delta: float) -> void:
 		if _toast_t <= 0.0:
 			_toast.visible = false
 	# a finger resting on a structure: the hold ring fills, then the structure is marked red
+	if _pinch():
+		_hold_t = -1.0
 	if _hold_t >= 0.0 and _press_index >= 0:
 		_hold_t += delta
 		if _hold_t >= HOLD_REMOVE:

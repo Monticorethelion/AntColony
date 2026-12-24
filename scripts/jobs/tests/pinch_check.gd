@@ -35,6 +35,8 @@ func _run() -> void:
 	print("  a tap marks %s, a tap on %s is held back: %s" % [near, far, main.tap_would_strand(_at(far))])
 	await _one_finger()
 	await _two_fingers()
+	for tool: String in ["w_seal", "w_drain", "w_slope"]:
+		await _water(tool)
 	print("PINCH %s" % ("PASS" if failed == 0 else "FAIL (%d)" % failed))
 	quit(0 if failed == 0 else 1)
 
@@ -87,6 +89,56 @@ func _two_fingers() -> void:
 		await _pinch(shaft, drift, "Clear on a wall" + way)
 		_check("Clear: a pinch rubs out nothing" + way, [js.dig_marks, js.build_marks, js.guard_flag] == was)
 
+## The water tools show a ghost at the first tap and build at the second one.
+func _water(tool: String) -> void:
+	var tools: Node = main.water_tools
+	root.get_node("Game").add_res("dirt", 20)
+	_start(tool)
+	tools._clear_pending()   # (Cistern comes with a ghost)
+	var was := _water_built()
+	for first_up: int in [0, 1]:
+		for i in 2:
+			await _pinch_on(shaft, first_up)
+		_check("%s: two pinches build nothing (finger %d lifts first)" % [tool, first_up], _water_built() == was)
+	for i in 2:
+		await _tap_on(shaft)
+	var built := _water_built()
+	_check("%s: two taps build it" % tool, built != was)
+	var at := shaft
+	if tool == "w_slope":   # (it settles on the floor below)
+		while main.sim.gutter_dir(at) == 0 and at.y < shaft.y + 14:
+			at.y += 1
+	await _pinch_on(at, 0, 60)
+	_check("%s: a pinch that rests on it doesn't mark it for removal" % tool, tools._remove_prev.is_empty())
+	_look()
+	await _touch(_at(at), true, 0)
+	await _frames(60)
+	await _touch(_at(at), false, 0)
+	_check("%s: one finger that rests on it does" % tool, not tools._remove_prev.is_empty())
+	await _tap_on(at)
+	_check("%s: a tap then takes it away" % tool, _water_built() == was)
+
+func _water_built() -> Array:
+	return [main.world.tiles.count(Tiles.BUILT_WALL), main.sim.drains.size(), main.sim.gutters.size()]
+
+func _tap_on(c: Vector2i) -> void:
+	_look()
+	await _touch(_at(c), true, 0)
+	await _touch(_at(c), false, 0)
+
+## A pinch whose second finger rests on this tile while the first one slides.
+func _pinch_on(c: Vector2i, first_up: int, rest := 0) -> void:
+	_look()
+	var p: Array[Vector2] = [_at(c) + Vector2(-200, 0), _at(c)]
+	await _touch(p[0], true, 0)
+	await _touch(p[1], true, 1)
+	for i in 3:
+		await _move(p[0], Vector2(-9, 0), 0)
+		p[0].x -= 9.0
+	await _frames(rest)
+	await _touch(p[first_up], false, first_up)
+	await _touch(p[1 - first_up], false, 1 - first_up)
+
 func _markable() -> Vector2i:
 	for dy in range(-8, 4):
 		for dx in range(-6, 7):
@@ -100,6 +152,9 @@ func _start(tool: String) -> void:
 		js.clear_marks(c)
 	js.guard_flag = js.NO_CELL
 	main.bar.set_tool(tool)
+	_look()
+
+func _look() -> void:
 	main.cam.set_zoom_level(2.2)
 	main.cam.position = Vector2(main._shaft_face()) * 16.0
 	main.cam.clamp_to_bounds()

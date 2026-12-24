@@ -288,6 +288,7 @@ func _ready() -> void:
 	water_tools.harm = func() -> Dictionary: return _harm
 	water_tools.tap_snap = _seal_snap   # a seal tap on the open "neck" lands on the nearest tunnel mouth (flow)
 	water_tools.not_found = _not_found
+	water_tools.pinching = func() -> bool: return input._multi   # (input hears every touch before the water tools do)
 	water_tools.flood_focus.connect(func(c: Vector2i) -> void:
 		if c.x >= 0:
 			_glide_to(WorldData.cell_to_pos(c), PLAY_ZOOM, 1.4))
