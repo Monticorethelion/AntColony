@@ -136,7 +136,11 @@ func tick(delta: float) -> void:
 		phase = "telegraph"
 		if fmod(t, 0.9) < delta:
 			sfx("clink", 1.6 + _rng.randf() * 0.4, -14.0)
-		if not world.is_solid(vault):   # cracked open before it hatched
+		if not world.is_solid(vault):   # gone, but not by jaws (_on_dug): nothing is left to hatch
+			_warn_t = -1.0
+			phase = "calm"
+			_clock = _rng.randf_range(GAP.x, GAP.y)
+			vault = Vector2i(-1, -1)
 			return
 		if t - _warn_t >= WARN:
 			_hatch()
@@ -187,7 +191,7 @@ func _find_vault() -> Array:
 		for dir: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP]:
 			var w := c + dir
 			var tl := world.get_tile(w)
-			if tl == Tiles.AIR or tl == Tiles.BEDROCK or Tiles.tier(tl) > band_tier or world.has_flag(w, WorldData.FLAG_DESIGNATED):
+			if tl == Tiles.AIR or tl == Tiles.BEDROCK or tl == Tiles.BUILT_WALL or Tiles.tier(tl) > band_tier or world.has_flag(w, WorldData.FLAG_DESIGNATED):
 				continue
 			if Game.nav.find_path(c, s).is_empty():
 				continue
