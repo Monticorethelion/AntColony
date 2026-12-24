@@ -46,7 +46,7 @@ func setup(_main: Node) -> void:
 	super.setup(_main)
 	_rng.seed = 9009
 	ThreatDirector.add_build("humidifier", "Humidifier", _icon_humid, HUMID_COST, humid_why, _place_humid, _draw_humid,
-		"Damp moss bowl: ants within 9 tiles drink", band_tier)
+		"Damp moss bowl: ants within 9 tiles drink", band_tier, _humid_stands)
 
 func _icon_humid(ci: CanvasItem, c: Vector2, sz: float) -> void:
 	BThreatArt.humidifier_icon(ci, c, sz)
@@ -64,6 +64,7 @@ func urgency() -> float:
 	return clampf((_avg - 0.3) * 1.5, 0.0, 0.8)
 
 func focus_cell() -> Vector2i:
+	drop_dead(fainted)
 	for a: Ant in fainted:
 		if is_instance_valid(a):
 			return a.cell
@@ -186,6 +187,8 @@ func _tick_thirst(dt: float) -> void:
 		_good_t = 0.0
 		if phase == "resolved" and _avg > 0.5:
 			phase = "telegraph"
+	drop_dead(thirst)
+	drop_dead(fainted)
 	for a: Ant in thirst.keys():
 		if not is_instance_valid(a):
 			thirst.erase(a)
@@ -217,10 +220,17 @@ func _water_near(a: Ant, humids: Array[Vector2], carriers: Array[Vector2]) -> Ve
 
 # ------------------------------------------------------------------ humidifier (Build tool)
 
+## A humidifier stands on a floor or hangs on a wall.
+func _held_up(c: Vector2i) -> bool:
+	return world.is_solid(c + Vector2i.DOWN) or world.is_solid(c + Vector2i.LEFT) or world.is_solid(c + Vector2i.RIGHT)
+
+func _humid_stands(e: Dictionary) -> bool:
+	return _held_up(e.cell)
+
 func humid_why(c: Vector2i) -> String:
 	if not in_band(c):
 		return "Humidifiers water Cathedral crews"
-	if not world.is_open(c) or not (world.is_solid(c + Vector2i.DOWN) or world.is_solid(c + Vector2i.LEFT) or world.is_solid(c + Vector2i.RIGHT)):
+	if not world.is_open(c) or not _held_up(c):
 		return "Tap a tunnel floor or wall"
 	for e: Dictionary in ThreatDirector.placed("humidifier"):
 		if Vector2(Vector2i(e.cell) - c).length() < HUMID_R:
@@ -254,6 +264,7 @@ func _draw_humid(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 func _draw() -> void:
 	if world == null:
 		return
+	drop_dead(thirst)
 	var vr := view_rect()
 	for e: Dictionary in _sips:
 		var k := (t - float(e.t)) / 0.8

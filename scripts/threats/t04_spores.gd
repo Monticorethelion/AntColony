@@ -64,7 +64,7 @@ func setup(main: Node) -> void:
 	ThreatDirector.add_build("spore_vent", "Vent shaft", _vent_icon, {"stone": 14, "fiber": 6}, _vent_ok, _vent_place, _vent_draw,
 		"Pulls spore clouds out around it", 4)
 	ThreatDirector.add_build("spore_curtain", "Spore curtain", _curtain_icon, {"fiber": 10, "fungus": 4}, _curtain_ok, _curtain_place, _curtain_draw,
-		"Ants pass, spores don't", 4)
+		"Ants pass, spores don't", 4, _spans)
 	EconUpgradeIcons.custom["filters"] = _filters_icon
 	world.tile_dug.connect(_on_dug)
 	world.tile_changed.connect(func(c: Vector2i) -> void:
@@ -103,10 +103,7 @@ func tick(dt: float) -> void:
 				gas[bl.out] = float(gas.get(bl.out, 0.0)) + BURST / 3.0 * dt
 			elif float(bl.t) >= 3.0:
 				bl.state = "gone"
-	_step_t += dt
-	while _step_t >= STEP:
-		_step_t -= STEP
-		_diffuse(STEP)
+	_run_spores(dt)
 	_tick_ants(dt)
 	if not _cleared_said and gas.is_empty():
 		_cleared_said = true
@@ -114,6 +111,21 @@ func tick(dt: float) -> void:
 	if not handled and _made > 0 and (Game.level("filters") > 0 or not ThreatDirector.placed("spore_vent").is_empty() or not ThreatDirector.placed("spore_curtain").is_empty()):
 		handled = true
 		ThreatDirector.say("Spore blooms answered: your colony breathes easier", MsgLine.HIGH, Color("9be07e"), "check", 3.0)
+	queue_redraw()
+
+func _run_spores(dt: float) -> void:
+	_step_t += dt
+	while _step_t >= STEP:
+		_step_t -= STEP
+		_diffuse(STEP)
+
+## No new blooms, but the cloud that is out thins away. (The ants it had made sick are well again: _lift().)
+func rest(dt: float) -> void:
+	if gas.is_empty() and sick.is_empty():
+		return
+	_t += dt
+	sick.clear()
+	_run_spores(dt)
 	queue_redraw()
 
 func _new_bloom() -> void:
@@ -376,6 +388,9 @@ func _span(c: Vector2i) -> Array[Vector2i]:
 			vt.append(c + Vector2i(0, dir * k))
 			k += 1
 	return hz if hz.size() <= vt.size() else vt
+
+func _spans(e: Dictionary) -> bool:
+	return _span(e.cell).size() <= 4
 
 func _curtain_ok(c: Vector2i) -> String:
 	if not world.is_open(c):

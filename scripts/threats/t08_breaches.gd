@@ -272,12 +272,12 @@ func bulk_why(c: Vector2i) -> String:
 			return "A bulkhead already braces this wall"
 	return ""
 
-## A solid cell with an open tunnel beside it (left/right/up/down).
+## A solid cell with an open tunnel beside it (left/right/up/down), not a cave nobody has found.
 func _wall_of_tunnel(c: Vector2i) -> bool:
 	if not world.is_solid(c):
 		return false
 	for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
-		if world.is_open(c + d):
+		if world.is_open(c + d) and not main._not_found(c + d):
 			return true
 	return false
 

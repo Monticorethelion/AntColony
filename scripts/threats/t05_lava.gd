@@ -63,7 +63,7 @@ func setup(main: Node) -> void:
 	js = main.js
 	_rng.seed = 5501
 	ThreatDirector.add_build("ember_door", "Ember door", _door_icon, {"stone": 16, "iron": 6}, _door_ok, _door_place, _door_draw,
-		"Ants pass, lava doesn't", 5)
+		"Ants pass, lava doesn't", 5, _spans)
 	ThreatDirector.add_build("quench_tank", "Quench tank", _tank_icon, {"clay": 12, "stone": 8}, _tank_ok, _tank_place, _tank_draw,
 		"Water bursts out when lava comes near", 5)
 	EconUpgradeIcons.custom["carapace"] = _carapace_icon
@@ -105,15 +105,9 @@ func tick(dt: float) -> void:
 				if float(br.t) >= POUR:
 					br.state = "spent"
 					ThreatDirector.say("The lava breach is spent: what's left will set into basalt", MsgLine.NORMAL, ACC, "info", 2.6)
-	_step_t += dt
-	while _step_t >= STEP:
-		_step_t -= STEP
-		_flow(STEP)
+	_run_lava(dt)
 	_tick_tanks()
 	_tick_ants(dt)
-	for s in steam:
-		s.t = float(s.t) + dt
-	steam = steam.filter(func(s: Dictionary) -> bool: return float(s.t) < 1.2)
 	if not handled and _made > 0 and (Game.level("carapace") > 0 or not ThreatDirector.placed("ember_door").is_empty() or not ThreatDirector.placed("quench_tank").is_empty()):
 		handled = true
 		ThreatDirector.say("Lava breaches answered: the colony can take the heat", MsgLine.HIGH, Color("9be07e"), "check", 3.0)
@@ -159,6 +153,24 @@ func _door_at(c: Vector2i) -> bool:
 
 func _open_for_lava(c: Vector2i) -> bool:
 	return world.is_open(c) and not _door_at(c)
+
+func _run_lava(dt: float) -> void:
+	_step_t += dt
+	while _step_t >= STEP:
+		_step_t -= STEP
+		_flow(STEP)
+	for s in steam:
+		s.t = float(s.t) + dt
+	steam = steam.filter(func(s: Dictionary) -> bool: return float(s.t) < 1.2)
+
+## No new breaches, but the lava that is out runs down and sets. (The ants it had burnt are well again: _lift().)
+func rest(dt: float) -> void:
+	if lava.is_empty() and steam.is_empty() and burns.is_empty():
+		return
+	_t += dt
+	burns.clear()
+	_run_lava(dt)
+	queue_redraw()
 
 ## Lava drops, then spreads to its sides (thinner than resin), quenches where it meets water, and sets
 ## into basalt where it comes to rest.
@@ -424,6 +436,9 @@ func _span(c: Vector2i) -> Array[Vector2i]:
 			vt.append(c + Vector2i(0, dir * k))
 			k += 1
 	return hz if hz.size() <= vt.size() else vt
+
+func _spans(e: Dictionary) -> bool:
+	return _span(e.cell).size() <= 4
 
 func _door_ok(c: Vector2i) -> String:
 	if not world.is_open(c):

@@ -51,6 +51,7 @@ var idle_help := true         ## idle ants with nothing to do help carry loose s
 var dig_nudge := true         ## diggers with nothing marked say "mark earth to dig" (the game; puzzles turn it off)
 var alerts_off := false       ## the night is scored: cards stop raising alarms behind the result card
 var not_found := Callable()   ## optional (cell) -> bool: open ground nobody has found yet; orders treat it as solid earth
+var hold_dig := Callable()    ## optional (cell) -> bool: a mark on this tile waits for the player's word (a lake lies behind it)
 var depot := Vector2i.ZERO ## walkable cell at the nest where goods are dropped / fetched
 var rest_spot := NO_CELL  ## where ants with nothing to do rest (out of the traffic); depot when unset
 var time := 0.0
@@ -583,7 +584,7 @@ func designate_dig(c: Vector2i) -> String:
 	if not world.in_bounds(c) or c.y < world.surface_y or dig_marks.has(c):
 		return ""
 	var t := world.get_tile(c)
-	if t == Tiles.AIR or t == Tiles.BEDROCK:
+	if t == Tiles.AIR or t == Tiles.BEDROCK or (hold_dig.is_valid() and hold_dig.call(c)):
 		return ""
 	build_marks.erase(c)
 	dig_marks[c] = true

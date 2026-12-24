@@ -22,6 +22,9 @@ extends Node
 ##      draw       Callable(ci: CanvasItem, cell: Vector2i, data: Dictionary): draws in world coords; the
 ##                 preview ghost is drawn with data {"ghost": true, "ok": bool}
 ##      tier       the band whose threat unlocks it in the Build sheet (0 = always listed)
+##      stands     Callable(entry: Dictionary) -> bool: optional, for a build that needs the ground round it
+##                 (on_floor() for one on a floor). Asked when a tile near it is dug; false takes it away.
+##                 A method, not a lambda: BUILDS outlives the threat, and a lambda in it crashes the exit
 ##    The player picks it in Menu > Build, taps a spot (ghost preview), taps it again (built, paid).
 ##    ThreatDirector.placed(id) lists what stands: [{id, cell, data}]; remove_placed(entry) takes one away.
 ## 5. Shop upgrades: scripts/economy/upgrade_defs.gd (IDS + DEFS + NEEDS_MANDIBLES), icon via
@@ -60,7 +63,7 @@ static var inst: ThreatDirector
 static var speed := 1.0     ## dev aid (--threat-speed=4): threats tick this much faster, for screenshots
 static var only := 0        ## dev aid (--threat-only=3): run just that band's threat (clean screenshots)
 static var _registry := {}  ## tier -> Script (register())
-static var BUILDS := {}     ## id -> {id, label, icon, cost, can_place, place, draw, desc, tier}
+static var BUILDS := {}     ## id -> {id, label, icon, cost, can_place, place, draw, desc, tier, stands}
 static var _build_order: Array[String] = []
 
 var m: Node                 ## main.gd
@@ -118,11 +121,11 @@ static func register(tier: int, script: Script) -> void:
 	_registry[tier] = script
 
 static func add_build(id: String, label: String, icon: Variant, cost: Dictionary, can_place: Callable,
-		place: Callable, draw: Callable, desc := "", tier := 0) -> void:
+		place: Callable, draw: Callable, desc := "", tier := 0, stands := Callable()) -> void:
 	if not BUILDS.has(id):
 		_build_order.append(id)
 	BUILDS[id] = {"id": id, "label": label, "icon": icon, "cost": cost, "can_place": can_place, "place": place,
-		"draw": draw, "desc": desc, "tier": tier}
+		"draw": draw, "desc": desc, "tier": tier, "stands": stands}
 
 static func placed(id: String) -> Array:
 	if inst == null:
@@ -132,6 +135,10 @@ static func placed(id: String) -> Array:
 static func remove_placed(entry: Dictionary) -> void:
 	if inst != null:
 		inst.placed_list.erase(entry)
+
+## The `stands` of a build that needs the floor under it.
+static func on_floor(entry: Dictionary) -> bool:
+	return inst.world.is_solid(entry.cell + Vector2i.DOWN)
 
 static func announce(t: BandThreat) -> void:
 	if inst == null or inst.known.has(t.band_tier):
@@ -210,11 +217,24 @@ func setup(main: Node) -> void:
 	ui.draw.connect(_draw_ui)
 	cl.add_child(ui)
 	world.tile_dug.connect(func(c: Vector2i, _o: int) -> void: _deepest = maxi(_deepest, c.y))
+	world.tile_changed.connect(_on_tile)
 	m.menu.chosen.connect(func(id: String) -> void:
 		if id == "build":
 			open_sheet())
 	MsgLine.add_hold(func() -> bool: return _card != null or _sheet)
 	ThreatSmelter.register()   # the iron sink: spare iron -> stone / clay (Menu > Build, from Mandibles II)
+
+## Tile c changed. A build that needed the ground dug away there has nothing to hold it, and is gone.
+func _on_tile(c: Vector2i) -> void:
+	if world.is_solid(c):
+		return
+	for e: Dictionary in placed_list.duplicate():
+		var d: Dictionary = BUILDS[e.id]
+		var by: Vector2i = (e.cell - c).abs()
+		if by.x <= 4 and by.y <= 4 and d.stands.is_valid() and not d.stands.call(e):
+			remove_placed(e)
+			m.fx.sfx.play("crunch", 1.3, -8.0)
+			MsgLine.say("%s lost: the rock that held it was dug away" % d.label, MsgLine.HIGH, 3.0, Color("ffb08a"), "info")
 
 func _exit_tree() -> void:
 	if inst == self:
@@ -667,6 +687,8 @@ func _try_place(cell: Vector2i) -> void:
 	_ghost_why = ("" if why else "Can't build there") if why is bool else str(why)
 	if _ghost_why == "" and not _bot_place and not _near_ok(_ghost):
 		_ghost_why = "Too far from the trouble: pick a green spot"
+	if world.is_open(_ghost) and m._not_found(_ghost):
+		_ghost_why = _why_not(_ghost)
 
 ## Place a build without the tool (scripted players): preview + confirm in one call. "" = built.
 func place_now(id: String, cell: Vector2i) -> String:
@@ -867,10 +889,18 @@ func _near_ok(cell: Vector2i) -> bool:
 	return false
 
 func _ok_at(cell: Vector2i) -> bool:
-	if not _near_ok(cell):
-		return false
+	return _near_ok(cell) and _why_not(cell) == ""
+
+## Why the armed build can't go there ("" = it can). A cave nobody has found is answered as the solid earth it
+## looks like: with what the build says of the rock beside it.
+func _why_not(cell: Vector2i) -> String:
+	var hidden: bool = world.is_open(cell) and m._not_found(cell)
+	while hidden and world.is_open(cell):
+		cell += Vector2i.LEFT
 	var why: Variant = BUILDS[_arm].can_place.call(cell)
-	return why if why is bool else str(why) == ""
+	if why is bool:
+		why = "" if why else "Can't build there"
+	return "Can't build there" if hidden and why == "" else str(why)
 
 func _tick_valid() -> void:
 	if _arm == "":

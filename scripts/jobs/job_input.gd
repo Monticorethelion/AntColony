@@ -310,6 +310,8 @@ func mark_vein(c: Vector2i) -> int:
 				q.append(n)
 	if q.size() > VEIN_MAX:
 		q = [c]
+	if js.hold_dig.is_valid():   # (a lake's wall waits for the player's word)
+		q = q.filter(func(p: Vector2i) -> bool: return not js.hold_dig.call(p))
 	var n := 0
 	for p in q:
 		if js.designate_dig(p) != "":

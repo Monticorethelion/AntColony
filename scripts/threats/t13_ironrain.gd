@@ -70,7 +70,7 @@ func setup(m: Node) -> void:
 	ThreatDirector.add_build(AWNING, "Iron Awning", _awning_icon, AWNING_COST, _can_build, _place_awning,
 		_draw_awning, "Catches molten drops over 7 columns", band_tier)
 	ThreatDirector.add_build(MOLD, "Ingot Mold", _mold_icon, MOLD_COST, _can_mold, _place_mold,
-		_draw_mold, "Under a drip: turns the drops into iron", band_tier)
+		_draw_mold, "Under a drip: turns the drops into iron", band_tier, ThreatDirector.on_floor)
 
 func accent() -> Color:
 	return Color("ff9a3a")

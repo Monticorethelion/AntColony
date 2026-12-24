@@ -394,6 +394,7 @@ func _fall() -> void:
 		rubble[c3] = t
 
 func _tick_knocked() -> void:
+	drop_dead(_knocked)
 	for ant: Ant in _knocked.keys():
 		if not is_instance_valid(ant):
 			_knocked.erase(ant)
@@ -482,6 +483,7 @@ func _tick_particles(delta: float) -> void:
 func _draw() -> void:
 	if world == null:
 		return
+	drop_dead(_knocked)
 	var vr := view_rect()
 	var lvl := Game.level("shoring")
 	# shoring braces: timber brackets on every roof longer than the bare-rock safe span
