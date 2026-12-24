@@ -65,7 +65,6 @@ func setup(main: Node) -> void:
 		"Pulls spore clouds out around it", 4)
 	ThreatDirector.add_build("spore_curtain", "Spore curtain", _curtain_icon, {"fiber": 10, "fungus": 4}, _curtain_ok, _curtain_place, _curtain_draw,
 		"Ants pass, spores don't", 4, _spans)
-	EconUpgradeIcons.custom["filters"] = _filters_icon
 	world.tile_dug.connect(_on_dug)
 	world.tile_changed.connect(func(c: Vector2i) -> void:
 		if world.is_solid(c):
@@ -431,7 +430,7 @@ func _curtain_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 		ci.draw_line(c + Vector2(x, -16) * k, c + Vector2(x + sin(i) * 2.0, 17) * k, Color("dcbc72"), 3 * k)
 	ci.draw_circle(c + Vector2(20, 4) * k, 3 * k, ACC)
 
-func _filters_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
+static func _filters_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
 	# an ant head with a fiber mask
 	ci.draw_circle(c, s * 0.3, Color(0.35, 0.22, 0.15, a))
 	ci.draw_rect(Rect2(c + Vector2(-s * 0.26, s * 0.02), Vector2(s * 0.52, s * 0.2)), Color(0.86, 0.74, 0.45, a))

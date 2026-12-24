@@ -27,8 +27,8 @@ extends Node
 ##                 A method, not a lambda: BUILDS outlives the threat, and a lambda in it crashes the exit
 ##    The player picks it in Menu > Build, taps a spot (ghost preview), taps it again (built, paid).
 ##    ThreatDirector.placed(id) lists what stands: [{id, cell, data}]; remove_placed(entry) takes one away.
-## 5. Shop upgrades: scripts/economy/upgrade_defs.gd (IDS + DEFS + NEEDS_MANDIBLES), icon via
-##    EconUpgradeIcons.custom[id] = Callable(ci, c, s, lvl, a). Read Game.level(id) in your threat.
+## 5. Shop upgrades: scripts/economy/upgrade_defs.gd (IDS + DEFS + NEEDS_MANDIBLES), icon in
+##    CThreatIcons.register(), a static func(ci, c, s, lvl, a). Read Game.level(id) in your threat.
 ## 6. Slowing / weakening ants: ThreatDirector.slow(ant, "my_key", speed_k, dig_k) (1, 1 clears).
 ##    It goes into the ant's slow_speed / slow_dig, never into its stats. What a threat laid on ants in
 ##    its tick() is also cleared when the threat falls asleep (TRAIL). The
@@ -227,6 +227,7 @@ func setup(main: Node) -> void:
 		if id == "build":
 			open_sheet())
 	MsgLine.add_hold(func() -> bool: return _card != null or _sheet)
+	CThreatIcons.register()
 	ThreatSmelter.register()   # the iron sink: spare iron -> stone / clay (Menu > Build, from Mandibles II)
 
 ## Tile c changed. A build that needed the ground dug away there has nothing to hold it, and is gone.

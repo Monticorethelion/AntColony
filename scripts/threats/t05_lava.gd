@@ -66,7 +66,6 @@ func setup(main: Node) -> void:
 		"Ants pass, lava doesn't", 5, _spans)
 	ThreatDirector.add_build("quench_tank", "Quench tank", _tank_icon, {"clay": 12, "stone": 8}, _tank_ok, _tank_place, _tank_draw,
 		"Water bursts out when lava comes near", 5)
-	EconUpgradeIcons.custom["carapace"] = _carapace_icon
 	world.tile_changed.connect(func(c: Vector2i) -> void:
 		if world.is_solid(c):
 			lava.erase(c)
@@ -516,7 +515,7 @@ func _tank_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_rect(Rect2(c + Vector2(-10, -9) * k, Vector2(20, 22) * k), Color("4a9ad8"))
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(16, 18) * k, c + Vector2(22, 6) * k, c + Vector2(26, 18) * k]), ACC)
 
-func _carapace_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
+static func _carapace_icon(ci: CanvasItem, c: Vector2, s: float, _lvl: int, a := 1.0) -> void:
 	# a glowing ember-plated shell
 	ci.draw_circle(c, s * 0.34, Color(0.25, 0.12, 0.08, a))
 	ci.draw_arc(c, s * 0.34, PI, TAU, 16, Color(1, 0.55, 0.2, a), maxf(2.0, s * 0.06))
