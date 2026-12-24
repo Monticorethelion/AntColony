@@ -592,7 +592,7 @@ func _setup_guide() -> void:
 			return false
 		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
 			return false
-		return input._touches.is_empty()   # never mid-gesture (a held bite or a drag)
+		return input._touches.is_empty() and strike._own < 0   # never mid-gesture (a drag, or a held bite: the jaws keep that finger)
 	guide.on_hide = func() -> void: quiet_taps(0.3)
 	GuideTips.install(guide, self)
 	MsgLine.add_hold(guide.showing)
