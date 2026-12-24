@@ -181,9 +181,7 @@ func _hook(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	for c in p0:
 		x0 = mini(x0, c.x)
 		x1 = maxi(x1, c.x)
-	# a trip straight along one shaft is half as easy to knock off course (the field runs along it)
-	var straight := x1 - x0 <= 3
-	if straight and randf() < 0.5:
+	if x1 - x0 <= 3:
 		_d("straight")
 		return none
 	var why := ""
