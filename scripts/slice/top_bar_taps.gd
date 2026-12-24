@@ -7,8 +7,8 @@ signal goal_tapped
 const WHERE := {
 	"dirt": "loose soil, near the surface", "clay": "red clay patches, and grey-green silt deep down",
 	"stone": "rock of every kind, once Mandibles I bites it", "sugar": "white sugar pockets, and gardens fed by cisterns",
-	"fiber": "tough roots, once Mandibles I bites them", "iron": "rust-red veins, from Rustvein Caverns down",
-	"amber": "golden seams, from Amberdeep Hollows down", "fungus": "mushrooms and fungus gardens",
+	"fiber": "tough roots, once Mandibles I bites them", "iron": "rust-red veins, from Rootweave Deeps down",
+	"amber": "golden seams, from Rustvein Caverns down", "fungus": "mushrooms and fungus gardens",
 }
 
 var bar: EconHud
