@@ -64,7 +64,7 @@ func setup(main: Node) -> void:
 	ThreatDirector.add_build("spore_vent", "Vent shaft", _vent_icon, {"stone": 14, "fiber": 6}, _vent_ok, _vent_place, _vent_draw,
 		"Pulls spore clouds out around it", 4)
 	ThreatDirector.add_build("spore_curtain", "Spore curtain", _curtain_icon, {"fiber": 10, "fungus": 4}, _curtain_ok, _curtain_place, _curtain_draw,
-		"Ants pass, spores don't", 4)
+		"Ants pass, spores don't", 4, _spans)
 	EconUpgradeIcons.custom["filters"] = _filters_icon
 	world.tile_dug.connect(_on_dug)
 	world.tile_changed.connect(func(c: Vector2i) -> void:
@@ -376,6 +376,9 @@ func _span(c: Vector2i) -> Array[Vector2i]:
 			vt.append(c + Vector2i(0, dir * k))
 			k += 1
 	return hz if hz.size() <= vt.size() else vt
+
+func _spans(e: Dictionary) -> bool:
+	return _span(e.cell).size() <= 4
 
 func _curtain_ok(c: Vector2i) -> String:
 	if not world.is_open(c):

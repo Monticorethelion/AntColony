@@ -59,9 +59,9 @@ func setup(_main: Node) -> void:
 	_rng.seed = 7007
 	world.tile_dug.connect(_on_dug)
 	ThreatDirector.add_build("larder", "Sealed Larder", _icon_larder, LARDER_COST, larder_why, _place_larder, _draw_larder,
-		"Lidded jar by the stash: mites can't steal", band_tier)
+		"Lidded jar by the stash: mites can't steal", band_tier, ThreatDirector.on_floor)
 	ThreatDirector.add_build("pit", "Pit Trap", _icon_pit, PIT_COST, pit_why, _place_pit, _draw_pit,
-		"A pit in a tunnel floor: mites fall in", band_tier)
+		"A pit in a tunnel floor: mites fall in", band_tier, ThreatDirector.on_floor)
 
 func _icon_larder(ci: CanvasItem, c: Vector2, sz: float) -> void:
 	BThreatArt.larder_icon(ci, c, sz)

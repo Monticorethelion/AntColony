@@ -63,7 +63,7 @@ func setup(main: Node) -> void:
 	js = main.js
 	_rng.seed = 5501
 	ThreatDirector.add_build("ember_door", "Ember door", _door_icon, {"stone": 16, "iron": 6}, _door_ok, _door_place, _door_draw,
-		"Ants pass, lava doesn't", 5)
+		"Ants pass, lava doesn't", 5, _spans)
 	ThreatDirector.add_build("quench_tank", "Quench tank", _tank_icon, {"clay": 12, "stone": 8}, _tank_ok, _tank_place, _tank_draw,
 		"Water bursts out when lava comes near", 5)
 	EconUpgradeIcons.custom["carapace"] = _carapace_icon
@@ -424,6 +424,9 @@ func _span(c: Vector2i) -> Array[Vector2i]:
 			vt.append(c + Vector2i(0, dir * k))
 			k += 1
 	return hz if hz.size() <= vt.size() else vt
+
+func _spans(e: Dictionary) -> bool:
+	return _span(e.cell).size() <= 4
 
 func _door_ok(c: Vector2i) -> String:
 	if not world.is_open(c):

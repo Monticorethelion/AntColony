@@ -59,7 +59,7 @@ func setup(main: Node) -> void:
 	js = main.js
 	_rng.seed = 2207
 	ThreatDirector.add_build("beetle_gate", "Beetle gate", _gate_icon, {"iron": 10, "stone": 8}, _gate_ok, _gate_place, _gate_draw,
-		"Ants pass, beetles don't", 2)
+		"Ants pass, beetles don't", 2, _spans)
 	world.tile_dug.connect(_on_dug)
 	for i in NEST_ROWS.size():
 		var n := _make_nest(int(NEST_ROWS[i]), 1 if i % 2 == 0 else -1)
@@ -536,6 +536,9 @@ func _span(c: Vector2i) -> Array[Vector2i]:
 			vt.append(c + Vector2i(0, dir * k))
 			k += 1
 	return hz if hz.size() <= vt.size() else vt
+
+func _spans(e: Dictionary) -> bool:
+	return _span(e.cell).size() <= 4
 
 func _gate_ok(c: Vector2i) -> String:
 	if not world.is_open(c):

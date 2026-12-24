@@ -62,7 +62,7 @@ func setup(main: Node) -> void:
 	js = main.js
 	_rng.seed = 3301
 	ThreatDirector.add_build("drip_tray", "Drip tray", _tray_icon, {"clay": 8, "stone": 6}, _tray_ok, _tray_place, _tray_draw,
-		"Catches resin, pays it as amber", 3)
+		"Catches resin, pays it as amber", 3, ThreatDirector.on_floor)
 	world.tile_changed.connect(_on_tile)
 
 func _warm() -> bool:
