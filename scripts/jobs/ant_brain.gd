@@ -795,8 +795,9 @@ func _do_deliver() -> void:
 
 func _think_build() -> void:
 	if js.build_marks.is_empty():
-		if ant.carrying != "" and not JobsDef.BUILD_MATERIALS.has(ant.carrying):
-			_walk(js.drop_cell(ant.carrying), S.DELIVER)
+		if ant.carrying != "":   # (also dirt for a wall that was taken back: it belongs in the store)
+			if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
+				_fail("no path home")
 			return
 		_set_status("")
 		_park(js.rest_cell(), 5, false, 0.8, 2.0)
