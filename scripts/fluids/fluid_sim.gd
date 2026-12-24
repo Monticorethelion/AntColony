@@ -395,16 +395,28 @@ func remove_structure(c: Vector2i) -> bool:
 ## of the shaft it hangs in and then three high: what FluidTools asks for) has nothing to hold it, and is gone.
 func _dig_up_tanks(c: Vector2i) -> void:
 	for i: int in drains.keys():
-		var cell := Vector2i(i % _w, i / _w)
-		var d: Vector2i = tank_dir.get(i, Vector2i(0, 1))
-		var edge := cell
-		while d.y == 0 and edge + d != c and world.is_open(edge + d):
-			edge += d
-		var at := c - edge
-		var deep := at.x * d.x + at.y * d.y
-		if deep >= 1 and deep <= 3 and absi(at.x * d.y + at.y * d.x) <= absi(d.x):
+		if _tank_lies_in(i, c):
+			var cell := Vector2i(i % _w, i / _w)
 			remove_structure(cell)
 			_emit("fluid_removed", {"tool": "cistern" if keep_tanks else "drain", "cell": cell})
+
+func _tank_lies_in(i: int, c: Vector2i) -> bool:
+	var d: Vector2i = tank_dir.get(i, Vector2i(0, 1))
+	var edge := Vector2i(i % _w, i / _w)
+	if absi(c.y - edge.y) > 3:
+		return false
+	while d.y == 0 and edge + d != c and world.is_open(edge + d):
+		edge += d
+	var at := c - edge
+	var deep := at.x * d.x + at.y * d.y
+	return deep >= 1 and deep <= 3 and absi(at.x * d.y + at.y * d.x) <= absi(d.x)
+
+## A tank lies in the rock of tile c: dug away, it would take its drain along (_dig_up_tanks).
+func is_tank_rock(c: Vector2i) -> bool:
+	for i: int in drains:
+		if _tank_lies_in(i, c):
+			return true
+	return false
 
 func _on_tile_changed(c: Vector2i) -> void:
 	var i := world.idx(c)

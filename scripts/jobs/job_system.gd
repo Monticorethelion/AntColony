@@ -52,6 +52,8 @@ var dig_nudge := true         ## diggers with nothing marked say "mark earth to 
 var alerts_off := false       ## the night is scored: cards stop raising alarms behind the result card
 var not_found := Callable()   ## optional (cell) -> bool: open ground nobody has found yet; orders treat it as solid earth
 var hold_dig := Callable()    ## optional (cell) -> bool: a mark on this tile waits for the player's word (a lake lies behind it)
+var needed := Callable()      ## optional (cell) -> bool: something the player built needs this tile; only the player may have it dug
+var own_marks := {}           ## Vector2i -> true: the dig marks the game set, not the player (the walls behind a bite)
 var depot := Vector2i.ZERO ## walkable cell at the nest where goods are dropped / fetched
 var rest_spot := NO_CELL  ## where ants with nothing to do rest (out of the traffic); depot when unset
 var time := 0.0
@@ -579,8 +581,12 @@ func refuge(from: Vector2i, avoid := NO_CELL, avoid_r := 0.0) -> Vector2i:
 
 # ---------------------------------------------------------------- designations
 
-## Returns "ok", "rejected", or "" (nothing changed).
-func designate_dig(c: Vector2i) -> String:
+## Returns "ok", "rejected", or "" (nothing changed). `own`: the game marks it, not the player.
+func designate_dig(c: Vector2i, own := false) -> String:
+	if not own:
+		own_marks.erase(c)
+	elif is_needed(c):
+		return ""
 	if not world.in_bounds(c) or c.y < world.surface_y or dig_marks.has(c):
 		return ""
 	var t := world.get_tile(c)
@@ -588,6 +594,8 @@ func designate_dig(c: Vector2i) -> String:
 		return ""
 	build_marks.erase(c)
 	dig_marks[c] = true
+	if own:
+		own_marks[c] = true
 	_reach_dirty = true
 	world.set_flag(c, WorldData.FLAG_DESIGNATED, true)
 	marks_changed.emit()
@@ -596,6 +604,23 @@ func designate_dig(c: Vector2i) -> String:
 		Game.emit_event("dig_rejected", {"cell": c, "tile": t})
 		return "rejected"
 	return "ok"
+
+func is_needed(c: Vector2i) -> bool:
+	return needed.is_valid() and needed.call(c)
+
+## Drops an order the colony gave itself on a tile that something built since then needs. True when it did.
+func give_way(c: Vector2i) -> bool:
+	if (dig_marks.has(c) and not own_marks.has(c)) or not is_needed(c):
+		return false
+	if planner != null:
+		planner.forget(c)
+	if dig_marks.erase(c):
+		own_marks.erase(c)
+		rejected.erase(c)
+		world.set_flag(c, WorldData.FLAG_DESIGNATED, false)
+		_reach_dirty = true
+		marks_changed.emit()
+	return true
 
 func designate_build(c: Vector2i) -> bool:
 	if not world.in_bounds(c) or c.y < world.surface_y - 1 or build_marks.has(c) or not world.is_open(c) \
@@ -798,6 +823,7 @@ func _on_tile_changed(c: Vector2i) -> void:
 			dig_claims.erase(c)
 	if dig_marks.has(c) and world.is_open(c):
 		dig_marks.erase(c)
+		own_marks.erase(c)
 		rejected.erase(c)
 		dig_claims.erase(c)
 		marks_changed.emit()

@@ -536,7 +536,7 @@ func _think_dig() -> void:
 		_park(js.job_focus(JobsDef.DIG), 3, false, 0.4, 0.8)
 
 func _dig_tick(dt: float) -> void:
-	if not js.is_dig_order(target) or js.world.is_open(target):
+	if not js.is_dig_order(target) or js.world.is_open(target) or js.give_way(target):
 		_end_work()
 		return
 	if not js.world.can_dig(target, Game.dig_tier):

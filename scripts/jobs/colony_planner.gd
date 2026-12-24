@@ -17,7 +17,8 @@ extends RefCounted
 ## Safety rules for every auto order: soft earth only away from the front (never gates above the jaws'
 ## tier, never built walls or bedrock), never within 3 rows of the surface, never more than one row below
 ## the colony's deepest tunnel (sink), never next to an open space the
-## colony has not reached (sealed caves, water pockets: those are the player's to open), never into water.
+## colony has not reached (sealed caves, water pockets: those are the player's to open), never into water,
+## never a tile that something the player built needs (a cistern's tank, the floor of a threat answer).
 
 const N8: Array[Vector2i] = [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1),
 	Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]
@@ -248,7 +249,7 @@ func _sink_safe(n: Vector2i, reach: Dictionary) -> bool:
 			return false
 		if world.is_open(m) and not reach.has(m) and (blocked.call(m) or m.y < world.surface_y + 3):
 			return false
-	return true
+	return not js.is_needed(n)
 
 ## No open cell the colony hasn't reached is next to n (sealed caves, pockets, the sky), and no water
 ## nearby. (An open cell next to solid ground is always walkable, so "open and not in reach" means
@@ -262,7 +263,7 @@ func _safe(n: Vector2i, reach: Dictionary) -> bool:
 			return false
 		if js.water_at(m) > 0.15:
 			return false
-	return true
+	return not js.is_needed(n)
 
 # ------------------------------------------------------------------ side tunnels
 
@@ -368,7 +369,7 @@ func _tunnel_cell_ok(p: Vector2i, path: Array, start: Vector2i) -> bool:
 		for m: Vector2i in [p + Vector2i(0, -2), p + Vector2i(0, 2)]:
 			if world.is_open(m) and not path.has(m):
 				return false
-	return true
+	return not js.is_needed(p)
 
 ## Tunnels that head toward a glint (ore within reach of their line), and deeper ones, are preferred.
 func _score(cells: Array[Vector2i], s: Vector2i) -> float:
@@ -509,7 +510,7 @@ func _room_cell_ok(p: Vector2i, cells: Array) -> bool:
 			return false
 		if js.water_at(m) > 0.1:
 			return false
-	return true
+	return not js.is_needed(p)
 
 ## How much self-found work is waiting (orders nobody has claimed yet): staffing reads this.
 func open_work() -> int:
