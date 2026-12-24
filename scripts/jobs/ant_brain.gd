@@ -51,6 +51,7 @@ func reset() -> void:
 	_release()
 	ant.stop()
 	ant.place(ant.cell)
+	_set_speed(1.0)   # (a charge or a flight ends here, also when the ant leaves the roster)
 	state = S.THINK
 	timer = 0.0
 	helping = ""
