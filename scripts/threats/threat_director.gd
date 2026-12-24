@@ -992,7 +992,7 @@ func _input(e: InputEvent) -> void:
 				_own(e)
 				_touch = e.index
 				_touch_start = p
-				_touch_moved = false
+				_touch_moved = _swallow.size() > 1   # (a second finger is down: a pinch, not a tap)
 				return
 			return
 		if _chip_threat() != null and _chip_hit().has_point(p):
