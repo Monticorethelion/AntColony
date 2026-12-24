@@ -1297,7 +1297,7 @@ func _widen(c: Vector2i, into: Vector2i) -> void:
 			continue
 		if world.has_flag(n, WorldData.FLAG_DESIGNATED) or world.has_flag(n, WorldData.FLAG_STRUCTURE) or Economy.is_hidden(n):
 			continue
-		if not cave.is_open and cave.contains(n):
+		if (not cave.is_open and cave.contains(n)) or water_play.lake_wall(n):
 			continue
 		js.designate_dig(n)
 
@@ -1911,7 +1911,7 @@ func _ghost_ok(c: Vector2i) -> bool:
 	var t := world.get_tile(c)
 	if t == Tiles.BEDROCK or t == Tiles.BUILT_WALL or Tiles.tier(t) > Game.dig_tier or not world.can_dig(c, Game.dig_tier):
 		return false
-	if world.has_flag(c, WorldData.FLAG_STRUCTURE) or world.has_flag(c, WorldData.FLAG_DESIGNATED) or Economy.is_hidden(c) or pockets.is_sealed(c):
+	if world.has_flag(c, WorldData.FLAG_STRUCTURE) or world.has_flag(c, WorldData.FLAG_DESIGNATED) or Economy.is_hidden(c) or pockets.is_sealed(c) or water_play.lake_wall(c):
 		return false
 	return cave.is_open or not cave.contains(c)
 
