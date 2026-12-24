@@ -555,6 +555,7 @@ func _ready() -> void:
 	get_window().window_input.connect(func(e: InputEvent) -> void:
 		if e is InputEventScreenTouch or e is InputEventScreenDrag or e is InputEventMouseButton:
 			_hands_off = 0.0)
+	SaveRun.attach(self)   # automatic save, and going on with the saved colony (scripts/save)
 	var guard := TapGuard.new()   # last child: its _unhandled_input runs before JobsInput / FluidTools see a touch
 	guard.m = self
 	add_child(guard)

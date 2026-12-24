@@ -51,6 +51,7 @@ static func reject(cell: Vector2i) -> void:
 func setup(wd: WorldData) -> void:
 	world = wd
 	instance = self
+	_reject_last.clear()   # (a static: it outlives the colony that was started over)
 	_rng.seed = 99
 	_font = ThemeDB.fallback_font
 	sfx = DigSfx.new()
