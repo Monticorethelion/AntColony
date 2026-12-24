@@ -458,6 +458,27 @@ func _ui_input(e: InputEvent) -> void:
 			_close_end()
 	_ui.accept_event()
 
+## The arrival card at rest. A line too long for it at the smallest print goes on below, and the card grows with it.
+func arrival_box() -> Dictionary:
+	var right: float = m.minimap.position.x - 10.0 if m.minimap != null else _ui.size.x - 12.0
+	var room := right - 12.0 - 44.0
+	var fs := EconDraw.fit(str(_card.line), UiType.BODY, room)
+	var lines := GameSettings.wrap(str(_card.line), fs, room)
+	var step := GameSettings.fs(fs) * 1.3
+	return {"r": Rect2(12, top_h + 6.0, right - 12.0, 84 + (lines.size() - 1) * step), "lines": lines, "fs": fs, "step": step,
+		"title_fs": EconDraw.fit(str(_card.title), UiType.LABEL, room)}
+
+const END_TITLE := "THE HEART OF THE EARTH"
+const END_LINE := "Your colony dug to the centre of the world"
+
+## The ending's panel: in the middle of a low screen, and taller when its line takes two.
+func ending_box() -> Dictionary:
+	var w := _ui.size.x - 80.0
+	var lines := GameSettings.wrap(END_LINE, UiType.LEAD, w - 40.0)
+	var more := (lines.size() - 1) * 34.0
+	return {"r": Rect2(40, clampf((_ui.size.y - 520.0 - more) * 0.5, 0.0, 330.0), w, 520.0 + more), "lines": lines, "more": more,
+		"title_fs": EconDraw.fit(END_TITLE, UiType.TITLE, w - 40.0)}
+
 func _draw_ui() -> void:
 	var c := _ui
 	var w := c.size.x
@@ -465,24 +486,20 @@ func _draw_ui() -> void:
 		var t := clock - float(_card.t)
 		if t < CARD_T:
 			var a := clampf(t / 0.25, 0.0, 1.0) * clampf((CARD_T - t) / 0.4, 0.0, 1.0)
-			var right: float = m.minimap.position.x - 10.0 if m.minimap != null else w - 12.0
-			var top: float = top_h + 6.0 - (1.0 - clampf(t / 0.25, 0.0, 1.0)) * 18.0
-			var r := Rect2(12, top, right - 12.0, 84)
+			var box := arrival_box()
+			var r: Rect2 = box.r
+			r.position.y -= (1.0 - clampf(t / 0.25, 0.0, 1.0)) * 18.0
 			var acc: Color = _card.accent
 			EconDraw.panel(c, r, Color(UiColors.SHEET, 0.93 * a), UiShape.CARD, Color(acc, 0.9 * a), 3, 6)
 			c.draw_rect(Rect2(r.position + Vector2(10, 12), Vector2(6, r.size.y - 24)), Color(acc, a))
-			var fs := UiType.LABEL
-			while fs > 20 and EconDraw.text_width(str(_card.title), fs) > r.size.x - 44.0:
-				fs -= 1
-			EconDraw.text(c, r.position + Vector2(28, 28), str(_card.title), fs, Color(acc.lightened(0.35), a), 5, Color(0, 0, 0, a))
-			var fs2 := UiType.BODY
-			while GameSettings.fs(fs2) > EconDraw.least() and EconDraw.text_width(str(_card.line), fs2) > r.size.x - 44.0:
-				fs2 -= 1
-			EconDraw.text(c, r.position + Vector2(28, 62), str(_card.line), fs2, Color(UiColors.TEXT, a), 3, Color(0, 0, 0, a))
+			EconDraw.text(c, r.position + Vector2(28, 28), str(_card.title), box.title_fs, Color(acc.lightened(0.35), a), 5, Color(0, 0, 0, a))
+			for i in box.lines.size():
+				EconDraw.text(c, r.position + Vector2(28, 62 + i * box.step), box.lines[i], box.fs, Color(UiColors.TEXT, a), 3, Color(0, 0, 0, a))
 	if _end_a > 0.0:
 		var a2 := _end_a
 		c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(UiColors.EDGE, 0.45 * a2))
-		var r2 := Rect2(40, 330, w - 80, 520)
+		var end := ending_box()
+		var r2: Rect2 = end.r
 		var gold := UiColors.AMBER
 		EconDraw.panel(c, r2, Color(UiColors.SHEET, 0.96 * a2), UiShape.SHEET, Color(gold, a2), 4, 12)
 		var cx := w * 0.5
@@ -490,15 +507,16 @@ func _draw_ui() -> void:
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 44.0 + 6.0 * pulse, Color(UiColors.AMBER, 0.25 * a2))
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 30.0, Color(UiColors.GOLD, a2))
 		c.draw_circle(Vector2(cx, r2.position.y + 92), 18.0, Color(UiColors.TEXT, a2))
-		EconDraw.text_c(c, Vector2(cx, r2.position.y + 178), "THE HEART OF THE EARTH", UiType.TITLE, Color(UiColors.HONEY, a2), 6, Color(0, 0, 0, a2))
-		EconDraw.text_c(c, Vector2(cx, r2.position.y + 222), "Your colony dug to the centre of the world", UiType.LEAD, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
+		EconDraw.text_c(c, Vector2(cx, r2.position.y + 178), END_TITLE, end.title_fs, Color(UiColors.HONEY, a2), 6, Color(0, 0, 0, a2))
+		for i in end.lines.size():
+			EconDraw.text_c(c, Vector2(cx, r2.position.y + 222 + i * 34), end.lines[i], UiType.LEAD, Color(UiColors.TEXT, a2), 4, Color(0, 0, 0, a2))
 		var tm := float(_stats.get("time", 0.0))
 		var lines := ["Depth  %.1f m" % float(_stats.get("depth", 0.0)),
 			"Time  %d:%02d" % [int(tm) / 60, int(tm) % 60],
 			"Ants  %d      Upgrades  %d" % [int(_stats.get("ants", 0)), int(_stats.get("ups", 0))],
 			"Vaults opened  %d / %d" % [int(_stats.get("vaults", 0)), int(_stats.get("vault_n", 0))]]
 		for i in lines.size():
-			EconDraw.text_c(c, Vector2(cx, r2.position.y + 282 + i * 40), lines[i], UiType.LABEL, Color(UiColors.MINT, a2), 4, Color(0, 0, 0, a2))
+			EconDraw.text_c(c, Vector2(cx, r2.position.y + 282 + end.more + i * 40), lines[i], UiType.LABEL, Color(UiColors.MINT, a2), 4, Color(0, 0, 0, a2))
 		if _heart_t > 4.2:
 			EconDraw.text_c(c, Vector2(cx, r2.end.y - 34), "Tap to keep digging", UiType.LEAD, Color(UiColors.HONEY, a2 * (0.6 + 0.4 * pulse)), 4, Color(0, 0, 0, a2))
 

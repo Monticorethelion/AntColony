@@ -126,6 +126,10 @@ func _draw_strip(s: bool, eta: float, pulse: float) -> void:
 	x += EconDraw.text_width(head, UiType.BODY) + 12.0
 	EconDraw.text(self, Vector2(x, r.get_center().y), tail, UiType.BODY, UiColors.MINT if ok else UiColors.TEXT, 3)
 
+## The print in which these two texts fit the thin line, beside its lock, the gap between them and its edge.
+func slim_fs(texts: String) -> int:
+	return EconDraw.fit(texts, UiType.SMALL, strip_rect.size.x - 12.0 - 36.0 - 10.0 - 10.0)
+
 ## One thin line: [lock] Storm in 0:42  nest mouth OPEN: tap to seal
 func _draw_slim(s: bool, eta: float, pulse: float) -> void:
 	var r := strip_rect.grow_individual(-6, -2, -6, -2)
@@ -134,7 +138,6 @@ func _draw_slim(s: bool, eta: float, pulse: float) -> void:
 	var bg := Color(UiColors.WATER_BG, 0.95) if ct != "" else (Color(UiColors.YES_BG, 0.95) if ok else Color(0.36 + 0.12 * pulse, 0.07, 0.05, 0.95))
 	var edge := UiColors.WATER if ct != "" else (UiColors.LEAF if ok else UiColors.BAD)
 	EconDraw.panel(self, r, bg, UiShape.CHIP, edge, 2)
-	var fs := UiType.SMALL
 	var head := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
 	var tail := ""
 	if ct != "":
@@ -143,6 +146,7 @@ func _draw_slim(s: bool, eta: float, pulse: float) -> void:
 		tail = "another hole lets rain in: tap" if _leaking() else "nest mouth SEALED"
 	else:
 		tail = "nest mouth OPEN: tap to seal"
+	var fs := slim_fs(head + tail)
 	EconDraw.lock(self, Vector2(r.position.x + 18.0, r.get_center().y), 18.0, edge, 0.0 if (s or ct != "") else 1.0, false)
 	var x := r.position.x + 36.0
 	EconDraw.text(self, Vector2(x, r.get_center().y), head, fs, UiColors.ICE, 3)
