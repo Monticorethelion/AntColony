@@ -314,6 +314,7 @@ func mark_vein(c: Vector2i) -> int:
 	for p in q:
 		if js.designate_dig(p) != "":
 			n += 1
-	if n > 0 and q.size() > 1:
-		js.toast.emit("Marked the whole vein (%d tiles)" % q.size(), 0)
+	var all := q.filter(func(p: Vector2i) -> bool: return js.dig_marks.has(p)).size()   # (a lake's wall may be held back)
+	if n > 0 and all > 1:
+		js.toast.emit("Marked the whole vein (%d tiles)" % all, 0)
 	return n

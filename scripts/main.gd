@@ -353,6 +353,7 @@ func _ready() -> void:
 	water_play.bottom_y = 1280.0 - JobsBar.PANEL_H
 	water_play.front = func() -> Vector2i: return _front
 	water_play.floater = func(t: String, p: Vector2, col: Color) -> void: js.floater.emit(t, p, col, null)
+	js.hold_dig = water_play.hold_mark
 	water_play.on_breach = func(_c: Vector2i) -> void:
 		fx.punch(0.7, Vector2(0, 5))
 		fx.sfx.play("boom", 0.6, 0.0)
