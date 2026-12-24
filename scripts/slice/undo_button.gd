@@ -49,9 +49,10 @@ func _gui_input(e: InputEvent) -> void:
 			_down = true
 		elif _down:
 			_down = false
-			if _back.is_valid():
-				_back.call()
-			put_away()
+			if not e.canceled:   # (Android took the touch away: no tap)
+				if _back.is_valid():
+					_back.call()
+				put_away()
 		queue_redraw()
 		accept_event()
 
