@@ -251,7 +251,7 @@ func _tap(p: Vector2) -> void:
 	if bar.tool == JobsDef.TOOL_FLAG:
 		# the flag goes on a floor the guards can reach: snap to the nearest one, never the sky
 		var fc := WorldData.pos_to_cell(_world(p))
-		var spot := js.nearest_walkable(fc, 3) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
+		var spot := js.nearest_walkable(fc, 3, true) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
 		if spot == JobsSystem.NO_CELL:
 			js.toast.emit("Rally flags go in a tunnel.", 0)
 		else:
@@ -269,7 +269,7 @@ func _tap(p: Vector2) -> void:
 
 ## Armed Haul / Guard + a tap on the ground: plant that job's flag (snapped to a reachable floor).
 func _place_job_flag(job: String, fc: Vector2i) -> void:
-	var spot := js.nearest_walkable(fc, 3) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
+	var spot := js.nearest_walkable(fc, 3, true) if fc.y >= js.world.surface_y - 1 else JobsSystem.NO_CELL
 	if spot == JobsSystem.NO_CELL:
 		js.toast.emit("Tap a tunnel floor.", 0)
 		return

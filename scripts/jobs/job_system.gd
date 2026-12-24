@@ -50,6 +50,7 @@ const BROOD_AT_FLAG := 2.6    ## brood this close to the haul flag counts as del
 var idle_help := true         ## idle ants with nothing to do help carry loose spoil (the game; demos turn it off)
 var dig_nudge := true         ## diggers with nothing marked say "mark earth to dig" (the game; puzzles turn it off)
 var alerts_off := false       ## the night is scored: cards stop raising alarms behind the result card
+var not_found := Callable()   ## optional (cell) -> bool: open ground nobody has found yet; orders treat it as solid earth
 var depot := Vector2i.ZERO ## walkable cell at the nest where goods are dropped / fetched
 var rest_spot := NO_CELL  ## where ants with nothing to do rest (out of the traffic); depot when unset
 var time := 0.0
@@ -596,7 +597,8 @@ func designate_dig(c: Vector2i) -> String:
 	return "ok"
 
 func designate_build(c: Vector2i) -> bool:
-	if not world.in_bounds(c) or c.y < world.surface_y - 1 or build_marks.has(c) or not world.is_open(c):
+	if not world.in_bounds(c) or c.y < world.surface_y - 1 or build_marks.has(c) or not world.is_open(c) \
+			or (not_found.is_valid() and not_found.call(c)):
 		return false
 	build_marks[c] = 0.0
 	marks_changed.emit()
