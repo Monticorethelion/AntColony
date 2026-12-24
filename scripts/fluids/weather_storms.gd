@@ -40,6 +40,7 @@ var food_lost := 0
 var ants_lost := 0
 var seeped := 0.0
 var peak_wet := 0.0
+var lakes := {}              ## idx -> true: the beds of the lakes behind the rock; their own water is no flood
 var caught := 0.0            ## seep the cisterns' grates caught this storm (into their tanks: garden sugar)
 var drip_on := {}            ## res -> ceiling cells dripping onto that food heap right now (uncaught; storm 2+)
 var exposed := {}            ## res -> thin-roof cells over that heap no cistern would catch (rain or not)
@@ -120,7 +121,7 @@ func _process(delta: float) -> void:
 	if _scan_t <= 0.0:
 		_scan_t = SCAN_EVERY
 		_scan()
-		peak_wet = maxf(peak_wet, sim.mass_underground())
+		peak_wet = maxf(peak_wet, sim.mass_underground(lakes))
 	_drip_t -= delta
 	if _drip_t <= 0.0:
 		_drip_t = 0.25

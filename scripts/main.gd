@@ -343,6 +343,7 @@ func _ready() -> void:
 	water_play = FluidWaterPlay.new()
 	add_child(water_play)
 	water_play.setup(world, sim, water_tools, sw.lakes)
+	storms.lakes = water_play._lake
 	water_play.strike = strike
 	water_play.weather = weather
 	water_play.mouth_sealed = _neck_sealed
@@ -1068,7 +1069,7 @@ func _tick_bore_sump(delta: float) -> void:
 			if not sim.pits.has(i):
 				sim.add_pit(c, 1.4)
 				_bore_pits.append(i)
-	elif not wet and not _bore_pits.is_empty() and sim.mass_underground() < 1.5:
+	elif not wet and not _bore_pits.is_empty() and sim.mass_underground(storms.lakes) < 1.5:
 		for i in _bore_pits:
 			sim.pits.erase(i)
 			sim.pit_flow.erase(i)

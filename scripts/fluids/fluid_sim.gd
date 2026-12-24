@@ -305,8 +305,8 @@ func is_underground(x: int, y: int) -> bool:
 	return y >= world.surface_y and y >= _under[x]
 
 ## Water mass inside tunnels (excludes surface puddles and lakes; with scan_rows set, also the still
-## water sealed in deep caves below it).
-func mass_underground() -> float:
+## water sealed in deep caves below it, and without the cells in `but`: idx -> true).
+func mass_underground(but := {}) -> float:
 	var s := 0.0
 	var m := world.water
 	var y_end := _h if scan_rows <= 0 else mini(scan_rows, _h)
@@ -317,7 +317,7 @@ func mass_underground() -> float:
 		if m.slice(row + 1, row + _w - 1).count(0.0) == span:
 			continue
 		for x in range(1, _w - 1):
-			if y >= _under[x]:
+			if y >= _under[x] and not but.has(row + x):
 				s += m[row + x]
 	return s
 
