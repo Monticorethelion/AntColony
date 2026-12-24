@@ -51,6 +51,10 @@ func populate(count: int, scale: float, fallback: Vector2i) -> void:
 
 func update(a: ColonyAnt, dt: float) -> void:
 	if a.moving:
+		if not a.path.is_empty() and not Game.nav.is_walkable(a.path[0]):   # rock formed on its way: think again
+			a.stop()
+			a.place(a.cell)
+			a.errand = ""
 		return
 	if a.dwell > 0.0:
 		a.dwell -= dt

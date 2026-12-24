@@ -225,7 +225,7 @@ func _flow(dt: float) -> void:
 			age.erase(c)
 			continue
 		resin[c] = a
-		if float(age.get(c, 0.0)) >= SET_AGE and not _ant_in(c):
+		if float(age.get(c, 0.0)) >= SET_AGE and not ThreatDirector.ant_in(c):
 			resin.erase(c)
 			age.erase(c)
 			world.set_tile(c, Tiles.ORE_AMBER)
@@ -234,12 +234,6 @@ func _flow(dt: float) -> void:
 			js.floater.emit("amber plug!", WorldData.cell_to_pos(c) + Vector2(0, -10), Color("ffcf6a"), null)
 			if _plugs == 1 or _plugs % 4 == 0:
 				ThreatDirector.say("Resin set into an amber plug: Mark it, diggers break it for amber", MsgLine.HIGH, ACC, "amber", 3.2)
-
-func _ant_in(c: Vector2i) -> bool:
-	for a in js.ants:
-		if a.cell == c:
-			return true
-	return false
 
 func _tick_ants() -> void:
 	var now := {}

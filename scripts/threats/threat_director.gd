@@ -136,6 +136,11 @@ static func remove_placed(entry: Dictionary) -> void:
 	if inst != null:
 		inst.placed_list.erase(entry)
 
+## An ant is in cell c or stepping into it, of the jobs roster or of the crew at the dig front: nothing may set or fall solid there.
+static func ant_in(c: Vector2i) -> bool:
+	var all: Array = inst.m.js.ants + (inst.m.crew.ants if inst.m.crew != null else [])
+	return all.any(func(a: Ant) -> bool: return is_instance_valid(a) and (a.cell == c or (not a.path.is_empty() and a.path[0] == c)))
+
 ## The `stands` of a build that needs the floor under it.
 static func on_floor(entry: Dictionary) -> bool:
 	return inst.world.is_solid(entry.cell + Vector2i.DOWN)

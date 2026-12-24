@@ -197,7 +197,7 @@ func _flow(dt: float) -> void:
 			lava.erase(c)
 			age.erase(c)
 			steam.append({"p": WorldData.cell_to_pos(c), "t": 0.0})
-			if a >= 0.3 and not _ant_in(c):
+			if a >= 0.3 and not ThreatDirector.ant_in(c):
 				world.set_tile(c, Tiles.OBSIDIAN)
 			if not _quench_said:
 				_quench_said = true
@@ -230,7 +230,7 @@ func _flow(dt: float) -> void:
 			age.erase(c)
 			continue
 		lava[c] = a
-		if float(age.get(c, 0.0)) >= SET_AGE and not _ant_in(c) and not _pouring_into(c):
+		if float(age.get(c, 0.0)) >= SET_AGE and not ThreatDirector.ant_in(c) and not _pouring_into(c):
 			lava.erase(c)
 			age.erase(c)
 			if a >= SET_MIN:
@@ -239,12 +239,6 @@ func _flow(dt: float) -> void:
 func _pouring_into(c: Vector2i) -> bool:
 	for br in breaches:
 		if br.state == "pour" and br.wall == c:
-			return true
-	return false
-
-func _ant_in(c: Vector2i) -> bool:
-	for a in js.ants:
-		if a.cell == c:
 			return true
 	return false
 
