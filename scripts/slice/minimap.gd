@@ -44,6 +44,13 @@ func setup(wd: WorldData, camera: CameraRig, pk: SlicePockets = null) -> void:
 			for dx in range(-3, 4):
 				_paint(c + Vector2i(dx, dy))
 		_dirty = true)
+	if pk != null:   # a vault broken open: all of it is open ground now, not only the patch round the bite
+		pk.opened.connect(func(_label: String, at: Vector2, _heart: bool) -> void:
+			for b in pk.breaches:
+				if b.bounds.has_point(WorldData.pos_to_cell(at)):
+					for c: Vector2i in b.cells:
+						_paint(c)
+			_dirty = true)
 
 ## The colour of one tile on the map.
 func _color(c: Vector2i) -> Color:
