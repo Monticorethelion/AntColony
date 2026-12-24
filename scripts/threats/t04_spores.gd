@@ -103,10 +103,7 @@ func tick(dt: float) -> void:
 				gas[bl.out] = float(gas.get(bl.out, 0.0)) + BURST / 3.0 * dt
 			elif float(bl.t) >= 3.0:
 				bl.state = "gone"
-	_step_t += dt
-	while _step_t >= STEP:
-		_step_t -= STEP
-		_diffuse(STEP)
+	_run_spores(dt)
 	_tick_ants(dt)
 	if not _cleared_said and gas.is_empty():
 		_cleared_said = true
@@ -114,6 +111,21 @@ func tick(dt: float) -> void:
 	if not handled and _made > 0 and (Game.level("filters") > 0 or not ThreatDirector.placed("spore_vent").is_empty() or not ThreatDirector.placed("spore_curtain").is_empty()):
 		handled = true
 		ThreatDirector.say("Spore blooms answered: your colony breathes easier", MsgLine.HIGH, Color("9be07e"), "check", 3.0)
+	queue_redraw()
+
+func _run_spores(dt: float) -> void:
+	_step_t += dt
+	while _step_t >= STEP:
+		_step_t -= STEP
+		_diffuse(STEP)
+
+## No new blooms, but the cloud that is out thins away. (The ants it had made sick are well again: _lift().)
+func rest(dt: float) -> void:
+	if gas.is_empty() and sick.is_empty():
+		return
+	_t += dt
+	sick.clear()
+	_run_spores(dt)
 	queue_redraw()
 
 func _new_bloom() -> void:

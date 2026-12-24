@@ -161,6 +161,21 @@ func tick(delta: float) -> void:
 	if _clock <= 0.0:
 		_stir()
 
+## No vault hatches any more, and mites that are out turn back to theirs: the food has moved on.
+func rest(delta: float) -> void:
+	if mites.is_empty() and _to_spawn == 0 and _warn_t < 0.0 and _bite_fx.is_empty() and _fx.is_empty():
+		return
+	super.tick(delta)
+	if _frozen:
+		return
+	_warn_t = -1.0
+	_to_spawn = 0
+	for mt: Dictionary in mites:
+		if str(mt.state) in ["go", "steal"]:
+			_turn_back(mt, "")
+	_tick_mites(delta)
+	_bite_fx = _bite_fx.filter(func(e: Dictionary) -> bool: return t - float(e.t) < 0.5)
+
 func _stir() -> void:
 	var v := _find_vault()
 	if v.is_empty():

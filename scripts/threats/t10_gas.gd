@@ -167,6 +167,23 @@ func tick(delta: float) -> void:
 	elif phase != "resolved":
 		phase = "calm"
 
+## No pocket breaks any more, but the gas that is out thins away. (The ants it had choked are up again: _lift().)
+func rest(delta: float) -> void:
+	if gas.is_empty() and _burn.is_empty() and _release.is_empty() and _out.is_empty() and _fx.is_empty():
+		return
+	super.tick(delta)
+	if _frozen:
+		return
+	_out.clear()
+	_slowed.clear()
+	_tick_release(delta)
+	_step_t -= delta
+	if _step_t <= 0.0:
+		_step_t = STEP
+		_diffuse(STEP)
+		_remove(STEP)
+	_tick_burn(delta)
+
 func _tick_telegraph(delta: float) -> void:
 	var f := front()
 	_pocket_near = -1
