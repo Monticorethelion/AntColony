@@ -1,4 +1,4 @@
-extends BandThreat
+extends AThreat
 ## Band 4, Sporelight Grottoes: SPORE BLOOMS.
 ## Puffballs swell on the grotto walls by the colony's tunnels and burst into drifting spore clouds; ants
 ## that breathe them sicken (slow, weak jaws) until they have had clean air for a while.
@@ -31,16 +31,10 @@ const VENT_R := 6.0
 const VENT_RATE := 0.9
 const ACC := Color("8af07a")
 
-var js: JobsSystem
 var gas := {}                 ## Vector2i -> density
 var sick := {}                ## Ant -> sickness (0..1.5)
 var blooms: Array[Dictionary] = []  ## {wall, out, t, state: warn/burst/gone/popped}
-var _t := 0.0
-var _clock := FIRST_GAP
-var _step_t := 0.0
-var _made := 0
 var _cleared_said := true
-var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:
 	id = "spores"
@@ -57,9 +51,9 @@ func _init() -> void:
 func accent() -> Color:
 	return ACC
 
-func setup(main: Node) -> void:
-	super.setup(main)
-	js = main.js
+func setup(m: Node) -> void:
+	super.setup(m)
+	_clock = FIRST_GAP
 	_rng.seed = 4409
 	ThreatDirector.add_build("spore_vent", "Vent shaft", _vent_icon, {"stone": 14, "fiber": 6}, _vent_ok, _vent_place, _vent_draw,
 		"Pulls spore clouds out around it", 4)
@@ -71,21 +65,12 @@ func setup(main: Node) -> void:
 		if world.is_solid(c):
 			gas.erase(c))
 
-func _in_band(r: int) -> bool:
-	var b := ThreatDirector.band_rows(band_tier)
-	return r >= b.x and r <= b.y
-
 # ------------------------------------------------------------------ tick
 
 func tick(dt: float) -> void:
 	_t += dt
-	var deep := ThreatDirector.deepest()
-	var b := ThreatDirector.band_rows(band_tier)
-	if deep >= b.x + 4 and deep <= b.y + 20 and _made < MAX_BLOOMS:
-		_clock -= dt
-		if _clock <= 0.0:
-			_clock = _rng.randf_range(GAP.x, GAP.y)
-			_new_bloom()
+	if _due(dt, MAX_BLOOMS, GAP):
+		_new_bloom()
 	for bl in blooms:
 		bl.t = float(bl.t) + dt
 		if bl.state == "warn" and float(bl.t) >= WARN:
@@ -117,34 +102,13 @@ func tick(dt: float) -> void:
 	queue_redraw()
 
 func _new_bloom() -> void:
-	var deep := ThreatDirector.deepest()
-	var front: Vector2i = main._front if main._front.x >= 0 else Vector2i(SliceWorld.SHAFT_X, deep)
-	var best := {}
-	var bs := -INF
-	var reach := js.reach()
-	for i in 220:
-		var c := Vector2i(front.x + _rng.randi_range(-10, 10), deep - _rng.randi_range(1, 8))   # by the dig face, where the ants work
-		if not reach.has(c) or not _in_band(c.y):
-			continue
-		for d: Vector2i in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1)]:
-			var w := c + d
-			var t := world.get_tile(w)
-			if not world.is_solid(w) or t == Tiles.BEDROCK or t == Tiles.BUILT_WALL or Tiles.tier(t) > 4:
-				continue
-			var taken := false
-			for o in blooms:
-				if o.wall == w:
-					taken = true
-			if taken:
-				continue
-			var sc := -absf(c.x - front.x) * 0.25 - absf(c.y - (deep - 4)) * 0.3 + _rng.randf() * 3.0
-			if sc > bs:
-				bs = sc
-				best = {"wall": w, "out": c}
+	var x := _front().x
+	var y := ThreatDirector.deepest() - 4
+	var taken := func(w: Vector2i) -> bool: return blooms.any(func(o: Dictionary) -> bool: return o.wall == w)
+	var best := _find_wall(220, 10, Vector2i(1, 8), ALL_SIDES, taken, func(c: Vector2i, _d: Vector2i) -> float:   # by the dig face
+		return -absf(c.x - x) * 0.25 - absf(c.y - y) * 0.3)
 	if best.is_empty():
-		_clock = 6.0
 		return
-	_made += 1
 	blooms.append({"wall": best.wall, "out": best.out, "t": 0.0, "state": "warn"})
 	ThreatDirector.announce(self)
 	ThreatDirector.say("A puffball swells on the wall: bite it before it bursts!", MsgLine.HIGH, ACC, "fungus", 3.2)
@@ -261,13 +225,7 @@ func focus_cell() -> Vector2i:
 	for bl in blooms:
 		if bl.state == "warn" or bl.state == "burst":
 			return bl.out
-	var best := Vector2i(-1, -1)
-	var bd := 0.0
-	for c: Vector2i in gas:
-		if float(gas[c]) > bd:
-			bd = gas[c]
-			best = c
-	return best
+	return densest(gas)
 
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 40.0
@@ -281,15 +239,14 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 # ------------------------------------------------------------------ world drawing
 
 func _draw() -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	for c: Vector2i in gas:
 		var d: float = gas[c]
 		var p := WorldData.cell_to_pos(c)
 		var a := clampf(0.12 + d * 0.8, 0.0, 0.6)
-		draw_rect(Rect2(p - Vector2(ts, ts) * 0.5, Vector2(ts, ts)), Color(0.45, 0.85, 0.35, a * 0.6))
+		draw_rect(Rect2(p - Vector2(TS, TS) * 0.5, Vector2(TS, TS)), Color(0.45, 0.85, 0.35, a * 0.6))
 		if d > 0.05:   # billowing puffs spill a little past the cell, so the cloud reads as gas, not tiles
 			var wob := Vector2(sin(_t * 1.7 + c.x * 1.3), cos(_t * 1.3 + c.y * 0.9)) * 3.0
-			draw_circle(p + wob, ts * (0.55 + 0.35 * clampf(d, 0.0, 1.0)), Color(0.6, 1.0, 0.45, a * 0.55))
+			draw_circle(p + wob, TS * (0.55 + 0.35 * clampf(d, 0.0, 1.0)), Color(0.6, 1.0, 0.45, a * 0.55))
 			if (c.x + c.y) % 3 == 0:
 				draw_circle(p - wob, 1.1, Color(0.85, 1.0, 0.6, minf(1.0, d * 2.0)))
 	for bl in blooms:
@@ -329,26 +286,25 @@ func _vent_place(c: Vector2i) -> Variant:
 	return {"pull": 0.0} if _vent_ok(c) == "" else null
 
 func _vent_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	var p := WorldData.cell_to_pos(c)
 	var ghost: bool = data.get("ghost", false)
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := _ghost_tint(data)
 	var a := 0.6 if ghost else 1.0
 	if ghost:
-		ci.draw_arc(p, VENT_R * ts, 0, TAU, 40, Color(tint, 0.4), 1.0)
+		ci.draw_arc(p, VENT_R * TS, 0, TAU, 40, Color(tint, 0.4), 1.0)
 	# a ring grille with turning vanes
-	ci.draw_circle(p, ts * 0.62, Color(Color("3a3a3a") * tint, a))
-	ci.draw_arc(p, ts * 0.62, 0, TAU, 16, Color(Color("b0b8a8") * tint, a), 1.4)
+	ci.draw_circle(p, TS * 0.62, Color(Color("3a3a3a") * tint, a))
+	ci.draw_arc(p, TS * 0.62, 0, TAU, 16, Color(Color("b0b8a8") * tint, a), 1.4)
 	var spin := _t * (6.0 if float(data.get("pull", 0.0)) > 0.0 else 1.5)
 	for i in 4:
 		var ang := spin + i * PI * 0.5
-		ci.draw_line(p, p + Vector2(cos(ang), sin(ang)) * ts * 0.5, Color(Color("d8e0c8") * tint, a), 1.4)
+		ci.draw_line(p, p + Vector2(cos(ang), sin(ang)) * TS * 0.5, Color(Color("d8e0c8") * tint, a), 1.4)
 	if not ghost and float(data.get("pull", 0.0)) > 0.0:
 		data.pull = maxf(0.0, float(data.pull) - 0.05)
 		for i in 5:   # updraft: spores sucked toward the grille
 			var k := fmod(_t * 1.4 + i * 0.2, 1.0)
 			var ang2 := i * 1.26 + _t
-			var q := p + Vector2(cos(ang2), sin(ang2)) * ts * 3.0 * (1.0 - k)
+			var q := p + Vector2(cos(ang2), sin(ang2)) * TS * 3.0 * (1.0 - k)
 			ci.draw_circle(q, 1.2, Color(0.7, 1.0, 0.5, 0.9 * (1.0 - k)))
 
 func _vent_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
@@ -363,20 +319,6 @@ func _vent_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 
 # ------------------------------------------------------------------ Spore curtain (build)
 
-func _span(c: Vector2i) -> Array[Vector2i]:
-	var hz: Array[Vector2i] = [c]
-	var vt: Array[Vector2i] = [c]
-	for dir in [-1, 1]:
-		var k := 1
-		while k <= 4 and world.is_open(c + Vector2i(dir * k, 0)):
-			hz.append(c + Vector2i(dir * k, 0))
-			k += 1
-		k = 1
-		while k <= 4 and world.is_open(c + Vector2i(0, dir * k)):
-			vt.append(c + Vector2i(0, dir * k))
-			k += 1
-	return hz if hz.size() <= vt.size() else vt
-
 func _curtain_ok(c: Vector2i) -> String:
 	if not world.is_open(c):
 		return "Curtains hang in an open tunnel"
@@ -388,14 +330,13 @@ func _curtain_place(c: Vector2i) -> Variant:
 	return {"cells": _span(c)} if _curtain_ok(c) == "" else null
 
 func _curtain_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	var ghost: bool = data.get("ghost", false)
 	var cells: Array = (_span(c) if world.is_open(c) else [c]) if ghost else data.cells
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := _ghost_tint(data)
 	var a := 0.6 if ghost else 0.92
 	for k: Vector2i in cells:
 		var p := WorldData.cell_to_pos(k)
-		var r := Rect2(p - Vector2(ts, ts) * 0.5, Vector2(ts, ts))
+		var r := Rect2(p - Vector2(TS, TS) * 0.5, Vector2(TS, TS))
 		if ghost:
 			ci.draw_rect(r, Color(tint, 0.25))
 		# woven fiber strands, swaying a little

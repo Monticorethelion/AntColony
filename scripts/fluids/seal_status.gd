@@ -3,16 +3,13 @@ extends Control
 ## Is the nest mouth sealed? Answered at a glance, twice:
 ##  - a badge on the mouth itself (world-anchored, readable at normal zoom): a green padlock
 ##    "SEALED" or an open "OPEN" tag that turns red and pulses when a storm is coming;
-##  - during a storm warning or a storm, the top bar's goal row becomes a storm strip:
+##  - during a storm warning or a storm, a thin storm strip under the top bar:
 ##    "Storm in 0:18 · nest mouth OPEN - tap to seal" (red) or "... SEALED" (green).
 ##    Tapping the strip while the mouth is open calls on_seal (the owner takes the player there).
 ## Full-rect, input-transparent except for the strip while it shows.
 
 var mouth := Vector2i(-1, -1)     ## the cell just above the nest mouth's middle (badge anchor)
-var strip_rect := Rect2()         ## screen rect the storm strip covers (the goal row)
-## Slim strip (fixes round): a thin second line (e.g. right under the top bar) instead of covering the
-## goal row, so the goal and its blocker stay readable through a storm warning. One line, smaller text.
-var slim := false
+var strip_rect := Rect2()         ## screen rect of the storm strip (a thin line under the top bar)
 var view_top := 0.0               ## badge only between these screen ys
 var view_bottom := 1280.0
 var sealed := Callable()          ## () -> bool
@@ -20,8 +17,8 @@ var leak := Callable()            ## () -> Vector2i: another hole open to the sk
 var storm_in := Callable()        ## () -> float: seconds to the announced storm, 0 while raining, < 0 none
 var on_seal := Callable()         ## () -> void
 var catching := Callable()        ## () -> String: "34/80" while an open mouth's rain runs into a cistern with room, else ""
-var suppress := Callable()
-var badge_off := Callable()       ## () -> bool: e.g. a water tool is in use (its own bubbles speak there)          ## () -> bool: big moments own the screen
+var suppress := Callable()        ## () -> bool: big moments own the screen
+var badge_off := Callable()       ## () -> bool: e.g. a water tool is in use (its own bubbles speak there)
 
 var _t := 0.0
 var _strip_on := false
@@ -97,34 +94,8 @@ func _draw_badge(s: bool, threat: bool, pulse: float) -> void:
 func strip_on() -> bool:
 	return _strip_on
 
-## The storm strip over the goal row (or, slim, as its own thin line).
-func _draw_strip(s: bool, eta: float, pulse: float) -> void:
-	if slim:
-		_draw_slim(s, eta, pulse)
-		return
-	var r := strip_rect.grow_individual(-6, -4, -6, -4)
-	var ct := "" if s else _catch()
-	if ct != "":   # rain into a cistern with room: good news, in blue
-		EconDraw.panel(self, r, Color(0.05, 0.16, 0.28, 0.97), 14, Color(0.55, 0.85, 1.0), 2)
-		var head2 := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
-		EconDraw.text(self, Vector2(r.position.x + 16.0, r.get_center().y), head2, 22, Color(0.75, 0.9, 1.0), 3)
-		EconDraw.text(self, Vector2(r.position.x + 28.0 + EconDraw.text_width(head2, 22), r.get_center().y), "cistern catching %s" % ct, 22, Color(0.85, 0.97, 1.0), 3)
-		return
-	var ok := s and not _leaking()
-	var bg := Color(0.07, 0.2, 0.1, 0.97) if ok else Color(0.36 + 0.12 * pulse, 0.07, 0.05, 0.97)
-	var edge := Color(0.55, 0.95, 0.5) if ok else Color(1.0, 0.6, 0.5)
-	EconDraw.panel(self, r, bg, 14, edge, 2)
-	var head := "Rain!" if eta <= 0.0 else "Storm in %d:%02d" % [int(ceil(eta)) / 60, int(ceil(eta)) % 60]
-	var lk := s and _leaking()
-	var tail := ("another hole lets rain in: tap" if lk else "nest mouth SEALED") if s else "nest mouth OPEN: tap to seal"
-	EconDraw.lock(self, Vector2(r.position.x + 22.0, r.get_center().y), 22.0, edge, 0.0 if s else 1.0, false)
-	var x := r.position.x + 42.0
-	EconDraw.text(self, Vector2(x, r.get_center().y), head, 22, Color(0.75, 0.9, 1.0), 3)
-	x += EconDraw.text_width(head, 22) + 12.0
-	EconDraw.text(self, Vector2(x, r.get_center().y), tail, 22, Color(0.8, 1.0, 0.75) if ok else Color(1.0, 0.92, 0.88), 3)
-
 ## One thin line: [lock] Storm in 0:42  nest mouth OPEN: tap to seal
-func _draw_slim(s: bool, eta: float, pulse: float) -> void:
+func _draw_strip(s: bool, eta: float, pulse: float) -> void:
 	var r := strip_rect.grow_individual(-6, -2, -6, -2)
 	var ct := "" if s else _catch()
 	var ok := s and not _leaking()

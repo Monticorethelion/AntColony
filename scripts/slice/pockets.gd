@@ -7,6 +7,8 @@ extends Node2D
 ## Add this node right after the main cave (the seals must sit over the terrain but under the ants) and
 ## `lights` above the ants, like the main cave's light.
 
+const _NONE := []
+
 signal opened(label: String, at: Vector2, heart: bool)
 
 var world: WorldData
@@ -14,6 +16,7 @@ var breaches: Array[DigCaveBreach] = []
 var infos: Array[Dictionary] = []
 var lights: Node2D
 var _edge := {}       ## solid cell touching a pocket -> pocket index
+var _of := {}         ## hollow cell -> the breaches it belongs to
 var _t := 0.0
 
 func setup(wd: WorldData, terrain: TerrainView, pockets: Array[Dictionary]) -> void:
@@ -39,6 +42,10 @@ func add(p: Dictionary) -> DigCaveBreach:
 	breaches.append(b)
 	infos.append(p)
 	for c: Vector2i in p["hollow"]:
+		if _of.has(c):
+			_of[c].append(b)
+		else:
+			_of[c] = [b]
 		for d: Vector2i in JobsSystem.N8:   # diagonal too: the nav lets ants slip through corners
 			if not p["hollow"].has(c + d):
 				_edge[c + d] = i
@@ -59,17 +66,10 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 
 ## An open cell that is still part of an unbroken pocket (reads as solid ground).
 func is_sealed(c: Vector2i) -> bool:
-	for b in breaches:
-		if not b.is_open and b.bounds.has_point(c) and b.contains(c):
+	for b: DigCaveBreach in _of.get(c, _NONE):
+		if not b.is_open:
 			return true
 	return false
-
-## The pocket a cell belongs to (-1 if none).
-func index_of(c: Vector2i) -> int:
-	for i in breaches.size():
-		if breaches[i].bounds.has_point(c) and breaches[i].contains(c):
-			return i
-	return -1
 
 func _process(delta: float) -> void:
 	_t -= delta

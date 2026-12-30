@@ -84,17 +84,7 @@ func setup(wd: WorldData, terrain: TerrainView, hollow: Dictionary, roof_cells: 
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	light.material = m
 	light.draw.connect(_draw_light)
-	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(1, 1, 1, 0))
-	var gt := GradientTexture2D.new()
-	gt.gradient = g
-	gt.fill = GradientTexture2D.FILL_RADIAL
-	gt.fill_from = Vector2(0.5, 0.5)
-	gt.fill_to = Vector2(1.0, 0.5)
-	gt.width = 128
-	gt.height = 128
-	_glow_tex = gt
+	_glow_tex = OnScreen.glow(128)
 
 func contains(c: Vector2i) -> bool:
 	return cells.has(c)

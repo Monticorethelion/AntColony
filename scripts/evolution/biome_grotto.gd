@@ -6,33 +6,21 @@ extends Biome
 ## lowest grottoes hold still underground lakes (aquifers) that flood whatever tunnel breaks into them.
 ## Good for: fungus and fiber (double here), sugar.
 
-var grottoes: Array[Vector2i] = []   ## centres of carved grottoes (cells)
 var lakes: Array[Vector2i] = []      ## open cells that start full of water (the scene fills them)
 
 func _init() -> void:
 	id = "grotto"
 	name = "Sporelight Grottoes"
-	tagline = "Glowing fungus forests in damp grottoes. Mycelium cords and hidden lakes."
 	top_depth = 244
 	bottom_depth = 334
 	accent = Color("7fe0b0")
 	weights = {"fungus": 3, "fiber": 3, "sugar": 2}
-	palette = {Tiles.SOIL: Color("3a3a2c"), Tiles.CLAY: Color("5c6648"), Tiles.ROCK: Color("4c5450"),
-		Tiles.FUNGUS: Color("7a9a58"), Tiles.ROOT: Color("c8c0a0"), Tiles.ORE_SUGAR: Color("f0f0d0"),
-		Tiles.ORE_IRON: Color("3e3430"), Tiles.ORE_AMBER: Color("d98c1e"), Tiles.GRANITE: Color("444650")}
-	wall = Color("14201a")
-	exposure = 0.7
-	swatch = [Tiles.FUNGUS, Tiles.ROOT, Tiles.SOIL, Tiles.ORE_SUGAR]
 
 func apply(wd: WorldData) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val + 404
-	var body := FastNoiseLite.new()
-	body.seed = seed_val + 41
-	body.frequency = 0.07
-	var knots := FastNoiseLite.new()
-	knots.seed = seed_val + 43
-	knots.frequency = 0.12
+	var body := noise(seed_val + 41, 0.07)
+	var knots := noise(seed_val + 43, 0.12)
 	var top := wd.surface_y + top_depth
 	var bot := mini(wd.surface_y + bottom_depth, wd.height - 1)
 	# 1. damp loam with mossy clay and stone knots
@@ -49,7 +37,6 @@ func apply(wd: WorldData) -> void:
 				t = Tiles.ROCK
 			put(wd, c, t)
 	# 2. grottoes: round caverns scattered by rejection sampling, fungus floors, mushrooms, honeydew
-	grottoes.clear()
 	lakes.clear()
 	var placed: Array[Vector3] = []
 	var tries := 0
@@ -99,7 +86,6 @@ func _grotto(wd: WorldData, rng: RandomNumberGenerator, ctr: Vector2, rx: float,
 				cells.append(c)
 	if cells.is_empty():
 		return
-	grottoes.append(Vector2i(ctr.round()))
 	# fungus beds on the floor, two deep, and mycelium creeping a little up the walls
 	for c in cells:
 		var below := c + Vector2i(0, 1)

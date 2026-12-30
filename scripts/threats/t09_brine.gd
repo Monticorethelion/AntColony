@@ -24,7 +24,6 @@ var _drinking := {}               ## Ant -> source pos (for the sip line)
 var _scan_t := 0.0
 var _told := false
 var _good_t := 0.0
-var faints := 0
 var _rng := RandomNumberGenerator.new()
 var _sips: Array[Dictionary] = []
 var _crew_n := 0
@@ -45,12 +44,8 @@ func _init() -> void:
 func setup(_main: Node) -> void:
 	super.setup(_main)
 	_rng.seed = 9009
-	ThreatDirector.add_build("humidifier", "Humidifier", _icon_humid, HUMID_COST, humid_why, _place_humid, _draw_humid,
+	ThreatDirector.add_build("humidifier", "Humidifier", BThreatArt.humidifier_icon, HUMID_COST, humid_why, _place_humid, _draw_humid,
 		"Damp moss bowl: ants within 9 tiles drink", band_tier)
-
-func _icon_humid(ci: CanvasItem, c: Vector2, sz: float) -> void:
-	BThreatArt.humidifier_icon(ci, c, sz)
-
 
 func accent() -> Color:
 	return Color("e8c4c4")
@@ -147,7 +142,6 @@ func _tick_thirst(dt: float) -> void:
 			continue
 		if th >= 1.0 and not never_faint:
 			fainted[a] = t + FAINT_T
-			faints += 1
 			set_mul(a, "thirst", 0.0)
 			floater("fainted!", a.position + Vector2(0, -12), Color("ff9a7a"))
 			if not _told:
@@ -177,7 +171,6 @@ func _tick_thirst(dt: float) -> void:
 		_good_t += dt
 		if _good_t >= 15.0 and phase != "resolved":
 			phase = "resolved"
-			resolved_n += 1
 			Game.add_res("sugar", 6)
 			var f := WorldData.cell_to_pos(front())
 			floater("+6 sugar", f + Vector2(0, -20), Color("f4efd8"))
@@ -238,7 +231,7 @@ func _draw_humid(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	var ghost: bool = d.get("ghost", false)
 	var a := 0.55 if ghost else 1.0
 	if ghost:
-		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, Color(0.6, 1, 0.5, 0.4) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.4), 1.5)
+		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, tint(d, 0.4), 1.5)
 	else:
 		ci.draw_arc(p, HUMID_R * TS, 0, TAU, 40, Color(0.55, 0.85, 1.0, 0.14 + 0.05 * sin(t * 2.0)), 1.2)
 	ci.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, -7), p + Vector2(9, -7), p + Vector2(6, 0), p + Vector2(-6, 0)]), Color(0.54, 0.48, 0.42, a))
@@ -269,9 +262,7 @@ func _draw() -> void:
 			for i in 4:
 				var q := a.position + Vector2(_hash(a, i) * 8.0 - 4.0, _hash(a, i + 5) * 5.0 - 3.0)
 				draw_rect(Rect2(q, Vector2(2, 2)), Color(0.96, 0.92, 0.92, 0.9))
-			for i in 3:
-				var ang := t * 4.0 + i * TAU / 3.0
-				draw_circle(p + Vector2(cos(ang) * 6.0, sin(ang) * 2.0), 1.5, Color("fff2a0"))
+			draw_stars(self, p, t * 4.0, Color("fff2a0"), 1.5, 0.0)
 			text_at("z", p + Vector2(6, -6 - fmod(t * 8.0, 6.0)), Color(1, 1, 1, 0.8), 8)
 			continue
 		if th < 0.35:

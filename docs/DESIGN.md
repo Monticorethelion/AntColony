@@ -112,7 +112,6 @@ Godot 4.6.2, GDScript, portrait 720x1280, GL Compatibility renderer. The real ga
 | `scripts/economy/` | Stores, shop, upgrade definitions, reveal staging, income checks (`tests/`) |
 | `scripts/fluids/` | Water sim, weather and storms, water tools, deep floods, cisterns |
 | `scripts/evolution/` | Castes and traits, brood chamber, biomes and yields, fungus gardens |
-| `scenes/demos/` | The six original piece demos (dig, ants, jobs, economy, fluids, evolution); kept, no longer the focus |
 
 Systems talk through `Game`, `WorldData` and their signals.
 

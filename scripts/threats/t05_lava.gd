@@ -1,4 +1,4 @@
-extends BandThreat
+extends AThreat
 ## Band 5, Cinder Mantle: LAVA BREACHES.
 ## Lava pockets behind the Mantle's walls break into the tunnels near the dig front. Lava is a second,
 ## slow, glowing fluid (an overlay here, not FluidSim water): it runs downhill, scorches ants it catches
@@ -30,18 +30,12 @@ const TANK_R := 4.5
 const TANK_WATER := 7.0
 const ACC := Color("ff6a2a")
 
-var js: JobsSystem
 var lava := {}                ## Vector2i -> amount (0..1)
 var age := {}
 var breaches: Array[Dictionary] = []   ## {wall, out, t, state: warn/pour/spent}
 var burns := {}               ## Ant -> {t: seconds left, hits: Array[float] (times caught)}
 var steam: Array[Dictionary] = []      ## {p, t}
-var _t := 0.0
-var _clock := FIRST_GAP
-var _step_t := 0.0
-var _made := 0
 var _quench_said := false
-var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:
 	id = "lava"
@@ -58,9 +52,9 @@ func _init() -> void:
 func accent() -> Color:
 	return ACC
 
-func setup(main: Node) -> void:
-	super.setup(main)
-	js = main.js
+func setup(m: Node) -> void:
+	super.setup(m)
+	_clock = FIRST_GAP
 	_rng.seed = 5501
 	ThreatDirector.add_build("ember_door", "Ember door", _door_icon, {"stone": 16, "iron": 6}, _door_ok, _door_place, _door_draw,
 		"Ants pass, lava doesn't", 5)
@@ -72,21 +66,12 @@ func setup(main: Node) -> void:
 			lava.erase(c)
 			age.erase(c))
 
-func _in_band(r: int) -> bool:
-	var b := ThreatDirector.band_rows(band_tier)
-	return r >= b.x and r <= b.y
-
 # ------------------------------------------------------------------ tick
 
 func tick(dt: float) -> void:
 	_t += dt
-	var deep := ThreatDirector.deepest()
-	var b := ThreatDirector.band_rows(band_tier)
-	if deep >= b.x + 4 and deep <= b.y + 20 and _made < MAX_BREACHES:
-		_clock -= dt
-		if _clock <= 0.0:
-			_clock = _rng.randf_range(GAP.x, GAP.y)
-			_new_breach()
+	if _due(dt, MAX_BREACHES, GAP):
+		_new_breach()
 	for br in breaches:
 		br.t = float(br.t) + dt
 		match str(br.state):
@@ -120,30 +105,14 @@ func tick(dt: float) -> void:
 	queue_redraw()
 
 func _new_breach() -> void:
-	var deep := ThreatDirector.deepest()
-	var front: Vector2i = main._front if main._front.x >= 0 else Vector2i(SliceWorld.SHAFT_X, deep)
-	var best := {}
-	var bs := -INF
-	var reach := js.reach()
-	for i in 240:
-		var c := Vector2i(front.x + _rng.randi_range(-10, 10), deep - _rng.randi_range(4, 18))
-		if not reach.has(c) or not _in_band(c.y):
-			continue
-		for d: Vector2i in [Vector2i(-1, 0), Vector2i(1, 0)]:
-			var w := c + d
-			var t := world.get_tile(w)
-			if not world.is_solid(w) or t == Tiles.BEDROCK or t == Tiles.BUILT_WALL or Tiles.tier(t) > 5:
-				continue
-			if main.deep_flood.blocked.is_valid() and main.deep_flood.blocked.call(w):
-				continue
-			var sc := -absf(c.x - front.x) * 0.2 - absf(c.y - (deep - 9)) * 0.25 + _rng.randf() * 3.0
-			if sc > bs:
-				bs = sc
-				best = {"wall": w, "out": c}
+	var x := _front().x
+	var y := ThreatDirector.deepest() - 9
+	var under_lake := func(w: Vector2i) -> bool:
+		return main.deep_flood.blocked.is_valid() and main.deep_flood.blocked.call(w)
+	var best := _find_wall(240, 10, Vector2i(4, 18), [Vector2i(-1, 0), Vector2i(1, 0)], under_lake, func(c: Vector2i, _d: Vector2i) -> float:
+		return -absf(c.x - x) * 0.2 - absf(c.y - y) * 0.25)
 	if best.is_empty():
-		_clock = 6.0
 		return
-	_made += 1
 	breaches.append({"wall": best.wall, "out": best.out, "t": 0.0, "state": "warn"})
 	ThreatDirector.announce(self)
 	ThreatDirector.say("A wall near the dig glows red-hot: lava is about to break through", MsgLine.HIGH, ACC, "lock", 3.2)
@@ -227,12 +196,6 @@ func _flow(dt: float) -> void:
 func _pouring_into(c: Vector2i) -> bool:
 	for br in breaches:
 		if br.state == "pour" and br.wall == c:
-			return true
-	return false
-
-func _ant_in(c: Vector2i) -> bool:
-	for a in js.ants:
-		if a.cell == c:
 			return true
 	return false
 
@@ -365,18 +328,17 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 # ------------------------------------------------------------------ world drawing
 
 func _draw() -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	for c: Vector2i in lava:
 		var a: float = lava[c]
 		var p := WorldData.cell_to_pos(c)
 		var setk := clampf(float(age.get(c, 0.0)) / SET_AGE, 0.0, 1.0)
-		var h := ts * clampf(a, 0.3, 1.0)
+		var h := TS * clampf(a, 0.3, 1.0)
 		var hot := Color("ff7a1a").lerp(Color("7a2a14"), setk * 0.8)
-		var r := Rect2(p.x - ts * 0.5, p.y + ts * 0.5 - h, ts, h)
+		var r := Rect2(p.x - TS * 0.5, p.y + TS * 0.5 - h, TS, h)
 		if _open_for_lava(c + Vector2i(0, 1)) and float(lava.get(c + Vector2i(0, 1), 0.0)) < 0.9:
-			var w := ts * clampf(0.3 + a * 0.6, 0.3, 0.85)   # a glowing tongue running down the middle
-			r = Rect2(p.x - w * 0.5, p.y - ts * 0.5, w, ts)
-		draw_circle(p, ts * 0.9, Color(1, 0.4, 0.1, 0.12 * (1.0 - setk)))
+			var w := TS * clampf(0.3 + a * 0.6, 0.3, 0.85)   # a glowing tongue running down the middle
+			r = Rect2(p.x - w * 0.5, p.y - TS * 0.5, w, TS)
+		draw_circle(p, TS * 0.9, Color(1, 0.4, 0.1, 0.12 * (1.0 - setk)))
 		draw_rect(r, hot)
 		var fl := 0.5 + 0.5 * sin(_t * 6.0 + c.x * 1.7 + c.y)
 		draw_line(Vector2(r.position.x + 1, r.position.y + 1), Vector2(r.end.x - 1, r.position.y + 1), Color(1, 0.9, 0.4, (0.5 + 0.4 * fl) * (1.0 - setk)), 1.4)
@@ -388,17 +350,17 @@ func _draw() -> void:
 			"warn":
 				var k := clampf(float(br.t) / WARN, 0.0, 1.0)
 				var glow := Color(1, 0.3 + 0.3 * k, 0.05, 0.25 + 0.5 * k * (0.7 + 0.3 * sin(_t * 8.0)))
-				draw_circle(wp, ts * (0.8 + 0.5 * k), Color(1, 0.35, 0.1, 0.18 + 0.2 * k))
-				draw_rect(Rect2(wp - Vector2(ts, ts) * 0.5, Vector2(ts, ts)), glow)
+				draw_circle(wp, TS * (0.8 + 0.5 * k), Color(1, 0.35, 0.1, 0.18 + 0.2 * k))
+				draw_rect(Rect2(wp - Vector2(TS, TS) * 0.5, Vector2(TS, TS)), glow)
 				for i in int(2 + 4 * k):   # cracks spreading across the hot face
 					var ang := i * 1.7
-					draw_line(wp, wp + Vector2(cos(ang), sin(ang)) * ts * (0.3 + 0.4 * k), Color(1, 0.85, 0.3, 0.9), 1.0)
+					draw_line(wp, wp + Vector2(cos(ang), sin(ang)) * TS * (0.3 + 0.4 * k), Color(1, 0.85, 0.3, 0.9), 1.0)
 				for i in 3:   # sparks
 					var sk := fmod(_t * 1.5 + i * 0.33, 1.0)
 					draw_circle(wp + Vector2(sin(i * 3.1) * 6.0, -sk * 14.0), 0.9, Color(1, 0.8, 0.3, 1.0 - sk))
-				draw_arc(wp, ts * 1.3, -PI * 0.5, -PI * 0.5 + TAU * k, 24, Color(1, 0.55, 0.2, 0.9), 1.6)
+				draw_arc(wp, TS * 1.3, -PI * 0.5, -PI * 0.5 + TAU * k, 24, Color(1, 0.55, 0.2, 0.9), 1.6)
 			"pour":
-				draw_circle(wp, ts * 0.9, Color(1, 0.5, 0.1, 0.4 + 0.2 * sin(_t * 10.0)))
+				draw_circle(wp, TS * 0.9, Color(1, 0.5, 0.1, 0.4 + 0.2 * sin(_t * 10.0)))
 	for s in steam:
 		var k := float(s.t) / 1.2
 		var col := Color(1, 0.6, 0.2, 0.8 * (1.0 - k)) if s.get("fire", false) else Color(0.9, 0.92, 0.95, 0.7 * (1.0 - k))
@@ -410,20 +372,6 @@ func _draw() -> void:
 			draw_circle(a.position + Vector2(0, -2), 3.0 + sin(_t * 12.0) * 0.8, Color(1, 0.5, 0.1, 0.5 * fk))
 
 # ------------------------------------------------------------------ Ember door (build)
-
-func _span(c: Vector2i) -> Array[Vector2i]:
-	var hz: Array[Vector2i] = [c]
-	var vt: Array[Vector2i] = [c]
-	for dir in [-1, 1]:
-		var k := 1
-		while k <= 4 and world.is_open(c + Vector2i(dir * k, 0)):
-			hz.append(c + Vector2i(dir * k, 0))
-			k += 1
-		k = 1
-		while k <= 4 and world.is_open(c + Vector2i(0, dir * k)):
-			vt.append(c + Vector2i(0, dir * k))
-			k += 1
-	return hz if hz.size() <= vt.size() else vt
 
 func _door_ok(c: Vector2i) -> String:
 	if not world.is_open(c):
@@ -443,14 +391,13 @@ func _door_place(c: Vector2i) -> Variant:
 	return {"cells": cells}
 
 func _door_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	var ghost: bool = data.get("ghost", false)
 	var cells: Array = (_span(c) if world.is_open(c) else [c]) if ghost else data.cells
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := _ghost_tint(data)
 	var a := 0.6 if ghost else 1.0
 	for k: Vector2i in cells:
 		var p := WorldData.cell_to_pos(k)
-		var r := Rect2(p - Vector2(ts, ts) * 0.5, Vector2(ts, ts))
+		var r := Rect2(p - Vector2(TS, TS) * 0.5, Vector2(TS, TS))
 		if ghost:
 			ci.draw_rect(r, Color(tint, 0.3))
 		# riveted basalt slats with a hot rim where lava presses on them
@@ -485,17 +432,16 @@ func _tank_place(c: Vector2i) -> Variant:
 	return {"burst": false} if _tank_ok(c) == "" else null
 
 func _tank_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	var p := WorldData.cell_to_pos(c)
 	var ghost: bool = data.get("ghost", false)
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := _ghost_tint(data)
 	var a := 0.6 if ghost else 1.0
 	if ghost:
-		ci.draw_arc(p, TANK_R * ts, 0, TAU, 36, Color(tint, 0.45), 1.0)
+		ci.draw_arc(p, TANK_R * TS, 0, TAU, 36, Color(tint, 0.45), 1.0)
 	if data.get("burst", false):
-		ci.draw_arc(p + Vector2(0, 2), ts * 0.45, PI * 0.1, PI * 0.9, 8, Color(0.55, 0.38, 0.28, 0.8), 1.6)
+		ci.draw_arc(p + Vector2(0, 2), TS * 0.45, PI * 0.1, PI * 0.9, 8, Color(0.55, 0.38, 0.28, 0.8), 1.6)
 		return
-	var r := Rect2(p - Vector2(ts * 0.45, ts * 0.55), Vector2(ts * 0.9, ts * 1.0))
+	var r := Rect2(p - Vector2(TS * 0.45, TS * 0.55), Vector2(TS * 0.9, TS * 1.0))
 	ci.draw_rect(r, Color(Color("8a5a3a") * tint, a))
 	ci.draw_rect(Rect2(r.position + Vector2(1.5, 3), Vector2(r.size.x - 3, r.size.y - 4.5)), Color(Color("4a9ad8") * tint, a))
 	ci.draw_line(r.position + Vector2(2, 4.5 + sin(_t * 3.0) * 0.5), Vector2(r.end.x - 2, r.position.y + 4.5), Color(0.8, 0.95, 1, 0.8 * a), 1.0)

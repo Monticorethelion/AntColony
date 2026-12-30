@@ -1,10 +1,9 @@
 class_name TerrainView
 extends Node2D
-## Rich, chunk-cached terrain renderer (drop-in replacement for WorldView: call setup(wd)).
+## Rich, chunk-cached terrain renderer: call setup(wd).
 ## Each 16x16-tile chunk is composited once on the CPU into an Image (native blits only) and shown as
 ## one textured sprite. A dig only recomposes the 3x3 cells around it and re-uploads that chunk.
-## A shader adds strata colour shifts + depth darkness. Child layers: sky, cracks, glints, fog,
-## designation overlay.
+## A shader adds strata colour shifts + depth darkness. Child layers: cracks, glints, fog.
 
 const CHUNK := 16
 const TEX := TerrainTex.TEX
@@ -17,11 +16,9 @@ static var _shared_tex: TerrainTex
 var world: WorldData
 var tex: TerrainTex
 var material_terrain: ShaderMaterial
-var sky: SkyView
 var cracks: CrackLayer
 var glints: GlintLayer
 var fog: FogLayer
-var designation: DesignationLayer
 var _chunk_root: Node2D
 var _chunks := {}          ## Vector2i chunk -> {img, itex, sprite}
 var _dirty := {}           ## Vector2i cell -> true, awaiting recomposition
@@ -214,9 +211,6 @@ func setup(wd: WorldData) -> void:
 	material_terrain.set_shader_parameter("world_h", float(wd.height * Tiles.TILE_SIZE))
 	material_terrain.set_shader_parameter("looks", ImageTexture.create_from_image(Strata.look_image(wd)))
 
-	sky = SkyView.new()
-	add_child(sky)
-	sky.setup(wd)
 	_chunk_root = Node2D.new()
 	_chunk_root.name = "Chunks"
 	add_child(_chunk_root)
@@ -229,9 +223,6 @@ func setup(wd: WorldData) -> void:
 	fog = FogLayer.new()
 	add_child(fog)
 	fog.setup(wd)
-	designation = DesignationLayer.new()
-	add_child(designation)
-	designation.setup(wd)
 	wd.tile_changed.connect(_on_tile_changed)
 
 func _on_tile_changed(c: Vector2i) -> void:
@@ -328,6 +319,24 @@ func _flush_dirty() -> void:
 	for k in touched:
 		(_chunks[k].itex as ImageTexture).update(_chunks[k].img)
 
+## Bit i set = the tile at c + NB[i] is `t` (`t` < 0: any solid tile; above the world counts as open).
+func _key(c: Vector2i, t: int) -> int:
+	var key := 0
+	var w := world.width
+	if c.x > 0 and c.y > 0 and c.x < w - 1 and c.y < world.height - 1:
+		var tiles := world.tiles
+		var bit := 1
+		for row in range((c.y - 1) * w + c.x - 1, (c.y + 2) * w, w):
+			for i in range(row, row + 3):
+				if (tiles[i] == t) if t >= 0 else (tiles[i] != Tiles.AIR):
+					key |= bit
+				bit <<= 1
+		return key
+	for i in 9:
+		if (world.get_tile(c + NB[i]) == t) if t >= 0 else _solid(c + NB[i]):
+			key |= 1 << i
+	return key
+
 func _solid(c: Vector2i) -> bool:
 	if c.y < 0:
 		return false
@@ -361,11 +370,7 @@ func _host_for(c: Vector2i, t: int) -> int:
 ## neighbours, then outline / rim light. Deep down, ore still buried in the rock is shaded a little so the
 ## veins a tunnel has opened (what the ants can mine) stand out from the ones behind the walls.
 func _ore_into(dst: Image, t: int, c: Vector2i, at: Vector2i) -> void:
-	var key := 0
-	for i in 9:
-		if world.get_tile(c + NB[i]) == t:
-			key |= 1 << i
-	var piece := tex.ore_piece(key | 16)
+	var piece := tex.ore_piece(_key(c, t) | 16)
 	var full := Rect2i(0, 0, TEX, TEX)
 	_tmp_ore.blit_rect(tex.ore_fill[t], Rect2i((c.x & 3) * TEX, (c.y & 3) * TEX, TEX, TEX), Vector2i.ZERO)
 	dst.blit_rect_mask(_tmp_ore, piece[0], full, at)
@@ -394,10 +399,7 @@ func _bleed(img: Image, c: Vector2i, t: int, at: Vector2i) -> void:
 
 ## Composite one cell into a chunk image at texel offset `at`.
 func _compose(img: Image, c: Vector2i, at: Vector2i) -> void:
-	var key := 0
-	for i in 9:
-		if _solid(c + NB[i]):
-			key |= 1 << i
+	var key := _key(c, -1)
 	var is_sky := c.y < world.surface_y
 	var t := world.get_tile(c)
 	var full := Rect2i(0, 0, TEX, TEX)

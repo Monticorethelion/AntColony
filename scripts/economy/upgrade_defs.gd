@@ -279,7 +279,7 @@ static func buy(id: String) -> bool:
 	match id:
 		"mandibles":
 			Game.dig_tier = maxi(Game.dig_tier, lvl)
-			if lvl > 5:   # deep Mandibles bite harder too (a demo's own dig power is left alone above)
+			if lvl > 5:   # deep Mandibles bite harder too
 				Game.dig_power = dig_power_for(Game.level("jaws"), lvl) * dig_bonus
 		"jaws":
 			Game.dig_power = dig_power_for(lvl, Game.level("mandibles")) * dig_bonus

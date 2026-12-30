@@ -4,9 +4,7 @@ class_name AntArt
 ## a distinct silhouette (soldier = huge head + shears, digger = stocky + scoop jaws, carrier = swollen
 ## gaster on stilts, diver = sleek with an air film). draw_badge(): small round caste glyph.
 
-## Extra transform applied under every profile (draw_profile sets its own transform, which would
-## otherwise replace a caller's draw_set_transform). Set it, draw, then reset to IDENTITY.
-static var base_xf := Transform2D.IDENTITY
+const SCALE := 4.9         ## px per ant unit -> a worker is ~13 px long (one tile is 12)
 
 const QUEEN_ART := {"head": 0.30, "jaw": 0.16, "jaw_curve": 0.5, "thorax": 0.80, "gaster": 0.80, "legs": 0.62, "bulk": 1.15, "stance": 0.50}
 
@@ -64,7 +62,7 @@ static func art_for(id: String) -> Dictionary:
 static func draw_profile(ci: CanvasItem, ground: Vector2, s: float, art: Dictionary, base: Color, accent: Color,
 		kind: String, t := 0.0, reveal := 1.0, sil := Color(0.08, 0.06, 0.06), walk := -1.0, flip := false) -> void:
 	var xf := Transform2D(0.0, Vector2(-s if flip else s, s), 0.0, ground)
-	ci.draw_set_transform_matrix(base_xf * xf)
+	ci.draw_set_transform_matrix(xf)
 	var col := sil.lerp(base, reveal)
 	var far := sil.lerp(base.darkened(0.35), reveal)
 	var line := sil.lerp(base.darkened(0.7), reveal)
@@ -185,7 +183,7 @@ static func _jaw(ci: CanvasItem, hc: Vector2, hr: float, art: Dictionary, col: C
 		_blob(ci, poly, col, line, 0.025)
 		ci.draw_line(tip + Vector2(-L * 0.12, -L * 0.04), tip + Vector2(L * 0.08, L * 0.02), line, 0.03, true)
 		return
-	var open: float = art.get("jaw_open", 0.07 * sin(t * 1.7)) if kind == "soldier" else 0.0
+	var open := 0.07 * sin(t * 1.7) if kind == "soldier" else 0.0
 	var tip2 := b + Vector2(L * (1.0 - 0.3 * cv), L * (0.12 + 0.5 * cv) + open)
 	var ctrl := b + Vector2(L * 0.9, -L * 0.18 + open)
 	_blob(ci, _tapered(b, ctrl, tip2, 0.05 + L * 0.2, 0.012, 12), col, line, 0.022)

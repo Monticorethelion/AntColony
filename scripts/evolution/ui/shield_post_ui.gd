@@ -7,7 +7,6 @@ extends Control
 
 var posts: ShieldPosts
 var banner_gap := 300.0             ## banner sits this far above the bottom (over the coach line, clear of the bar)
-var banner_top := -1.0              ## >= 0: put the banner this far from the top instead
 var _show := 0.0
 var _t := 0.0
 var _bad := ""
@@ -36,8 +35,7 @@ func word(s: String, world_p: Vector2) -> void:
 		_words.remove_at(0)
 
 func banner_rect() -> Rect2:
-	var y := banner_top if banner_top >= 0.0 else size.y - banner_gap - 176
-	return Rect2(16, y, size.x - 32, 176)
+	return Rect2(16, size.y - banner_gap - 176, size.x - 32, 176)
 
 func _buttons() -> Dictionary:
 	var out := {}

@@ -1,51 +1,37 @@
 class_name FluidTools
 extends Node2D
-## Touch tools for water engineering + the fluids HUD.
+## Touch tools for water engineering, the flood icon and the cistern tags.
 ## One rule for every tool: the FIRST tap only previews, a SECOND tap on the preview does it.
 ##  Seal   - tap a tunnel: a ghost wall previews the cut straight across the passage
 ##           (floor to ceiling in a corridor, wall to wall in a shaft); tap it again to build.
-##  Drain  - tap a tunnel floor: a ghost grate previews where it snaps (a grate piped down to
-##           a buried soak tank: it swallows water until the tank fills, then only as fast as
-##           the tank seeps away); tap it again to build. Not on open ground.
+##  Drain  - tap a tunnel floor: a ghost cistern previews where it snaps (a grate piped down to a
+##           buried tank that keeps the water, FluidSim.keep_tanks, for the colony's gardens; in a
+##           shaft the tank is cut into the side wall); tap it again to build. Not on open ground.
 ##  Slope  - tap a tunnel or shaft: the trough snaps down onto the floor (or, in a shaft,
 ##           to the floor of the side tunnel it can tip water into); a ghost shows the
-##           tilt and where the water will run; tap it again to build. Tap the button
-##           to flip its direction.
+##           tilt and where the water will run; tap it again to build.
 ##  Removing is its own deliberate gesture, never part of building: a plain tap on an existing
 ##           seal / drain / slope only says what it is ("Sealed"). HOLD a finger on it (a ring fills)
 ##           to mark it red, then tap the red mark to remove it. A tap anywhere else cancels.
 ## Taps that can't build say why, next to the finger.
-##  Storm  - start / stop a rainstorm
-## Lives in world space (draws placement feedback); the UI sits on its own CanvasLayer.
+## Lives in world space (draws placement feedback); its bubbles sit on their own CanvasLayer.
 
 signal placed(tool: String, cell: Vector2i)
 
 var world: WorldData
 var sim: FluidSim
-var weather: FluidWeather
 var tool := ""
 var slope_dir := 1
 
 var _layer: CanvasLayer
-var _buttons := {}
-var _status: Label
-var _stats: Label
-var _hint: Label
 var _press_pos := Vector2.ZERO
 var _press_index := -1
 var _fx: Array[Dictionary] = []   ## {cell, t, ok}
 var _bar_h := 132.0
 var _hud_h := 112.0
 
-const TOOL_TEXT := {"seal": "Seal", "drain": "Drain", "slope": "Slope"}
 const MAX_SEAL := 6      ## widest passage one seal can close
 const MAX_SLOPE := 6
-const HINTS := {
-	"": "Pick a tool, then tap the tunnels",
-	"seal": "Tap a tunnel: the seal closes it wall to wall",
-	"drain": "Tap a low tunnel floor to put a drain",
-	"slope": "Tap a tunnel or shaft to place a slope",
-}
 
 var _preview: Array[Vector2i] = []   ## seal cells awaiting a confirming tap
 var _slope_prev: Array[Vector2i] = []  ## slope cells awaiting a confirming tap
@@ -74,27 +60,16 @@ var _toast_label: Label
 var _toast_t := 0.0
 var _tip: PanelContainer
 var _tip_label: Label
-var _stats_t := 0.0   ## seconds until the HUD numbers refresh
 
-var show_ui := true   ## false: no own HUD / toolbar (a game drives `tool` from its own tool row)
-## Screen rect of the nest-water status chip ("Nest water 112 · falling 2.1/s · dry in ~0:50"):
-## shown while tunnels hold water, so the player can see whether a fix is working. Zero size: off.
+## Screen rect of the flood icon.
 var status_rect := Rect2()
-var _chip: PanelContainer
-var _chip_label: Label
 var _chip_t := 0.0
-var _under_prev := -1.0
-var _net := 0.0                      ## smoothed net loss of tunnel water (mass / real second)
 var _drain_tags: Array[Label] = []   ## per-drain "3.2/s · tank 40%" tags, screen space
-## Quiet floods (the main game): when set, the big chip is replaced by a small round flood icon that
-## shows ONLY while the water is hurting something. harm() -> {} (harmless) or
+## Quiet floods: a small round flood icon shows ONLY while the water is hurting something.
+## harm() -> {} (harmless) or
 ## {"tag": "Brood wet", "cell": Vector2i}; tapping the icon emits flood_focus(cell).
 var harm := Callable()
-## Cistern mode (the main game): the Drain tool builds cisterns. Their tanks keep the water
-## (FluidSim.keep_tanks) for the colony's gardens, and one can hang in a shaft with its tank cut into
-## the side wall, catching rain as it falls. build_cost is paid per cistern ({} = free).
-var cistern_mode := false
-var build_cost := {}
+var build_cost := {}                     ## paid per cistern ({} = free)
 const CISTERN_RATE := 12.0               ## a cistern's grate swallows this much per sim-second (catches a storm's stream)
 var _drain_side := Vector2i(0, 1)        ## where the pending ghost's tank goes (down, or into a side wall)
 signal flood_focus(cell: Vector2i)
@@ -102,22 +77,18 @@ var _harm := {}
 var _icon: Control
 var _icon_t := 0.0
 
-func setup(wd: WorldData, s: FluidSim, wx: FluidWeather) -> void:
+func setup(wd: WorldData, s: FluidSim) -> void:
 	world = wd
 	sim = s
-	weather = wx
-	if show_ui:
-		_build_ui()
-	else:
-		_layer = CanvasLayer.new()
-		_layer.layer = 10
-		add_child(_layer)
-		_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), Color(1.0, 0.55, 0.5))
-		_toast_label = _toast.get_child(0)
-		_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
-		_tip_label = _tip.get_child(0)
+	_layer = CanvasLayer.new()
+	_layer.layer = 10
+	add_child(_layer)
+	_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), Color(1.0, 0.55, 0.5))
+	_toast_label = _toast.get_child(0)
+	_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
+	_tip_label = _tip.get_child(0)
 
-## Screen bands (px) the world taps ignore (top HUD, bottom toolbar). For games with their own UI.
+## Screen bands (px) the world taps ignore (top bar, bottom panel).
 func set_screen_margins(top: float, bottom: float) -> void:
 	_hud_h = top
 	_bar_h = bottom
@@ -129,8 +100,6 @@ func set_tool(id: String, dir := 0) -> void:
 	if id != tool or dir != 0:
 		_clear_pending()
 	tool = id
-	if show_ui:
-		_refresh_buttons()
 
 func _style(bg: Color, border: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
@@ -141,48 +110,6 @@ func _style(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.content_margin_left = 8
 	sb.content_margin_right = 8
 	return sb
-
-func _build_ui() -> void:
-	_layer = CanvasLayer.new()
-	_layer.layer = 10
-	add_child(_layer)
-	var vp := get_viewport_rect().size
-	# top HUD
-	var hud := Panel.new()
-	hud.position = Vector2(12, 12)
-	hud.size = Vector2(vp.x - 24, _hud_h - 12)
-	hud.add_theme_stylebox_override("panel", _style(Color(0.06, 0.08, 0.11, 0.78), Color(0.3, 0.5, 0.7, 0.6)))
-	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_layer.add_child(hud)
-	_status = _label(Vector2(28, 18), 30)
-	_stats = _label(Vector2(28, 58), 24)
-	_hint = _label(Vector2(24, vp.y - _bar_h - 46), 24)
-	_hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	_hint.add_theme_constant_override("outline_size", 6)
-	# bottom toolbar
-	var bar := HBoxContainer.new()
-	bar.position = Vector2(12, vp.y - _bar_h + 10)
-	bar.size = Vector2(vp.x - 24, _bar_h - 22)
-	bar.add_theme_constant_override("separation", 10)
-	_layer.add_child(bar)
-	for id in ["seal", "drain", "slope", "storm"]:
-		var b := Button.new()
-		b.name = "Tool_" + id
-		b.custom_minimum_size = Vector2(160, 100)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.add_theme_font_size_override("font_size", 28)
-		b.focus_mode = Control.FOCUS_NONE
-		b.add_theme_stylebox_override("normal", _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55)))
-		b.add_theme_stylebox_override("hover", _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55)))
-		b.add_theme_stylebox_override("pressed", _style(Color(0.15, 0.35, 0.55, 0.95), Color(0.6, 0.85, 1.0)))
-		b.pressed.connect(_on_button.bind(id))
-		bar.add_child(b)
-		_buttons[id] = b
-	_refresh_buttons()
-	_toast = _bubble(Color(0.45, 0.08, 0.08, 0.92), Color(1.0, 0.55, 0.5))
-	_toast_label = _toast.get_child(0)
-	_tip = _bubble(Color(0.07, 0.22, 0.32, 0.92), Color(0.6, 0.9, 1.0))
-	_tip_label = _tip.get_child(0)
 
 ## A rounded speech bubble on the UI layer (hidden until used).
 func _bubble(bg: Color, border: Color) -> PanelContainer:
@@ -220,62 +147,11 @@ func _fail(c: Vector2i, why: String) -> bool:
 	_toast_t = 2.2
 	return false
 
-func _label(pos: Vector2, size: int) -> Label:
-	var l := Label.new()
-	l.position = pos
-	l.add_theme_font_size_override("font_size", size)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_layer.add_child(l)
-	return l
-
-## Screen-space centre of a tool button (used by the autoplay script to tap it).
-func button_center(id: String) -> Vector2:
-	var b: Button = _buttons[id]
-	return b.get_global_rect().get_center()
-
-func _on_button(id: String) -> void:
-	if id == "storm":
-		if weather.state == FluidWeather.State.STORM or weather.state == FluidWeather.State.BUILDUP:
-			weather.stop_storm()
-		else:
-			weather.start_storm(10.0, 2.5)
-	elif id == "slope" and tool == "slope":
-		slope_dir = -slope_dir
-		# flipping re-aims a pending preview instead of dropping it
-		if not _slope_prev.is_empty():
-			var r := slope_span(_slope_prev[_slope_prev.size() / 2])
-			_set_slope_preview(r[0])
-	else:
-		tool = "" if tool == id else id
-	_preview.clear()
-	_drain_prev = Vector2i(-1, -1)
-	_remove_prev.clear()
-	if tool != "slope":
-		_slope_prev.clear()
-	_refresh_buttons()
-
 func _clear_pending() -> void:
 	_preview.clear()
 	_slope_prev.clear()
 	_drain_prev = Vector2i(-1, -1)
 	_remove_prev.clear()
-
-func _refresh_buttons() -> void:
-	for id in _buttons:
-		var b: Button = _buttons[id]
-		var on: bool = id == tool
-		if id == "slope":
-			b.text = "Slope " + ("→" if slope_dir > 0 else "←")
-		elif id == "storm":
-			var raining := weather != null and (weather.state == FluidWeather.State.STORM or weather.state == FluidWeather.State.BUILDUP)
-			b.text = "Stop rain" if raining else "Storm"
-		else:
-			b.text = TOOL_TEXT[id]
-		var sb := _style(Color(0.15, 0.38, 0.6, 0.95), Color(0.65, 0.9, 1.0)) if on else _style(Color(0.13, 0.17, 0.22, 0.92), Color(0.35, 0.45, 0.55))
-		b.add_theme_stylebox_override("normal", sb)
-		b.add_theme_stylebox_override("hover", sb)
-	if _hint:
-		_hint.text = HINTS.get(tool, "")
 
 var _press_tool := ""
 
@@ -358,7 +234,7 @@ func apply_tool(c: Vector2i) -> bool:
 			_remove_prev = rem
 			return apply_tool(c)
 		_clear_pending()
-		var what: String = {"seal": "Sealed: water stays out", "drain": "A cistern is here" if cistern_mode else "A drain is here", "slope": "A slope is here"}.get(tool, "Built")
+		var what: String = {"seal": "Sealed: water stays out", "drain": "A cistern is here", "slope": "A slope is here"}.get(tool, "Built")
 		_info_text = what + "  (hold to remove)"
 		_info_cell = rem[0]
 		_info_t = 2.4
@@ -497,31 +373,28 @@ func _drain(c: Vector2i) -> bool:
 		if near_ghost or near_tap:
 			if not build_cost.is_empty() and not Game.can_afford(build_cost):
 				return _fail(c, "Needs " + ", ".join(build_cost.keys().map(func(k): return "%d %s" % [build_cost[k], k])))
-			if sim.add_drain(g, CISTERN_RATE if cistern_mode else FluidSim.DEFAULT_DRAIN_RATE):
+			if sim.add_drain(g, CISTERN_RATE):
 				if not build_cost.is_empty():
 					Game.spend(build_cost)
 				sim.tank_dir[world.idx(g)] = _drain_side
 				_builds.append({"cells": [g], "t": 0.0})
 				return true
-			return _fail(c, "Can't build a %s here" % ("cistern" if cistern_mode else "drain"))
+			return _fail(c, "Can't build a cistern here")
 	var o := _nearest_open(c)
 	if o.x < 0:
 		return _fail(c, "Solid ground: tap a tunnel floor")
-	if cistern_mode:
-		var side := shaft_side(o)
-		if side.x != 0:
-			# a shaft cistern: a catch grate across the shaft, its tank cut into the side wall
-			if not sim.is_underground(o.x, o.y):
-				return _fail(c, "Open ground: cisterns go in tunnels")
-			for i in sim.drains:
-				var d := Vector2i(i % world.width, i / world.width)
-				if absi(d.x - o.x) <= 2 and absi(d.y - o.y) <= 3:
-					return _fail(c, "Too close to another cistern")
-			_drain_prev = o
-			_drain_side = side
-			_drain_tap = c
-			_preview_t = 0.0
-			return false
+	var side := shaft_side(o)
+	if side.x != 0:
+		# a shaft cistern: a catch grate across the shaft, its tank cut into the side wall
+		if not sim.is_underground(o.x, o.y):
+			return _fail(c, "Open ground: cisterns go in tunnels")
+		if _near_drain(o):
+			return _fail(c, "Too close to another cistern")
+		_drain_prev = o
+		_drain_side = side
+		_drain_tap = c
+		_preview_t = 0.0
+		return false
 	_drain_side = Vector2i(0, 1)
 	# settle onto the floor below the tap
 	for _k in 8:
@@ -538,10 +411,8 @@ func _drain(c: Vector2i) -> bool:
 	if not sim.is_underground(o.x, o.y):
 		return _fail(c, "Open ground: drains go on tunnel floors")
 	# each drain needs its own patch of rock for its pipe and soak tank
-	for i in sim.drains:
-		var d := Vector2i(i % world.width, i / world.width)
-		if absi(d.x - o.x) <= 2 and absi(d.y - o.y) <= 3:
-			return _fail(c, "Too close to another drain")
+	if _near_drain(o):
+		return _fail(c, "Too close to another drain")
 	# the pipe runs down to a soak tank buried in the rock under the grate
 	for d in range(1, 4):
 		if world.is_open(o + Vector2i(0, d)):
@@ -551,7 +422,13 @@ func _drain(c: Vector2i) -> bool:
 	_preview_t = 0.0
 	return false
 
-## Cistern mode: an open cell in a vertical shaft (no floor right under it, open run at most 3 wide)
+func _near_drain(o: Vector2i) -> bool:
+	for i in sim.drains:
+		if absi(i % world.width - o.x) <= 2 and absi(i / world.width - o.y) <= 3:
+			return true
+	return false
+
+## An open cell in a vertical shaft (no floor right under it, open run at most 3 wide)
 ## whose side wall has solid rock for a tank: the direction of that wall (Vector2i(+-1, 0)), else zero.
 func shaft_side(o: Vector2i) -> Vector2i:
 	if not world.is_open(o) or not world.is_open(o + Vector2i.DOWN):
@@ -575,7 +452,7 @@ func shaft_side(o: Vector2i) -> Vector2i:
 			return d
 	return Vector2i.ZERO
 
-## Cistern mode: the cell a cistern tapped at c would sit on (snapped like the tool does), or (-1, -1).
+## The cell a cistern tapped at c would sit on (snapped like the tool does), or (-1, -1).
 func ghost_cell() -> Vector2i:
 	return _drain_prev
 
@@ -705,24 +582,7 @@ func _slope(c: Vector2i) -> bool:
 	_set_slope_preview(r[0])
 	return false
 
-## The nest-water chip and the drain tags: live numbers saying whether water is leaving.
-func _update_status(delta: float) -> void:
-	if status_rect.size.x <= 0.0 or _layer == null:
-		return
-	if _chip == null:
-		_chip = _bubble(Color(0.05, 0.14, 0.22, 0.9), Color(0.45, 0.75, 1.0))
-		_chip_label = _chip.get_child(0)
-		_chip_label.add_theme_font_size_override("font_size", 22)
-	if harm.is_valid():
-		_update_icon(delta)
-	elif _chip_t - delta <= 0.0:
-		_chip_t = 0.5
-		_update_chip()
-	else:
-		_chip_t -= delta
-	_update_drain_tags()
-
-## The flood icon (quiet mode): visible only while harm() reports damage; pulses; tap = focus.
+## The flood icon: visible only while harm() reports damage; pulses; tap = focus.
 func _update_icon(delta: float) -> void:
 	if _icon == null:
 		_icon = Control.new()
@@ -733,7 +593,6 @@ func _update_icon(delta: float) -> void:
 				flood_focus.emit(_harm.get("cell", Vector2i(-1, -1)))
 				_icon.accept_event())
 		_layer.add_child(_icon)
-	_chip.visible = false
 	_chip_t -= delta
 	if _chip_t <= 0.0:
 		_chip_t = 0.5
@@ -771,46 +630,6 @@ func _draw_icon() -> void:
 	_icon.draw_circle(c + Vector2(19, -19), 10, Color(1.0, 0.45, 0.3, 0.75 + 0.25 * pulse))
 	EconDraw.text_c(_icon, c + Vector2(19, -19), "!", 18, Color(0.15, 0.05, 0.02))
 
-func _update_chip() -> void:
-	var under := sim.mass_underground()
-	if _under_prev >= 0.0:
-		_net = lerpf(_net, (_under_prev - under) / 0.5, 0.35)
-	_under_prev = under
-	var drains := sim.drain_flow_total() * sim.time_scale
-	var seep := sim.sump_flow() * sim.time_scale
-	if under < 3.0:
-		_chip.visible = false
-	else:
-		var l1 := "Flooded nest: %d water" % roundi(under)
-		var l2 := ""
-		if weather != null and weather.is_raining() and _net < 0.05:
-			l2 = "Rising: rain is getting in"
-		elif drains > 0.2 and sim.drain_room() > 1.0:
-			# honest estimate: fast until the soak tanks are full, then only their seep
-			var room := sim.drain_room(true)
-			var fast := drains + seep
-			var slow := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
-			var eta := under / fast if under <= room else room / fast + (under - room) / maxf(slow, 0.05)
-			l2 = "Drains %.1f/s · dry in ~%d:%02d" % [drains, int(eta) / 60, int(eta) % 60]
-			if under > room + 5.0:
-				l2 += "\nTanks will fill: more drains = faster"
-		elif not sim.drains.is_empty() and sim.drain_room() < 1.0:
-			var slow2 := (sim.drains.size() * FluidSim.DRAIN_SOAK + sim.sump_flow()) * sim.time_scale
-			var eta3 := int(under / maxf(slow2, 0.05))
-			l2 = "Drain tanks full: ~%d:%02d\nBuild another Drain" % [eta3 / 60, eta3 % 60]
-		elif not sim.drains.is_empty() and seep > 0.01:
-			var eta4 := int(under / seep)
-			l2 = "Pools no drain reaches: ~%d:%02d\nPut a Drain in each pool" % [eta4 / 60, eta4 % 60]
-		elif seep > 0.01:
-			var eta2 := int(under / seep)
-			l2 = "Soaking away slowly: ~%d:%02d\nFaster: Menu > Water > Drain" % [eta2 / 60, eta2 % 60]
-		else:
-			l2 = "Not draining!\nMenu > Water > Drain, at the lowest floor"
-		_chip_label.text = l1 + "\n" + l2
-		_chip.visible = true
-		_chip.reset_size()
-		_chip.position = status_rect.position
-
 ## Per-drain tags over each visible working drain.
 func _update_drain_tags() -> void:
 	var xf := get_viewport().get_canvas_transform()
@@ -835,10 +654,7 @@ func _update_drain_tags() -> void:
 			_drain_tags.append(l)
 		var tag := _drain_tags[n]
 		n += 1
-		if cistern_mode:
-			tag.text = ("+%.1f/s · " % flow if flow >= 0.1 else "") + ("%d/%d" % [roundi(fill * sim.tank_cap), roundi(sim.tank_cap)] if fill < 0.98 else "FULL")
-		else:
-			tag.text = ("%.1f/s" % flow if flow >= 0.1 else "idle") + (" · tank %d%%" % roundi(fill * 100.0) if fill < 0.98 else " · tank full")
+		tag.text = ("+%.1f/s · " % flow if flow >= 0.1 else "") + ("%d/%d" % [roundi(fill * sim.tank_cap), roundi(sim.tank_cap)] if fill < 0.98 else "FULL")
 		tag.add_theme_color_override("font_color", Color(0.75, 0.93, 1.0) if fill < 0.98 else Color(1.0, 0.75, 0.5))
 		tag.reset_size()
 		tag.position = sp - Vector2(tag.size.x * 0.5, tag.size.y)
@@ -848,7 +664,8 @@ func _update_drain_tags() -> void:
 		_drain_tags[k].visible = false
 
 func _process(delta: float) -> void:
-	_update_status(delta)
+	_update_icon(delta)
+	_update_drain_tags()
 	for f in _fx:
 		f.t += delta
 	_fx = _fx.filter(func(f): return f.t < 0.6)
@@ -871,13 +688,13 @@ func _process(delta: float) -> void:
 	if _info_t > 0.0:
 		_info_t -= delta
 	if not _remove_prev.is_empty():
-		var what: String = {"seal": "seal", "drain": "cistern" if cistern_mode else "drain", "slope": "slope"}.get(tool, "it")
+		var what: String = {"seal": "seal", "drain": "cistern", "slope": "slope"}.get(tool, "it")
 		_place_bubble(_tip, _tip_label, "Tap the red mark to REMOVE this %s" % what, _remove_prev[0])
 	elif _info_t > 0.0:
 		_place_bubble(_tip, _tip_label, _info_text, _info_cell)
 	elif _drain_prev.x >= 0 and tool == "drain":
 		var cost_s := "" if build_cost.is_empty() else "  (" + ", ".join(build_cost.keys().map(func(k): return "%d %s" % [build_cost[k], k])) + ")"
-		_place_bubble(_tip, _tip_label, ("Tap again: cistern holds %d water%s" % [roundi(sim.tank_cap), cost_s]) if cistern_mode else "Tap again to build a drain here", _drain_prev)
+		_place_bubble(_tip, _tip_label, "Tap again: cistern holds %d water%s" % [roundi(sim.tank_cap), cost_s], _drain_prev)
 	elif not _preview.is_empty() and tool == "seal":
 		_place_bubble(_tip, _tip_label, "Tap again to seal (%d tile%s)" % [_preview.size(), "" if _preview.size() == 1 else "s"], _preview[0])
 	elif not _slope_prev.is_empty() and tool == "slope":
@@ -885,18 +702,6 @@ func _process(delta: float) -> void:
 	else:
 		_tip.visible = false
 	queue_redraw()
-	if _status and weather:
-		_status.text = "%s   rain %d%%" % [weather.state_name(), roundi(weather.intensity * 100.0)]
-		_stats_t -= delta
-		if _stats_t <= 0.0:
-			_stats_t = 0.1
-			var under := sim.mass_underground()
-			_stats.text = "Tunnel water %d   flooded cells %d   drained %d" % [roundi(under), sim.flooded_count, roundi(sim.total_drained)]
-	if _buttons.has("storm"):
-		var raining := weather.state == FluidWeather.State.STORM or weather.state == FluidWeather.State.BUILDUP
-		var want := "Stop rain" if raining else "Storm"
-		if _buttons["storm"].text != want:
-			_buttons["storm"].text = want
 
 func _draw() -> void:
 	var ts := float(Tiles.TILE_SIZE)

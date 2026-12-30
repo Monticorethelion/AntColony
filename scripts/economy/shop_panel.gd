@@ -39,11 +39,7 @@ func _ready() -> void:
 		c.purchased.connect(func(i: String) -> void: purchased.emit(i))
 		c.denied.connect(func(i: String, m: Dictionary) -> void: denied.emit(i, m))
 		cards[id] = c
-	_hints = Control.new()
-	_hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hints.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(_hints)
-	_hints.draw.connect(func() -> void: _draw_hints(_hints))
+	_hints = OnScreen.canvas(self, func() -> void: _draw_hints(_hints))
 
 func open() -> void:
 	if Economy.is_staging():

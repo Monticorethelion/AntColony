@@ -14,7 +14,6 @@ var cam: CameraRig
 var pockets: SlicePockets          ## sealed pockets read as solid ground until breached
 var nest := Vector2i(-1, -1)
 var beacons: Array[Vector2i] = []  ## cells marked with a pulsing dot (lit vaults, the Heart)
-var beacon_col := Color(1, 0.85, 0.4)
 var _img: Image
 var _tex: ImageTexture
 var _dirty := false
@@ -40,34 +39,42 @@ func setup(wd: WorldData, camera: CameraRig, pk: SlicePockets = null) -> void:
 	_tex = ImageTexture.create_from_image(_view_img())
 	wd.tile_changed.connect(func(c: Vector2i) -> void:
 		# a dig reveals the fog around it: refresh a small patch, not just the cell
-		for dy in range(-3, 4):
-			for dx in range(-3, 4):
-				_paint(c + Vector2i(dx, dy))
+		for y in range(maxi(c.y - 3, 0), mini(c.y + 4, world.height)):
+			_paint_row(y, maxi(c.x - 3, 0), mini(c.x + 4, world.width))
 		_dirty = true)
 
-## The colour of one tile on the map.
-func _color(c: Vector2i) -> Color:
-	var t := world.get_tile(c)
-	if c.y < world.surface_y:
-		return Color(0.35, 0.5, 0.62) if t == Tiles.AIR else Color(0.3, 0.42, 0.22)
-	if Economy.is_hidden(c):
-		return Color(0.03, 0.025, 0.03)
-	var seen := world.has_flag(c, WorldData.FLAG_DISCOVERED)
-	var open := t == Tiles.AIR and not (pockets != null and pockets.is_sealed(c))
-	var band: Color = Strata.BANDS[Strata.band_at(float(c.y - world.surface_y))][3]
-	if open:
-		return Color(0.93, 0.82, 0.6) if seen else band.lightened(0.25)
-	if not seen:
-		return band.darkened(0.55)
-	match t:
-		Tiles.ORE_SUGAR: return Color(0.95, 0.95, 0.85)
-		Tiles.ORE_IRON: return Color(0.85, 0.42, 0.3)
-		Tiles.ORE_AMBER: return Color(1.0, 0.66, 0.15)
-		Tiles.FUNGUS: return Color(0.55, 0.8, 0.45)
-		Tiles.BUILT_WALL: return Color(0.75, 0.6, 0.4)
-	if Tiles.tier(t) > Game.dig_tier:
-		return EconLockOverlay.tier_color(Tiles.tier(t)).darkened(0.35)
-	return band.darkened(0.45)
+## Paint tiles x0 .. x1 - 1 of a row onto the map.
+func _paint_row(y: int, x0: int, x1: int) -> void:
+	var tiles := world.tiles
+	var row := y * world.width
+	if y < world.surface_y:
+		for x in range(x0, x1):
+			_img.set_pixel(x, y, Color(0.35, 0.5, 0.62) if tiles[row + x] == Tiles.AIR else Color(0.3, 0.42, 0.22))
+		return
+	var fr: EconFrontier = Economy.instance.frontier if Economy.instance != null else null
+	var flags := world.flags
+	var band: Color = Strata.BANDS[Strata.band_at(float(y - world.surface_y))][3]
+	var tunnel := band.lightened(0.25)
+	var unseen := band.darkened(0.55)
+	var rock := band.darkened(0.45)
+	for x in range(x0, x1):
+		var c := Vector2i(x, y)
+		var t := tiles[row + x]
+		var seen := (flags[row + x] & WorldData.FLAG_DISCOVERED) != 0
+		var col := unseen
+		if fr != null and fr.is_hidden(c):
+			col = Color(0.03, 0.025, 0.03)
+		elif t == Tiles.AIR and not (pockets != null and pockets.is_sealed(c)):
+			col = Color(0.93, 0.82, 0.6) if seen else tunnel
+		elif seen:
+			match t:
+				Tiles.ORE_SUGAR: col = Color(0.95, 0.95, 0.85)
+				Tiles.ORE_IRON: col = Color(0.85, 0.42, 0.3)
+				Tiles.ORE_AMBER: col = Color(1.0, 0.66, 0.15)
+				Tiles.FUNGUS: col = Color(0.55, 0.8, 0.45)
+				Tiles.BUILT_WALL: col = Color(0.75, 0.6, 0.4)
+				_: col = EconLockOverlay.tier_color(Tiles.tier(t)).darkened(0.35) if Tiles.tier(t) > Game.dig_tier else rock
+		_img.set_pixel(x, y, col)
 
 ## The world grew downward (streamed deep world): extend the map and paint the new rows.
 ## The new rows are painted a few per frame (_process): they lie well below the dig, off the map.
@@ -86,14 +93,9 @@ func _view_img() -> Image:
 	_view_top = clampi(int(_top) - VIEW_PAD, 0, maxi(world.height - h, 0))
 	return _img.get_region(Rect2i(0, _view_top, world.width, h))
 
-func _paint(c: Vector2i) -> void:
-	if world.in_bounds(c):
-		_img.set_pixel(c.x, c.y, _color(c))
-
 func _redraw_all() -> void:
 	for y in world.height:
-		for x in world.width:
-			_img.set_pixel(x, y, _color(Vector2i(x, y)))
+		_paint_row(y, 0, world.width)
 	_full = false
 	_tier = Game.dig_tier
 
@@ -110,8 +112,7 @@ func _process(delta: float) -> void:
 		_row = 0
 	if _grow_row >= 0:
 		for y in range(_grow_row, mini(_grow_row + ROWS_PER_FRAME, world.height)):
-			for x in world.width:
-				_img.set_pixel(x, y, _color(Vector2i(x, y)))
+			_paint_row(y, 0, world.width)
 		_grow_row += ROWS_PER_FRAME
 		_dirty = true
 		if _grow_row >= world.height:
@@ -119,8 +120,7 @@ func _process(delta: float) -> void:
 	if _row >= 0:
 		# a full redraw starts near the camera (what is on show first), then sweeps the rest
 		for y in range(_row, mini(_row + ROWS_PER_FRAME, world.height)):
-			for x in world.width:
-				_img.set_pixel(x, y, _color(Vector2i(x, y)))
+			_paint_row(y, 0, world.width)
 		_row += ROWS_PER_FRAME
 		_dirty = true
 		if _row >= world.height:
@@ -171,7 +171,7 @@ func _draw() -> void:
 		var bp := Vector2((b.x + 0.5) * k, (b.y + 0.5 - _top) * k)
 		if r.grow(-2).has_point(bp):
 			draw_circle(bp, 4.5, Color(0, 0, 0, 0.6))
-			draw_circle(bp, 3.2, Color(beacon_col, pa))
+			draw_circle(bp, 3.2, Color(1, 0.85, 0.4, pa))
 	# deeper / shallower ground off the map: small arrows
 	if _top > 0.5:
 		draw_colored_polygon(PackedVector2Array([Vector2(size.x * 0.5, 3), Vector2(size.x * 0.5 - 6, 10), Vector2(size.x * 0.5 + 6, 10)]), Color(1, 1, 1, 0.5))

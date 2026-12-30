@@ -19,9 +19,7 @@ func _init(wd: WorldData) -> void:
 	world = wd
 	astar.region = Rect2i(0, 0, wd.width, wd.height)
 	_setup_grid(astar)
-	for y in wd.height:
-		for x in wd.width:
-			_refresh_grid(astar, Vector2i(x, y))
+	_mark_rows(astar, 0, wd.height)
 	wd.tile_changed.connect(_on_tile_changed)
 	wd.grown.connect(_on_grown)
 
@@ -83,15 +81,16 @@ func _on_tile_changed(c: Vector2i) -> void:
 func _refresh(c: Vector2i) -> void:
 	if not world.in_bounds(c):
 		return
-	_refresh_grid(astar, c)
+	var solid := not world.is_walkable(c)
+	_mark(astar, c, solid)
 	if split > 0:
-		_refresh_grid(win, c)
+		_mark(win, c, solid)
 		if _next != null and c.y < _next_row:
-			_refresh_grid(_next, c)
+			_mark(_next, c, solid)
 
-func _refresh_grid(g: AStarGrid2D, c: Vector2i) -> void:
+static func _mark(g: AStarGrid2D, c: Vector2i, solid: bool) -> void:
 	if g != null and g.region.has_point(c):
-		g.set_point_solid(c, not world.is_walkable(c))
+		g.set_point_solid(c, solid)
 
 func is_walkable(c: Vector2i) -> bool:
 	if not world.in_bounds(c):

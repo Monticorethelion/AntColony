@@ -70,24 +70,10 @@ func _place() -> void:
 		p.y = sp.y - H - 34.0
 	p.x = clampf(p.x, 12.0, vs.x - W - 12.0)
 	p.y = clampf(p.y, 200.0, vs.y - H - 12.0)
-	# never cover the UPGRADES button: flip above the tap, else slide left of the button
-	var sb: Control = Economy.instance.shop_button if Economy.instance != null else null
-	if sb != null and sb.is_visible_in_tree():
-		var br := sb.get_global_rect().grow(10.0)
-		if Rect2(p, Vector2(W, H)).intersects(br):
-			var up := Vector2(p.x, clampf(sp.y - H - 34.0, 200.0, vs.y - H - 12.0))
-			if not Rect2(up, Vector2(W, H)).intersects(br):
-				p = up
-			else:
-				p.x = maxf(12.0, br.position.x - W - 8.0)
 	position = p
 
 func _btn_rect() -> Rect2:
 	return Rect2(18, H - BTN_H - 16, W - 36, BTN_H)
-
-## Global centre of the button (for scripted taps).
-func button_center_global() -> Vector2:
-	return get_global_transform() * _btn_rect().get_center()
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:

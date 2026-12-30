@@ -21,8 +21,7 @@ var _buf := PackedFloat32Array()
 var _cap := 0
 var _n := 0
 var _frame := 0
-var _pending: Array = []
-var _hooked := false         ## [pos, food, amount] stamps queued outside the per-frame pass
+var _hooked := false
 
 func is_ready() -> bool:
 	return _vp != null
@@ -87,19 +86,9 @@ func _ensure(n: int) -> void:
 
 ## Call begin(), then deposit() per walking ant, then commit() — once per frame.
 func begin(max_count: int) -> void:
-	# queued stamps wait a few frames: the map's first frame clears the target
-	var extra := mini(_pending.size(), 600) if _frame >= 4 else 0
 	# stamps accumulate until a frame has actually DRAWN them (physics ticks and rendered frames are
 	# not 1:1; resetting per tick lost every stamp of a tick that was never rendered -> dotted trails)
-	_ensure(_n + max_count + extra)
-	for i in extra:
-		var e: Array = _pending[i]
-		deposit(e[0], e[1], e[2])
-	_pending = _pending.slice(extra)
-
-## Queue a stamp for the next frame (e.g. to lay an established trail along a route at startup).
-func queue_stamp(pos: Vector2, food: bool, amount := 1.0) -> void:
-	_pending.append([pos, food, amount])
+	_ensure(_n + max_count)
 
 func deposit(pos: Vector2, food: bool, amount: float = 1.0) -> void:
 	var o := _n * 12

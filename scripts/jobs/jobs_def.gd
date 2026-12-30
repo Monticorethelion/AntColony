@@ -118,19 +118,19 @@ static func _z(ci: CanvasItem, c: Vector2, s: float, col: Color, w: float) -> vo
 	var h := s * 0.5
 	ci.draw_polyline(PackedVector2Array([c + Vector2(-h, -h), c + Vector2(h, -h), c + Vector2(-h, h), c + Vector2(h, h)]), col, w)
 
+# One box each, reused: a box is painted the moment it is drawn, so the next call may change it.
+static var _fill := StyleBoxFlat.new()
+static var _frame := StyleBoxFlat.new()
+
 ## Rounded rectangle helper (filled), used by HUD and bubbles.
 static func draw_round_rect(ci: CanvasItem, r: Rect2, rad: float, col: Color) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = col
-	sb.set_corner_radius_all(int(rad))
-	sb.anti_aliasing = true
-	ci.draw_style_box(sb, r)
+	_fill.bg_color = col
+	_fill.set_corner_radius_all(int(rad))
+	ci.draw_style_box(_fill, r)
 
 static func draw_round_frame(ci: CanvasItem, r: Rect2, rad: float, fill: Color, border: Color, bw: int) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(int(rad))
-	sb.anti_aliasing = true
-	ci.draw_style_box(sb, r)
+	_frame.bg_color = fill
+	_frame.border_color = border
+	_frame.set_border_width_all(bw)
+	_frame.set_corner_radius_all(int(rad))
+	ci.draw_style_box(_frame, r)

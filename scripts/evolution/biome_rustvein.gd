@@ -6,51 +6,27 @@ extends Biome
 ## walls in continuous seams; CLAY sits in pale, smooth, lens-shaped deposits. Rust-stained
 ## stalactites drip into rusty pools on the cavern floors.
 
-var showcase: Array[Vector2i] = []   ## extra guaranteed caverns (cells), e.g. for a demo camera stop
-var caverns: Array[Vector2i] = []    ## centres of generated caverns (for tours / ambient life)
-
 func _init() -> void:
 	id = "rustvein"
 	name = "Rustvein Caverns"
-	tagline = "Rust-red caverns. Iron runs in veins, clay sits in pale lenses."
 	top_depth = 62
 	bottom_depth = 140
 	accent = Color("e0734a")
 	weights = {"iron": 3, "clay": 3}
-	palette = {Tiles.CLAY: Color("d09a6c"), Tiles.SOIL: Color("6a3020"), Tiles.ROCK: Color("6e5650"),
-		Tiles.ORE_IRON: Color("4a2e28"), Tiles.ROOT: Color("8a6440"), Tiles.ORE_SUGAR: Color("e8d8c0"),
-		Tiles.ORE_AMBER: Color("d98c1e"), Tiles.GRANITE: Color("5a4a4c"), Tiles.FUNGUS: Color("6a6a40")}
-	wall = Color("2e140e")
-	exposure = 0.86
-	swatch = [Tiles.CLAY, Tiles.ORE_IRON, Tiles.CLAY, Tiles.ROCK]
 
 func apply(wd: WorldData) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val + 202
-	var knots := FastNoiseLite.new()
-	knots.seed = seed_val + 21
-	knots.frequency = 0.11
-	var cav := FastNoiseLite.new()
-	cav.seed = seed_val + 23
-	cav.frequency = 0.05
+	var knots := noise(seed_val + 21, 0.11)
+	var cav := noise(seed_val + 23, 0.05)
 	cav.fractal_octaves = 3
-	var vein := FastNoiseLite.new()
-	vein.seed = seed_val + 29
-	vein.frequency = 0.06
-	var warp := FastNoiseLite.new()   # bends the clay laminae and cavern shapes so nothing repeats
-	warp.seed = seed_val + 27
-	warp.frequency = 0.035
-	var rifts := FastNoiseLite.new()  # tall, narrow rift caverns (vertical stretch) mixed with wide halls
-	rifts.seed = seed_val + 25
-	rifts.frequency = 0.07
+	var vein := noise(seed_val + 29, 0.06)
+	var warp := noise(seed_val + 27, 0.035)   # bends the clay laminae and cavern shapes so nothing repeats
+	var rifts := noise(seed_val + 25, 0.07)  # tall, narrow rift caverns (vertical stretch) mixed with wide halls
 	var top := wd.surface_y + top_depth
 	var bot := wd.surface_y + bottom_depth
-	var lens := FastNoiseLite.new()   # clay lenses: flattened blobs
-	lens.seed = seed_val + 31
-	lens.frequency = 0.085
-	var vein2 := FastNoiseLite.new()  # a second vein family, crossing the first
-	vein2.seed = seed_val + 33
-	vein2.frequency = 0.045
+	var lens := noise(seed_val + 31, 0.085)   # clay lenses: flattened blobs
+	var vein2 := noise(seed_val + 33, 0.045)  # a second vein family, crossing the first
 	# 1. rust-earth body with stony knots, pale clay lenses, banded iron veins; caverns where the
 	#    cavern noise is high (stretched wide)
 	for y in range(top - 8, mini(bot + 8, wd.height - 1)):
@@ -74,12 +50,6 @@ func apply(wd: WorldData) -> void:
 			elif absf(vein.get_noise_2d(x + y * 0.6, y)) < 0.028 or absf(vein2.get_noise_2d(x, y * 1.6 - x * 0.4)) < 0.016:
 				t = Tiles.ORE_IRON
 			put(wd, c, t)
-	for s in showcase:
-		# an irregular hall built from overlapping lobes of different sizes, with a sagging floor
-		carve_ellipse(wd, Vector2(s), 7.5, 3.6)
-		carve_ellipse(wd, Vector2(s) + Vector2(6, 1.5), 4.5, 3.2)
-		carve_ellipse(wd, Vector2(s) + Vector2(-6, -1.5), 3.5, 2.6)
-		carve_ellipse(wd, Vector2(s) + Vector2(2, -3.5), 3.0, 2.0)
 	# 2. rust bloom: iron crust on solid cells that face cavern air (thicker on floors and walls)
 	var crust: Array[Vector2i] = []
 	for y in range(top, bot):
@@ -100,7 +70,6 @@ func apply(wd: WorldData) -> void:
 	for c in crust:
 		put(wd, c, Tiles.ORE_IRON)
 	# 3. formations: stalactites hang from ceilings, stalagmites rise from floors, rusty pools pond in dips
-	caverns.clear()
 	for y in range(top, bot):
 		var run := 0
 		for x in range(1, wd.width - 1):
@@ -123,5 +92,4 @@ func apply(wd: WorldData) -> void:
 			else:
 				if run >= 4 and rng.randf() < 0.7:
 					add_decor("rustpool", Vector2i(x - run, y), {"len": run})
-					caverns.append(Vector2i(x - run / 2, y - 2))
 				run = 0

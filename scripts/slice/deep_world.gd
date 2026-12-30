@@ -27,7 +27,6 @@ var _mile := 1                    ## next milestone (x MILESTONE_M)
 var _t := 0.0
 var _ui: Control
 var _clock := 0.0
-var _grows := 0
 var _grow_ms := 0.0
 var _tgen := 0.0
 var _tsys := {}   ## (--deep-log) ms per system in the last growth
@@ -110,14 +109,7 @@ func _setup(main: Node) -> void:
 	_record_start = record_m
 	_record_saved = record_m
 	# --- UI: the core on the depth gauge, milestone ticks, the record marker
-	var layer := CanvasLayer.new()
-	layer.layer = m.hud.layer
-	add_child(layer)
-	_ui = Control.new()
-	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ui.draw.connect(_draw_ui)
-	layer.add_child(_ui)
+	_ui = OnScreen.canvas(self, _draw_ui, m.hud.layer)
 
 ## The terrain shader's strata / look textures for the full depth (they are sampled by world y, so they
 ## never need rebuilding as the world grows), handed to the terrain and every sealed cave's paint.
@@ -156,42 +148,27 @@ func _flood_top(tier: int) -> int:
 
 ## Mandibles VI .. XV, and the colony works that scale with them (all paid by the deep bands' yields).
 func _extend_upgrades() -> void:
-	var mc: Array = []
-	var md: Array = []
-	var jc: Array = []
-	var jd: Array = []
-	var jn: Array = []
-	var lc: Array = []
-	var ld: Array = []
-	var ln: Array = []
-	var bc: Array = []
-	var bd: Array = []
-	var lnc: Array = []
-	var lnd: Array = []
-	var lnn: Array = []
+	for id: String in ["mandibles", "jaws", "loads", "lanterns"]:
+		EconUpgrades.EXTRA[id] = {"cost": [], "desc": [], "needs": []}
 	for b: Dictionary in SliceDeepBands.BANDS:
 		var k := int(b["tier"])
-		mc.append(SliceDeepBands.mandibles_cost(k))
-		md.append("Break the %s" % str(b["gate_name"]))
+		_sell("mandibles", SliceDeepBands.mandibles_cost(k), "Break the %s" % str(b["gate_name"]))
 		# Strong Jaws VII.. / Bigger Loads VII..: one more tier sold with each deep Mandibles
-		jc.append(SliceDeepBands.jaws_cost(k))
-		jd.append("Dig %sx as fast" % _num(snappedf(EconUpgrades.dig_power_for(k + 1, k), 0.1)))
-		jn.append(k)
-		lc.append(SliceDeepBands.jaws_cost(k, true))
-		ld.append("Haulers carry %d loads" % (k + 2))
-		ln.append(k)
+		_sell("jaws", SliceDeepBands.jaws_cost(k), "Dig %sx as fast" % _num(snappedf(EconUpgrades.dig_power_for(k + 1, k), 0.1)), k)
+		_sell("loads", SliceDeepBands.jaws_cost(k, true), "Haulers carry %d loads" % (k + 2), k)
 		# Glow Lanterns V..: light each deep band once it is open, paid in that band's own riches
-		lnc.append(SliceDeepBands.lantern_cost(k))
-		lnd.append("Light %s" % str(b["name"]))
-		lnn.append(k)
-	EconUpgrades.EXTRA["mandibles"] = {"cost": mc, "desc": md, "needs": []}
-	EconUpgrades.EXTRA["jaws"] = {"cost": jc, "desc": jd, "needs": jn}
-	EconUpgrades.EXTRA["loads"] = {"cost": lc, "desc": ld, "needs": ln}
-	EconUpgrades.EXTRA["lanterns"] = {"cost": lnc, "desc": lnd, "needs": lnn}
+		_sell("lanterns", SliceDeepBands.lantern_cost(k), "Light %s" % str(b["name"]), k)
 	# Bore Pumps IV..VI: the Aquifer's sea and below
 	EconUpgrades.EXTRA["pumps"] = {"cost": [{"iron": 60, "clay": 40, "fungus": 20}, {"iron": 80, "stone": 60, "amber": 30},
 		{"iron": 110, "amber": 50, "stone": 60}], "desc": ["Pumps a whole flooded hall", "Pumps a sea cave dry", "Pumps the deep bore bone dry"],
 		"needs": [8, 10, 12]}
+
+func _sell(id: String, cost: Dictionary, desc: String, need := -1) -> void:
+	var x: Dictionary = EconUpgrades.EXTRA[id]
+	x.cost.append(cost)
+	x.desc.append(desc)
+	if need >= 0:
+		x.needs.append(need)
 
 static func _num(v: float) -> String:
 	return str(int(v)) if is_equal_approx(v, roundf(v)) else "%.1f" % v
@@ -283,7 +260,6 @@ func _grow_chunk() -> void:
 	for p in gen.new_pockets:
 		var b2: DigCaveBreach = m.pockets.add(p)
 		_fix_seal(b2)
-	_grows += 1
 	_grow_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	if OS.get_cmdline_user_args().has("--deep-log"):
 		print("DEEP   gen %.1f ms, %s" % [_tgen, _tsys])

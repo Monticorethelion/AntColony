@@ -4,17 +4,12 @@ extends Node2D
 ## at the far end. The queen lays an egg for the chosen caste; it grows egg -> larva -> (spins a
 ## cocoon) -> pupa inside an opaque papery cocoon. When it is ready the cocoon trembles, cracks along
 ## its back, the lid peels open and the adult pushes out, pale (a "callow"). The real Ant is spawned
-## where the drawn one stands, so the hand-off is seamless; its colour then floods in (CasteMarker
-## callow) before it walks out of the door to work.
+## where the drawn one stands, so the hand-off is seamless; its colour then floods in before it walks
+## out of the door to work.
 ##
 ## The chamber shape comes from `rect` (open interior cells): a half-ellipse dome standing on the floor
-## row rect.end.y. The demo carves exactly that dome; this node paints the plaster lining over the
+## row rect.end.y. carve() digs exactly that dome; this node paints the plaster lining over the
 ## carved edge so the room reads as built, not as a hole.
-
-signal queued(caste: String)
-signal hatching(pos: Vector2)   ## a player-raised cocoon starts to crack (camera close-up cue)
-signal callow(ant: Ant)         ## the pale adult is out and standing (camera hand-off cue)
-signal emerged(ant: Ant)        ## the adult has coloured in and is free to work
 
 const STAGES := [["Egg", 0.18], ["Larva", 0.5], ["Pupa", 1.0]]
 const SPIN := 0.22               ## share of the pupa stage the larva spends spinning its cocoon
@@ -34,11 +29,9 @@ const SILK_DARK := Color(0.55, 0.42, 0.28)
 var world: WorldData
 var rect: Rect2i                ## open interior cells of the chamber
 var exit_cell := Vector2i.ZERO
-var ants_parent: Node           ## where new adults are added
 var speed := 1.0                ## brood growth multiplier
 var boost := 1.0                ## extra growth multiplier (the main game's Royal Nursery upgrade)
-## Optional: func(caste: String, cell: Vector2i) -> Ant. When set, a hatching adult is made by the game
-## (e.g. a real ColonyAnt on the jobs roster) instead of a core Ant with a CasteMarker.
+## func(caste: String, cell: Vector2i) -> ColonyAnt: the game makes the hatching adult (on the jobs roster).
 var spawn_hook: Callable
 var items: Array[Dictionary] = [] ## {caste, t, slot, lay, player, h}
 var slots: Array[Vector2] = []    ## niche centres on the floor line, door side first
@@ -51,15 +44,14 @@ var door_h := 26.0                ## the lining leaves the door (lower left wall
 var _fx: Array[Dictionary] = []
 var _rings: Array[Dictionary] = []
 var _shells: Array[Dictionary] = []   ## empty cocoons left in their niches
-var _holding: Array = []              ## [ant, marker, seconds left, total]
+var _holding: Array = []              ## [ant, seconds left, total]
 var _t := 0.0
 var _lay_pulse := 0.0
 
-func setup(wd: WorldData, interior: Rect2i, exit: Vector2i, parent_for_ants: Node, nslots := 4) -> void:
+func setup(wd: WorldData, interior: Rect2i, exit: Vector2i, nslots := 4) -> void:
 	world = wd
 	rect = interior
 	exit_cell = exit
-	ants_parent = parent_for_ants
 	var ts := float(Tiles.TILE_SIZE)
 	floor_y = rect.end.y * ts
 	dome_c = Vector2((rect.position.x + rect.size.x * 0.5) * ts, floor_y)
@@ -110,7 +102,6 @@ func queue(caste: String, player := true, pay := true) -> bool:
 	_clear_shell(s)
 	items.append({"caste": caste, "t": 0.0, "slot": s, "lay": 0.0, "player": player, "h": 0.0})
 	_lay_pulse = 1.0
-	queued.emit(caste)
 	Game.emit_event("brood_queued", {"caste": caste})
 	return true
 
@@ -153,7 +144,7 @@ func tracked() -> Dictionary:
 static func cocoon_r(caste: String) -> Vector2:
 	var d := Castes.info(caste)
 	var span := AntArt.span_x(d["art"])
-	var len := (span.y - span.x) * CasteMarker.SCALE * float(d.get("size", 1.0)) * 0.5
+	var len := (span.y - span.x) * AntArt.SCALE * float(d.get("size", 1.0)) * 0.5
 	return Vector2(len * 0.92, len * 0.44)
 
 func _cocoon_c(slot: int, caste: String) -> Vector2:
@@ -180,8 +171,6 @@ func _process(dt: float) -> void:
 				_ring(_cocoon_c(it["slot"], it["caste"]), Castes.info(it["caste"])["accent"], 10.0)
 			if before == 2 and not spun and stage_u(it["t"]) >= SPIN:
 				_ring(_cocoon_c(it["slot"], it["caste"]), SILK.lightened(0.3), 12.0)
-			if it["t"] >= HATCH_AT and it["player"]:
-				hatching.emit(_cocoon_c(it["slot"], it["caste"]))
 			continue
 		# hatch timeline (seed brood hatches a bit faster: nobody is watching it closely)
 		var h0: float = it["h"]
@@ -200,34 +189,23 @@ func _process(dt: float) -> void:
 			_spawn_adult(it)
 	for i in range(_holding.size() - 1, -1, -1):
 		var hd: Array = _holding[i]
-		var ant: Ant = hd[0]
-		var mk: CasteMarker = hd[1]
-		hd[2] -= dt
-		if not is_instance_valid(ant):
+		hd[1] -= dt
+		if not is_instance_valid(hd[0]):
 			_holding.remove_at(i)
 			continue
-		var u: float = clampf(hd[2] / hd[3], 0.0, 1.0)
-		if mk != null:
-			mk.callow = u
-			# shudders the silk off while colour floods in from the head back
-			ant.heading = Vector2.from_angle(PI + sin(hd[2] * 22.0) * 0.12 * u)
-		elif ant is ColonyAnt:
-			(ant as ColonyAnt).tint = Color(1, 1, 1).lerp(Color(1.7, 1.55, 1.3), u)   # pale callow, darkening
+		var ant: ColonyAnt = hd[0]
+		var u: float = clampf(hd[1] / hd[2], 0.0, 1.0)
+		ant.tint = Color(1, 1, 1).lerp(Color(1.7, 1.55, 1.3), u)   # pale callow, darkening
 		if randf() < dt * 10.0 * u:
 			_fx.append({"p": ant.position + Vector2(randf_range(-8, 8), -randf_range(2, 9)), "v": Vector2(randf_range(-8, 8), randf_range(4, 14)),
 				"life": randf_range(0.5, 0.9), "c": PALE, "s": randf_range(0.4, 0.8)})
-		if hd[2] <= 0.0:
+		if hd[1] <= 0.0:
 			_holding.remove_at(i)
-			if mk != null:
-				mk.callow = 0.0
 			var acc: Color = Castes.info(ant.caste)["accent"]
 			_ring(ant.position + Vector2(0, 1), acc, 15.0)
 			_ring(ant.position + Vector2(0, 1), Color(1, 1, 1, 0.8), 9.0)
 			ant.z_as_relative = true
 			ant.z_index = 0
-			if Game.nav != null and mk != null:
-				ant.go_to(exit_cell, Game.nav)
-			emerged.emit(ant)
 	for sh in _shells:
 		sh["t"] += dt
 	_shells = _shells.filter(func(sh): return sh["t"] < 6.0)
@@ -243,7 +221,7 @@ func _process(dt: float) -> void:
 		_rings[i]["t"] += dt
 		if _rings[i]["t"] > 0.6:
 			_rings.remove_at(i)
-	queue_redraw()
+	OnScreen.redraw(self, Rect2(dome_c, Vector2.ZERO).grow(maxf(dome_r.x, dome_r.y) + 200.0))
 
 func _ring(p: Vector2, col: Color, r: float) -> void:
 	_rings.append({"p": p, "c": col, "r": r, "t": 0.0})
@@ -270,29 +248,13 @@ func _spawn_adult(it: Dictionary) -> void:
 	var caste: String = it["caste"]
 	_shells.append({"slot": it["slot"], "caste": caste, "t": 0.0})
 	var p := _out_pos(it)
-	var ant: Ant
-	var mk: CasteMarker = null
-	if spawn_hook.is_valid():
-		var at := WorldData.pos_to_cell(p)
-		if Game.nav != null and not Game.nav.is_walkable(at):
-			at = exit_cell
-		ant = spawn_hook.call(caste, at)
-	else:
-		ant = Ant.new()
-		Castes.apply(ant, caste)
-		mk = CasteMarker.new()
-		mk.callow = 1.0
-		ant.add_child(mk)
-		ants_parent.add_child(ant)
-		ant.place(WorldData.pos_to_cell(p))
-		ant.position = p
-		ant.heading = Vector2.LEFT
-		ant.z_as_relative = false
-		ant.z_index = 6
+	var at := WorldData.pos_to_cell(p)
+	if Game.nav != null and not Game.nav.is_walkable(at):
+		at = exit_cell
+	var ant: ColonyAnt = spawn_hook.call(caste, at)
 	var dur := CALLOW_TIME if it["player"] else 0.5
-	_holding.append([ant, mk, dur, dur])
+	_holding.append([ant, dur, dur])
 	Game.emit_event("ant_emerged", {"caste": caste})
-	callow.emit(ant)
 
 # --- drawing -------------------------------------------------------------------------------------
 
@@ -604,11 +566,11 @@ func _draw_emerging(it: Dictionary, cc: Vector2, rr: Vector2, out: float) -> voi
 	var d := Castes.info(caste)
 	var art := AntArt.art_for(caste)
 	var span := AntArt.span_x(art)
-	var full: float = CasteMarker.SCALE * float(d.get("size", 1.0))
+	var full: float = AntArt.SCALE * float(d.get("size", 1.0))
 	var e := out * out * (3.0 - 2.0 * out)
 	var sc := full * lerpf(0.84, 1.0, e)
 	var stand := _out_pos(it)
-	# CasteMarker draws a left-facing ant with its ground point offset by cx from the ant position
+	# the adult faces left, its ground point offset by cx from the ant position
 	var cx := (span.x + span.y) * 0.5 * full
 	var from := Vector2(cc.x + cx * 0.3, cc.y + rr.y * 0.55)
 	var to := stand + Vector2(cx, 5.5)

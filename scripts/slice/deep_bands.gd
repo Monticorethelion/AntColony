@@ -151,14 +151,6 @@ static func yields(b: Dictionary) -> Array:
 			out.append(str(Tiles.DROP[t][0]))
 	return out
 
-## A third thing band b yields on the shaft line that is not one of its specialties, or (nothing else
-## there) its first specialty again: a player biting straight down can always pay.
-static func yield_extra(b: Dictionary) -> String:
-	for r: String in yields(b):
-		if not (b["spec"] as Array).has(r):
-			return r
-	return str(b["spec"][0])
-
 ## Lanterns tier for a deep band (lights it): paid in that band's own specialties.
 static func lantern_cost(tier: int) -> Dictionary:
 	var s := pay_res(by_tier(tier))   # (what the band yields on the shaft line)

@@ -65,9 +65,6 @@ static func add_hold(c: Callable) -> void:
 	if active():
 		_inst._holds.append(c)
 
-static func is_held() -> bool:
-	return active() and _inst._held()
-
 ## Drop queued / visible messages that start with `prefix` ("" drops all of them).
 static func clear(prefix := "") -> void:
 	if not active():
@@ -155,7 +152,16 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------------ drawing
 
+var _fit_key := []
+var _fitted := []
+
 func _fit(text: String, max_w: float) -> Array:   ## [lines, font size]
+	if _fit_key != [text, max_w]:
+		_fit_key = [text, max_w]
+		_fitted = _make_fit(text, max_w)
+	return _fitted
+
+func _make_fit(text: String, max_w: float) -> Array:
 	var fs := FS
 	while fs > MIN_FS and EconDraw.text_width(text, fs) > max_w:
 		fs -= 1

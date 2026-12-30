@@ -10,7 +10,6 @@ extends Node
 var js: JobsSystem
 var bar: JobsBar
 var cam: CameraRig
-var hud: JobsHud                ## optional: result card dismissal
 
 var tool := ""                 ## mirror of bar.tool for the overlay cursor
 var cursor_cell := Vector2i.ZERO
@@ -22,21 +21,17 @@ var _last_cell := Vector2i.ZERO
 var _start := Vector2.ZERO
 var _moved := false
 var _multi := false            ## this gesture used two fingers at some point
-var _stroke_rejects := 0
 var _stroke_cells: Array[Vector2i] = []   ## cells this Mark stroke newly marked
 var _stroke_moved := false                ## the stroke crossed into another cell (a drag, not a tap)
 
 ## Mark strokes paint a 2-wide tunnel (a down stroke adds the column to its right, a sideways stroke
 ## the row above): room for two diggers abreast at every face, and a tunnel ants pass each other in.
-## Taps still mark single tiles / whole veins. Puzzle demos turn it off for tile-exact orders.
-var wide_brush := true
+## Taps still mark single tiles / whole veins.
 var _stroke_first := true
 
-## Rally tool (optional, off by default): put it away after a flag is planted (rally_once) and after
-## rally_timeout seconds armed without a touch, back to rally_back; the bar then shows the change.
-var rally_once := false
-var rally_timeout := 0.0
-var rally_back := JobsDef.TOOL_DIG
+## The Rally tool puts itself away (back to Mark) after a flag is planted, and after RALLY_TIMEOUT
+## seconds armed without a touch; the bar then shows the change.
+const RALLY_TIMEOUT := 8.0
 var _flag_t := 0.0
 
 const TAP_SLOP := 16.0
@@ -55,7 +50,7 @@ func _process(delta: float) -> void:
 		cursor_alpha = maxf(0.0, cursor_alpha - delta * 3.0)
 	if bar != null and bar.tool == JobsDef.TOOL_FLAG and bar.armed_job == "":
 		_flag_t = 0.0 if not _touches.is_empty() else _flag_t + delta
-		if rally_timeout > 0.0 and _flag_t > rally_timeout:
+		if _flag_t > RALLY_TIMEOUT:
 			_put_rally_away("Rally put away")
 	else:
 		_flag_t = 0.0
@@ -63,7 +58,7 @@ func _process(delta: float) -> void:
 func _put_rally_away(why: String) -> void:
 	_flag_t = 0.0
 	if bar.tool == JobsDef.TOOL_FLAG:
-		bar.set_tool(rally_back)
+		bar.set_tool(JobsDef.TOOL_DIG)
 		if why != "":
 			js.toast.emit(why, 0)
 
@@ -83,9 +78,6 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventScreenTouch:
 		if e.pressed:
 			if _touches.is_empty() and _over_ui(e.position):
-				return
-			if _touches.is_empty() and hud != null and hud.ff_hit(e.position):
-				hud.toggle_ff()
 				return
 			_touches[e.index] = e.position
 			if _touches.size() == 1:
@@ -130,7 +122,6 @@ func _paints() -> bool:
 
 func _begin_stroke(p: Vector2) -> void:
 	_painting = true
-	_stroke_rejects = 0
 	_stroke_cells.clear()
 	_stroke_moved = false
 	_stroke_first = true
@@ -161,7 +152,7 @@ func _paint_to(p: Vector2) -> void:
 		_last_cell += step
 		_stroke_moved = true
 		_apply(_last_cell)
-		if wide_brush and bar.tool == JobsDef.TOOL_DIG:
+		if bar.tool == JobsDef.TOOL_DIG:
 			var side := Vector2i(1, 0) if step.y != 0 else Vector2i(0, -1)
 			if _stroke_first:
 				_stroke_first = false
@@ -174,11 +165,8 @@ func _apply(c: Vector2i) -> void:
 	cursor_alpha = 1.0
 	match bar.tool:
 		JobsDef.TOOL_DIG:
-			var r := js.designate_dig(c)
-			if r != "":
+			if js.designate_dig(c) != "":
 				_stroke_cells.append(c)
-			if r == "rejected":
-				_stroke_rejects += 1
 		JobsDef.TOOL_BUILD:
 			js.designate_build(c)
 		JobsDef.TOOL_CANCEL:
@@ -187,12 +175,6 @@ func _apply(c: Vector2i) -> void:
 					js.clear_marks(c + Vector2i(dx, dy))
 
 func _tap(p: Vector2) -> void:
-	if hud != null and hud.briefing_showing():
-		hud.start_night()
-		return
-	if hud != null and hud.result_showing():
-		hud.dismiss_result()
-		return
 	if bar.tool != JobsDef.TOOL_LOOK:
 		js.select(null)   # any tap that isn't inspecting closes the inspector card
 	if bar.armed_job == "" and bar.tool == JobsDef.TOOL_DIG:
@@ -223,8 +205,7 @@ func _tap(p: Vector2) -> void:
 			js.toast.emit("Rally flags go in a tunnel.", 0)
 		else:
 			js.set_guard_flag(spot)
-			if rally_once:
-				_put_rally_away.call_deferred("")
+			_put_rally_away.call_deferred("")
 	elif bar.tool == JobsDef.TOOL_LOOK:
 		# inspect: the raider wins if it's under the finger, else the nearest ant, else deselect
 		var wp := _world(p)

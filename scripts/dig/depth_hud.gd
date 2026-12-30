@@ -6,35 +6,21 @@ extends CanvasLayer
 ## at the first depth of every material your mandibles can't bite yet (in its tier colour).
 ## When diggers actually bounce off a hard layer, its top edge is flagged across the screen.
 
-const GAUGE_X := 668.0
-const GAUGE_W := 28.0
-const GAUGE_TOP := 252.0
-const GAUGE_BOTTOM := 1040.0
-const PANEL := Rect2(424, 78, 282, 160)
 const TIER_COL := [Color("e05050"), Color("d9924e"), Color("f2c544"), Color("b9a2f5")]
 
-## Layout (screen px). Defaults match the dig demo; a game scene may move them before setup().
-var gauge_x := GAUGE_X
-var gauge_top := GAUGE_TOP
-var gauge_bottom := GAUGE_BOTTOM
-var panel_rect := PANEL
-var compact := false                  ## smaller headline + no "next lock" line (tight HUDs)
+## Layout (screen px), set by the game scene before setup().
+var gauge_x := 668.0
+var gauge_top := 252.0
+var gauge_bottom := 1040.0
+var panel_rect := Rect2()             ## the one-line depth readout ("3.4 m" + gain) in the top bar
 var marks_top := 250.0                ## stratum rules / warning lines are hidden above this screen y
 var marks_bottom := 1100.0            ## ... and below this one
-var gate_tags := true                 ## label each locked hard layer in the world ("NEEDS MANDIBLES II")
-var haul_tally := false               ## every few seconds of hauling, a "HAULED IN" tally pops (cash-in beat)
-var tally_rect := Rect2(16, 196, 440, 58)
-var jump_button := false              ## show a DIG FRONT button whenever the dig front is off screen
 var jump_rect := Rect2(474, 326, 190, 66)
-## Slim HUD (a phone game's top bar): the readout is one line in panel_rect ("3.4 m" + gain), no
-## card, no stratum / next-lock lines (the gauge and the in-world gate tags carry those).
-var chip := false
-var chip_layer := 11                  ## the chip sits in the top bar: its own layer above the bar's panel
 var _chip_ctl: Control
-var gauge_w := GAUGE_W
+var gauge_w := 28.0
 var view_top := 200.0                 ## the dig front counts as off screen above this ...
 var view_bottom := 330.0              ## ... or this close to the bottom (DIG FRONT button shows)
-## When set, a haul tally is handed to this (Dictionary res -> amount) instead of drawn as a chip.
+## Every few seconds of hauling, the tally (Dictionary res -> amount) is handed to this.
 var tally_to := Callable()
 ## A tall (streamed) world: the gauge spans this many rows below the surface (0 = the world's height),
 ## mapped with depth^gauge_pow (< 1 keeps the shallow layers readable while the bottom sits far below).
@@ -67,7 +53,6 @@ var _front_hits := {}                 ## cell -> time it was last bitten / broke
 var _jump: Control
 var _haul := {}                       ## res -> amount banked in the current tally window
 var _haul_t0 := -1.0                  ## when the window opened (-1 = closed)
-var _tally := {}                      ## the tally being shown
 var _tally_t := -10.0
 var _jump_shown := false
 var _jump_down := false
@@ -79,20 +64,9 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 	camera = cam
 	layer = 5
 	_font = ThemeDB.fallback_font
-	_ctl = Control.new()
-	_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ctl.draw.connect(_draw_hud)
-	add_child(_ctl)
-	if chip:
-		var cl := CanvasLayer.new()
-		cl.layer = chip_layer
-		add_child(cl)
-		_chip_ctl = Control.new()
-		_chip_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_chip_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_chip_ctl.draw.connect(func() -> void: _draw_chip(_chip_ctl, panel_rect, exp(-(_t - _pop_t) * 4.0)))
-		cl.add_child(_chip_ctl)
+	_ctl = OnScreen.canvas(self, _draw_hud)
+	# the readout sits in the top bar: its own layer above the bar's panel
+	_chip_ctl = OnScreen.canvas(self, func() -> void: _draw_chip(_chip_ctl, panel_rect, exp(-(_t - _pop_t) * 4.0)), 11)
 	_deepest = wd.surface_y
 	_shown_depth = 0.0
 	wd.tile_dug.connect(func(c: Vector2i, _o: int) -> void:
@@ -106,7 +80,7 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 	add_child(_jump)
 	Game.upgrade_bought.connect(func(_id: String) -> void: _scan())   # locks change the moment you buy
 	Game.event.connect(func(kind: String, data: Dictionary) -> void:
-		if kind == "deposit" and haul_tally:
+		if kind == "deposit":
 			var res := str(data.get("res", ""))
 			_haul[res] = int(_haul.get(res, 0)) + int(data.get("amount", 0))
 			if _haul_t0 < 0.0:
@@ -152,8 +126,7 @@ func _process(delta: float) -> void:
 	_tick_jump(delta)
 	_tick_tally()
 	_ctl.queue_redraw()
-	if _chip_ctl != null:
-		_chip_ctl.queue_redraw()
+	_chip_ctl.queue_redraw()
 
 ## Close the haul window after a few seconds: if enough came in, pop the tally (with a chime).
 func _tick_tally() -> void:
@@ -163,35 +136,12 @@ func _tick_tally() -> void:
 	for k in _haul:
 		total += int(_haul[k])
 	if total >= 3 and _t - _tally_t > 3.0 and not (DigFx.instance != null and DigFx.instance.quiet > 0.0):
-		_tally = _haul.duplicate()
 		_tally_t = _t
-		if tally_to.is_valid():
-			tally_to.call(_tally)
-			_tally = {}
+		tally_to.call(_haul.duplicate())
 		if DigFx.instance != null:
 			DigFx.instance.sfx.play("chime", 1.3, -6.0)
 	_haul.clear()
 	_haul_t0 = -1.0
-
-func _draw_tally(c: Control) -> void:
-	var age := _t - _tally_t
-	if age > 2.8 or _tally.is_empty() or (DigFx.instance != null and DigFx.instance.quiet > 0.0):
-		return
-	var a := minf(age * 6.0, 1.0) * clampf((2.8 - age) / 0.4, 0.0, 1.0)
-	var pop := 1.0 + 0.25 * exp(-age * 8.0)
-	var keys := _tally.keys()
-	var w := 168.0 + 108.0 * keys.size()
-	var r := Rect2(tally_rect.position, Vector2(minf(w, tally_rect.size.x) , tally_rect.size.y))
-	EconDraw.panel(c, r, Color(0.1, 0.16, 0.06, 0.9 * a), 14, Color(0.65, 1, 0.45, 0.8 * a), 2, 5)
-	_txt(c, Vector2(r.position.x + 14, r.position.y + 38), "HAULED IN", int(24 * pop), Color(0.8, 1, 0.65, a))
-	var x := r.position.x + 166.0
-	for k: String in keys:
-		var n := int(round(float(_tally[k]) * minf(age / 0.7, 1.0)))   # counts up
-		EconIcons.draw(c, k, Vector2(x + 16, r.get_center().y), 30.0 * pop, 0.0, a)
-		_txt(c, Vector2(x + 36, r.position.y + 39), "+%d" % n, 26, Color(1, 0.97, 0.85, a))
-		x += 108.0
-		if x > r.end.x - 60:
-			break
 
 ## The live dig front: the deepest tile bitten or broken in the last few seconds, or (-1, -1).
 func front_cell() -> Vector2i:
@@ -210,7 +160,7 @@ func _tick_jump(delta: float) -> void:
 		if camera.has_method("clamp_to_bounds"):
 			camera.call("clamp_to_bounds")
 	var f := front_cell()
-	var show := jump_button and f.x >= 0 and camera != null and _glide_t <= 0.0
+	var show := f.x >= 0 and camera != null and _glide_t <= 0.0
 	if show:
 		var sp := camera.get_viewport().canvas_transform * WorldData.cell_to_pos(f)
 		var vr := camera.get_viewport_rect().size
@@ -312,13 +262,6 @@ func next_gate(from_row: int) -> Array:
 			return [_layer_top(y), t, Tiles.tier(t)]
 	return []
 
-## Next locked material at/below a row: [row, tile, tier] or [] if none.
-func next_lock(from_row: int) -> Array:
-	for l: Array in _locks:
-		if l[0] >= from_row:
-			return l
-	return []
-
 ## Top row of the hard layer containing `row` (or row itself).
 func _layer_top(row: int) -> int:
 	while row > world.surface_y and _hard_rows[row - 1] == 1:
@@ -351,7 +294,6 @@ func _draw_hud() -> void:
 	var c := _ctl
 	var cam_row := cam_depth() + world.surface_y
 	_strata_marks(c)
-	_draw_tally(c)
 	if _jump_shown:
 		var jr := jump_rect.grow(-2.0 if _jump_down else 0.0)
 		var pulse := 0.5 + 0.5 * sin(_t * 5.0)
@@ -361,43 +303,7 @@ func _draw_hud() -> void:
 		var ac := jr.position + Vector2(30, jr.size.y * 0.5)
 		c.draw_colored_polygon(PackedVector2Array([ac + Vector2(-12, -8 * d), ac + Vector2(12, -8 * d), ac + Vector2(0, 11 * d)]), Color(1, 0.85, 0.4))
 		_txt(c, Vector2(jr.position.x + 52, jr.get_center().y + 8), "DIG FRONT", 22, Color(1, 0.94, 0.8))
-	# ---- readout panel: DUG <depth> (headline), stratum of the dig front, next lock below it
-	var panel := panel_rect
-	var pk := exp(-(_t - _pop_t) * 4.0)
-	if chip:
-		_draw_gauge(c, cam_row)
-		_draw_reject(c)
-		return
-	EconDraw.panel(c, panel, Color(0.07, 0.05, 0.04, 0.88), 16, Color(1, 0.8, 0.45, 0.35 + 0.5 * pk), 2 + int(pk * 2.0), 6)
-	var px := panel.position.x + 18
-	_txt(c, Vector2(px, panel.position.y + 30), "DUG DEPTH", 22, Color(0.85, 0.78, 0.66))
-	var meters := Strata.meters(_shown_depth)
-	var big := "%.1f m" % meters
-	var fs := int((38 if compact else 50) + 14 * pk)
-	var hc := Color(1, 0.97, 0.9).lerp(Color(1, 0.82, 0.35), pk)
-	_txt(c, Vector2(px, panel.position.y + (66 if compact else 80) + 4 * pk), big, fs, hc)
-	if _t - _pop_t < 1.6 and _gain > 0.04:
-		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)
-		_txt_r(c, Vector2(panel.end.x - 16, panel.position.y + 78 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 26, Color(0.6, 1, 0.5, ga))
-	# the stratum name follows the rolling headline, so name and number change together
-	var front_d := maxf(_shown_depth, 0.0)
-	var band_col: Color = Strata.BANDS[Strata.band_at(maxf(front_d, 0.0))][3]
-	_txt(c, Vector2(px, panel.position.y + (94 if compact else 112)), Strata.name_at(front_d), 20 if compact else 24, band_col.lightened(0.6))
 	_draw_gauge(c, cam_row)
-	# ---- next wall below the dig front (a full layer; lone nodules don't stop a plunge)
-	var nl := next_gate(_deepest - 1)
-	if nl.is_empty():
-		nl = next_lock(_deepest - 4)
-	var ly := panel.position.y + (120 if compact else 142)
-	if nl.is_empty():
-		_txt(c, Vector2(px, ly), "Nothing can stop you", 22, Color(0.6, 0.9, 0.6))
-	else:
-		var tier: int = nl[2]
-		var tc2: Color = TIER_COL[clampi(tier, 0, 3)]
-		var dist := Strata.meters(nl[0] - _deepest - 1)
-		var sub := "%s %s · %s" % [Strata.material_name(nl[1]), _roman(tier), ("%.1f m" % dist) if dist > 0.05 else "here"]
-		_lock(c, Vector2(px + 9, ly), tc2)
-		_txt(c, Vector2(px + 26, ly + 8), sub, 20 if compact else 22, tc2.lightened(0.35))
 	_draw_reject(c)
 
 func _draw_gauge(c: Control, cam_row: float) -> void:
@@ -442,7 +348,7 @@ func _draw_gauge(c: Control, cam_row: float) -> void:
 	if _t - _open_pop_t < 3.2 and _open_gain > 0.0:
 		var oa := clampf((3.2 - (_t - _open_pop_t)) / 0.5, 0.0, 1.0) * minf((_t - _open_pop_t) * 5.0, 1.0)
 		# (slim HUD: kept below the reveal card that names the opened ground at the same moment)
-		var oy := clampf(_row_to_gauge(_open_shown), gauge_top + (200.0 if chip else 40.0), gauge_bottom - 10.0)
+		var oy := clampf(_row_to_gauge(_open_shown), gauge_top + 200.0, gauge_bottom - 10.0)
 		var tag := "+%.1f m OPEN" % _open_gain
 		var tw := _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
 		var r := Rect2(gx - 30 - tw - 24, oy - 22, tw + 24, 40)
@@ -475,7 +381,7 @@ func _draw_chip(c: Control, r: Rect2, pk: float) -> void:
 		var ga := clampf((1.6 - (_t - _pop_t)) / 0.4, 0.0, 1.0)
 		_txt(c, Vector2(r.position.x + 36 + _font.get_string_size(big, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, cy + 8 - (1.0 - pk) * 6.0), "+%.1f" % _gain, 22, Color(0.6, 1, 0.5, ga))
 
-## Optional (Rect2 screen) -> bool: true where a band tag must not be drawn (buttons over the world).
+## (Rect2 screen) -> bool: true where a band tag must not be drawn (buttons over the world).
 var tag_avoid := Callable()
 
 ## Where a stratum boundary is on screen: a faint rule with the new layer's name and depth.
@@ -508,8 +414,6 @@ func _strata_marks(c: Control) -> void:
 		_txt(c, Vector2(16, ty), tag, 22, Color(col, 0.85))
 	# every gate (a full hard layer your mandibles can't bite yet) is labelled where it lies, so the
 	# next wall - and which upgrade opens it - can be read from above
-	if not gate_tags:
-		return
 	var tagged := {}
 	for l: Array in _locks:
 		var row: int = _layer_top(l[0]) if _hard_rows.size() > l[0] and _hard_rows[l[0]] == 1 else -1
@@ -572,7 +476,3 @@ func _lock(c: Control, p: Vector2, col: Color) -> void:
 func _txt(c: Control, p: Vector2, s: String, size: int, col: Color) -> void:
 	c.draw_string_outline(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0, 0, 0, 0.8))
 	c.draw_string(_font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
-
-func _txt_r(c: Control, p: Vector2, s: String, size: int, col: Color) -> void:
-	var w := _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	_txt(c, p - Vector2(w, 0), s, size, col)

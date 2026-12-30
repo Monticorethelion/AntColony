@@ -15,7 +15,13 @@ var height: int
 var surface_y: int            ## first underground row
 var tiles: PackedByteArray
 var damage: PackedFloat32Array ## accumulated damage per cell
-var water: PackedFloat32Array  ## water mass per cell (0..~1+); owned by the fluid system
+## Water mass per cell (0..~1+); owned by the fluid system. Assign it after editing it in place
+## (`world.water = m`): water_rev tells the sim that its spare buffer is out of date.
+var water: PackedFloat32Array:
+	set(v):
+		water = v
+		water_rev += 1
+var water_rev := 0
 var flags: PackedByteArray     ## bit flags per cell (see FLAG_*)
 
 const FLAG_DESIGNATED := 1    ## player marked for digging
@@ -72,10 +78,10 @@ func set_tile(c: Vector2i, t: int) -> void:
 	tile_changed.emit(c)
 
 func is_open(c: Vector2i) -> bool:
-	return in_bounds(c) and tiles[idx(c)] == Tiles.AIR
+	return c.x >= 0 and c.y >= 0 and c.x < width and c.y < height and tiles[c.y * width + c.x] == Tiles.AIR
 
 func is_solid(c: Vector2i) -> bool:
-	return not is_open(c)
+	return c.x < 0 or c.y < 0 or c.x >= width or c.y >= height or tiles[c.y * width + c.x] != Tiles.AIR
 
 func has_flag(c: Vector2i, f: int) -> bool:
 	return in_bounds(c) and (flags[idx(c)] & f) != 0
@@ -114,10 +120,12 @@ func apply_dig(c: Vector2i, amount: float, dig_tier: int) -> bool:
 func is_walkable(c: Vector2i) -> bool:
 	if not is_open(c):
 		return false
-	for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
-		if is_solid(c + d):
-			return true
-	return false
+	if c.x == 0 or c.y == 0 or c.x == width - 1 or c.y == height - 1:
+		return true   # everything outside the world is solid
+	var i := c.y * width + c.x
+	var up := i - width
+	var dn := i + width
+	return (tiles[dn] | tiles[i + 1] | tiles[i - 1] | tiles[up] | tiles[dn + 1] | tiles[dn - 1] | tiles[up + 1] | tiles[up - 1]) != Tiles.AIR
 
 static func cell_to_pos(c: Vector2i) -> Vector2:
 	return Vector2(c) * Tiles.TILE_SIZE + Vector2.ONE * Tiles.TILE_SIZE * 0.5

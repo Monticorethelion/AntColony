@@ -27,7 +27,7 @@ const BAND_PX := 40.0     ## surface band: SURF -> MIDC
 const DEPTH_PX := 320.0   ## by this depth the water is DEEP
 const SUBMERGED := 0.35   ## mean mass of a cell and its vertical neighbours that counts as inside a body
 
-## Body-water palette (defaults: the clear blue of the demos). use_deep_palette() switches to
+## Body-water palette (default: a clear blue). use_deep_palette() switches to
 ## murkier ground water: see-through at the surface, darkening fast with depth.
 var c_surf := SURF
 var c_mid := MIDC
@@ -118,7 +118,8 @@ func _process(delta: float) -> void:
 	# substeps and the velocities are bounded, or one stall could blow the field up to
 	# INF/NaN and every surface drawn from it would vanish for good.
 	var n := _ripple.size()
-	var left := minf(delta, 0.1)
+	var calm := _ripple.count(0.0) == n and _ripple_v.count(0.0) == n
+	var left := 0.0 if calm else minf(delta, 0.1)
 	while left > 0.0:
 		var h := minf(left, 1.0 / 60.0)
 		left -= h
@@ -218,12 +219,9 @@ func _wave(x_px: float) -> float:
 	var r := _ripple[vx] * 0.5 + (_ripple[vx - 1] + _ripple[vx + 1]) * 0.25
 	return 0.9 * sin(_t * 2.1 + x_px * 0.045) + 0.6 * sin(_t * 3.4 - x_px * 0.11) + r
 
-var draw_usec := 0  ## CPU time of the last _draw (profiling)
-
 func _draw() -> void:
 	if world == null:
 		return
-	var t_start := Time.get_ticks_usec()
 	_drain_fx.clear()
 	for di in sim.drains:
 		var st := clampf(sim.drain_flow.get(di, 0.0) / 3.0, 0.0, 1.0)
@@ -335,7 +333,6 @@ func _draw() -> void:
 	if not _idx.is_empty():
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _idx, _pts, _cols)
 	_draw_pits(x0, x1, y0, y1)
-	draw_usec = Time.get_ticks_usec() - t_start
 
 ## Sump pits: a dark soak hole in the floor; while it drinks, the water over it turns in a slow
 ## whirl and a dimple pulls the surface toward it.
@@ -372,6 +369,7 @@ func _draw_pits(x0: int, x1: int, y0: int, y1: int) -> void:
 
 
 var _raw := PackedByteArray()   ## this frame's raw (unfiltered) class per cell
+var _blank := false             ## the class arrays are all "dry" already
 
 ## Three passes over the visible rows:
 ##  1. raw class from this frame's physics, bottom-up, so a cell is pooled only if it rests
@@ -390,6 +388,11 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 	var vf := sim.vflow
 	var has_drains := not sim.drains.is_empty()
 	var span := x1 - x0 + 1
+	var view := water.slice(ya * w, (yb + 1) * w)
+	var dry := view.count(0.0) == view.size()
+	if dry and _blank:
+		return
+	_blank = dry
 	if _raw.size() != w * h:
 		_raw.resize(w * h)
 	var raw := _raw
@@ -397,12 +400,14 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 	var prev := _cprev
 	var dry_row := PackedByteArray()
 	dry_row.resize(h)
+	var any_moving := false   # any class 5 at all
 	# 1. raw
 	for y in range(yb, ya - 1, -1):
 		var row := y * w
 		if water.slice(row + x0, row + x1 + 1).count(0.0) == span:
 			dry_row[y] = 1
 			continue
+		var falling := false
 		for x in range(x0, x1 + 1):
 			var i := row + x
 			if tiles[i] != Tiles.AIR:
@@ -413,6 +418,7 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 				# step with water above and below it. Inside a body it stays body water.
 				if y < h - 1 and y > 0 and raw[i + w] & 1 == 1 and raw[i + w] != 3 and water[i - w] > 0.2 and _column_mass(i) >= SUBMERGED:
 					raw[i] = 5
+					any_moving = true
 				continue
 			var k := kind[i]
 			if k == FluidSim.K_GUTTER_L or k == FluidSim.K_GUTTER_R:
@@ -447,6 +453,12 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 				if c == 2 and has_drains and water[b] >= 0.2 and rb == 1 and _over_drain(i):
 					c = 1   # a pool being sucked down into a grate: still pool water
 			raw[i] = c
+			if c == 2:
+				falling = true
+			elif c == 5:
+				any_moving = true
+		if not falling:
+			continue
 		# side by side cells of one shaft share their fate: a thinner column beside body
 		# water, itself over body water, is that body too (both sweeps, so it spreads)
 		for pass_dir in [1, -1]:
@@ -459,12 +471,13 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 				var nb: int = i - pass_dir
 				if nb >= row and nb < row + w and (raw[nb] == 1 or raw[nb] == 5) and _column_mass(i) >= SUBMERGED * 0.5:
 					raw[i] = 5
+					any_moving = true
 	# a moving column counts as body water only if it hangs from body water (or a roof):
 	# a slug of water falling down a shaft with open air above it is a falling stream,
 	# not a column standing taller than the pool it is joining
 	# (two rounds: a run beside one that was just confirmed, e.g. the other half of a
 	# two-wide shaft, is confirmed by it)
-	for round in 2:
+	for round in (2 if any_moving else 0):
 		for x in range(x0, x1 + 1):
 			var y := ya
 			while y <= yb:
@@ -912,7 +925,6 @@ func _draw_stream(x: int, ytop: int, ybot: int, m: float, sheet := Vector2(-1.0,
 		_fan(bc, Vector2(ts * 0.5, maxf(bm * ts * 0.45, 1.5)), Color(SURF, 0.85), Color(SURF, 0.0), 10)
 		return
 	var phx := 0.0 if is_sheet else float(x)   # a sheet keeps its ripple phase when its landing column changes
-	var skip_body := false
 	var segs := maxi(2, int(height / 6.0))
 	var edge_c := Color(STREAM, 0.45)
 	var core_c := Color(0.78, 0.92, 1.0, 0.9)
@@ -922,7 +934,7 @@ func _draw_stream(x: int, ytop: int, ybot: int, m: float, sheet := Vector2(-1.0,
 	var prev_cl := Vector2.ZERO
 	var prev_cr := Vector2.ZERO
 	var prev_band := dark
-	for k in (0 if skip_body else segs + 1):
+	for k in segs + 1:
 		var f := float(k) / segs
 		var yy := top + height * f
 		var d := yy - top
@@ -956,7 +968,7 @@ func _draw_stream(x: int, ytop: int, ybot: int, m: float, sheet := Vector2(-1.0,
 		prev_cr = cr
 		prev_band = band
 	# bright streaks racing down the core
-	for s in (0 if skip_body else 3):
+	for s in 3:
 		var ph := fposmod(_t * (300.0 + s * 70.0) + phx * 53.0 + s * 29.0, height + 8.0)
 		if ph < height - 2.0:
 			var lx := cx + (s - 1) * w0 * 0.22

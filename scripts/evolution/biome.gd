@@ -6,45 +6,20 @@ extends RefCounted
 
 var id := ""
 var name := ""
-var tagline := ""
-var index := 0                  ## position in Biomes.all(), also the channel in the biome-weight texture
+var index := 0                  ## position in Biomes.all()
 var top_depth := 0              ## first row of the band, measured below WorldData.surface_y
 var bottom_depth := 40          ## nominal row after the last one (the real edge waves around this)
-var accent := Color("d9a066")   ## UI colour (banner, legend)
-var weights := {}               ## resource id -> 1..3, how plentiful it is here (drives the legend)
+var accent := Color("d9a066")   ## UI colour
+var weights := {}               ## resource id -> 1..3, how plentiful it is here
 var seed_val := 1337
 
-## Material colours for the terrain shader: Tiles id -> Color. Missing ids fall back to Tiles.BASE_COLOR.
-var palette := {}
-var wall := Color("2a1d14")     ## cave back-wall colour (what you see through dug tunnels)
-var exposure := 1.0             ## ambient light multiplier (deep biomes are darker so glows pop)
-var swatch: Array[int] = []     ## 4 tile ids shown in the banner swatch
-
-## Formations recorded by apply(), used by the decoration and ambient-life layers.
+## Formations recorded by apply(), used by the decoration layer.
 var decor: Array[Dictionary] = []  ## {"kind": String, "cell": Vector2i, ...}
 var root_w := {}                   ## Vector2i -> root thickness in px (Rootweave)
 var root_edges: Array = []         ## [Vector2i, Vector2i] strand segments, parent -> child
 
 func top_row(wd: WorldData) -> int:
 	return wd.surface_y + top_depth
-
-func bottom_row(wd: WorldData) -> int:
-	return mini(wd.surface_y + bottom_depth, wd.height - 1)
-
-## Nominal band test (used for the banner); per-cell ownership is Biomes.index_at().
-func contains_row(wd: WorldData, row: int) -> bool:
-	return row >= top_row(wd) and row < bottom_row(wd)
-
-## Resource ids sorted from most to least plentiful.
-func specialties() -> Array[String]:
-	var out: Array[String] = []
-	for k in weights:
-		out.append(k)
-	out.sort_custom(func(a, b): return weights[a] > weights[b])
-	return out
-
-func tile_color(t: int) -> Color:
-	return palette.get(t, Tiles.BASE_COLOR.get(t, Color.MAGENTA))
 
 ## Fill this biome's cells and grow its formations. Override.
 func apply(_wd: WorldData) -> void:
@@ -54,6 +29,12 @@ func apply(_wd: WorldData) -> void:
 
 func owns(c: Vector2i) -> bool:
 	return Biomes.index_at(c) == index
+
+static func noise(sd: int, freq: float) -> FastNoiseLite:
+	var n := FastNoiseLite.new()
+	n.seed = sd
+	n.frequency = freq
+	return n
 
 ## Set a tile directly (no signals: generation time). Never touches the bedrock frame or the sky.
 func put(wd: WorldData, c: Vector2i, t: int) -> void:
@@ -79,3 +60,9 @@ func is_ceiling(wd: WorldData, c: Vector2i) -> bool:
 
 func is_floor(wd: WorldData, c: Vector2i) -> bool:
 	return wd.is_open(c) and wd.is_solid(c + Vector2i(0, 1)) and c.y >= wd.surface_y
+
+## A steady pseudo-random number in 0..1 for a cell (decoration jitter).
+static func hash01(x: int, y: int, k := 0) -> float:
+	var hh := (x * 73856093) ^ (y * 19349663) ^ (k * 83492791)
+	hh = (hh ^ (hh >> 13)) * 1274126177
+	return float((hh >> 8) & 0xffff) / 65535.0

@@ -1,4 +1,4 @@
-extends BandThreat
+extends CThreat
 ## Band 13, Ironfall Reaches: IRON RAIN.
 ## Molten iron seeps through the ceilings of every open space taller than two cells. Each DRIP POINT
 ## shows a glowing bead swelling on the ceiling (telegraph: you can see where it will fall), then a
@@ -11,7 +11,6 @@ extends BandThreat
 ##   tactic   avoid open ceilings: drips only form over spaces 3+ cells tall; the 2-wide bore is safe
 ## Resolved: an answer in place and no burn for a while -> "The iron rain is tamed" (+iron).
 
-const KEY := "t13_iron"
 const MAX_DRIPS := 7
 const SCAN_R := Vector2i(26, 34)    ## cells round the front scanned for drip points
 const BEAD_T := 3.2                 ## seconds a bead swells before it falls
@@ -31,17 +30,8 @@ var drips := {}                     ## ceiling-hung cell -> {t, next}
 var drops: Array[Dictionary] = []   ## {x, y (px), cell_x, stop_y (px), what: "floor"/"awning"/"mold", at}
 var slag := {}                      ## floor cell -> seconds left
 var sparks: Array[Dictionary] = []  ## {p, v, t, col}
-var _stunned := {}
-var burns := 0
-var lost := 0
 var caught := 0
-var phase := 0
-var resolved := false
-var _gate := 4540
-var _last := 5199
-var _t := 0.0
 var _scan_t := 0.0
-var _calm_t := 0.0
 var _told_burn := false
 var _told_mold := false
 var _aw: Array[Vector2i] = []
@@ -49,6 +39,7 @@ var _mo: Array[Vector2i] = []
 var _over: Node2D
 
 func _init() -> void:
+	_key = "t13_iron"
 	id = "ironrain"
 	band_tier = 13
 	title = "Iron rain"
@@ -62,10 +53,6 @@ func _init() -> void:
 
 func setup(m: Node) -> void:
 	super.setup(m)
-	var r := CThreatKit.band_rows(band_tier)
-	_gate = r.x
-	_last = r.y
-	CThreatIcons.register()
 	_over = CThreatKit.overlay(self, _draw_over)
 	ThreatDirector.add_build(AWNING, "Iron Awning", _awning_icon, AWNING_COST, _can_build, _place_awning,
 		_draw_awning, "Catches molten drops over 7 columns", band_tier)
@@ -114,13 +101,7 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 func ironhide() -> int:
 	return Game.level("ironhide")
 
-func _in_band(c: Vector2i) -> bool:
-	return c.y >= _gate + 2 and c.y <= _last
-
 # ------------------------------------------------------------------ builds
-
-func _can_build(c: Vector2i) -> String:
-	return CThreatKit.build_spot(world, c, Vector2i(_gate - 10, SliceDeepBands.CORE_BOTTOM))
 
 func _can_mold(c: Vector2i) -> String:
 	var why := _can_build(c)
@@ -152,24 +133,22 @@ func _mold_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 
 func _draw_awning(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var a := 0.6 if bool(data.get("ghost", false)) else 1.0
-	var T := float(CThreatKit.T)
 	var p := WorldData.cell_to_pos(c)
-	var l := p + Vector2(-(AWN_HALF + 0.5) * T, -T * 0.25)
-	var r := p + Vector2((AWN_HALF + 0.5) * T, -T * 0.55)
+	var l := p + Vector2(-(AWN_HALF + 0.5) * TS, -TS * 0.25)
+	var r := p + Vector2((AWN_HALF + 0.5) * TS, -TS * 0.55)
 	if bool(data.get("ghost", false)):
-		ci.draw_rect(Rect2(Vector2((c.x - AWN_HALF) * T, (c.y - 12) * T), Vector2((AWN_HALF * 2 + 1) * T, 12 * T)), Color(0.75, 0.8, 0.9, 0.1))
+		ci.draw_rect(Rect2(Vector2((c.x - AWN_HALF) * TS, (c.y - 12) * TS), Vector2((AWN_HALF * 2 + 1) * TS, 12 * TS)), Color(0.75, 0.8, 0.9, 0.1))
 	ci.draw_line(l + Vector2(0, 2), r + Vector2(0, 2), Color(0, 0, 0, 0.4 * a), 4.0)
 	ci.draw_line(l, r, Color(Color("c0c4cc"), a), 3.0)
 	ci.draw_line(l + Vector2(0, -1.5), r + Vector2(0, -1.5), Color(1, 1, 1, 0.5 * a), 1.0)
-	for sx: float in [-AWN_HALF * T * 0.8, AWN_HALF * T * 0.8]:
-		var top := l.lerp(r, (sx + (AWN_HALF + 0.5) * T) / ((AWN_HALF * 2 + 1) * T))
-		ci.draw_line(top, Vector2(top.x, p.y + T * 0.5), Color(Color("8a6a3a"), a), 2.0)
+	for sx: float in [-AWN_HALF * TS * 0.8, AWN_HALF * TS * 0.8]:
+		var top := l.lerp(r, (sx + (AWN_HALF + 0.5) * TS) / ((AWN_HALF * 2 + 1) * TS))
+		ci.draw_line(top, Vector2(top.x, p.y + TS * 0.5), Color(Color("8a6a3a"), a), 2.0)
 
 func _draw_mold(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var a := 0.6 if bool(data.get("ghost", false)) else 1.0
-	var T := float(CThreatKit.T)
 	var p := WorldData.cell_to_pos(c)
-	var r := Rect2(p + Vector2(-(MOLD_HALF + 0.4) * T, T * 0.05), Vector2((MOLD_HALF * 2 + 0.8) * T, T * 0.45))
+	var r := Rect2(p + Vector2(-(MOLD_HALF + 0.4) * TS, TS * 0.05), Vector2((MOLD_HALF * 2 + 0.8) * TS, TS * 0.45))
 	ci.draw_rect(r, Color(Color("4a4a52"), a))
 	ci.draw_rect(r, Color(Color("9a9aa4"), a), false, 1.0)
 	var fill := clampf(float(int(data.get("n", 0)) % 5) / 5.0, 0.0, 1.0)
@@ -183,12 +162,7 @@ func tick(delta: float) -> void:
 	var f := CThreatKit.front(main)
 	_aw = CThreatKit.placed_cells(AWNING)
 	_mo = CThreatKit.placed_cells(MOLD)
-	if phase == 0 and f.y >= _gate - 60 and f.y < _last:
-		phase = 1
-		ThreatDirector.announce(self)
-		MsgLine.say("Ironfall ahead: molten iron drips from tall ceilings", MsgLine.HIGH, 3.6, Color("ffa04a"), "info")
-	if phase <= 1 and _in_band(f):
-		phase = 2
+	_approach(f, "Ironfall ahead: molten iron drips from tall ceilings", Color("ffa04a"))
 	if phase >= 1:
 		_scan_t -= delta
 		if _scan_t <= 0.0:
@@ -203,15 +177,8 @@ func tick(delta: float) -> void:
 	for a: Ant in CThreatKit.ants(main, Vector2i(_gate, _last + 40)):
 		if _stunned.has(a):
 			continue
-		CThreatKit.slow(a, KEY + "_slag", 0.5 if slag.has(a.cell) or slag.has(a.cell + Vector2i(0, 1)) else 1.0)
-	for a in _stunned.keys():
-		if not is_instance_valid(a):
-			_stunned.erase(a)
-			continue
-		_stunned[a] = float(_stunned[a]) - delta
-		if float(_stunned[a]) <= 0.0:
-			_stunned.erase(a)
-			CThreatKit.slow(a, KEY)
+		CThreatKit.slow(a, _key + "_slag", 0.5 if slag.has(a.cell) or slag.has(a.cell + Vector2i(0, 1)) else 1.0)
+	_tick_stunned(delta)
 	for s in sparks:
 		s.t += delta
 		s.p += (s.v as Vector2) * delta
@@ -271,7 +238,6 @@ func _tick_drips(delta: float) -> void:
 
 ## A drop leaves the bead: where will it stop? (first awning / mold / floor below it)
 func _release(c: Vector2i) -> void:
-	var T := float(CThreatKit.T)
 	var y := c.y
 	var what := "floor"
 	var at := Vector2i(-1, -1)
@@ -292,10 +258,10 @@ func _release(c: Vector2i) -> void:
 				what = "mold"
 				at = m2
 				break
-	var stop_y := (float(y) + (0.0 if what == "awning" else 0.85)) * T
+	var stop_y := (float(y) + (0.0 if what == "awning" else 0.85)) * TS
 	if what == "awning":
-		stop_y = (float(y) - 0.4) * T
-	drops.append({"x": (c.x + 0.5) * T, "y": (c.y + 0.6) * T, "cx": c.x, "stop": stop_y, "what": what, "at": at, "v": 30.0})
+		stop_y = (float(y) - 0.4) * TS
+	drops.append({"x": (c.x + 0.5) * TS, "y": (c.y + 0.6) * TS, "cx": c.x, "stop": stop_y, "what": what, "at": at, "v": 30.0})
 
 func _tick_drops(delta: float) -> void:
 	var keep: Array[Dictionary] = []
@@ -324,24 +290,21 @@ func _burn(a: Ant, p: Vector2) -> void:
 	if lv >= 2:
 		CThreatKit.floater(main, "rolls off", p + Vector2(0, -10), Color("d0d4dc"))
 		return
-	burns += 1
 	_calm_t = 0.0
 	CThreatKit.sfx(main, "puff", 0.7, 0.0)
 	if lv == 0 and randf() < 0.3:
-		lost += 1
 		_stunned.erase(a)
 		CThreatKit.floater(main, "burned!", p + Vector2(0, -12), Color("ff6a2a"))
 		CThreatKit.lose(main, a, "iron")
 	else:
 		_stunned[a] = STUN_T * (0.7 if lv >= 1 else 1.0)
-		CThreatKit.slow(a, KEY, 0.05, 0.05)
+		CThreatKit.slow(a, _key, 0.05, 0.05)
 		CThreatKit.floater(main, "scorched", p + Vector2(0, -12), Color("ffa060"))
 	if not _told_burn:
 		_told_burn = true
 		MsgLine.say("Molten iron burned an ant! Awnings, Ingot Molds or Ironhide stop it", MsgLine.ALARM, 4.0, Color("ffa04a"), "info")
 
 func _land(d: Dictionary) -> void:
-	var T := float(CThreatKit.T)
 	var p := Vector2(float(d.x), float(d.stop))
 	match str(d.what):
 		"awning":
@@ -360,7 +323,7 @@ func _land(d: Dictionary) -> void:
 				MsgLine.say("The Ingot Mold catches the iron rain: +2 iron a drop", MsgLine.HIGH, 3.0, Color("ffb070"), "iron")
 		_:
 			_splash(p, Color(1.0, 0.55, 0.15), 7)
-			var c := WorldData.pos_to_cell(p - Vector2(0, T * 0.5))
+			var c := WorldData.pos_to_cell(p - Vector2(0, TS * 0.5))
 			slag[c] = SLAG_T
 
 func _splash(p: Vector2, col: Color, n: int) -> void:
@@ -375,20 +338,16 @@ func _tick_resolve(delta: float) -> void:
 		return
 	_calm_t += delta
 	if _calm_t >= CALM_FOR:
-		resolved = true
-		Game.add_res("iron", 14)
-		MsgLine.say("The iron rain is tamed! Spilt iron gathered: +14 iron", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
-		CThreatKit.sfx(main, "chime", 1.0, 0.0)
+		_resolve({"iron": 14}, "The iron rain is tamed! Spilt iron gathered: +14 iron")
 
 # ------------------------------------------------------------------ draw
 
 func _draw() -> void:
 	var v := CThreatKit.view(main)
-	var T := float(CThreatKit.T)
 	# drip points: a glowing seep stain on the ceiling, a bead swelling under it, and (as it gets ready
 	# to fall) a dashed plumb line showing where it will land
 	for c: Vector2i in drips:
-		var top := Vector2((c.x + 0.5) * T, c.y * T)
+		var top := Vector2((c.x + 0.5) * TS, c.y * TS)
 		if not v.has_point(top):
 			continue
 		var d: Dictionary = drips[c]
@@ -398,15 +357,15 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([top + Vector2(-5, 0), top + Vector2(5, 0), top + Vector2(0, 4.0 + 3.0 * k)]), Color(0.75, 0.3, 0.1))
 		draw_circle(top + Vector2(0, 3.0 + 5.0 * k), 2.0 + 3.0 * k, Color(1.0, 0.65 + 0.3 * k, 0.25 + 0.55 * k))
 		var fall := 0.12 + 0.4 * k
-		var floor_y := (float(d.get("fy", c.y + 5)) + 1.0) * T
+		var floor_y := (float(d.get("fy", c.y + 5)) + 1.0) * TS
 		draw_dashed_line(top + Vector2(0, 10), Vector2(top.x, floor_y - 2.0), Color(1.0, 0.6, 0.2, fall * 0.6), 1.0, 4.0)
 		draw_line(Vector2(top.x - 4, floor_y - 1), Vector2(top.x + 4, floor_y - 1), Color(1.0, 0.55, 0.2, fall), 1.5)
 	for c: Vector2i in slag:
-		var p := WorldData.cell_to_pos(c) + Vector2(0, T * 0.35)
+		var p := WorldData.cell_to_pos(c) + Vector2(0, TS * 0.35)
 		if not v.has_point(p):
 			continue
 		var k := clampf(float(slag[c]) / SLAG_T, 0.0, 1.0)
-		draw_rect(Rect2(p + Vector2(-T * 0.6, -1.5), Vector2(T * 1.2, 3.0)), Color(1.0, 0.4 + 0.3 * k, 0.1, 0.35 + 0.5 * k))
+		draw_rect(Rect2(p + Vector2(-TS * 0.6, -1.5), Vector2(TS * 1.2, 3.0)), Color(1.0, 0.4 + 0.3 * k, 0.1, 0.35 + 0.5 * k))
 
 ## Above the ants: falling drops, burned ants, sparks.
 func _draw_over() -> void:
@@ -429,8 +388,8 @@ func _draw_over() -> void:
 		o.draw_circle(s.p, 1.4, Color(s.col as Color, 1.0 - k))
 
 func _exit_tree() -> void:
-	CThreatKit.clear_key(main, KEY)
-	CThreatKit.clear_key(main, KEY + "_slag")
+	super._exit_tree()
+	CThreatKit.clear_key(main, _key + "_slag")
 
 ## Pacing bot: Ironhide, and an Ingot Mold under the nearest drip (it pays).
 func bot_act(_bot: Node) -> String:

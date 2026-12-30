@@ -19,10 +19,8 @@ extends Node2D
 
 static var instance: Economy
 
-@export var carve_chambers := true
-## Game scenes: start the breakthrough wave at the last tile the colony bounced off even when it is off
-## screen (the staging camera flies there), and fall back to `reveal_fallback` (world px) if none.
-var reveal_at_reject := false
+## The breakthrough wave starts at the last tile the colony bounced off, even off screen (the staging
+## camera flies there), or here (world px) if there is none.
 var reveal_fallback := Vector2(-1, -1)
 
 var storage: EconStorage
@@ -32,7 +30,6 @@ var ui: CanvasLayer
 var hud: EconHud
 var goal: EconGoal
 var toast: EconToast
-var shop_button: EconShopButton
 var fx: EconDepositFx
 var shop: EconShop
 var frontier: EconFrontier
@@ -40,7 +37,7 @@ var treasure: EconTreasureGlow
 var stage: EconRevealStage
 var reveal_card: EconRevealCard
 var lock_tip: EconLockTip
-var stash_view: EconStash   ## the dig-front stash (JobsSystem.deep_depot), drawn under the ants
+var stash_view: EconStash   ## the dig-front stash (JobsSystem._place_stash), drawn under the ants
 var _tap_down := Vector2.ZERO
 var _tap_t := -10.0
 var _tap_ok := false
@@ -110,7 +107,7 @@ func setup() -> void:
 	frontier.setup(Game.world)
 	storage = EconStorage.new()
 	add_child(storage)
-	storage.setup(Game.world, Game.nest_cell, carve_chambers)
+	storage.setup(Game.world, Game.nest_cell)
 	lock_overlay = EconLockOverlay.new()
 	add_child(lock_overlay)
 	lock_overlay.setup(Game.world)
@@ -133,8 +130,6 @@ func setup() -> void:
 	hud.goal = goal
 	ui.add_child(hud)
 	ui.add_child(goal)
-	shop_button = EconShopButton.new()
-	ui.add_child(shop_button)
 	fx = EconDepositFx.new()
 	ui.add_child(fx)
 	fx.setup(storage, hud, goal)
@@ -143,7 +138,6 @@ func setup() -> void:
 	ui.add_child(toast)
 	reveal_card = EconRevealCard.new()
 	ui.add_child(reveal_card)
-	toast.hold_while = reveal_card.showing
 	lock_tip = EconLockTip.new()
 	ui.add_child(lock_tip)
 	lock_tip.open_shop.connect(func() -> void:
@@ -158,10 +152,6 @@ func setup() -> void:
 	add_child(stage)
 	stage.cracked.connect(_on_cracked)
 
-	shop_button.pressed.connect(func() -> void:
-		lock_tip.hide_tip()
-		toast.dismiss_prefix("Need ")
-		shop.open())
 	shop.purchased.connect(_on_purchased)
 	shop.denied.connect(_on_denied)
 	shop.closed.connect(_on_shop_closed)
@@ -192,7 +182,8 @@ func _world_tap(p: Vector2) -> void:
 		return
 	if lock_tip.get_global_rect().has_point(p) and (lock_tip.is_shown() or lock_tip.just_closed()):
 		return
-	if p.y < 190.0 or shop_button.get_global_rect().has_point(p):
+	# not the top bar, nor the bottom right corner (a dead zone kept from the old shop button)
+	if p.y < 190.0 or Rect2(get_viewport_rect().size - Vector2(160, 288), Vector2(138, 138)).has_point(p):
 		return
 	var wp := get_canvas_transform().affine_inverse() * p
 	var c := WorldData.pos_to_cell(wp)
@@ -359,15 +350,5 @@ func _unlocked_summary(tier: int, origin: Vector2) -> Dictionary:
 	out.depth = rows / maxf(n, 1.0)
 	return out
 
-## Wave starts where the colony was last blocked (if on screen), else the view centre.
 func _reveal_origin() -> Vector2:
-	var xf := get_canvas_transform().affine_inverse()
-	var vr := get_viewport_rect()
-	var view := Rect2(xf * vr.position, (xf * vr.end) - (xf * vr.position))
-	if _last_reject.x >= 0:
-		var p := WorldData.cell_to_pos(_last_reject)
-		if view.has_point(p) or reveal_at_reject:
-			return p
-	if reveal_at_reject and reveal_fallback.x >= 0:
-		return reveal_fallback
-	return view.get_center()
+	return WorldData.cell_to_pos(_last_reject) if _last_reject.x >= 0 else reveal_fallback

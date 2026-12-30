@@ -17,15 +17,6 @@ var world: WorldData
 var _alpha: PackedFloat32Array
 var _strips: Array[Dictionary] = []   ## {img: Image, tex: ImageTexture, spr: Sprite2D, dirty: bool}
 var _rng := RandomNumberGenerator.new()
-## Compatibility with callers that poke the old single-image fog (the economy demo): every reveal
-## already marks its strip, so setting this just asks for all strips to be re-uploaded.
-var _dirty: bool:
-	set(v):
-		if v:
-			for st in _strips:
-				st.dirty = true
-	get:
-		return false
 
 func setup(wd: WorldData) -> void:
 	world = wd
@@ -49,8 +40,9 @@ func setup(wd: WorldData) -> void:
 
 func _init_alpha(y0: int, y1: int) -> void:
 	for y in range(y0, y1):
+		var a := base_alpha(y - world.surface_y)
 		for x in world.width:
-			_alpha[y * world.width + x] = base_alpha(y - world.surface_y) * _rng.randf_range(0.9, 1.0)
+			_alpha[y * world.width + x] = a * _rng.randf_range(0.9, 1.0)
 
 ## New rows at the bottom: their haze now; the reveal round their natural caves and the strip painting
 ## are queued and done a piece per frame (new rows are generated well below the dig, so nobody sees
@@ -102,13 +94,14 @@ func _paint_strip(k: int) -> void:
 	for r in ROWS + 2:
 		var y := k * ROWS - 1 + r
 		var yy := clampi(y, 0, world.height - 1)
+		var col := _fog_col(yy)
 		for x in world.width:
-			img.set_pixel(x, r, _fog_col(yy, _alpha[yy * world.width + x]))
+			col.a = _alpha[yy * world.width + x]
+			img.set_pixel(x, r, col)
 	_strips[k].dirty = true
 
 ## Write one cell's fog into its strip (and a neighbour strip's apron when it sits on an edge).
-func _put(x: int, y: int, a: float) -> void:
-	var col := _fog_col(y, a)
+func _put(x: int, y: int, col: Color) -> void:
 	var k := y / ROWS
 	var r := y - k * ROWS + 1
 	if k < _strips.size():
@@ -176,37 +169,39 @@ static func base_alpha(depth: int) -> float:
 
 func _reveal(c: Vector2i) -> void:
 	var r := int(ceil(REVEAL_R))
-	for dy in range(-r, r + 1):
-		for dx in range(-r, r + 1):
-			var p := c + Vector2i(dx, dy)
-			if not world.in_bounds(p):
-				continue
+	var w := world.width
+	var flags := world.flags
+	for dy in range(maxi(-r, -c.y), mini(r + 1, world.height - c.y)):
+		var y := c.y + dy
+		var col := _fog_col(y)
+		for dx in range(maxi(-r, -c.x), mini(r + 1, w - c.x)):
 			var d := Vector2(dx, dy).length()
 			if d > REVEAL_R:
 				continue
-			var i := world.idx(p)
-			var k := clampf((d - CLEAR_R) / (REVEAL_R - CLEAR_R), 0.0, 1.0)
-			var a := _alpha[i] * k
+			var i := y * w + c.x + dx
+			var a := _alpha[i] * clampf((d - CLEAR_R) / (REVEAL_R - CLEAR_R), 0.0, 1.0)
 			if a < _alpha[i]:
 				_alpha[i] = a
-				_put(p.x, p.y, a)
+				col.a = a
+				_put(c.x + dx, y, col)
 			if d < REVEAL_R - 1.0:
-				world.set_flag(p, WorldData.FLAG_DISCOVERED, true)
+				flags[i] |= WorldData.FLAG_DISCOVERED
+	world.flags = flags
 
 ## Thin the fog over rows y0..y1 (inclusive) to `k` of what it is (lanterns lighting a whole layer).
 func thin_rows(y0: int, y1: int, k: float) -> void:
 	for y in range(maxi(y0, 0), mini(y1 + 1, world.height)):
+		var col := _fog_col(y)
 		for x in world.width:
 			var i := y * world.width + x
 			var a := _alpha[i] * k
 			if a < _alpha[i]:
 				_alpha[i] = a
-				_put(x, y, a)
+				col.a = a
+				_put(x, y, col)
 
-func _fog_col(row: int, a: float) -> Color:
-	var c := Strata.fog_color(float(row - world.surface_y))
-	c.a = a
-	return c
+func _fog_col(row: int) -> Color:
+	return Strata.fog_color(float(row - world.surface_y))
 
 func _process(_d: float) -> void:
 	if not _queue.is_empty():

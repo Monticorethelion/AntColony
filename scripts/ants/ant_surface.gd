@@ -8,6 +8,29 @@ extends RefCounted
 const ORTHO := [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]
 const DIAG := [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
 
+## The point of solid rock nearest to p, among the cells up to two away (Vector2.INF: none).
+static func nearest(w: WorldData, p: Vector2) -> Vector2:
+	var tiles := w.tiles
+	var wide := w.width
+	var high := w.height
+	var c := WorldData.pos_to_cell(p)
+	var ts := float(Tiles.TILE_SIZE)
+	var out := Vector2.INF
+	for ring in [1, 2]:
+		var best := INF
+		for y in range(c.y - ring, c.y + ring + 1):
+			for x in range(c.x - ring, c.x + ring + 1):
+				if x < 0 or y < 0 or x >= wide or y >= high or tiles[y * wide + x] != Tiles.AIR:
+					var r0 := Vector2(x, y) * ts
+					var q := p.clamp(r0, r0 + Vector2(ts, ts))
+					var d := q.distance_squared_to(p)
+					if d < best:
+						best = d
+						out = q
+		if best < 140.0:
+			break   # the cells further out are at least 12 px away
+	return out
+
 ## Unit direction toward the surface the ant in cell c grips. Orthogonal solids dominate; diagonal
 ## solids only matter on outside corners (tunnel lips) where no orthogonal surface exists.
 static func grip(c: Vector2i) -> Vector2:
@@ -31,26 +54,3 @@ static func grip(c: Vector2i) -> Vector2:
 	if n.length_squared() < 0.04:
 		return Vector2.ZERO
 	return n.normalized()
-
-## Bias the nav so paths run along floors (then walls, then ceilings) and avoid corner-only cells
-## that would make an ant cut through open air. Keeps itself updated as tiles change.
-static func bias_nav(nav: ColonyNav, wd: WorldData) -> void:
-	for y in wd.height:
-		for x in wd.width:
-			_weight(nav, wd, Vector2i(x, y))
-	wd.tile_changed.connect(func(c: Vector2i):
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				_weight(nav, wd, c + Vector2i(dx, dy)))
-
-static func _weight(nav: ColonyNav, wd: WorldData, c: Vector2i) -> void:
-	if not wd.in_bounds(c) or not wd.is_open(c):
-		return
-	var wgt := 3.0
-	if wd.is_solid(c + Vector2i(0, 1)):
-		wgt = 1.0
-	elif wd.is_solid(c + Vector2i(1, 0)) or wd.is_solid(c + Vector2i(-1, 0)):
-		wgt = 1.15
-	elif wd.is_solid(c + Vector2i(0, -1)):
-		wgt = 1.6
-	nav.astar.set_point_weight_scale(c, wgt)

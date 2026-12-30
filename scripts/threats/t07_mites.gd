@@ -58,17 +58,10 @@ func setup(_main: Node) -> void:
 	super.setup(_main)
 	_rng.seed = 7007
 	world.tile_dug.connect(_on_dug)
-	ThreatDirector.add_build("larder", "Sealed Larder", _icon_larder, LARDER_COST, larder_why, _place_larder, _draw_larder,
+	ThreatDirector.add_build("larder", "Sealed Larder", BThreatArt.larder_icon, LARDER_COST, larder_why, _place_larder, _draw_larder,
 		"Lidded jar by the stash: mites can't steal", band_tier)
-	ThreatDirector.add_build("pit", "Pit Trap", _icon_pit, PIT_COST, pit_why, _place_pit, _draw_pit,
+	ThreatDirector.add_build("pit", "Pit Trap", BThreatArt.pit_icon, PIT_COST, pit_why, _place_pit, _draw_pit,
 		"A pit in a tunnel floor: mites fall in", band_tier)
-
-func _icon_larder(ci: CanvasItem, c: Vector2, sz: float) -> void:
-	BThreatArt.larder_icon(ci, c, sz)
-
-func _icon_pit(ci: CanvasItem, c: Vector2, sz: float) -> void:
-	BThreatArt.pit_icon(ci, c, sz)
-
 
 func _place_larder(c: Vector2i) -> Variant:
 	if larder_why(c) != "":
@@ -236,7 +229,6 @@ func _wave_over() -> void:
 	_clock = _rng.randf_range(GAP.x, GAP.y)
 	var at := WorldData.cell_to_pos(stash())
 	if stolen <= _wave_n:
-		resolved_n += 1
 		var meal := 2 + killed
 		Game.add_res("fungus", meal)
 		floater("+%d fungus (bone meal)" % meal, at + Vector2(0, -24), Color("9db86a"))
@@ -252,7 +244,6 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 	if c != vault or _warn_t < 0.0:
 		return
 	_warn_t = -1.0
-	resolved_n += 1
 	phase = "resolved"
 	_clock = _rng.randf_range(GAP.x, GAP.y)
 	var p := WorldData.cell_to_pos(c)
@@ -454,7 +445,7 @@ func _draw_larder(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	if d.get("ghost", false):
 		var s := stash()
 		if s.x >= 0:
-			ci.draw_arc(WorldData.cell_to_pos(s), 8.0 * TS, 0, TAU, 32, Color(0.6, 1, 0.5, 0.35) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.35), 1.5)
+			ci.draw_arc(WorldData.cell_to_pos(s), 8.0 * TS, 0, TAU, 32, tint(d, 0.35), 1.5)
 	elif absi(c.y - stash().y) <= LARDER_RANGE:
 		ci.draw_arc(p + Vector2(0, -8), 15.0 + sin(t * 3.0), 0, TAU, 20, Color(0.6, 1, 0.5, 0.35), 1.2)
 

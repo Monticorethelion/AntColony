@@ -31,12 +31,15 @@ func _visible_rect() -> Rect2:
 func _process(delta: float) -> void:
 	if world == null:
 		return
+	if weather.intensity <= 0.0 and _spawn_acc < 1.0 and _pos.is_empty() and _spl_pos.is_empty():
+		return
 	var ts := Tiles.TILE_SIZE
 	var vis := _visible_rect()
-	# ground line per column: first solid or noticeably wet cell from the top
+	# ground line per column: first solid or noticeably wet cell from the top (or below where drops die)
+	var y_end := clampi(int((vis.end.y + 20.0) / ts) + 2, 0, world.height)
 	for x in world.width:
 		var y := 0
-		while y < world.height:
+		while y < y_end:
 			var i := y * world.width + x
 			if world.tiles[i] != Tiles.AIR or world.water[i] > 0.5:
 				break

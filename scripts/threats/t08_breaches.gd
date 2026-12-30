@@ -27,11 +27,8 @@ var weep := Vector2i(-1, -1)      ## the weeping wall cell
 var _weep_t := -1.0
 var spring := Vector2i(-1, -1)    ## the open spring cell
 var _spring_t := -1.0
-var _pour := 0.0                  ## water poured by the current spring
 var _diver_t := 0.0
 var _diver: Ant = null
-var bursts := 0
-var capped := 0
 var _jets: Array[Dictionary] = []
 var _drips: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
@@ -55,11 +52,8 @@ func _init() -> void:
 func setup(_main: Node) -> void:
 	super.setup(_main)
 	_rng.seed = 8008
-	ThreatDirector.add_build("bulkhead", "Bulkhead", _icon_bulk, BULK_COST, bulk_why, _place_bulk, _draw_bulk,
+	ThreatDirector.add_build("bulkhead", "Bulkhead", BThreatArt.bulkhead_icon, BULK_COST, bulk_why, _place_bulk, _draw_bulk,
 		"Iron hatch on a bore wall: braces nearby walls", band_tier)
-
-func _icon_bulk(ci: CanvasItem, c: Vector2, sz: float) -> void:
-	BThreatArt.bulkhead_icon(ci, c, sz)
 
 func accent() -> Color:
 	return Color("72c8ff")
@@ -74,13 +68,6 @@ func urgency() -> float:
 
 func focus_cell() -> Vector2i:
 	return spring if spring.x >= 0 else weep
-
-func marker_text() -> String:
-	if spring.x >= 0:
-		return "SPRING! %ds" % ceili(maxf(0.0, _spring_t + SPRING_T - t))
-	if weep.x >= 0:
-		return "BULKHEAD HOLDING" if _held_by.x >= 0 else "BURSTS IN %ds" % ceili(maxf(0.0, _weep_t + WARN - t))
-	return ""
 
 func status() -> String:
 	if weep.x >= 0 and _held_by.x >= 0:
@@ -176,11 +163,9 @@ func _burst() -> void:
 		world.set_tile(c, Tiles.AIR)
 	spring = c
 	_spring_t = t
-	_pour = 0.0
 	_diver_t = 0.0
 	_banked0 = main.sim.total_drained
 	_wet_t = 0.0
-	bursts += 1
 	phase = "event"
 	shake(0.7)
 	sfx("boom", 1.3, -2.0)
@@ -207,11 +192,9 @@ func _tick_spring(delta: float) -> void:
 		phase = "calm"
 		_clock = _rng.randf_range(GAP.x, GAP.y)
 		if banked > 6.0:
-			resolved_n += 1
 			phase = "resolved"
 			say("The spring ran dry. Your cisterns banked %d of its water" % roundi(banked), MsgLine.HIGH, 3.2, Color("9be07e"), "check")
 		elif _wet_t < SPRING_T * 0.25 and Game.level("pumps") > 0:
-			resolved_n += 1
 			phase = "resolved"
 			say("The spring ran dry. Your pumps kept the dig front clear", MsgLine.HIGH, 3.2, Color("9be07e"), "check")
 		else:
@@ -221,7 +204,6 @@ func _tick_spring(delta: float) -> void:
 	if not world.is_open(out):
 		out = spring
 	main.sim.add_water(out, RATE * delta)
-	_pour += RATE * delta
 	if _front_wet():
 		_wet_t += delta
 	for i in 4:
@@ -242,8 +224,6 @@ func _cap(msg: String, at: Vector2i) -> void:
 		c = at
 	spring = Vector2i(-1, -1)
 	weep = Vector2i(-1, -1)
-	capped += 1
-	resolved_n += 1
 	phase = "resolved"
 	_clock = _rng.randf_range(GAP.x, GAP.y)
 	_diver = null
@@ -320,8 +300,8 @@ func _draw_bulk(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	# the stretch of bore it braces: iron straps up and down the wall
 	var span := Rect2(Vector2(tgt.x - BULK_DX, tgt.y - BULK_DY) * TS, Vector2(BULK_DX * 2 + 1, BULK_DY * 2 + 1) * TS)
 	if d.get("ghost", false):
-		ci.draw_rect(span, Color(0.6, 1, 0.5, 0.1) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.1))
-		ci.draw_rect(span, Color(0.6, 1, 0.5, 0.6) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.6), false, 1.5)
+		ci.draw_rect(span, tint(d, 0.1))
+		ci.draw_rect(span, tint(d, 0.6), false, 1.5)
 	else:
 		for dy in [-BULK_DY, BULK_DY]:
 			var q := p + Vector2(0, dy * TS)
@@ -339,16 +319,8 @@ func _draw_bulk(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 # ------------------------------------------------------------------ drawing
 
 func _tick_particles(delta: float) -> void:
-	for j: Dictionary in _jets:
-		j.t = float(j.t) + delta
-		j.v = Vector2(j.v) + Vector2(0, 220) * delta
-		j.p = Vector2(j.p) + Vector2(j.v) * delta
-	_jets = _jets.filter(func(j: Dictionary) -> bool: return float(j.t) < 0.6)
-	for d: Dictionary in _drips:
-		d.t = float(d.t) + delta
-		d.v = Vector2(d.v) + Vector2(0, 160) * delta
-		d.p = Vector2(d.p) + Vector2(d.v) * delta
-	_drips = _drips.filter(func(d: Dictionary) -> bool: return float(d.t) < 0.7)
+	_jets = fall(_jets, 220, 0.6, delta)
+	_drips = fall(_drips, 160, 0.7, delta)
 
 func _draw() -> void:
 	if world == null:

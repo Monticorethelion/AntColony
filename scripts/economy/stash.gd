@@ -1,7 +1,7 @@
 class_name EconStash
 extends Node2D
 ## The dig-front stash: once the colony digs far below the nest, haulers drop their loads on a heap a
-## few rows above the front instead of walking all the way home (JobsSystem.deep_depot places it and
+## few rows above the front instead of walking all the way home (JobsSystem._place_stash places it and
 ## writes `cell`). A load that lands here is credited at once (Economy.deposit_stash) and visibly rides
 ## a thin lift line up out of sight, so the bank, the goal chips and the shop move as soon as the ants
 ## drop it. Drawn in world space by Economy, under the ants.

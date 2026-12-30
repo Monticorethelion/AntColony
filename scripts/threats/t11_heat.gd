@@ -1,4 +1,4 @@
-extends BandThreat
+extends CThreat
 ## Band 11, Furnace Seas: HEAT.
 ## Below the peridot crust the rock is hot. Every ant in the band slowly heats up (a little bar over it
 ## turns from yellow to red, the ant glows); a hot ant slows down, a full one FAINTS for a few seconds
@@ -24,20 +24,11 @@ const TIDE_HOLD := 6.0
 const TIDE_MAX := 3            ## cells the tide climbs over the cavern floor
 const TIDE_KILL := 3.5         ## seconds fainted inside the tide before the ant is lost
 const CALM_FOR := 40.0         ## seconds with an answer in place and no faint -> resolved
-const KEY := "t11_heat"
 
 var heat := {}                 ## Ant -> 0..1
 var faint := {}                ## Ant -> seconds left fainted
 var in_tide := {}              ## Ant -> seconds fainted inside the tide
 var _vents: Array[Vector2i] = []   ## placed Cooling Vents (refreshed from ThreatDirector.placed each tick)
-var faints := 0
-var lost := 0
-var phase := 0                 ## 0 far, 1 telegraph shown, 2 event (in the band)
-var resolved := false
-var _calm_t := 0.0
-var _t := 0.0
-var _gate := 3280
-var _last := 3899
 var _told_hot := false
 var _told_faint := false
 # magma tide
@@ -47,6 +38,7 @@ var _puffs: Array[Dictionary] = []   ## steam puffs {p, t}
 var _over: Node2D                     ## draws above the ants
 
 func _init() -> void:
+	_key = "t11_heat"
 	id = "heat"
 	band_tier = 11
 	title = "Furnace heat"
@@ -60,11 +52,7 @@ func _init() -> void:
 
 func setup(m: Node) -> void:
 	super.setup(m)
-	var r := CThreatKit.band_rows(band_tier)
-	_gate = r.x
-	_last = r.y
 	_register_build()
-	CThreatIcons.register()
 	_over = CThreatKit.overlay(self, _draw_over)
 
 func accent() -> Color:
@@ -81,7 +69,7 @@ func urgency() -> float:
 func focus_cell() -> Vector2i:
 	if not tide.is_empty():
 		return tide.at
-	return CThreatKit.front(main)
+	return super.focus_cell()
 
 ## A thermometer with a flame behind it.
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
@@ -124,11 +112,8 @@ const BUILD_ID := "cool_vent"
 const VENT_COST := {"stone": 14, "iron": 6}
 
 func _register_build() -> void:
-	ThreatDirector.add_build(BUILD_ID, "Cooling Vent", _vent_icon, VENT_COST, _can_vent, _place_vent,
+	ThreatDirector.add_build(BUILD_ID, "Cooling Vent", _vent_icon, VENT_COST, _can_build, _place_vent,
 		_draw_vent, "Ants within 7 cells cool off fast", band_tier)
-
-func _can_vent(c: Vector2i) -> String:
-	return CThreatKit.build_spot(world, c, Vector2i(_gate - 10, SliceDeepBands.CORE_BOTTOM))
 
 func _place_vent(c: Vector2i) -> Variant:
 	CThreatKit.floater(main, "cool air!", WorldData.cell_to_pos(c) + Vector2(0, -16), Color("9fe8ff"))
@@ -178,12 +163,7 @@ func tick(delta: float) -> void:
 	_t += delta
 	var f := CThreatKit.front(main)
 	_vents = CThreatKit.placed_cells(BUILD_ID)
-	if phase == 0 and f.y >= _gate - 60 and f.y < _last:
-		phase = 1
-		ThreatDirector.announce(self)
-		MsgLine.say("Heat ahead: below the peridot crust ants overheat and faint", MsgLine.HIGH, 3.6, Color("ff8a4a"), "info")
-	if phase <= 1 and f.y >= _gate + 2 and f.y <= _last:
-		phase = 2
+	if _approach(f, "Heat ahead: below the peridot crust ants overheat and faint", Color("ff8a4a")):
 		active = true
 	_tick_heat(delta)
 	_tick_tide(delta, f)
@@ -223,7 +203,6 @@ func _tick_heat(delta: float) -> void:
 				h = 0.55
 		elif h >= 1.0:
 			faint[a] = FAINT_T
-			faints += 1
 			_calm_t = 0.0
 			CThreatKit.floater(main, "fainted!", a.position + Vector2(0, -12), Color("ff7a4a"))
 			if not _told_faint:
@@ -242,7 +221,7 @@ func _tick_heat(delta: float) -> void:
 			k = 0.04
 		elif h > 0.5:
 			k = lerpf(1.0, 0.45, (h - 0.5) / 0.5)
-		CThreatKit.slow(a, KEY, k, 0.05 if faint.has(a) else (k if h > 0.5 else 1.0))
+		CThreatKit.slow(a, _key, k, 0.05 if faint.has(a) else (k if h > 0.5 else 1.0))
 	for a in heat.keys():
 		if not is_instance_valid(a):
 			heat.erase(a)
@@ -291,7 +270,6 @@ func _tick_tide(delta: float, f: Vector2i) -> void:
 				in_tide.erase(a)
 				heat.erase(a)
 				faint.erase(a)
-				lost += 1
 				CThreatKit.floater(main, "burned!", a.position + Vector2(0, -12), Color("ff5a2a"))
 				CThreatKit.lose(main, a, "heat")
 
@@ -318,7 +296,7 @@ func _start_tide(f: Vector2i) -> void:
 	for dy in range(-30, 31, 2):
 		for dx in range(-30, 31, 2):
 			var c := f + Vector2i(dx, dy)
-			if c.y < _gate + 2 or c.y > _last or not w.in_bounds(c) or not w.is_open(c):
+			if not _in_band(c) or not w.in_bounds(c) or not w.is_open(c):
 				continue
 			if w.is_open(c + Vector2i(0, 1)):
 				continue   # a floor cell
@@ -360,11 +338,7 @@ func _tick_resolve(delta: float) -> void:
 	if faint.is_empty():
 		_calm_t += delta
 	if _calm_t >= CALM_FOR:
-		resolved = true
-		Game.add_res("stone", 12)
-		Game.add_res("iron", 6)
-		MsgLine.say("Heat under control! The Furnace pays: +12 stone, +6 iron", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
-		CThreatKit.sfx(main, "chime", 1.0, 0.0)
+		_resolve({"stone": 12, "iron": 6}, "Heat under control! The Furnace pays: +12 stone, +6 iron")
 
 func _diver_share() -> float:
 	var n := 0
@@ -382,15 +356,14 @@ func _draw() -> void:
 	var tt := _t
 	# telegraph: heat haze glowing up through the crust, shimmer rising off the band's rock
 	if phase >= 1:
-		var T := float(CThreatKit.T)
-		var gy := _gate * T
-		var y0 := maxf(v.position.y, gy - 26.0 * T)
-		var y1 := minf(v.end.y, (_last + 1) * T)
+		var gy := _gate * TS
+		var y0 := maxf(v.position.y, gy - 26.0 * TS)
+		var y1 := minf(v.end.y, (_last + 1) * TS)
 		if y1 > y0:
 			var pulse := 0.5 + 0.5 * sin(tt * 2.2)
 			for k in 6:
-				var hh := (6 - k) * 2.2 * T
-				draw_rect(Rect2(v.position.x, gy - hh, v.size.x, hh + 3.0 * T), Color(1.0, 0.4, 0.1, 0.025 + 0.012 * pulse))
+				var hh := (6 - k) * 2.2 * TS
+				draw_rect(Rect2(v.position.x, gy - hh, v.size.x, hh + 3.0 * TS), Color(1.0, 0.4, 0.1, 0.025 + 0.012 * pulse))
 			var n := 16
 			for i in n:
 				var x := v.position.x + v.size.x * (float(i) + 0.5) / n
@@ -399,7 +372,7 @@ func _draw() -> void:
 				var pts := PackedVector2Array()
 				for k in 7:
 					pts.append(Vector2(x + sin(tt * 3.0 + k * 1.3 + i) * 3.5, yy - k * 7.0))
-				var fade := clampf((yy - y0) / (3.0 * T), 0.0, 1.0)
+				var fade := clampf((yy - y0) / (3.0 * TS), 0.0, 1.0)
 				draw_polyline(pts, Color(1.0, 0.6, 0.25, 0.32 * fade), 2.0)
 	# magma tide
 	if not tide.is_empty():
@@ -446,9 +419,6 @@ func _draw_over() -> void:
 		var k := float(pf.t) / 1.4
 		var col := Color(0.8, 0.95, 1.0, 0.55 * (1.0 - k)) if bool(pf.cool) else Color(0.9, 0.85, 0.8, 0.5 * (1.0 - k))
 		o.draw_circle((pf.p as Vector2) + Vector2(sin(k * 6.0) * 2.0, -k * 16.0), 2.0 + k * 4.0, col)
-
-func _exit_tree() -> void:
-	CThreatKit.clear_key(main, KEY)
 
 ## Pacing bot: Heat Shield when it can spare it, a Cooling Vent by the dig front every ~30 rows.
 func bot_act(_bot: Node) -> String:

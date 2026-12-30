@@ -45,21 +45,17 @@ var on_strike := Callable()    ## (cell) -> void: e.g. mark the tile so the digg
 var on_break := Callable()     ## (cell, dir into the rock) -> void: a tile the jaws broke (e.g. widen it)
 var suggest := Callable()      ## () -> Vector2i: a face for the "TAP TO BITE" hint before anything is bitten
 var hold_enabled := true       ## a held finger keeps biting
-## A held drill boring sideways turns DOWN once it is through the tile under the finger, whenever the
-## floor below can be bitten (depth is the goal; a finger held further along still bores sideways).
-var prefer_down := true
 var broken := 0                ## tiles broken by the jaws so far
 var energy := float(MAX_ENERGY)
 var strikes := 0               ## strikes landed so far (the "TAP!" hint retires once learned)
 var hint_enabled := true
-var hint_top := 200.0          ## the hint only points at faces between these screen rows
-var hint_bottom := 980.0
+const HINT_TOP := 200.0        ## the hint only points at faces between these screen rows
+const HINT_BOTTOM := 980.0
 ## Screen rect a held drill keeps biting inside (empty: anywhere). The view does not move under a held
 ## finger, so a bore that runs out of view pauses there: lift, the camera follows, hold again.
 var hold_rect := Rect2()
 var _hold_edge := false        ## the held drill reached the edge of the view this hold (told once)
 
-var _ui: CanvasLayer
 var _ctl: Control
 var _font: Font
 var _time := 0.0
@@ -92,14 +88,7 @@ func setup(wd: WorldData, dig_fx: DigFx) -> void:
 	z_index = 3
 	_rng.seed = 77
 	_font = ThemeDB.fallback_font
-	_ui = CanvasLayer.new()
-	_ui.layer = 8
-	add_child(_ui)
-	_ctl = Control.new()
-	_ctl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ctl.draw.connect(_draw_ui)
-	_ui.add_child(_ctl)
+	_ctl = OnScreen.canvas(self, _draw_ui, 8)
 	wd.tile_damaged.connect(func(c: Vector2i, _f: float) -> void: _recent[c] = _time)
 	wd.tile_changed.connect(func(c: Vector2i) -> void:
 		_cracks.erase(c)
@@ -196,7 +185,7 @@ func pick(sp: Vector2) -> Vector2i:
 				d -= 8.0
 			if Tiles.tier(world.get_tile(c)) > Game.dig_tier:
 				d += 10.0
-			elif prefer_down and _tunnel(c + Vector2i.UP):
+			elif _tunnel(c + Vector2i.UP):
 				d -= 6.0   # a floor under the finger beats the wall beside it: the drill goes down
 			cands.append([d, c])
 	cands.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -365,7 +354,7 @@ func _tick_hold() -> void:
 	var c := Vector2i(-1, -1)
 	if _hold_cell.x >= 0 and world.is_solid(_hold_cell) and _face_ok(_hold_cell):
 		c = _hold_cell
-	elif _hold_dir != Vector2i.ZERO and prefer_down and _hold_dir.y == 0 and _turn_down_ok():
+	elif _hold_dir != Vector2i.ZERO and _hold_dir.y == 0 and _turn_down_ok():
 		c = _hold_cell + Vector2i.DOWN
 		_hold_dir = Vector2i.DOWN
 	elif _hold_dir != Vector2i.ZERO:
@@ -465,7 +454,7 @@ func _find_hint() -> Vector2i:
 		if _time - tm > 1.5 or tm <= bt or not _face_ok(c) or Tiles.tier(world.get_tile(c)) > Game.dig_tier:
 			continue
 		var sp := xf * WorldData.cell_to_pos(c)
-		if sp.y < hint_top or sp.y > hint_bottom or sp.x < 60 or sp.x > 600:
+		if sp.y < HINT_TOP or sp.y > HINT_BOTTOM or sp.x < 60 or sp.x > 600:
 			continue
 		best = c
 		bt = tm
@@ -474,7 +463,7 @@ func _find_hint() -> Vector2i:
 		if best.x < 0 or not _face_ok(best):
 			return Vector2i(-1, -1)
 		var sp2 := xf * WorldData.cell_to_pos(best)
-		if sp2.y < hint_top or sp2.y > hint_bottom:
+		if sp2.y < HINT_TOP or sp2.y > HINT_BOTTOM:
 			return Vector2i(-1, -1)
 	if best.x >= 0 and _reachable_face(best) == Vector2i(-99, -99):
 		return Vector2i(-1, -1)

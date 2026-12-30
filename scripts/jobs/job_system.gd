@@ -5,7 +5,6 @@ extends Node
 ## orders and move ants between jobs; brains decide everything else (including reacting to danger:
 ## water from the FluidSim and raiders).
 ## Talks to other systems only via Game / WorldData / Game.pickups and Game.emit_event:
-##   "deposit" {ant, res, amount, cell}   hauler dropped goods at the nest (economy hook)
 ##   "dig_rejected" {cell, tile}          a marked tile is beyond Game.dig_tier
 ##   "built" {cell, ant}                  a builder finished a wall tile
 ##   "job_assigned" {ant, job}
@@ -23,7 +22,6 @@ const NO_CELL := Vector2i(-1, -1)
 const N4: Array[Vector2i] = [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]
 const N8: Array[Vector2i] = [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1),
 	Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]
-const GUARD_RADIUS := 3
 const DIGGERS_PER_TILE := 2   ## two ants can bite one tile from different sides
 const DANGER_WATER := 0.45    ## water mass at which ants drop work and flee
 const SUBMERGED := 0.85       ## water mass that counts as fully under water
@@ -31,8 +29,7 @@ const DROWN_TIME := 6.0       ## seconds fully submerged before an ant is swept 
 
 var world: WorldData
 var nav: ColonyNav
-var ant_layer: Node2D
-var colony: AntColony         ## set when ant_layer is an AntColony (real animated ants)
+var colony: AntColony
 var sim: FluidSim             ## optional: water hazards
 var raiders: Array = []       ## JobsRaider nodes currently in play
 var ants: Array[Ant] = []
@@ -44,37 +41,25 @@ var build_marks := {}     ## Vector2i -> float  build progress 0..1
 var dig_claims := {}      ## Vector2i -> {Ant: stand cell}
 var build_claims := {}    ## Vector2i -> Ant
 var guard_flag := NO_CELL
-var haul_flag := NO_CELL      ## where haulers carry brood to (and clear loose spoil around first)
+var haul_flag := NO_CELL      ## loose spoil around this is cleared first
 const HAUL_FLAG_R := 7.0      ## loose spoil this close to the haul flag is fetched before anything else
-const BROOD_AT_FLAG := 2.6    ## brood this close to the haul flag counts as delivered
-var idle_help := true         ## idle ants with nothing to do help carry loose spoil (the game; demos turn it off)
-var dig_nudge := true         ## diggers with nothing marked say "mark earth to dig" (the game; puzzles turn it off)
-var alerts_off := false       ## the night is scored: cards stop raising alarms behind the result card
 var depot := Vector2i.ZERO ## walkable cell at the nest where goods are dropped / fetched
-var rest_spot := NO_CELL  ## where ants with nothing to do rest (out of the traffic); depot when unset
 var time := 0.0
 var lost := 0
-var visual_scale := 1.0      ## ColonyAnt size multiplier (zoomed-out one-screen levels)
+const VISUAL_SCALE := 1.3     ## roster ants are drawn this much larger than their caste's size
 var selected: Object = null   ## Ant or JobsRaider shown in the inspect card
 var selected_t := 0.0         ## when it was picked (the card closes by itself after a while)
 const INSPECT_TIMEOUT := 12.0
-var brood: Array = []         ## brood items (set by a scenario): {pos, cell, lost, carrier, claim, moved}
-var brood_saved := 0          ## brood carried to dry ground by haulers
 var posts := {}               ## Ant -> cell it parks on while waiting (keeps idle ants spread out)
 var _names := {}
 var _next_name := 0
-var use_economy := true       ## deliver through Economy (heaps, HUD juice) when an Economy is in the scene
-## Game-tuned hauling (the vertical slice turns these on; demos keep the plain behaviour):
-var goal_haul := false        ## haulers fetch what the next Mandibles tier still needs first
-var compact_spoil := false    ## surplus plain spoil (dirt/clay/stone) is packed into the floor, not hauled
+## Surplus plain spoil (dirt/clay/stone) is packed into the floor, not hauled:
 const COMPACT_AGE := 6.0      ## seconds a surplus spoil piece lies before it is packed down
 const SPOIL: Array[String] = ["dirt", "clay", "stone"]   ## common spoil that may be packed in place
 const KEEP_MARGIN := 8        ## spoil is surplus once the store holds this much over any next price
 var _compact_t := 0.0
-var packed_total := 0         ## surplus spoil pieces packed into the floor so far
 ## Deep depot: once the dig front is far below the nest, haulers drop loads at a stash by the front
 ## (credited the moment they land, as if sent up a lift), so deep play is not throttled by the walk home.
-var deep_depot := false
 const STASH_MIN := 34         ## rows the front must be below the store before a stash is set up
 const STASH_BACK := 6         ## the stash sits this many rows above the deepest tunnel cell...
 const STASH_MOVE := 26        ## ...and moves down once the front is this far below it
@@ -89,16 +74,8 @@ var _reach_t := -10.0
 var _reach_dirty := true
 ## The main game's self-running colony (JobsPlanner): ants find work on their own between the player's
 ## orders (ore by tunnels, widening struck shafts, side tunnels, surface forage), wear their work as a
-## body tint instead of badges/tags, and hatched specialists take their own job. Demos leave it off.
-var self_running := false:
-	set(v):
-		self_running = v
-		if v and OS.get_cmdline_user_args().has("--no-self-run"):
-			return   # dev A/B switch for the pacing bot: the colony waits for orders, as before
-		if v:
-			dig_nudge = false   # nobody needs to be told to mark earth: the colony finds its own work
-			if planner == null and world != null:
-				planner = JobsPlanner.new(self)
+## body tint instead of badges/tags, and hatched specialists take their own job. Null only with
+## `-- --no-self-run`, a dev A/B switch for the pacing bot: the colony then waits for orders.
 var planner: JobsPlanner = null
 ## Caste -> the job it was bred for: "+" on that job picks it first, "−" frees it last, and a hatched
 ## specialist takes it at once (self-running colony).
@@ -113,22 +90,19 @@ const STAFF_EVERY := 4.0
 const REST_HOLD := 60.0
 const LOSS_SHOW := 30.0
 const WORKER := {JobsDef.DIG: "digger", JobsDef.HAUL: "hauler", JobsDef.BUILD: "builder", JobsDef.GUARD: "guard"}
-var auto_staff := true
 var rest_until := {}          ## Ant -> time it stays idle (freed by the player)
 var losses := {}              ## job -> {"n": lost on that job, "t": last loss, "refilled": n refilled}
-var staffed := 0              ## ants the colony put to work by itself
 var _staff_t := 8.0
 var _staff_told := false
 
-func setup(wd: WorldData, layer: Node2D) -> void:
+func setup(wd: WorldData, ant_colony: AntColony) -> void:
 	world = wd
 	nav = Game.nav
-	ant_layer = layer
-	colony = layer as AntColony
+	colony = ant_colony
 	depot = _find_depot(Game.nest_cell)
 	world.tile_changed.connect(_on_tile_changed)
 	Game.upgrade_bought.connect(func(_id: String): recheck_rejected())
-	if self_running and planner == null:
+	if not OS.get_cmdline_user_args().has("--no-self-run"):
 		planner = JobsPlanner.new(self)
 
 func spawn_ants(n: int) -> void:
@@ -136,7 +110,7 @@ func spawn_ants(n: int) -> void:
 	for r in range(0, 8):
 		for dx in range(-r, r + 1):
 			for dy in range(-2, 1):
-				var c := rest_cell() + Vector2i(dx, dy)
+				var c := depot + Vector2i(dx, dy)
 				if nav.is_walkable(c) and world.is_solid(c + Vector2i.DOWN) and not spots.has(c):
 					spots.append(c)
 	if spots.is_empty():
@@ -156,27 +130,18 @@ func spawn_ants(n: int) -> void:
 			spaced.append(c)
 	for i in n:
 		var at := spaced[i % spaced.size()]
-		var a: Ant
-		if colony != null:
-			a = colony.spawn("worker", at)
-		else:
-			a = Ant.new()
-			ant_layer.add_child(a)
-			a.place(at)
-			a.heading = Vector2.RIGHT.rotated(Game.rng.randf() * TAU)
+		var a := colony.spawn("worker", at)
 		a.stats.speed = Game.rng.randf_range(0.94, 1.06)
 		adopt(a, false)
 	jobs_changed.emit()
 
 ## Put an existing ant (e.g. a freshly hatched caste adult) on the roster with its own brain.
-## Its stats are kept (castes set them); a ColonyAnt is scaled by visual_scale.
-func adopt(a: Ant, notify := true) -> void:
+## Its stats are kept (castes set them); it is scaled by VISUAL_SCALE.
+func adopt(a: ColonyAnt, notify := true) -> void:
 	if ants.has(a):
 		return
-	var ca := a as ColonyAnt
-	if ca != null:
-		ca._apply_caste()   # resolve the caste's size now, then scale it for readability
-		ca.size *= visual_scale
+	a._apply_caste()   # resolve the caste's size now, then scale it for readability
+	a.size *= VISUAL_SCALE
 	ants.append(a)
 	_next_name += 1
 	_names[a] = _next_name
@@ -185,7 +150,7 @@ func adopt(a: Ant, notify := true) -> void:
 	if notify:
 		jobs_changed.emit()
 		# a hatched specialist goes straight to the work it was bred for
-		if self_running and CASTE_JOB.has(a.caste):
+		if CASTE_JOB.has(a.caste):
 			assign(a, CASTE_JOB[a.caste])
 
 func ant_number(a: Ant) -> int:
@@ -204,27 +169,24 @@ func _physics_process(delta: float) -> void:
 			_tint_t = 0.2
 			for a in ants:
 				_tint(a)
-	if compact_spoil:
-		_compact_t -= delta
-		if _compact_t <= 0.0:
-			_compact_t = 1.0
-			_compact()
-	if deep_depot:
-		_stash_t -= delta
-		if _stash_t <= 0.0:
-			_stash_t = 2.0
-			_place_stash()
-	if self_running:
-		_expire_stranded()
-		if planner != null and auto_staff:
-			_staff_t -= delta
-			if _staff_t <= 0.0:
-				_staff_t = STAFF_EVERY
-				_auto_staff()
+	_compact_t -= delta
+	if _compact_t <= 0.0:
+		_compact_t = 1.0
+		_compact()
+	_stash_t -= delta
+	if _stash_t <= 0.0:
+		_stash_t = 2.0
+		_place_stash()
+	_expire_stranded()
+	if planner != null:
+		_staff_t -= delta
+		if _staff_t <= 0.0:
+			_staff_t = STAFF_EVERY
+			_auto_staff()
 
-## Resources the next Mandibles tier still lacks (what haulers should fetch first), {} when off.
+## Resources the next Mandibles tier still lacks (what haulers should fetch first).
 func goal_needs() -> Dictionary:
-	if not goal_haul or Game.level("mandibles") >= EconUpgrades.max_level("mandibles"):
+	if Game.level("mandibles") >= EconUpgrades.max_level("mandibles"):
 		return {}
 	return EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
 
@@ -235,10 +197,6 @@ func spoil_keep(res: String) -> int:
 		if not EconUpgrades.is_maxed(id):
 			k = maxi(k, int(EconUpgrades.next_cost(id).get(res, 0)))
 	return k + KEEP_MARGIN
-
-## Plain spoil the colony has plenty of: the store (plus what is in jaws) already covers every next price.
-func is_surplus(res: String) -> bool:
-	return compact_spoil and SPOIL.has(res) and Game.get_res(res) >= spoil_keep(res)
 
 ## Loose plain spoil beyond what the store still wants is SURPLUS (flag on the pickup): haulers leave
 ## it, it does not count as a backlog, and after COMPACT_AGE it is packed into the tunnel floor where it
@@ -260,7 +218,6 @@ func _compact() -> void:
 				by_res[it.res] = []
 			by_res[it.res].append(it)
 	var packed := 0
-	var at := Vector2.ZERO
 	for res: String in by_res:
 		var want := spoil_keep(res) - Game.get_res(res) - int(held.get(res, 0))
 		for it in Game.pickups.items:
@@ -277,30 +234,23 @@ func _compact() -> void:
 			if time - float(it.born) >= COMPACT_AGE and packed < 40:
 				Game.pickups.take(it)
 				packed += 1
-				at = WorldData.cell_to_pos(it.cell)
-	packed_total += packed
-	if packed > 0 and not self_running:
-		floater.emit("packed down", at + Vector2(0, -6), Color(0.85, 0.75, 0.6), null)
 
 ## Real ants wear their job: the body takes a light wash of the job colour (the ant shader also paints
 ## the abdomen and the rim in it, so a digger reads orange, a hauler blue... with no badge). In the
 ## self-running colony the tint follows what the ant is DOING: an idle ant digging or carrying wears a
 ## weaker wash of that work's colour; an ant stuck on a problem slowly pulses pale red.
 func _tint(a: Ant) -> void:
-	var ca := a as ColonyAnt
-	if ca == null:
-		return
 	var job: String = a.job
 	var k := 0.0 if job == JobsDef.IDLE else 0.55
-	var b: JobsBrain = brains.get(a)
-	if self_running and b != null and job == JobsDef.IDLE and b.helping != "":
+	var b: JobsBrain = brains[a]
+	if job == JobsDef.IDLE and b.helping != "":
 		job = JobsDef.HAUL if b.helping == "forage" else b.helping
 		k = 0.38
 	var col: Color = JobsDef.COLOR.get(job, JobsDef.COLOR[JobsDef.IDLE])
 	var t := Color(1, 1, 1).lerp(Color(col.r * 1.5, col.g * 1.5, col.b * 1.5), k)
-	if self_running and b != null and b.warn and b.status != "":
+	if b.warn and b.status != "":
 		t = t.lerp(Color(1.35, 0.75, 0.7), 0.35 + 0.25 * sin(time * 4.0))
-	ca.tint = t
+	(a as ColonyAnt).tint = t
 
 # ---------------------------------------------------------------- roster
 
@@ -325,18 +275,7 @@ func assign(a: Ant, job: String) -> void:
 ## "+": the idle ant closest to where the job's work is; an idle ant of the caste bred for the job
 ## (digger for Dig, soldier for Guard, carrier for Haul) always wins. Returns null if nobody is idle.
 func assign_nearest(job: String) -> Ant:
-	var focus := job_focus(job)
-	var best: Ant = null
-	var bd := INF
-	for a in ants:
-		if a.job != JobsDef.IDLE:
-			continue
-		var d := Vector2(a.cell - focus).length()
-		if CASTE_JOB.get(a.caste, "") == job:
-			d -= 10000.0
-		if d < bd:
-			bd = d
-			best = a
+	var best := _spare_idle(job_focus(job), job, true, true)
 	if best == null:
 		toast.emit("No idle ants. Tap − on another job to free one.", 1)
 		return null
@@ -378,7 +317,7 @@ func lose_ant(a: Ant, cause: String) -> void:
 	floater.emit("swept away!" if cause == "water" else "lost!", a.position, Color("9fd4ff"), null)
 	ant_lost.emit(a, cause)
 	Game.emit_event("ant_lost", {"ant": a, "cause": cause})
-	if self_running and job != JobsDef.IDLE:
+	if job != JobsDef.IDLE:
 		_note_loss(job, cause)
 	jobs_changed.emit()
 	a.queue_free()
@@ -408,16 +347,16 @@ func loss_note(job: String) -> String:
 	var what := "drowned" if l.cause == "water" else "lost"
 	return "%d %s" % [l.n, what]   # (the message line says an idle ant took the place; the count shows it)
 
-## An idle ant free to be put to work (not freed by the player lately, not fleeing or carrying brood),
-## the one nearest `focus`, bred-for-the-job castes first. `any` ignores the player's rest hold.
-func _spare_idle(focus: Vector2i, job: String, any := false) -> Ant:
+## An idle ant free to be put to work (not freed by the player lately, not fleeing),
+## the one nearest `focus`, bred-for-the-job castes first. `any` ignores the player's rest hold,
+## `scared` takes a fleeing one too.
+func _spare_idle(focus: Vector2i, job: String, any := false, scared := false) -> Ant:
 	var best: Ant = null
 	var bd := INF
 	for a in ants:
 		if a.job != JobsDef.IDLE or (not any and time < float(rest_until.get(a, 0.0))):
 			continue
-		var b: JobsBrain = brains[a]
-		if b.fear != "" or b.brood_held != null:
+		if not scared and (brains[a] as JobsBrain).fear != "":
 			continue
 		var d := Vector2(a.cell - focus).length()
 		if CASTE_JOB.get(a.caste, "") == job:
@@ -451,7 +390,6 @@ func _auto_staff() -> void:
 	if a == null:
 		return
 	assign(a, job)
-	staffed += 1
 	if not _staff_told and time > 30.0:
 		_staff_told = true
 		toast.emit("Spare ants go to work on their own (− on a card frees one)", 0)
@@ -624,7 +562,7 @@ func set_guard_flag(c: Vector2i) -> void:
 		if a.job == JobsDef.GUARD:
 			brains[a].reset()
 
-## Haul flag: haulers carry brood here at once, and clear loose spoil around it before anything else.
+## Haul flag: haulers clear loose spoil around it before anything else.
 ## Every hauler re-plans now, so the player sees the order being carried out straight away.
 func set_haul_flag(c: Vector2i) -> void:
 	var f := nearest_walkable(c, 6)
@@ -634,7 +572,7 @@ func set_haul_flag(c: Vector2i) -> void:
 	haul_flag = f
 	marks_changed.emit()
 	for a in ants:
-		if a.job == JobsDef.HAUL and brains[a].brood_held == null and a.carrying == "":
+		if a.job == JobsDef.HAUL and a.carrying == "":
 			brains[a].reset()
 
 ## Guard posts around the rally point: a shield wall. The flag's own column first (floor, then up
@@ -679,8 +617,7 @@ func _make_guard_slots(rally: Vector2i, n: int) -> Array[Vector2i]:
 				q.append(nn)
 	cands.sort_custom(func(x, y): return x[0] < y[0])
 	var out: Array[Vector2i] = []
-	# big ants (visual_scale) don't fit in adjacent cells: skip cells hugging a slot already taken
-	var gap := 1 if visual_scale > 1.2 else 0
+	# ants this big don't fit in adjacent cells: skip cells hugging a slot already taken
 	for pass_i in 2:
 		for e in cands:
 			if out.size() >= n:
@@ -689,9 +626,9 @@ func _make_guard_slots(rally: Vector2i, n: int) -> Array[Vector2i]:
 			if out.has(c):
 				continue
 			var ok := true
-			if pass_i == 0 and gap > 0:
+			if pass_i == 0:
 				for o in out:
-					if absi(o.x - c.x) <= gap and absi(o.y - c.y) <= gap and (o.x != c.x or absi(o.y - c.y) <= 1):
+					if absi(o.x - c.x) <= 1 and absi(o.y - c.y) <= 1:
 						ok = false
 						break
 			if ok:
@@ -699,60 +636,6 @@ func _make_guard_slots(rally: Vector2i, n: int) -> Array[Vector2i]:
 	while out.size() < n:
 		out.append(rally)
 	return out
-
-## Where haulers lay a brood they carry: beside the haul flag (each brood on its own spot) while the
-## flag is dry, else the nearest high dry ground.
-func brood_drop(from: Vector2i) -> Vector2i:
-	if haul_flag != NO_CELL and water_at(haul_flag) < 0.05:
-		var best := NO_CELL
-		var bs := INF
-		for dy in range(-2, 3):
-			for dx in range(-3, 4):
-				var c := haul_flag + Vector2i(dx, dy)
-				if not nav.is_walkable(c) or water_at(c) >= 0.05:
-					continue
-				var n := 0
-				for b in brood:
-					if not b.lost and b.carrier == null and b.cell == c:
-						n += 1
-				var s := absf(dx) + absf(dy) * 1.5 + n * 2.5 + (0.0 if world.is_solid(c + Vector2i.DOWN) else 2.0)
-				if s < bs:
-					bs = s
-					best = c
-		if best != NO_CELL:
-			return best
-	return brood_shelter(from)
-
-## Brood the haulers should move now: wet brood first (anywhere), then brood not yet at the haul flag.
-func brood_to_move(from: Vector2i) -> Dictionary:
-	var bd := brood_in_danger(from)
-	if not bd.is_empty() or haul_flag == NO_CELL or water_at(haul_flag) >= 0.05:
-		return bd
-	var best := {}
-	var bdist := INF
-	for b in brood:
-		if b.lost or b.carrier != null or b.claim != null:
-			continue
-		if Vector2(b.cell - haul_flag).length() <= BROOD_AT_FLAG:
-			continue
-		var d := Vector2(b.cell - from).length()
-		if d < bdist:
-			bdist = d
-			best = b
-	return best
-
-## Brood still to be carried to the haul flag (0 when no flag / no brood).
-func brood_pending() -> int:
-	if haul_flag == NO_CELL:
-		return 0
-	var n := 0
-	for b in brood:
-		if not b.lost and Vector2(b.cell - haul_flag).length() > BROOD_AT_FLAG:
-			n += 1
-	return n
-
-func rest_cell() -> Vector2i:
-	return rest_spot if rest_spot != NO_CELL else depot
 
 ## Guards hold the flag; with no flag they stand by the store.
 func rally_cell() -> Vector2i:
@@ -871,6 +754,20 @@ func is_stranded(c: Vector2i) -> bool:
 var _reach_seeds: Array[Vector2i] = []   ## cells opened since the last reach update
 var _reach_full := true                  ## something closed (or first run): walk the whole reach again
 var _reach_depot := Vector2i(-1, -1)
+var _deepest := NO_CELL                  ## cached deepest()
+
+## The deepest cell of the reach (the first one found on that row).
+func deepest() -> Vector2i:
+	reach()
+	if _deepest == NO_CELL:
+		_deepest = depot
+		_note_deepest(_reach)
+	return _deepest
+
+func _note_deepest(cells) -> void:
+	for c: Vector2i in cells:
+		if c.y > _deepest.y:
+			_deepest = c
 
 func _recompute_reach() -> void:
 	_reach_dirty = false
@@ -888,6 +785,8 @@ func _recompute_reach() -> void:
 					var n := sc + Vector2i(dx, dy)
 					if seen.has(n) and not nav.is_walkable(n) and n != depot:
 						seen.erase(n)
+						if n == _deepest:
+							_deepest = NO_CELL
 			for dy in range(-1, 2):
 				for dx in range(-1, 2):
 					var n := sc + Vector2i(dx, dy)
@@ -898,6 +797,8 @@ func _recompute_reach() -> void:
 							seen[n] = true
 							q.append(n)
 							break
+	else:
+		_deepest = NO_CELL
 	_reach_seeds.clear()
 	_reach_full = false
 	_reach_depot = depot
@@ -910,6 +811,8 @@ func _recompute_reach() -> void:
 			if not seen.has(n) and nav.is_walkable(n):
 				seen[n] = true
 				q.append(n)
+	if _deepest != NO_CELL:
+		_note_deepest(q)
 	_reach = seen
 	_stranded.clear()
 	var ok := {}
@@ -1065,12 +968,12 @@ func loose_material() -> int:
 			n += 1
 	return n
 
-## Loose loads waiting for a hauler. Surplus spoil (packed into the floor instead) is not counted
-## unless `all`: it is nobody's job to carry it.
-func unclaimed_pickups(all := false) -> int:
+## Loose loads waiting for a hauler. Surplus spoil (packed into the floor instead) is not counted:
+## it is nobody's job to carry it.
+func unclaimed_pickups() -> int:
 	var n := 0
 	for it in Game.pickups.items:
-		if not it.claimed and (all or not it.get("surplus", false)):
+		if not it.claimed and not it.get("surplus", false):
 			n += 1
 	return n
 
@@ -1169,11 +1072,9 @@ func post_near(a: Ant, center: Vector2i, r: int, floor_only: bool) -> Vector2i:
 			continue
 		if floor_only and not world.is_solid(p + Vector2i.DOWN):
 			continue
-		# big (visual_scale) ants need about three cells each to rest side by side without a heap
 		var crowd := 0
-		var reach := 3 if visual_scale > 1.4 else 1
-		for dy in range(-reach, reach + 1):
-			for dx in range(-reach, reach + 1):
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
 				if (dx != 0 or dy != 0) and taken.has(p + Vector2i(dx, dy)):
 					crowd += 1
 		if taken.has(p):
@@ -1201,88 +1102,19 @@ func _near_build_mark(p: Vector2i) -> bool:
 func clear_post(a: Ant) -> void:
 	posts.erase(a)
 
-# ---------------------------------------------------------------- brood rescue
-
-## Brood that is getting wet and nobody is fetching yet (nearest to `from`), or {}.
-func brood_in_danger(from: Vector2i) -> Dictionary:
-	var best := {}
-	var bd := INF
-	for b in brood:
-		if b.lost or b.carrier != null or b.claim != null:
-			continue
-		# water on the floor anywhere near it means it is coming: move it before it is soaked
-		var wet := 0.0
-		for dx in range(-3, 4):
-			wet = maxf(wet, water_at(b.cell + Vector2i(dx, 0)))
-		if wet < 0.05:
-			continue
-		var d := Vector2(b.cell - from).length()
-		if d < bd:
-			bd = d
-			best = b
-	return best
-
-## Highest dry spot within reach where brood can be laid (ground preferred, a dry wall will do),
-## away from any raider. Returns NO_CELL if there is nowhere dry.
-func brood_shelter(from: Vector2i) -> Vector2i:
-	var seen := {from: true}
-	var q: Array[Vector2i] = [from]
-	var best := NO_CELL
-	var bs := INF
-	var i := 0
-	var rd := raider_near(from, 40.0)
-	while i < q.size() and i < 900:
-		var c := q[i]
-		i += 1
-		var dry := water_at(c) < 0.02 and water_at(c + Vector2i.DOWN) < 0.05 and water_at(c + Vector2i.LEFT) < 0.05 \
-			and water_at(c + Vector2i.RIGHT) < 0.05
-		# a few rows above the water is enough: nearest such spot wins, so trips stay short
-		if dry and c.y >= world.surface_y and c.y <= from.y - 3 and (rd == null or Vector2(c - rd.cell).length() > 6.0):
-			var taken := false
-			for b in brood:
-				if not b.lost and b.carrier == null and b.cell == c and b.moved:
-					taken = true
-			var s := float(i) * 0.1 + float(c.y) * 0.5 + (6.0 if taken else 0.0)
-			if s < bs:
-				bs = s
-				best = c
-		for d in N8:
-			var n := c + d
-			if not seen.has(n) and nav.is_walkable(n):
-				seen[n] = true
-				q.append(n)
-	return best
-
-func random_walkable_near(c: Vector2i, r: int, from: Vector2i) -> Vector2i:
-	for i in 14:
-		var p := c + Vector2i(Game.rng.randi_range(-r, r), Game.rng.randi_range(-r, r))
-		if nav.is_walkable(p) and world.is_solid(p + Vector2i.DOWN) and not is_dangerous(p) \
-				and (p == from or not nav.find_path(from, p).is_empty()):
-			return p
-	return NO_CELL
-
-## Where a hauler drops a load of `res`: the resource's own heap when the Economy piece is in the
-## scene, else the depot.
+## Where a hauler drops a load of `res`: the stash, else the resource's own heap.
 func drop_cell(res: String, from := NO_CELL) -> Vector2i:
 	if from != NO_CELL and _use_stash(from):
 		return stash
-	if use_economy and Economy.instance != null and Economy.instance.storage != null:
-		var c := nearest_walkable(Economy.drop_cell_for(res), 2)
-		if c != NO_CELL:
-			return c
-	return depot
+	var c := nearest_walkable(Economy.drop_cell_for(res), 2)
+	return c if c != NO_CELL else depot
 
 ## Economy hook: every delivery goes through here.
 func deposit(a: Ant, res: String, amount: int) -> void:
 	if stash != NO_CELL and Vector2(a.cell - stash).length() <= 2.5:
 		Economy.deposit_stash(a, res, amount, stash)   # credited at once: the stash lifts it home
-		return
-	if use_economy and Economy.instance != null and Economy.instance.fx != null:
+	else:
 		Economy.deposit(a, res, amount)   # heap + HUD juice; credited when the load lands
-		return
-	Game.add_res(res, amount)
-	Game.emit_event("deposit", {"ant": a, "res": res, "amount": amount, "cell": depot})
-	floater.emit("+%d %s" % [amount, res], WorldData.cell_to_pos(depot) + Vector2(0, -12), JobsDef.res_color(res).lightened(0.2), null)
 
 func _find_depot(nest: Vector2i) -> Vector2i:
 	var best := nest
@@ -1312,10 +1144,7 @@ func haul_post() -> Vector2i:
 ## front goes on. EconStash draws it (and Economy credits what lands on it).
 func _place_stash() -> void:
 	var r := reach()
-	var deep := depot
-	for c: Vector2i in r:
-		if c.y > deep.y:
-			deep = c
+	var deep := deepest()
 	var old := stash
 	if deep.y - depot.y < STASH_MIN:
 		stash = NO_CELL

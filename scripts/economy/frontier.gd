@@ -13,8 +13,6 @@ extends Node2D
 ## One texel per tile in `_img`: R = sealed before the reveal, G = sealed after, B = tier that opened the
 ## cell (x 85), drawn by two shader sprites. Reveal animation is a uniform (radius), no per-frame writes.
 
-signal reveal_finished
-
 const REVEAL_SPEED := 330.0 ## world px / s of the veil front
 const WASH := {1: Color(1.0, 0.95, 0.86), 2: Color(1.0, 0.9, 0.55), 3: Color(0.82, 0.78, 1.0),
 	4: Color(0.8, 1.0, 0.92), 5: Color(1.0, 0.8, 0.7)}
@@ -293,8 +291,8 @@ func reveal_origin() -> Vector2:
 func busy() -> bool:
 	return _pending or _playing
 
-## What `new_tier` would open, without changing anything (shop cards: "Opens ..."; the demo colony
-## lines up at the next gate). Same shape as prepare()'s summary. Cached until the terrain changes.
+## What `new_tier` would open, without changing anything (shop cards: "Opens ...").
+## Same shape as prepare()'s summary. Cached until the terrain changes.
 func preview(new_tier: int, hint := Vector2(-1, -1)) -> Dictionary:
 	if world == null or new_tier <= _tier:
 		return {"cells": 0, "rect": Rect2i(), "res": {}, "locked": {}, "depth": 0.0, "gate": Vector2i(-1, -1), "earth": 0}
@@ -606,4 +604,3 @@ func _process(delta: float) -> void:
 		_tex.update(_img)
 		_veil_mat.set_shader_parameter("radius", -1.0)
 		_wash_mat.set_shader_parameter("radius", -1.0)
-		reveal_finished.emit()

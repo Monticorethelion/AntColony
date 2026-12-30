@@ -86,12 +86,6 @@ func commit() -> void:
 	stage = PackedByteArray()
 	stage_y0 = -1
 
-## Fill rows [y0, y1) at once (already allocated in the world).
-func generate(y0: int, y1: int) -> void:
-	begin(y0, y1)
-	step(y1 - y0)
-	commit()
-
 ## Index of the band whose gate covers row y (2 rows), or -1.
 func _gate_at(y: int) -> int:
 	for i in SliceDeepBands.BANDS.size():

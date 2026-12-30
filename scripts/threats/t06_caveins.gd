@@ -52,12 +52,8 @@ func setup(_main: Node) -> void:
 	world.tile_changed.connect(func(c: Vector2i) -> void:
 		if rubble.has(c) and world.is_open(c):
 			rubble.erase(c))
-	ThreatDirector.add_build("prop", "Prop", _icon_prop, PROP_COST, prop_why, _place_data, _draw_ghost,
+	ThreatDirector.add_build("prop", "Prop", BThreatArt.prop_icon, PROP_COST, prop_why, _place_data, _draw_ghost,
 		"A pillar under a wide roof: it holds", band_tier)
-
-func _icon_prop(ci: CanvasItem, c: Vector2, sz: float) -> void:
-	BThreatArt.prop_icon(ci, c, sz)
-
 
 func accent() -> Color:
 	return Color("c8b8ff")
@@ -85,7 +81,7 @@ func _draw_ghost(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	var r := _prop_rows(c)
 	if r.x < 0:
 		r = Vector2i(c.y - 1, c.y + 1)
-	var col := Color(0.6, 1, 0.5, 0.55) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.55)
+	var col := tint(d, 0.55)
 	ci.draw_line(Vector2((c.x + 0.5) * TS, r.x * TS), Vector2((c.x + 0.5) * TS, (r.y + 1) * TS), col, 5.0)
 
 func safe_span() -> int:
@@ -242,7 +238,6 @@ func _span_at(y: int, x: int) -> Dictionary:
 
 func _saved(msg: String) -> void:
 	saves += 1
-	resolved_n += 1
 	_last_save = t
 	_cool = COOLDOWN
 	var mid := WorldData.cell_to_pos(Vector2i((int(creak.a) + int(creak.b)) / 2, int(creak.y)))
@@ -468,16 +463,8 @@ func _creak_fx(delta: float) -> void:
 			shake(0.15)
 
 func _tick_particles(delta: float) -> void:
-	for d: Dictionary in _dust:
-		d.t = float(d.t) + delta
-		d.v = Vector2(d.v) + Vector2(0, 40) * delta
-		d.p = Vector2(d.p) + Vector2(d.v) * delta
-	_dust = _dust.filter(func(d: Dictionary) -> bool: return float(d.t) < float(d.get("life", 1.2)))
-	for d: Dictionary in _debris:
-		d.t = float(d.t) + delta
-		d.v = Vector2(d.v) + Vector2(0, 260) * delta
-		d.p = Vector2(d.p) + Vector2(d.v) * delta
-	_debris = _debris.filter(func(d: Dictionary) -> bool: return float(d.t) < 0.7)
+	_dust = fall(_dust, 40, 1.2, delta)
+	_debris = fall(_debris, 260, 0.7, delta)
 
 func _draw() -> void:
 	if world == null:
@@ -556,7 +543,7 @@ func _draw() -> void:
 		draw_rect(Rect2(rp + Vector2(0.5, 0.5), Vector2(TS - 1, TS - 1)), Color(0.85, 0.75, 1.0, 0.35), false, 1.0)
 	for ant: Ant in _knocked:
 		if is_instance_valid(ant):
-			_draw_stars(ant.position + Vector2(0, -12))
+			draw_stars(self, ant.position + Vector2(0, -12), t * 4.0, Color("fff2a0"), 1.8, 0.0, 7.0, 2.5)
 	draw_fx()
 
 func _draw_prop(top: Vector2, bot: Vector2) -> void:
@@ -575,6 +562,9 @@ func _draw_shoring(vr: Rect2) -> void:
 	var y1 := mini(bot_row, f.y + 10)
 	var base: int = SAFE[0]
 	for y in range(y0, y1 + 1):
+		var yy := float(y) * TS
+		if yy < vr.position.y or yy > vr.end.y:
+			continue
 		var x := 1
 		while x < world.width - 1:
 			if not _roof_cell(Vector2i(x, y)):
@@ -585,9 +575,6 @@ func _draw_shoring(vr: Rect2) -> void:
 				x += 1
 			var b := x - 1
 			if b - a + 1 > base:
-				var yy := float(y) * TS
-				if yy < vr.position.y or yy > vr.end.y:
-					continue
 				# a timber beam along the roof with brackets every few tiles
 				draw_line(Vector2(a * TS + 2, yy + 1.5), Vector2((b + 1) * TS - 2, yy + 1.5), Color("a07a44"), 3.0)
 				var bx := a
@@ -596,12 +583,6 @@ func _draw_shoring(vr: Rect2) -> void:
 					draw_line(Vector2(px - 4, yy + 1.5), Vector2(px, yy + 6), Color("8a6a3a"), 1.6)
 					draw_line(Vector2(px + 4, yy + 1.5), Vector2(px, yy + 6), Color("8a6a3a"), 1.6)
 					bx += 3
-
-func _draw_stars(p: Vector2) -> void:
-	for i in 3:
-		var ang := t * 4.0 + i * TAU / 3.0
-		var q := p + Vector2(cos(ang) * 7.0, sin(ang) * 2.5)
-		draw_circle(q, 1.8, Color("fff2a0"))
 
 # ------------------------------------------------------------------ pacing bot
 

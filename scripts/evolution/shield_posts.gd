@@ -14,11 +14,7 @@ extends Node2D
 ## them) and go back on with JobsSystem.adopt(). Raiders are jobs JobsRaider beetles; a held one is
 ## paused (its own physics off, animated from here) and taken out of js.raiders so workers do not flee
 ## it and guards do not mob it; it is put back when it is routed or gives up.
-## Created on demand by CasteTraits (ensure()), or explicitly by a demo.
-
-signal post_set(ant: Ant)
-signal first_hold
-signal raider_routed
+## Created on demand by CasteTraits (ensure()).
 
 const MAX_GAP := 4               ## widest passage a soldier can plug (cells across)
 const BASH_EVERY := 0.95         ## s between rams of the front beetle (each answered by a shield bash)
@@ -39,17 +35,8 @@ var placing: Ant = null
 var party: Array = []            ## raiders this node spawned
 var burrow := Vector2i(-1, -1)
 var raid_parent: Node            ## where spawned raiders live (default: the jobs system's parent)
-var test_raid := true            ## the first plug brings a raid party
-var raid_delay := TEST_RAID_DELAY
-var party_size := PARTY
 var bottom_px := 290.0           ## screen px at the bottom that belong to the tool bar (never world taps)
 var top_px := 190.0              ## screen px at the top that belong to the resource bar / goal
-var extra_ants: Array = []       ## demo: postable soldiers that are not on the jobs roster
-var take_ant: Callable           ## optional override: func(ant) take it off its usual brain
-var give_back: Callable          ## optional override: func(ant) hand it back
-var blocked_fn: Callable         ## optional: func() -> bool, true while a sheet/menu owns the screen
-var toast_fn: Callable           ## optional: func(text, kind) (default js.toast)
-var shake_fn: Callable           ## optional: func(px)
 var ever_posted := false
 var hurry := 1.7                 ## speed factor while the soldier walks to its post
 var time := 0.0
@@ -114,16 +101,13 @@ func _on_event(kind: String, data: Dictionary) -> void:
 
 # ------------------------------------------------------------------ queries
 
-## Shield Head soldiers that can be tapped (on the roster, demo extras, posted ones).
+## Shield Head soldiers that can be tapped (on the roster, posted ones).
 func soldiers() -> Array[Ant]:
 	var out: Array[Ant] = []
 	if not Castes.is_unlocked("shield_head"):
 		return out
 	for a in js.ants:
 		if a.caste == "soldier" and is_instance_valid(a):
-			out.append(a)
-	for a in extra_ants:
-		if is_instance_valid(a) and not out.has(a):
 			out.append(a)
 	for p in posts:
 		if is_instance_valid(p.ant) and not out.has(p.ant):
@@ -310,9 +294,6 @@ func _drop_post(p: Dictionary, hand_back: bool) -> void:
 			_release(r, "advance")
 	posts.erase(p)
 	var a: Ant = p.ant
-	var mk := _marker(a) if is_instance_valid(a) else null
-	if mk != null:
-		mk.plug = 0.0
 	if is_instance_valid(a) and p.has("speed0"):
 		a.speed = p.speed0
 	if hand_back and is_instance_valid(a):
@@ -321,16 +302,7 @@ func _drop_post(p: Dictionary, hand_back: bool) -> void:
 			ca.look = Vector2.ZERO
 		_give(a)
 
-func _marker(a: Ant) -> CasteMarker:
-	for ch in a.get_children():
-		if ch is CasteMarker:
-			return ch
-	return null
-
 func _take(a: Ant) -> void:
-	if take_ant.is_valid():
-		take_ant.call(a)
-		return
 	var ants: Array = js.get("ants")
 	if not ants.has(a):
 		return
@@ -348,9 +320,6 @@ func _take(a: Ant) -> void:
 	js.emit_signal("jobs_changed")
 
 func _give(a: Ant) -> void:
-	if give_back.is_valid():
-		give_back.call(a)
-		return
 	a.job = JobsDef.IDLE
 	js.adopt(a)
 
@@ -359,19 +328,12 @@ func _say(key: String, text: String, kind: int) -> void:
 		if _told.has(key):
 			return
 		_told[key] = true
-	if toast_fn.is_valid():
-		toast_fn.call(text, kind)
-	else:
-		js.emit_signal("toast", text, kind)
+	js.emit_signal("toast", text, kind)
 
 # ------------------------------------------------------------------ input
 
 func _input_ok() -> bool:
-	if Economy.is_staging() or _others_block:
-		return false
-	if blocked_fn.is_valid() and blocked_fn.call():
-		return false
-	return true
+	return not Economy.is_staging() and not _others_block
 
 ## The soldier under a screen point (nearest within PICK_PX), or null.
 func soldier_at(sp: Vector2) -> Ant:
@@ -512,21 +474,15 @@ func _tick_post(p: Dictionary, dt: float) -> void:
 				p.state = "set"
 				p.t = 0.0
 				_crumbs((p.a + p.b) * 0.5, 14, 1.0)
-				if shake_fn.is_valid():
-					shake_fn.call(3.0)
 				var tw := create_tween()
 				tw.tween_method(func(v: float): p.deploy = v, 0.0, 1.0, 0.45)
-				var mk := _marker(a)
-				if mk != null and (p.out as Vector2).y < -0.5:
-					create_tween().tween_property(mk, "plug", 1.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-				post_set.emit(a)
 				if not ever_posted:
 					ever_posted = true
 				_say("", "Tunnel plugged! The shield holds it shut", 2)
-				if test_raid and not _told.has("test_raid") and not _raiders_out():
+				if not _told.has("test_raid") and not _raiders_out():
 					_told["test_raid"] = true
-					_raid_t = raid_delay
-					_raid_left = party_size
+					_raid_t = TEST_RAID_DELAY
+					_raid_left = PARTY
 			elif p.retry < 3:
 				p.retry += 1
 				a.go_to(p.stand, Game.nav)
@@ -537,8 +493,6 @@ func _tick_post(p: Dictionary, dt: float) -> void:
 	else:
 		if ca != null:
 			ca.look = p.out
-		elif a.get_child_count() > 0:
-			a.heading = p.out
 		_check_t -= dt
 		if _check_t <= 0.0:
 			_check_t = 0.5
@@ -562,8 +516,8 @@ func _physics_process(dt: float) -> void:
 	if _raid_t >= 0.0:
 		_raid_t -= dt
 		if _raid_t <= 0.0:
-			if _raid_left == party_size:
-				_say("", "Beetles smell the colony: a raid party of %d is coming!" % party_size, 1)
+			if _raid_left == PARTY:
+				_say("", "Beetles smell the colony: a raid party of %d is coming!" % PARTY, 1)
 			_spawn_raider()
 			_raid_left -= 1
 			_raid_t = _party_gap if _raid_left > 0 else -1.0
@@ -580,13 +534,6 @@ func _physics_process(dt: float) -> void:
 			r.queue_free()
 	_catch_raiders()
 	_tick_held(dt)
-
-## Send a raid party now (n beetles, the first after `delay` s, then one every `gap` s).
-func start_raid(n: int, delay: float, gap: float) -> void:
-	_raid_left = n
-	party_size = n
-	_raid_t = delay
-	_party_gap = gap
 
 var _party_gap := 1.7
 
@@ -642,8 +589,6 @@ func _hold(r: JobsRaider, p: Dictionary) -> void:
 	r.state = JobsRaider.S.FIGHT
 	r.set("_moving", false)
 	held[r] = {"post": p, "base": r.position, "bash_t": 0.35, "t": 0.0, "front": false}
-	if held.size() == 1 and not _told.has("hold"):
-		first_hold.emit()
 	_say("hold", "The plug holds! Beetles pile up outside the shield", 2)
 
 ## Put a held beetle back under its own control: "rout" (beaten, flees with nothing), "leave" (gives
@@ -743,19 +688,11 @@ func _bash(r: JobsRaider, h: Dictionary, p: Dictionary, door: Vector2) -> void:
 	var ca := p.ant as ColonyAnt
 	if ca != null:
 		ca.work_t = 0.35   # the soldier heaves its head into the blow
-	var mk := _marker(p.ant) if is_instance_valid(p.ant) else null
-	if mk != null:
-		var tw := create_tween()
-		tw.tween_property(mk, "brace", 3.0, 0.05)
-		tw.tween_property(mk, "brace", 0.0, 0.3).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 	_crumbs(door + p.out * 2.0, 7, 0.8)
 	ui.word("BLOCKED!" if p.hits % 3 != 0 else "BASH!", door + p.out * 10.0)
-	if shake_fn.is_valid():
-		shake_fn.call(2.5)
 	if r.hp <= 0.0:
 		_release(r, "rout")
 		p.routs += 1
-		raider_routed.emit()
 		ui.word("ROUTED!", door + p.out * 16.0)
 
 func _door_point(p: Dictionary, from: Vector2) -> Vector2:

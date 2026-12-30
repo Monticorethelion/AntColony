@@ -1,5 +1,5 @@
 class_name NestLife
-extends RefCounted
+extends SideCrew
 ## Background nest life: a few extra ants that are NOT on the player's roster (job == JOB) and keep
 ## the colony visibly busy wherever the player's job ants are not: foragers trek out along the
 ## surface, bite a crumb loose and carry it home down the nest mouth (laying the scent highway as
@@ -12,15 +12,10 @@ extends RefCounted
 const JOB := "nest"
 const CRUMBS := ["seed", "leaf", "food", "seed"]
 
-var colony: AntColony
-var ants: Array[ColonyAnt] = []
 var surface: Array[Vector2i] = []
 var nest: Array[Vector2i] = []
 var brood: Array[Vector2i] = []
 var _refresh := 0.0
-
-func _init(c: AntColony) -> void:
-	colony = c
 
 ## Spawn `count` background ants. `scale` matches them to the roster's visual scale.
 func populate(count: int, scale := 1.0) -> void:
@@ -50,17 +45,6 @@ func populate(count: int, scale := 1.0) -> void:
 		if role == "forager" and randf() < 0.5:
 			a.carrying = CRUMBS[randi() % CRUMBS.size()]
 		ants.append(a)
-
-func update(a: ColonyAnt, dt: float) -> void:
-	if a.moving:
-		return
-	if a.dwell > 0.0:
-		a.dwell -= dt
-		return
-	if a.errand != "":
-		_arrive(a)
-		return
-	_next(a)
 
 ## Called once per physics frame by AntColony: refresh the site lists now and then (tunnels grow).
 func step(dt: float) -> void:
@@ -97,20 +81,13 @@ func _next(a: ColonyAnt) -> void:
 	match a.role:
 		"forager":
 			if a.carrying != "":
-				_send(a, "home", _pick(nest, a, true))
+				_send(a, "home", _pick(nest, a, true), 1.2)
 			else:
-				_send(a, "crumb", _pick_far(surface, a))
+				_send(a, "crumb", _pick_far(surface, a), 1.2)
 		"nurse":
-			_send(a, "tend", _pick(brood if not brood.is_empty() else nest, a, false))
+			_send(a, "tend", _pick(brood if not brood.is_empty() else nest, a, false), 1.2)
 		_:
-			_send(a, "walk", _pick(nest, a, false))
-
-func _send(a: ColonyAnt, errand: String, c: Vector2i) -> void:
-	if c.x < 0 or not a.go_to(c, Game.nav):
-		a.dwell = randf_range(0.4, 1.2)
-		return
-	a.errand = errand
-	colony.claim(a, c)
+			_send(a, "walk", _pick(nest, a, false), 1.2)
 
 ## A dry, unclaimed cell of `pool`; `upper` prefers the shallow half (the hall near the mouth).
 func _pick(pool: Array[Vector2i], a: ColonyAnt, upper: bool) -> Vector2i:
@@ -136,10 +113,6 @@ func _pick_far(pool: Array[Vector2i], a: ColonyAnt) -> Vector2i:
 		if absi(c.x - a.cell.x) >= 6 and not colony.is_claimed(c, a) and not _wet(c):
 			return c
 	return pool[randi() % pool.size()]
-
-func _wet(c: Vector2i) -> bool:
-	var w := Game.world
-	return w.in_bounds(c) and w.water.size() > 0 and w.water[w.idx(c)] > 0.25
 
 ## Rebuild the site lists from the world as it is now.
 func _scan() -> void:

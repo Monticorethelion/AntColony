@@ -5,7 +5,6 @@ extends BandThreat
 ## front, ants near a spot, per-ant speed multipliers that never fight the job brains, world-space
 ## text / icons / rings, a phase for the chip, and a tiny world-space tap target ("world buttons").
 
-const TS := float(Tiles.TILE_SIZE)
 const FONT_PX := 11            ## world-space text size (x ~2.2 zoom = ~24 screen px)
 
 var t := 0.0                   ## seconds since setup
@@ -13,7 +12,6 @@ var band: Dictionary
 var top_row := 0               ## first row of the band (below its gate)
 var bot_row := 0               ## last row of the band
 var phase := "calm"            ## calm / telegraph / event / resolved (for the chip and the bot)
-var resolved_n := 0            ## times the player beat it
 var _fx: Array[Dictionary] = []   ## short-lived world effects: {kind, p, t0, dur, col, txt}
 
 func setup(_main: Node) -> void:
@@ -29,22 +27,8 @@ func setup(_main: Node) -> void:
 ## may list an upgrade before its own band's threat exists).
 func _register_icons() -> void:
 	var ic: Dictionary = EconUpgradeIcons.custom
-	for k: String in ["shoring", "repellent", "cuticle", "gaspump"]:
-		var cb: Variant = ic.get(k)
-		if cb == null or not (cb as Callable).is_valid():
-			ic[k] = Callable(self, "_icon_" + k)
-
-func _icon_shoring(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.shoring_icon(ci, c, sz, lvl, a)
-
-func _icon_repellent(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.repellent_icon(ci, c, sz, lvl, a)
-
-func _icon_cuticle(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.cuticle_icon(ci, c, sz, lvl, a)
-
-func _icon_gaspump(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.gaspump_icon(ci, c, sz, lvl, a)
+	ic.merge({"shoring": BThreatArt.shoring_icon, "repellent": BThreatArt.repellent_icon,
+		"cuticle": BThreatArt.cuticle_icon, "gaspump": BThreatArt.gaspump_icon})
 
 func rows() -> Vector2i:
 	return Vector2i(top_row, bot_row + 1)
@@ -78,13 +62,6 @@ func crew_ants() -> Array:
 
 func is_crew(a: Ant) -> bool:
 	return a.job == FrontCrew.JOB
-
-func ants_near(p: Vector2, r: float) -> Array:
-	var out := []
-	for a: Ant in ants():
-		if is_instance_valid(a) and a.position.distance_to(p) <= r:
-			out.append(a)
-	return out
 
 ## Roster ants of a caste (the crew's look-alike carriers don't count: they are not the player's).
 func caste_count(caste: String) -> int:
@@ -149,7 +126,7 @@ func offscreen_above(near: Vector2i, vr: Rect2) -> Vector2i:
 
 ## A speed (and dig) multiplier on one ant under `key` (1.0 clears it): the director's shared slow, so
 ## every threat's factors multiply and the ant's own stats come back when all are cleared.
-var _muls := {}   ## Ant -> {key: [speed_k, dig_k]} that this threat set (for clear_muls / get_mul)
+var _muls := {}   ## Ant -> {key: [speed_k, dig_k]} that this threat set
 
 func set_mul(a: Ant, key: String, k: float, dig_k := -1.0) -> void:
 	if not is_instance_valid(a):
@@ -164,18 +141,6 @@ func set_mul(a: Ant, key: String, k: float, dig_k := -1.0) -> void:
 		mine[key] = [k, dk]
 	_muls[a] = mine
 	ThreatDirector.slow(a, key, k, dk)
-
-func get_mul(a: Ant, key: String) -> float:
-	var mine: Dictionary = _muls.get(a, {})
-	return float(mine[key][0]) if mine.has(key) else 1.0
-
-## Drop every multiplier this threat set under `key`.
-func clear_muls(key: String) -> void:
-	for a: Ant in _muls.keys():
-		if not is_instance_valid(a):
-			_muls.erase(a)
-			continue
-		set_mul(a, key, 1.0)
 
 func say(text: String, pri := MsgLine.HIGH, secs := 3.0, col := Color("f2c544"), icon := "info") -> void:
 	MsgLine.say(text, pri, secs, col, icon)
@@ -230,6 +195,14 @@ func fx(kind: String, p: Vector2, col: Color, dur := 1.0, txt := "", r := 18.0) 
 
 func tick_fx() -> void:
 	_fx = _fx.filter(func(e: Dictionary) -> bool: return t - float(e.t0) < float(e.dur))
+
+## Moves falling bits {p, v, t} on and drops the old ones (a bit's own "life" wins over `life`).
+func fall(bits: Array[Dictionary], g: float, life: float, delta: float) -> Array[Dictionary]:
+	for d in bits:
+		d.t = float(d.t) + delta
+		d.v = Vector2(d.v) + Vector2(0, g) * delta
+		d.p = Vector2(d.p) + Vector2(d.v) * delta
+	return bits.filter(func(d: Dictionary) -> bool: return float(d.t) < float(d.get("life", life)))
 
 func draw_fx() -> void:
 	for e: Dictionary in _fx:

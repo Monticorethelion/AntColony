@@ -31,4 +31,3 @@ Ideas, open questions and unbuilt plans. Nothing here is approved unless [DECISI
 
 - From the critics after the deep-world round: cavern set-pieces and more per-band rules (partly answered by the
   threats round).
-- The six demo scenes in `scenes/demos/` are no longer the focus. Keep, or retire them?

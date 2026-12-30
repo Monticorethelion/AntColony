@@ -32,7 +32,6 @@ var _unlock_id := ""
 var _unlock_t := 99.0
 var _parts: Array[Dictionary] = []
 var _down_pos := Vector2.ZERO
-var _deny_t := 99.0
 var _focus_caste := "soldier"    ## caste whose trait path is shown under the caste row
 var _branch_t := 1.0
 
@@ -86,19 +85,9 @@ func close() -> void:
 	evolve_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	closed.emit()
 
-## Close with no fade (another full sheet is about to cover the screen).
-func hide_now() -> void:
-	if _opening:
-		close()
-	_open = 0.0
-	visible = false
-
 ## True while the tree is open or opening (false as soon as it starts closing).
 func is_shown() -> bool:
 	return _opening
-
-func node_center(id: String) -> Vector2:
-	return global_position + _pos[id]
 
 func _radius(id: String) -> float:
 	return TRAIT_R if Castes.is_trait(id) else CASTE_R
@@ -188,7 +177,6 @@ func _process(dt: float) -> void:
 	if _pin_t <= 0.0:
 		_pin_t = 0.5
 		_pin_next_costs()
-	_deny_t += dt
 	_sel_t = minf(1.0, _sel_t + dt * 4.0)
 	_branch_t = minf(1.0, _branch_t + dt * 3.5)
 	_open = move_toward(_open, 1.0 if _opening else 0.0, dt / 0.28)

@@ -3,7 +3,7 @@ extends Node2D
 ## Gameplay effects of castes and traits that go beyond plain stat numbers, for ants that live under a
 ## jobs JobsSystem (the main game). Castes.apply() adds one to every non-worker ant; it finds the jobs
 ## system itself (duck-typed: a sibling of an ancestor with `brains` + `raiders`), so nothing else has
-## to wire it, and it idles harmlessly where there is none (demo scenes).
+## to wire it.
 ##
 ## Stat traits already act through the jobs brains: stats.dig (Digger digs 2x, Iron Mandibles / Rock
 ## Breaker more), stats.carry (Carrier / Replete Crop / Honeypot haul extra loads), stats.fight (soldier

@@ -32,16 +32,15 @@ var _puffs: Array = [] ## [Vector2 pos, float t0, Color]
 var _time := 0.0
 var _anim_until := 0.0
 
-## Carves the hall + two galleries around `nest` (if carve).
-func setup(wd: WorldData, nest: Vector2i, carve := true) -> void:
+## Carves the hall + two galleries around `nest`.
+func setup(wd: WorldData, nest: Vector2i) -> void:
 	world = wd
 	var ts := Tiles.TILE_SIZE
 	var top := nest.y + 2
 	var rects: Array[Rect2i] = [Rect2i(nest.x - 3 - WIDTH, top, WIDTH, ROWS), Rect2i(nest.x + 4, top, WIDTH, ROWS)]
-	if carve:
-		_carve(Rect2i(nest.x - 3, nest.y, 7, 3))
-		for r in rects:
-			_carve(r)
+	_carve(Rect2i(nest.x - 3, nest.y, 7, 3))
+	for r in rects:
+		_carve(r)
 	galleries.clear()
 	for r in rects:
 		galleries.append(Rect2(Vector2(r.position * ts), Vector2(r.size * ts)))
@@ -106,13 +105,6 @@ func pile_top(res: String) -> Vector2:
 	_activate(res)
 	return Vector2(_x[res], _floor[res] + _top[res] - 4.0)
 
-## World y of the ceiling of the gallery holding `res`.
-func gallery_top(res: String) -> float:
-	return galleries[GALLERY.get(res, 0)].position.y
-
-func has_slot(res: String) -> bool:
-	return GALLERY.has(res)
-
 ## An already-credited deposit is still flying: keep the heap at its old size until it lands.
 func add_pending(res: String, amount: int) -> void:
 	_pending[res] = _pending.get(res, 0) + amount
@@ -173,6 +165,8 @@ func _make_mound(res: String, n: int) -> PackedVector2Array:
 	pts.append(Vector2(half + COLW * 1.1, 0))
 	return pts
 
+var _stale := false   ## the heaps have changed since they were last drawn
+
 func _process(delta: float) -> void:
 	if world == null:
 		return
@@ -211,9 +205,20 @@ func _process(delta: float) -> void:
 			_mound[res] = _make_mound(res, target)
 			changed = true
 	if changed or _time < _anim_until:
-		queue_redraw()
+		_stale = true
+	if _stale:
+		_redraw.call_deferred()
 	if not _puffs.is_empty():
 		_puffs = _puffs.filter(func(p: Array) -> bool: return _time - p[1] < 0.45)
+
+## (at the end of the frame, once the camera has moved)
+func _redraw() -> void:
+	var view := OnScreen.view(self)
+	for g in galleries:
+		if view.intersects(g.grow(40.0)):
+			_stale = false
+			queue_redraw()
+			return
 
 func _draw() -> void:
 	if world == null:
