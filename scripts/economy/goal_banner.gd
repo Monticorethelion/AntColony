@@ -1,6 +1,6 @@
 class_name EconGoal
 extends Control
-## "What next" banner under the resource bar. Goals always run forward:
+## "What next" line under the resource bar. Goals always run forward:
 ##   reach - a tier was just bought but the colony isn't at its gate yet: "Dig down to the amber seam"
 ##           (tiles of plain earth still in the way; an arrow at the screen edge points at the gate)
 ##   break - at the gate: "Smash into the rock band!"  (n / BREAK_N tiles of the new layer, or done the
@@ -11,8 +11,6 @@ extends Control
 ## chips, the top bar, the heaps and the shop always show the same counts.
 ## A finished goal flashes green with a tick before the next one slides in.
 
-const Y := 78.0
-const H := 104.0
 const BREAK_N := 12
 ## How the banner tells the player to open the shop (a game with a different menu can change it).
 static var shop_hint := "tap UPGRADES"
@@ -22,8 +20,7 @@ static var LAYER := {1: "rock band", 2: "amber seam", 3: "granite shelf"}
 ## prog, cost?, cell?, upg + lvl to tell "bought" from "replaced"). ready_only asks only for a goal that
 ## can be bought right now; it then beats the "haul X for Mandibles N" goal.
 static var late_goal: Callable
-## Compact: one slim line inside a game's top bar (`row`) instead of the two-line card under it.
-var compact := false
+## The slim line of the top bar it is drawn in.
 var row := Rect2(0, 62, 548, 50)
 
 var _goal := {}
@@ -205,23 +202,20 @@ func compute() -> Dictionary:
 			var e := int(g.earth)
 			return {"key": "reach%d" % tier, "kind": "reach", "text": "Dig down to the %s" % layer,
 				"prog": 1.0 - float(e) / float(g.earth0),
-				"detail": "%d tile%s of earth to go - follow the arrow" % [e, "" if e == 1 else "s"],
 				"short": "Dig to the %s: %d to go" % [layer, e],
-				"done": "Reached the %s!" % layer, "done_detail": "Now smash through it"}
+				"done": "Reached the %s!" % layer}
 		var shown := mini(int(_shown), n)
 		return {"key": "break%d" % tier, "kind": "break", "text": "Smash into the %s!" % layer,
-			"prog": _shown / BREAK_N, "detail": "%d / %d tiles broken" % [shown, BREAK_N],
+			"prog": _shown / BREAK_N,
 			"short": "Smash the %s: %d/%d" % [layer, shown, BREAK_N],
-			"done": "%s%s broken open!" % [layer.left(1).to_upper(), layer.substr(1)],
-			"done_detail": "Haul the new finds up to the nest"}
+			"done": "%s%s broken open!" % [layer.left(1).to_upper(), layer.substr(1)]}
 	if m < EconUpgrades.max_level("mandibles"):
 		var nm := EconUpgrades.tier_name(m + 1)
 		var cost := EconUpgrades.cost("mandibles", m + 1)
 		if Game.can_afford(cost):
 			return {"key": "ready%d" % m, "kind": "ready", "text": "%s is ready - %s!" % [nm, shop_hint], "prog": 1.0,
 				"short": "%s ready: %s" % [nm, shop_hint],
-				"cost": cost, "done": "%s bought!" % nm, "m": m,
-				"done_detail": "Watch the %s crack open" % str(LAYER.get(m + 1, "layer"))}
+				"cost": cost, "done": "%s bought!" % nm, "m": m}
 		var lr := _late(true)
 		if not lr.is_empty():
 			return lr
@@ -282,73 +276,7 @@ func _draw() -> void:
 	if _goal.is_empty():
 		return
 	_draw_pointer()
-	if compact:
-		_draw_compact()
-		return
-	var r := Rect2(12, Y, size.x - 24, H)
-	var showing_done := _time < _swap_t and not _prev.is_empty()
-	var g: Dictionary = _prev if showing_done else _goal
-	var in_t := _time - _swap_t
-	var slide := 0.0 if showing_done else (1.0 - clampf(in_t / 0.25, 0.0, 1.0)) * -24.0
-	var kind: String = g.get("kind", "")
-	var hot: bool = kind == "ready" or kind == "break" or kind == "reach"
-	var border := Color(0.85, 0.65, 0.35, 0.45)
-	if hot:
-		border = Color("f2c544").lerp(Color.WHITE, 0.5 + 0.5 * sin(_time * 6.0))
-	if showing_done:
-		border = Color("8fe07a")
-	var bg := Color(0.07, 0.05, 0.035, 0.88)
-	if showing_done:
-		bg = bg.lerp(Color("2f5a22"), 0.6 * exp(-(_time - _done_t) * 2.0) + 0.25)
-	EconDraw.panel(self, r, bg, 18, border, 2, 6)
-	var ic := Vector2(r.position.x + 36, r.position.y + 32 + slide)
-	if showing_done:
-		draw_circle(ic, 18, Color("8fe07a"))
-		draw_polyline(PackedVector2Array([ic + Vector2(-9, 0), ic + Vector2(-2, 8), ic + Vector2(10, -8)]), Color(0.08, 0.12, 0.05), 5.0)
-	elif kind == "break" or kind == "reach":
-		EconDraw.lock(self, ic, 30.0, EconLockOverlay.tier_color(Game.dig_tier), 0.8 + 0.2 * sin(_time * 8.0))
-	else:
-		_draw_flag(ic, hot)
-	var text: String = g.get("done", "Done!") if showing_done else g.text
-	EconDraw.text(self, Vector2(r.position.x + 66, r.position.y + 30 + slide), text, 26, Color(1, 0.96, 0.88), 4)
-	var by := r.position.y + 70 + slide
-	var x := r.position.x + 66
-	if g.has("cost") and not showing_done:
-		for k: String in g.cost:
-			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
-	elif g.has("detail") and not showing_done:
-		EconDraw.text(self, Vector2(x, by), g.detail, 24, Color(1, 0.9, 0.75), 3)
-	elif showing_done and g.get("kind", "") == "need" and g.has("cost"):
-		# all the chips, now green: what was collected
-		for k: String in g.cost:
-			x += _chip(Vector2(x, by), k, g.cost[k]) + 12
-	elif showing_done and g.has("done_detail"):
-		EconDraw.text(self, Vector2(x, by), g.done_detail, 24, Color("c9f0b0"), 3)
-	# thin progress bar along the bottom edge
-	var bar := Rect2(r.position.x + 16, r.end.y - 9, r.size.x - 32, 5)
-	draw_rect(bar, Color(0, 0, 0, 0.5))
-	var p: float = clampf(g.prog, 0.0, 1.0)
-	var fc := Color("8fe07a") if (showing_done or kind == "ready") else Color("e0a44a")
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * p, bar.size.y)), fc)
-
-## Cost chip: icon on a coloured disc, resource name, have/need. Returns its width.
-func _chip(at: Vector2, res: String, need: int) -> float:
-	var have := Game.get_res(res)
-	var ok := have >= need
-	var pt := _time - float(_pulse.get(res, -10.0))
-	var pop := exp(-pt * 8.0) if pt < 1.0 else 0.0
-	var s := "%s %d/%d" % [EconIcons.LABEL.get(res, res), mini(have, 999), need]
-	var tw := EconDraw.text_width(s, 22)
-	var w := 46.0 + tw + 12.0
-	var bg := Color(0.2, 0.34, 0.14, 0.85) if ok else Color(0.16, 0.11, 0.08, 0.9)
-	if pop > 0.01:
-		bg = bg.lerp(EconIcons.color(res).darkened(0.2), pop * 0.7)
-	EconDraw.panel(self, Rect2(at.x, at.y - 19 - pop * 3.0, w, 38), bg, 19, Color(EconIcons.color(res), 0.6), 2)
-	var ic := Vector2(at.x + 20, at.y - pop * 3.0)
-	draw_circle(ic, 16, EconIcons.color(res).darkened(0.55))
-	EconIcons.draw(self, res, ic, 26.0 * (1.0 + 0.35 * pop))
-	EconDraw.text(self, Vector2(at.x + 42, at.y - pop * 3.0), s, 22, Color("b8f09a") if ok else Color(1, 0.92, 0.82), 3)
-	return w
+	_draw_line()
 
 func _draw_flag(c: Vector2, ready: bool) -> void:
 	var col := Color("f2c544") if ready else Color("e0a44a")
@@ -366,9 +294,9 @@ func _draw_pointer() -> void:
 		return
 	var col := EconLockOverlay.tier_color(Game.dig_tier)
 	var sp := get_viewport().get_canvas_transform() * (WorldData.cell_to_pos(c) + Vector2(0, -float(Tiles.TILE_SIZE) * 0.5))
-	var top := (row.end.y + 70.0) if compact else (Y + H + 40)
-	# compact (main game): stay above the NEST / DIG FRONT buttons that sit over the bottom panel
-	var bottom := float(JobsBar.PANEL_H) + 110.0 if compact else 200.0
+	var top := row.end.y + 70.0
+	# stay above the NEST / DIG FRONT buttons that sit over the bottom panel
+	var bottom := float(JobsBar.PANEL_H) + 110.0
 	var safe := Rect2(40, top, size.x - 100, size.y - top - bottom)
 	var bob := sin(_time * 6.0) * 8.0
 	if safe.has_point(sp):
@@ -392,8 +320,8 @@ func _draw_pointer() -> void:
 	draw_colored_polygon(tri, Color(col, _arrow_a))
 
 ## One line in the top bar: icon, short goal text, compact cost chips (icon + have/need) on the right,
-## a thin progress bar along the bottom. A finished goal flashes green with a tick, as the card does.
-func _draw_compact() -> void:
+## a thin progress bar along the bottom. A finished goal flashes green with a tick.
+func _draw_line() -> void:
 	var r := row
 	var showing_done := _time < _swap_t and not _prev.is_empty()
 	var g: Dictionary = _prev if showing_done else _goal

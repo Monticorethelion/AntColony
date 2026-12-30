@@ -73,16 +73,12 @@ var _room_t := 25.0
 ## any are waiting the front stops resting between rows and the bore bottom is widened to three, so
 ## every spare digger has a tile to bite and the depth keeps moving toward the goal on its own.
 var _starved_t := -100.0
-var _starved_n := 0
 var sinking := false         ## the last plan found a tile to sink (the bore can still go down)
 var bottom_cell := Vector2i(-1, -1)   ## a cell on the colony's deepest row (nearest the main bore)
 
 ## A digger has nothing to do right now.
 func note_starved() -> void:
-	if js.time - _starved_t > 2.0:
-		_starved_n = 0
 	_starved_t = js.time
-	_starved_n += 1
 
 func hungry() -> bool:
 	return js.time - _starved_t < 3.0

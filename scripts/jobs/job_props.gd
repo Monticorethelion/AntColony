@@ -3,7 +3,7 @@ extends Node2D
 ## World-space job props drawn ON TOP of the real ants (ColonyAnt is never edited), so every job reads
 ## at one-screen zoom without tapping anything:
 ##   digger  - miner's headlamp + light cone; while biting, a spray of spoil flies off behind it
-##   hauler  - a big clod (or a brood larva) held up in the jaws
+##   hauler  - a big clod held up in the jaws
 ##   builder - a brick in the jaws with a count; while laying, mortar flecks fly onto the wall
 ##   guard   - raised, open red sickle jaws and splayed fore-legs; sparks where it bites
 ##   idle    - nothing: a plain ant with a pale rim
@@ -21,13 +21,10 @@ func setup(sys: JobsSystem) -> void:
 
 static func head_of(a: Ant) -> Vector2:
 	var ca := a as ColonyAnt
-	if ca == null:
-		return a.position + a.heading * 4.0
 	return a.position + Vector2.from_angle(ca.draw_rot()) * 5.2 * ca.size
 
 static func up_of(a: Ant) -> Vector2:
-	var ca := a as ColonyAnt
-	return ca.up if ca != null else Vector2.UP
+	return (a as ColonyAnt).up
 
 func _process(dt: float) -> void:
 	_t += dt
@@ -36,15 +33,14 @@ func _process(dt: float) -> void:
 		c.v.y += GRAV * dt
 		c.p += c.v * dt
 	_chips = _chips.filter(func(c): return c.t < c.life)
-	if js != null:
-		for a in js.ants:
-			var b: JobsBrain = js.brains[a]
-			if b.state == JobsBrain.S.DIG or (b.state == JobsBrain.S.BUILD and b.target != JobsSystem.NO_CELL):
-				var k: float = _emit.get(a, 0.0) - dt
-				if k <= 0.0:
-					k = 0.05 if b.state == JobsBrain.S.DIG else 0.16
-					_spawn_chip(a, b)
-				_emit[a] = k
+	for a in js.ants:
+		var b: JobsBrain = js.brains[a]
+		if b.state == JobsBrain.S.DIG or (b.state == JobsBrain.S.BUILD and b.target != JobsSystem.NO_CELL):
+			var k: float = _emit.get(a, 0.0) - dt
+			if k <= 0.0:
+				k = 0.05 if b.state == JobsBrain.S.DIG else 0.16
+				_spawn_chip(a, b)
+			_emit[a] = k
 	queue_redraw()
 
 func _spawn_chip(a: Ant, b: JobsBrain) -> void:
@@ -67,8 +63,6 @@ func _spawn_chip(a: Ant, b: JobsBrain) -> void:
 		_chips.append({"p": head, "v": v2, "t": 0.0, "life": 0.3, "col": Color("d9b88a"), "r": 1.1})
 
 func _draw() -> void:
-	if js == null:
-		return
 	for c in _chips:
 		var a := 1.0 - clampf((c.t / c.life - 0.6) / 0.4, 0.0, 1.0)
 		draw_circle(c.p, c.r, Color(c.col, a))
@@ -77,9 +71,8 @@ func _draw() -> void:
 
 func _draw_ant(a: Ant) -> void:
 	var b: JobsBrain = js.brains[a]
-	var ca := a as ColonyAnt
-	var s := ca.size if ca != null else 1.2
-	var rot := ca.draw_rot() if ca != null else a.heading.angle()
+	var s := (a as ColonyAnt).size
+	var rot := (a as ColonyAnt).draw_rot()
 	var fwd := Vector2.from_angle(rot)
 	var side := fwd.orthogonal()
 	var up := up_of(a)
@@ -88,15 +81,9 @@ func _draw_ant(a: Ant) -> void:
 	var hold := head + fwd * 2.6 * s + up * 1.4 * s
 	if a.job != JobsDef.IDLE:
 		_draw_vest(a, fwd, up, rot, s)
-	if b.brood_held != null:
-		_draw_brood_held(hold, rot)
-		return
 	match a.job:
 		JobsDef.DIG:
 			_draw_lamp(a, b, head, fwd, up, s)
-		JobsDef.HAUL:
-			if a.carrying != "":
-				_draw_clod(hold, a.carrying, s, a.carry_amount)
 		JobsDef.BUILD:
 			if a.carrying != "":
 				_draw_brick(hold, rot, s, a.carry_amount, b.state == JobsBrain.S.BUILD)
@@ -178,11 +165,3 @@ func _draw_jaws(a: Ant, b: JobsBrain, head: Vector2, fwd: Vector2, side: Vector2
 		var k0: Vector2 = a.position + fwd * 2.0 * s + side * sd * 1.5 * s
 		var k1: Vector2 = k0 + (side * sd * 1.2 - fwd * 0.2).normalized() * 3.2 * s
 		draw_line(k0, k1, Color(col, 0.75), 0.9)
-
-func _draw_brood_held(p: Vector2, rot: float) -> void:
-	draw_set_transform(p, rot, Vector2(1.6, 1.0))
-	draw_circle(Vector2.ZERO, 2.6, Color(0.06, 0.04, 0.03, 0.9))
-	draw_circle(Vector2.ZERO, 2.0, Color("f3ead2"))
-	draw_circle(Vector2(-0.5, -0.6), 0.8, Color(1, 1, 1))
-	draw_set_transform(Vector2.ZERO)
-	draw_arc(p, 5.0, 0, TAU, 18, Color(JobsDef.COLOR[JobsDef.HAUL], 0.95), 0.9)

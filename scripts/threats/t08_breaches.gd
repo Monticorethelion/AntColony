@@ -27,11 +27,8 @@ var weep := Vector2i(-1, -1)      ## the weeping wall cell
 var _weep_t := -1.0
 var spring := Vector2i(-1, -1)    ## the open spring cell
 var _spring_t := -1.0
-var _pour := 0.0                  ## water poured by the current spring
 var _diver_t := 0.0
 var _diver: Ant = null
-var bursts := 0
-var capped := 0
 var _jets: Array[Dictionary] = []
 var _drips: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
@@ -74,13 +71,6 @@ func urgency() -> float:
 
 func focus_cell() -> Vector2i:
 	return spring if spring.x >= 0 else weep
-
-func marker_text() -> String:
-	if spring.x >= 0:
-		return "SPRING! %ds" % ceili(maxf(0.0, _spring_t + SPRING_T - t))
-	if weep.x >= 0:
-		return "BULKHEAD HOLDING" if _held_by.x >= 0 else "BURSTS IN %ds" % ceili(maxf(0.0, _weep_t + WARN - t))
-	return ""
 
 func status() -> String:
 	if weep.x >= 0 and _held_by.x >= 0:
@@ -176,11 +166,9 @@ func _burst() -> void:
 		world.set_tile(c, Tiles.AIR)
 	spring = c
 	_spring_t = t
-	_pour = 0.0
 	_diver_t = 0.0
 	_banked0 = main.sim.total_drained
 	_wet_t = 0.0
-	bursts += 1
 	phase = "event"
 	shake(0.7)
 	sfx("boom", 1.3, -2.0)
@@ -207,11 +195,9 @@ func _tick_spring(delta: float) -> void:
 		phase = "calm"
 		_clock = _rng.randf_range(GAP.x, GAP.y)
 		if banked > 6.0:
-			resolved_n += 1
 			phase = "resolved"
 			say("The spring ran dry. Your cisterns banked %d of its water" % roundi(banked), MsgLine.HIGH, 3.2, Color("9be07e"), "check")
 		elif _wet_t < SPRING_T * 0.25 and Game.level("pumps") > 0:
-			resolved_n += 1
 			phase = "resolved"
 			say("The spring ran dry. Your pumps kept the dig front clear", MsgLine.HIGH, 3.2, Color("9be07e"), "check")
 		else:
@@ -221,7 +207,6 @@ func _tick_spring(delta: float) -> void:
 	if not world.is_open(out):
 		out = spring
 	main.sim.add_water(out, RATE * delta)
-	_pour += RATE * delta
 	if _front_wet():
 		_wet_t += delta
 	for i in 4:
@@ -242,8 +227,6 @@ func _cap(msg: String, at: Vector2i) -> void:
 		c = at
 	spring = Vector2i(-1, -1)
 	weep = Vector2i(-1, -1)
-	capped += 1
-	resolved_n += 1
 	phase = "resolved"
 	_clock = _rng.randf_range(GAP.x, GAP.y)
 	_diver = null

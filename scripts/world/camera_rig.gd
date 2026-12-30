@@ -15,7 +15,7 @@ var _glide_set := Vector2.ZERO
 ## Pinned (additive, fixes round): while a finger is held on the world (a held bite) the view must not
 ## move under it, or later bites land on other rock. Glides are refused, and anything that still moved
 ## the camera is put back at the end of the frame (this node processes last). Only the player's own
-## drag (pan_by) moves a pinned camera.
+## drag moves a pinned camera.
 var pinned := false:
 	set(v):
 		if v and not pinned:

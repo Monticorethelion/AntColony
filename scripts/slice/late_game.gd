@@ -49,7 +49,6 @@ func setup(main: Node) -> void:
 	m = main
 	world = main.world
 	EconUpgrades.dig_bonus = 1.0
-	m.econ.treasure.deep_row = int(SliceWorld.GATES[2][0])   # no fleck speckle on buried deep iron
 	EconGoal.late_goal = goal
 	z_index = 1
 	var layer := CanvasLayer.new()

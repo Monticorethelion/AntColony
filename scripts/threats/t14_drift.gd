@@ -24,9 +24,6 @@ var stage := 0                  ## 0 calm, 1 storm building, 2 storm
 var clock := 28.0
 var confused := {}              ## Ant -> seconds left
 var detours := 0                ## detours in this storm
-var total_detours := 0
-var kept := 0                   ## trips that would have drifted but an answer kept them on course
-var storms := 0
 var phase := 0
 var resolved := false
 var _gate := 5200
@@ -193,7 +190,6 @@ func _hook(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	if why != "":
 		_d(why)
 		if why != "luck":
-			kept += 1
 			if why == "beacon":
 				_kept_pop[bc] = _t
 		return none
@@ -222,7 +218,6 @@ func _hook(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	_last_detour = _t
 	_d("drift")
 	detours += 1
-	total_detours += 1
 	confused[ant] = CONFUSED_T
 	_wander.append({"from": WorldData.cell_to_pos(piv), "to": WorldData.cell_to_pos(w), "t": 0.0})
 	return out
@@ -261,7 +256,6 @@ func tick(delta: float) -> void:
 					stage = 2
 					clock = STORM_T
 					detours = 0
-					storms += 1
 					CThreatKit.shake(main, 0.12, Vector2(2, 0))
 			2:
 				if clock <= 0.0:

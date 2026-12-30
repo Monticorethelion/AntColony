@@ -13,7 +13,6 @@ var band: Dictionary
 var top_row := 0               ## first row of the band (below its gate)
 var bot_row := 0               ## last row of the band
 var phase := "calm"            ## calm / telegraph / event / resolved (for the chip and the bot)
-var resolved_n := 0            ## times the player beat it
 var _fx: Array[Dictionary] = []   ## short-lived world effects: {kind, p, t0, dur, col, txt}
 
 func setup(_main: Node) -> void:
@@ -128,7 +127,7 @@ func offscreen_above(near: Vector2i, vr: Rect2) -> Vector2i:
 
 ## A speed (and dig) multiplier on one ant under `key` (1.0 clears it): the director's shared slow, so
 ## every threat's factors multiply and the ant's own stats come back when all are cleared.
-var _muls := {}   ## Ant -> {key: [speed_k, dig_k]} that this threat set (for clear_muls / get_mul)
+var _muls := {}   ## Ant -> {key: [speed_k, dig_k]} that this threat set
 
 func set_mul(a: Ant, key: String, k: float, dig_k := -1.0) -> void:
 	if not is_instance_valid(a):

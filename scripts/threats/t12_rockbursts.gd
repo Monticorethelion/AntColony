@@ -25,9 +25,7 @@ const CALM_FOR := 45.0
 var pressure := 0.0
 var braces: Array[Vector2i] = []   ## placed Rock Braces (ThreatDirector.placed, refreshed each tick)
 var bursts := 0
-var absorbed := 0
 var perfects := 0
-var lost := 0
 var phase := 0
 var resolved := false
 var _gate := 3900
@@ -256,7 +254,6 @@ func _burst(at: Vector2i) -> void:
 	var b := _braced(at)
 	pressure = 0.35
 	if b.x >= 0:
-		absorbed += 1
 		_flash[b] = _t
 		CThreatKit.sfx(main, "clink", 0.7, 0.0)
 		CThreatKit.shake(main, 0.15, Vector2(0, 2))
@@ -280,7 +277,6 @@ func _burst(at: Vector2i) -> void:
 			continue
 		if d <= 1.5 and not killed and randf() < 0.5:
 			killed = true
-			lost += 1
 			_stunned.erase(a)
 			CThreatKit.floater(main, "crushed!", a.position + Vector2(0, -12), Color("ff8a6a"))
 			CThreatKit.lose(main, a, "rock")

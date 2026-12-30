@@ -83,7 +83,6 @@ var _protect: Array[Rect2i] = []       ## pocket/lake areas the deposit scatter 
 
 func build(seed_val := 1337) -> WorldData:
 	Biomes.reset([RootweaveBiome.new(), RustveinBiome.new(), AmberdeepBiome.new(), GrottoBiome.new(), EmberBiome.new()])
-	Biomes.build_blend = false   # TerrainView tints by Strata rows; the per-cell blend is never read here
 	Biomes.max_amp = 1.5         # borders wave a little either side of their gate, not a dozen rows
 	var bl := Biomes.all()
 	var rw: RootweaveBiome = bl[0]

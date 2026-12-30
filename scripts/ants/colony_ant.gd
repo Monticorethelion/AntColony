@@ -16,7 +16,7 @@ extends Ant
 ##    every body within ~3 px of rock (never floating mid-chamber) and makes followers queue with a
 ##    clear gap; ants meeting head-on stop, touch antennae, then the yielding one sidesteps into
 ##    depth (`far`: further from the glass, drawn behind and hazier) and they pass. Ants never walk
-##    over each other (`height`, `climb_*` and `dodge` are kept only for API compatibility, always 0)
+##    over each other
 ##  - turning round is a quick foreshortening flip (`turn_t`), never a pitch through vertical
 ##  - stop-go rhythm: short bursts of running separated by split-second halts, like real ants
 
@@ -28,14 +28,12 @@ const ANT_MIN := -1.2      ## antenna sweep encoding range (see ant_body.gdshade
 const ANT_RANGE := 3.2
 const TURN_RATE := 14.0    ## max body rotation, rad/s
 
-var managed := false               ## true while an AntColony ticks + renders this ant
 var caste_index := 0
 var size := 1.0                    ## final visual scale (caste x individual variation)
 var tint := Color.WHITE
 var line_pos := Vector2.ZERO       ## position on the contact line (ant centre hugging the surface)
 var up := Vector2.UP               ## smoothed surface normal, points away from the gripped surface
 var body_rot := 0.0                ## drawn rotation (continuous)
-var facing := 1.0                  ## kept for API compatibility (top-down ants never flip)
 var gait := 0.0
 var stride_amt := 0.0
 var antenna_l := 0.0
@@ -52,13 +50,8 @@ var sep := Vector2.ZERO            ## crowd separation offset (px), smoothed; ne
 var sep_target := Vector2.ZERO
 var block := 1.0                   ## crowd speed factor (queueing behind a slower ant)
 var push := Vector2.ZERO           ## hard non-overlap correction (written by AntColony, relaxes back)
-var dodge := Vector2.ZERO          ## sidestep offset while letting an oncoming ant pass
-var dodge_t := 0.0
-var height := 0.0                  ## 0 = on the ground, 1 = on top of another ant (climbing over)
-var climb_t := 0.0
 var far := 0.0                     ## 0..1: stepped to the far side of the open ground (surface only)
 var far_t := 0.0                   ## time left on the far side (passing an oncoming ant there)
-var zone_back := false             ## standing in a reserved zone (queen / brood): walk behind it
 var background := false            ## background nest-life ant (NestLife): always behind the glass
 var side_sign := 1.0               ## which perpendicular of the heading points into the surface
 var turn_t := 0.0                  ## > 0 while turning round (foreshortening flip)
@@ -70,15 +63,11 @@ var wait_t := 0.0                  ## how long it has been held up
 var crowded := false               ## another ant within ~20 px: no dawdling (no sniff stops / halts)
 var jam_t := 0.0                   ## how long it has wanted to walk but stood still (queue / knot)
 var trail_acc := 0.0               ## px walked since the last scent mark
-var rush_t := 0.0                  ## > 0: recruited to fresh food: runs flat out, no dawdling
-## ambient-life bookkeeping (used by AntLife when job == "idle")
+## what it is doing (JobsBrain sets the role; NestLife and FrontCrew also use the errands)
 var role := ""
 var errand := ""
-var errand_cell := Vector2i.ZERO
 var dwell := 0.0
 var claim_cell := Vector2i(-1, -1) ## spot reserved in AntColony (destination / resting place)
-var court_spot := -1               ## index into AntColony.court_spots while attending the queen
-var rest_offset := Vector2.ZERO    ## at rest: slide this far along the surface (exact resting spot)
 
 var _caste_cache := ""
 var _carry_cache := ""
@@ -237,7 +226,6 @@ func tick(dt: float, t: float) -> void:
 	if caste != _caste_cache:
 		_apply_caste()
 	greet_cd -= dt
-	rush_t -= dt
 	if moving and _pts.is_empty():
 		_build_pts()   # someone filled `path` directly through the base API
 	var want := 0.0
@@ -247,8 +235,8 @@ func tick(dt: float, t: float) -> void:
 		elif greet_t <= 0.0:
 			# stop-go: run in short bursts with split-second halts in between (real ant rhythm)
 			_burst -= dt
-			if climb_t > 0.0 or crowded or rush_t > 0.0:
-				_halt = 0.0   # never dawdle on top of another ant or in a crowd others queue behind
+			if crowded:
+				_halt = 0.0   # never dawdle in a crowd others queue behind
 			if _halt > 0.0:
 				_halt -= dt
 			elif _burst <= 0.0:
@@ -259,10 +247,8 @@ func tick(dt: float, t: float) -> void:
 				want = speed * stats.speed * _speed_mul * j * block * 1.12
 				if carrying != "":
 					want *= 0.85   # laden ants are a little slower
-				if rush_t > 0.0:
-					want *= 1.6    # recruited: a dash, antennae forward
 			_next_sniff -= dt
-			if _next_sniff <= 0.0 and climb_t <= 0.0 and not crowded and rush_t <= 0.0:
+			if _next_sniff <= 0.0 and not crowded:
 				# stop-and-sniff: brief halt, antennae flick, head swings to test the air
 				pause_t = randf_range(0.18, 0.5)
 				_next_sniff = randf_range(1.6, 4.5)
@@ -275,14 +261,10 @@ func tick(dt: float, t: float) -> void:
 	var spd := _vel if moving else 0.0
 	if greet_t > 0.0:
 		greet_t -= dt
-	dodge_t -= dt
-	climb_t = 0.0
-	height = 0.0
 	# sidestep into depth only once the antenna greeting is over (stop, touch, THEN pass)
 	far_t -= dt
-	var back := background or zone_back or (far_t > 0.0 and greet_t <= 0.0)
+	var back := background or (far_t > 0.0 and greet_t <= 0.0)
 	far = move_toward(far, 1.0 if back else 0.0, dt * 5.0)
-	dodge = Vector2.ZERO
 	if far_t <= 0.0 and greet_t <= 0.0:
 		meet_with = null
 	cur_speed = spd
@@ -309,8 +291,6 @@ func tick(dt: float, t: float) -> void:
 	gait = fmod(gait, TAU * 64.0)
 	_animate_antennae(t, spd > 0.0)
 	_sync_visual(dt)
-	if not managed:
-		queue_redraw()
 
 func _animate_antennae(t: float, walking: bool) -> void:
 	var f := 2.6
@@ -504,29 +484,6 @@ func shader_custom() -> Color:
 		_carry_cache = carrying
 		_carry_slot = AntCastes.carry_slot(carrying)
 	return Color(gait, caste_index + stride_amt * 0.98, _carry_slot + al, floorf(groom * 15.0) + ar)
-
-func _process(delta: float) -> void:
-	if managed:
-		return
-	tick(delta, Time.get_ticks_msec() / 1000.0)
-
-func _draw() -> void:
-	if managed:
-		return
-	# standalone fallback silhouette (the colony renderer is the real look)
-	draw_set_transform(Vector2.ZERO, draw_rot(), Vector2(size, size))
-	var col := Color(AntCastes.COLOR[caste_index]) * tint
-	col.a = 1.0
-	for i in 3:
-		var hx := 1.0 - i * 0.8
-		var sw := sin(gait + i * PI) * 2.0 * stride_amt
-		draw_line(Vector2(hx, 0), Vector2(hx * 2.4 + sw, -4.0), col.darkened(0.4), 0.7)
-		draw_line(Vector2(hx, 0), Vector2(hx * 2.4 - sw, 4.0), col.darkened(0.4), 0.7)
-	draw_circle(Vector2(-4.0, 0.0), 2.4, col)
-	draw_circle(Vector2(0.3, 0.0), 1.3, col)
-	draw_circle(Vector2(3.4, 0.0), 1.4, col)
-	if carrying != "":
-		draw_circle(Vector2(6.0, 0.0), 1.4, AntCastes.carry_color(carrying))
 
 ## Personal resting offset along the surface, so ants parked at one spot spread out.
 func home_slide() -> float:

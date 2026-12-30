@@ -76,7 +76,7 @@ class Chunk extends Node2D:
 	func _node(c: Vector2i) -> Vector2:
 		if c.y <= world.surface_y:
 			return WorldData.cell_to_pos(c) + Vector2(0, -2)
-		return WorldData.cell_to_pos(c) + Vector2(BiomeView.hash01(c.x, c.y, 31) - 0.5, BiomeView.hash01(c.x, c.y, 32) - 0.5) * 6.0
+		return WorldData.cell_to_pos(c) + Vector2(Biome.hash01(c.x, c.y, 31) - 0.5, Biome.hash01(c.x, c.y, 32) - 0.5) * 6.0
 
 	func _roots() -> void:
 		var bark := Color("a07a48")
@@ -110,7 +110,7 @@ class Chunk extends Node2D:
 					var n := Vector2(-d.y, d.x)
 					if wa > 3.0:
 						draw_line(pa + n * wa * 0.22, pb + n * wb * 0.22, Color(1, 0.92, 0.7, 0.3), maxf(1.0, wa * 0.18))
-					var h := BiomeView.hash01(b.x, b.y, 7)
+					var h := Biome.hash01(b.x, b.y, 7)
 					if h > 0.55:
 						var s := 1.0 if h > 0.77 else -1.0
 						var m := pa.lerp(pb, 0.5) + n * s * wb * 0.5
@@ -196,11 +196,11 @@ class Chunk extends Node2D:
 			var p := Vector2(x * ts, sy * ts)
 			draw_rect(Rect2(p + Vector2(0, -2), Vector2(ts, 4)), Color("4f7f32"))
 			for k in 4:
-				var bx := 1.0 + k * 3.0 + BiomeView.hash01(x, k) * 2.0
-				var hh := 3.0 + BiomeView.hash01(x, k, 3) * 6.0
-				draw_line(p + Vector2(bx, 1), p + Vector2(bx + (BiomeView.hash01(k, x) - 0.5) * 3.0, -hh), Color("5d8f3a").lightened(0.08 * k), 1.0)
-			if BiomeView.hash01(x, 9) > 0.82:
-				draw_circle(p + Vector2(6, -7), 1.8, [Color("f2d24a"), Color("e86f8a"), Color("f4f0ea")][int(BiomeView.hash01(x, 10) * 2.99)])
+				var bx := 1.0 + k * 3.0 + Biome.hash01(x, k) * 2.0
+				var hh := 3.0 + Biome.hash01(x, k, 3) * 6.0
+				draw_line(p + Vector2(bx, 1), p + Vector2(bx + (Biome.hash01(k, x) - 0.5) * 3.0, -hh), Color("5d8f3a").lightened(0.08 * k), 1.0)
+			if Biome.hash01(x, 9) > 0.82:
+				draw_circle(p + Vector2(6, -7), 1.8, [Color("f2d24a"), Color("e86f8a"), Color("f4f0ea")][int(Biome.hash01(x, 10) * 2.99)])
 		for pl in plants:
 			var x: int = pl["x"]
 			if world.is_open(Vector2i(x, sy)):
@@ -230,7 +230,7 @@ class Chunk extends Node2D:
 					var o := Vector2((i - 1.5) * r * 0.6, -r * 0.6 - (6.0 if i % 2 else 0.0))
 					_disc(base + o, r * 0.7, Color("41753a").lerp(Color("5f9644"), i / 4.0))
 				for i in 4:
-					var fp := base + Vector2((BiomeView.hash01(x, i, 2) - 0.5) * r * 2.0, -r * 0.4 - BiomeView.hash01(x, i, 3) * r)
+					var fp := base + Vector2((Biome.hash01(x, i, 2) - 0.5) * r * 2.0, -r * 0.4 - Biome.hash01(x, i, 3) * r)
 					_disc(fp, 2.4, Color("f0b84a") if i % 2 else Color("f4ecf0"))
 					_disc(fp, 0.9, Color("c0542a"))
 		_flush()
@@ -243,13 +243,13 @@ class Chunk extends Node2D:
 		var c: Vector2i = d["cell"]
 		if not world.is_open(c) or world.is_open(c + Vector2i(0, -1)):
 			return
-		var h := BiomeView.hash01(c.x, c.y, 71)
+		var h := Biome.hash01(c.x, c.y, 71)
 		if h < 0.45:
 			return
 		var ts := float(Tiles.TILE_SIZE)
-		var top := Vector2((c.x + 0.2 + 0.6 * BiomeView.hash01(c.x, c.y, 72)) * ts, c.y * ts)
-		var L: float = d["len"] * ts * (0.6 + 0.8 * BiomeView.hash01(c.x, c.y, 73))
-		var hw: float = d["w"] * ts * (0.3 + 0.3 * BiomeView.hash01(c.x, c.y, 74))
+		var top := Vector2((c.x + 0.2 + 0.6 * Biome.hash01(c.x, c.y, 72)) * ts, c.y * ts)
+		var L: float = d["len"] * ts * (0.6 + 0.8 * Biome.hash01(c.x, c.y, 73))
+		var hw: float = d["w"] * ts * (0.3 + 0.3 * Biome.hash01(c.x, c.y, 74))
 		_drip_stone(top, L, hw, 1.0, h)
 		if h > 0.8:   # a thin sister spike
 			_drip_stone(top + Vector2(hw * 1.6 * (1.0 if h > 0.9 else -1.0), 0), L * 0.45, hw * 0.5, 1.0, h * 0.5)
@@ -278,12 +278,12 @@ class Chunk extends Node2D:
 		var c: Vector2i = d["cell"]
 		if not world.is_open(c) or world.is_open(c + Vector2i(0, 1)):
 			return
-		var h := BiomeView.hash01(c.x, c.y, 75)
+		var h := Biome.hash01(c.x, c.y, 75)
 		if h < 0.4:
 			return
 		var ts := float(Tiles.TILE_SIZE)
-		var bot := Vector2((c.x + 0.2 + 0.6 * BiomeView.hash01(c.x, c.y, 76)) * ts, (c.y + 1) * ts)
-		var L: float = d["len"] * ts * (0.5 + 0.7 * BiomeView.hash01(c.x, c.y, 77))
+		var bot := Vector2((c.x + 0.2 + 0.6 * Biome.hash01(c.x, c.y, 76)) * ts, (c.y + 1) * ts)
+		var L: float = d["len"] * ts * (0.5 + 0.7 * Biome.hash01(c.x, c.y, 77))
 		var hw: float = d["w"] * ts * (0.35 + 0.35 * h)
 		_drip_stone(bot, L, hw, -1.0, h)
 
@@ -335,7 +335,7 @@ class Chunk extends Node2D:
 				for dd in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
 					if world.get_tile(c + dd) != Tiles.ORE_AMBER:
 						continue
-					var h := BiomeView.hash01(x * 3 + dd.x, y * 5 + dd.y, 11)
+					var h := Biome.hash01(x * 3 + dd.x, y * 5 + dd.y, 11)
 					var dir := -Vector2(dd)
 					var nrm := Vector2(-dir.y, dir.x)
 					var edge := p - dir * ts * 0.5
@@ -369,7 +369,7 @@ class Chunk extends Node2D:
 		draw_circle(Vector2(0, -w * 0.15), w * 0.85, cap)
 		draw_set_transform(Vector2.ZERO)
 		for k in 3:
-			var sp := top + Vector2((BiomeView.hash01(c.x, k, 41) - 0.5) * w * 1.2, -w * 0.25 * BiomeView.hash01(c.x, k, 42))
+			var sp := top + Vector2((Biome.hash01(c.x, k, 41) - 0.5) * w * 1.2, -w * 0.25 * Biome.hash01(c.x, k, 42))
 			draw_circle(sp, 1.3, Color(1, 1, 0.9, 0.9))
 
 	# --- Cinder Mantle (main world) ---------------------------------------------------------
@@ -380,7 +380,7 @@ class Chunk extends Node2D:
 			return
 		var ts := float(Tiles.TILE_SIZE)
 		var r: float = d["r"] * ts
-		var h := BiomeView.hash01(c.x, c.y, 61)
+		var h := Biome.hash01(c.x, c.y, 61)
 		if world.is_solid(c + Vector2i(0, 1)):
 			# a lava pool on the floor: soft heat haze, a molten lens with dark crust plates, a hot rim
 			var base := WorldData.cell_to_pos(c) + Vector2(0, ts * 0.5)
@@ -393,8 +393,8 @@ class Chunk extends Node2D:
 			draw_circle(Vector2(0, -r * 0.15), r * 0.7, Color(1.0, 0.7, 0.25))
 			draw_set_transform(Vector2.ZERO)
 			for k in 3:
-				var px := (BiomeView.hash01(c.x, k, 62) - 0.5) * r * 1.3
-				var pw := 1.5 + BiomeView.hash01(c.y, k, 63) * r * 0.35
+				var px := (Biome.hash01(c.x, k, 62) - 0.5) * r * 1.3
+				var pw := 1.5 + Biome.hash01(c.y, k, 63) * r * 0.35
 				draw_line(base + Vector2(px - pw, -0.5), base + Vector2(px + pw, -0.5), Color(0.2, 0.06, 0.03, 0.85), 1.6)
 			draw_line(base + Vector2(-r * 0.8, -r * 0.3), base + Vector2(r * 0.8, -r * 0.3), Color(1.0, 0.92, 0.6, 0.55), 1.0)
 		else:

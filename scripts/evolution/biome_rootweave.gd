@@ -6,7 +6,6 @@ extends Biome
 ## fungus beds. Deeper down the loam turns heavier, with clay lenses and pebble beds.
 
 var garden_sites: Array[Vector2i] = []   ## cave centres (cells); random if empty
-var garden_caves: Array[Rect2i] = []     ## resulting cave bounds
 var pools: Array[Dictionary] = []        ## {"cell": centre, "tip": root tip cell, "rx": half width}
 var plants: Array[Dictionary] = []       ## {"x": column, "kind": "tree"/"bush", "size": 0..1}
 var avoid_x := Vector2i(26, 34)          ## keep big trees off this column range (the nest mouth)
@@ -14,17 +13,10 @@ var avoid_x := Vector2i(26, 34)          ## keep big trees off this column range
 func _init() -> void:
 	id = "rootweave"
 	name = "Rootweave Loam"
-	tagline = "Living roots lace the loam. Sugar pools at every root tip; fungus thrives in garden caves."
 	top_depth = 0
 	bottom_depth = 62
 	accent = Color("b5c45a")
 	weights = {"sugar": 3, "fungus": 3, "fiber": 2}
-	palette = {Tiles.SOIL: Color("5a3d26"), Tiles.CLAY: Color("8c6438"), Tiles.ROOT: Color("b08850"),
-		Tiles.FUNGUS: Color("6f7d45"), Tiles.ROCK: Color("7a7068"), Tiles.ORE_SUGAR: Color("efe6c8"),
-		Tiles.ORE_IRON: Color("5a3a30"), Tiles.ORE_AMBER: Color("d98c1e"), Tiles.GRANITE: Color("57504e")}
-	wall = Color("2c1e13")
-	exposure = 1.0
-	swatch = [Tiles.SOIL, Tiles.ROOT, Tiles.ORE_SUGAR, Tiles.FUNGUS]
 
 func apply(wd: WorldData) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -65,7 +57,6 @@ func apply(wd: WorldData) -> void:
 	if garden_sites.is_empty():
 		for i in 3:
 			garden_sites.append(Vector2i(rng.randi_range(8, wd.width - 9), wd.surface_y + rng.randi_range(14, bottom_depth - 10)))
-	garden_caves.clear()
 	for s in garden_sites:
 		_garden(wd, rng, s)
 	for p in pools:
@@ -149,4 +140,3 @@ func _garden(wd: WorldData, rng: RandomNumberGenerator, s: Vector2i) -> void:
 		for x in [int(s.x - rx) - 1, int(s.x + rx) + 1]:
 			if wd.get_tile(Vector2i(x, y)) != Tiles.AIR and rng.randf() < 0.35:
 				put(wd, Vector2i(x, y), Tiles.FUNGUS)
-	garden_caves.append(Rect2i(int(s.x - rx), int(s.y - ry), int(rx * 2) + 1, floor_y - int(s.y - ry) + 1))

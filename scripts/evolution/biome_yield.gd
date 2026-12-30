@@ -9,8 +9,6 @@ class_name BiomeYield
 ## just created for that tile (same cell + resource), then emits Game event "biome_bonus"
 ## {cell, res, amount, biome} for floaters.
 
-static var enabled := true
-
 static func install(wd: WorldData) -> void:
 	if wd.has_meta("biome_yield"):
 		return
@@ -19,7 +17,7 @@ static func install(wd: WorldData) -> void:
 
 ## Extra pieces a tile of `tile` dug at `c` yields because of the biome it lies in (0 if none).
 static func bonus(c: Vector2i, tile: int) -> int:
-	if not enabled or not Tiles.DROP.has(tile):
+	if not Tiles.DROP.has(tile):
 		return 0
 	var b := Biomes.at_cell(c)
 	if b == null or b.index == 0:

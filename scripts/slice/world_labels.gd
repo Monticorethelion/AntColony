@@ -153,7 +153,3 @@ static func world_rect(ci: CanvasItem, p: Vector2, w: float, h: float) -> Rect2:
 	var s := xf.get_scale().x
 	var sp := xf * p
 	return Rect2(sp - Vector2(w * s * 0.5, h * s * 0.5), Vector2(w * s, h * s))
-
-## Labels granted last frame (for logs / checks).
-static func shown() -> Array:
-	return _prev.filter(func(e: Dictionary) -> bool: return e.ok).map(func(e: Dictionary) -> String: return str(e.key))

@@ -1,14 +1,14 @@
 class_name JobsBrain
 extends RefCounted
-## Per-ant decision maker. Drives a core `Ant` only through go_to()/stop()/place() and its public
+## Per-ant decision maker. Drives its ant only through go_to()/stop()/place() and its public
 ## fields. Each job is a tiny loop: find work -> claim it -> walk -> do it -> repeat. Claims live in
 ## JobsSystem so ants never pile onto the same tile or item.
 ## On top of the job loop sit reflexes the player never orders: an ant standing in rising water
 ## drops its work and runs for dry ground; workers scatter from a raider; guards charge it.
 
-enum S { THINK, WALK, DIG, PICKUP, DELIVER, FETCH, BUILD, WAIT, FLEE, FIGHT, BROOD_GET, BROOD_PUT }
+enum S { THINK, WALK, DIG, PICKUP, DELIVER, FETCH, BUILD, WAIT, FLEE, FIGHT }
 
-var ant: Ant
+var ant: ColonyAnt
 var js: JobsSystem
 var state := S.THINK
 var arrive_state := S.THINK
@@ -29,8 +29,6 @@ var _hazard := 0.0
 var _wait_time := 0.0              ## pause length applied on arriving in WAIT
 var _swimming := false
 var _base_speed := 1.0              ## the ant's own speed stat (reflexes scale it)
-var brood_held = null              ## brood dict this ant is carrying to dry ground (haulers)
-var brood_goal = null              ## brood dict this ant is on its way to pick up
 var _post := JobsSystem.NO_CELL    ## where this ant parks while it waits
 var _last_fail := ""
 var _last_fail_t := -99.0
@@ -40,7 +38,7 @@ var _auto_kind := ""               ## its JobsPlanner kind; front work (sink/wid
 var _rested := false               ## self-running idle ants: just had a breather (next think = an errand)
 var _cut_t := 0.0                  ## seconds spent standing somewhere no tunnel connects to the store
 
-func _init(a: Ant, sys: JobsSystem) -> void:
+func _init(a: ColonyAnt, sys: JobsSystem) -> void:
 	ant = a
 	js = sys
 	timer = Game.rng.randf_range(0.0, 0.4)
@@ -79,14 +77,11 @@ func busy_score() -> float:
 
 ## Drop whatever is carried as a pickup so nothing is lost on a job change.
 func drop_everything() -> void:
-	if brood_held != null:
-		_lay_brood(false)
 	if ant.carrying != "":
 		var c := ant.cell
 		Game.pickups.add(c, ant.carrying, ant.carry_amount)
 		ant.carrying = ""
 		ant.carry_amount = 0
-		ant.queue_redraw()
 
 func _release() -> void:
 	if target != JobsSystem.NO_CELL:
@@ -97,9 +92,6 @@ func _release() -> void:
 	if not item.is_empty():
 		item.claimed = false
 		item = {}
-	if brood_goal != null:
-		brood_goal.claim = null
-		brood_goal = null
 	work = 0.0
 
 func _set_status(s: String, is_warn := false) -> void:
@@ -115,13 +107,10 @@ func tick(dt: float) -> void:
 		_hazard = 0.2
 		if _check_hazards():
 			return
-		if js.self_running and _check_cut_off():
+		if _check_cut_off():
 			return
 		_check_new_orders()
 	_track_drowning(dt)
-	if brood_held != null:
-		brood_held.cell = ant.cell
-		brood_held.pos = ant.position
 	match state:
 		S.THINK:
 			if timer <= 0.0:
@@ -150,9 +139,9 @@ func _check_new_orders() -> void:
 		JobsDef.DIG:
 			go = (status == "mark earth to dig" or js.planner != null) and js.dig_marks.size() > js.rejected.size() + js.dig_claims.size()
 		JobsDef.HAUL:
-			go = js.unclaimed_pickups() > 0 or not js.brood_to_move(ant.cell).is_empty()
+			go = js.unclaimed_pickups() > 0
 		JobsDef.IDLE:
-			go = js.idle_help and js.unclaimed_pickups() > 0 and timer > 0.3
+			go = js.unclaimed_pickups() > 0 and timer > 0.3
 	if go:
 		_set_status("")
 		state = S.THINK
@@ -246,12 +235,12 @@ func _think() -> void:
 			if js.planner != null:
 				_think_idle_auto()
 				return
-			# idle hands help carry loose spoil to the heaps (the game; demos keep idlers resting)
-			if js.idle_help and js.unclaimed_pickups() > 0 and _think_haul(true):
+			# idle hands help carry loose spoil to the heaps
+			if js.unclaimed_pickups() > 0 and _think_haul(true):
 				helping = JobsDef.HAUL
 				return
 			# idlers rest all over the hall (floor, walls, roof), each on its own spot
-			_park(js.rest_cell(), 7, false, 2.0, 4.0)
+			_park(js.depot, 7, false, 2.0, 4.0)
 
 # ---------------------------------------------------------------- reflexes
 
@@ -293,12 +282,9 @@ func _water_limit() -> float:
 	if dig_work or state == S.DIG or state == S.FIGHT or (state == S.WALK and arrive_state == S.DIG):
 		# diggers and fighters hold their breath and keep at it until they're nearly out of air
 		# (the real game bails sooner: a flooded gate row drowned whole dig crews, the Dig count fell 7 -> 2)
-		var hold := 0.3 if js.self_running else 0.55
-		return INF if submerged < JobsSystem.DROWN_TIME * hold else JobsSystem.SUBMERGED
+		return INF if submerged < JobsSystem.DROWN_TIME * 0.3 else JobsSystem.SUBMERGED
 	if state == S.BUILD or (ant.job == JobsDef.BUILD and ant.carrying != ""):
 		return JobsSystem.SUBMERGED
-	if brood_held != null or brood_goal != null:
-		return JobsSystem.SUBMERGED   # brood rescuers wade in after it
 	return JobsSystem.DANGER_WATER
 
 func _flee(why: String, avoid: Vector2i) -> void:
@@ -400,10 +386,6 @@ func _arrive() -> void:
 			_do_deliver()
 		S.FETCH:
 			_do_fetch()
-		S.BROOD_GET:
-			_grab_brood()
-		S.BROOD_PUT:
-			_lay_brood(true)
 		S.DIG, S.BUILD:
 			work = 0.0
 		S.WAIT:
@@ -439,16 +421,7 @@ func _target_still_valid() -> bool:
 			return js.build_marks.has(target) and js.build_claims.get(target) == ant and js.world.is_open(target)
 		S.PICKUP:
 			return not item.is_empty() and Game.pickups.items.has(item)
-		S.BROOD_GET:
-			return brood_goal != null and not brood_goal.lost and brood_goal.carrier == null
 	return true
-
-func _wander(center: Vector2i, r: int, tmin: float, tmax: float) -> void:
-	var p := js.random_walkable_near(center, r, ant.cell)
-	timer = Game.rng.randf_range(tmin, tmax)
-	_wait_time = timer
-	if p == JobsSystem.NO_CELL or not _walk(p, S.WAIT):
-		state = S.WAIT
 
 ## Wait on this ant's own spot near `center` (kept between waits so ants don't shuffle about).
 func _park(center: Vector2i, r: int, floor_only: bool, tmin: float, tmax: float) -> void:
@@ -471,9 +444,7 @@ func _park(center: Vector2i, r: int, floor_only: bool, tmin: float, tmax: float)
 		state = S.WAIT
 
 func _look(dir: Vector2) -> void:
-	var ca := ant as ColonyAnt
-	if ca != null:
-		ca.look = dir
+	ant.look = dir
 
 # ---------------------------------------------------------------- poses
 
@@ -482,17 +453,8 @@ func _pose(toward: Vector2, reach: float) -> void:
 	var base := WorldData.cell_to_pos(ant.cell)
 	var dir := (toward - base).normalized()
 	ant.heading = dir
-	var ca := ant as ColonyAnt
-	if ca != null:
-		ca.work_t = 0.2
-		ca.line_pos = base + dir * reach
-		var tangent := Vector2(cos(ca.body_rot), sin(ca.body_rot))
-		var fd := dir.dot(tangent)
-		if absf(fd) > 0.25:
-			ca.facing = signf(fd)
-	else:
-		ant.position = base + dir * reach
-		ant.queue_redraw()
+	ant.work_t = 0.2
+	ant.line_pos = base + dir * reach
 
 # ---------------------------------------------------------------- dig
 
@@ -516,19 +478,19 @@ func _think_dig() -> void:
 	# work still marked, only spoil near the face (so the digger is close when a spot opens up).
 	var no_work := js.dig_marks.size() <= js.rejected.size()
 	var loose := js.unclaimed_pickups()
-	var jammed := js.goal_haul and loose > maxi(6, js.count(JobsDef.HAUL) * 2)   # hauling is the bottleneck
+	var jammed := loose > maxi(6, js.count(JobsDef.HAUL) * 2)   # hauling is the bottleneck
 	if loose > 0 and (no_work or jammed) and _think_haul(true, INF if no_work else 14.0):
 		helping = JobsDef.HAUL
 		return
 	var why: Array = js.dig_idle_reason()
 	_set_status(why[0], why[1])
-	if js.dig_nudge and js.dig_marks.size() <= js.rejected.size():
+	if js.planner == null and js.dig_marks.size() <= js.rejected.size():
 		# nothing (diggable) is marked: say so over the diggers themselves, where the player looks
 		_set_status("mark earth to dig", true)
 	if js.planner != null and js.dig_marks.size() <= js.rejected.size() and _scout():
 		return
 	if js.dig_marks.is_empty():
-		_park(js.rest_cell(), 5, false, 1.0, 2.0)
+		_park(js.depot, 5, false, 1.0, 2.0)
 	else:
 		_park(js.job_focus(JobsDef.DIG), 3, false, 0.4, 0.8)
 
@@ -568,7 +530,6 @@ func _carry_own_spoil(c: Vector2i) -> void:
 			Game.pickups.take(it)
 			ant.carrying = it.res
 			ant.carry_amount = it.amount
-			ant.queue_redraw()
 			_scoop_more(it)
 			if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
 				_fail("no path home")
@@ -611,7 +572,7 @@ func _think_idle_auto() -> void:
 		return
 	if not _rested and Game.rng.randf() < 0.3:
 		_rested = true
-		_park(js.rest_cell(), 7, false, 2.5, 5.0)
+		_park(js.depot, 7, false, 2.5, 5.0)
 		return
 	_rested = false
 	var crumb := js.planner.find_crumb(ant, skip)
@@ -628,7 +589,7 @@ func _think_idle_auto() -> void:
 	if Game.rng.randf() < 0.75 and _scout():
 		return
 	_rested = true
-	_park(js.rest_cell(), 7, false, 2.0, 4.0)
+	_park(js.depot, 7, false, 2.0, 4.0)
 
 ## Walk somewhere in the nest and look around a moment (patrolling scouts keep the tunnels alive).
 func _scout() -> bool:
@@ -642,34 +603,16 @@ func _scout() -> bool:
 
 ## ColonyAnt role (only used for scent trails here: foragers and scouts lay them).
 func _set_role(r: String) -> void:
-	var ca := ant as ColonyAnt
-	if ca != null and ca.role != r:
-		ca.role = r
+	ant.role = r
 
 # ---------------------------------------------------------------- haul
 
 ## Returns false when there is nothing to haul.
 func _think_haul(is_helping: bool, max_d := INF) -> bool:
-	if brood_held != null:
-		_carry_brood_to_shelter()
-		return true
 	if ant.carrying != "":
 		if not _walk(js.drop_cell(ant.carrying, ant.cell), S.DELIVER):
 			_fail("no path home")
 		return true
-	# brood comes before any spoil: wet brood to the highest dry spot in reach, and (with a haul
-	# flag down) every brood to the flag, starting now
-	if not is_helping:
-		var bd: Dictionary = js.brood_to_move(ant.cell)
-		if not bd.is_empty():
-			var acc0 := js.nearest_walkable(bd.cell, 2)
-			if acc0 != JobsSystem.NO_CELL:
-				bd.claim = ant
-				brood_goal = bd
-				_set_status("")
-				if not _walk(acc0, S.BROOD_GET):
-					_fail("no path")
-				return true
 	var it := js.find_pickup(ant, skip, [], max_d)
 	if it.is_empty():
 		if not is_helping:
@@ -685,55 +628,6 @@ func _think_haul(is_helping: bool, max_d := INF) -> bool:
 		_fail("no path")
 	return true
 
-func _grab_brood() -> void:
-	var b = brood_goal
-	brood_goal = null
-	if b == null or b.lost or b.carrier != null:
-		state = S.THINK
-		return
-	b.claim = null
-	b.carrier = ant
-	brood_held = b
-	js.floater.emit("brood!", ant.position, JobsDef.COLOR[JobsDef.HAUL], ant)
-	_carry_brood_to_shelter()
-
-func _carry_brood_to_shelter() -> void:
-	var to := js.brood_drop(ant.cell)
-	if to == JobsSystem.NO_CELL:
-		_set_status("no dry spot", true)
-		state = S.WAIT
-		timer = 0.8
-		return
-	_set_status("")
-	if ant.cell == to:
-		_lay_brood(true)
-		return
-	_set_speed(1.25)
-	if not _walk(to, S.BROOD_PUT):
-		_set_status("no dry spot", true)
-		state = S.WAIT
-		timer = 0.8
-
-## Put the carried brood down where the ant stands (`safe` = it reached its shelter).
-func _lay_brood(safe: bool) -> void:
-	var b = brood_held
-	brood_held = null
-	if b == null:
-		return
-	b.carrier = null
-	b.cell = ant.cell
-	b.pos = WorldData.cell_to_pos(ant.cell) + AntSurface.grip(ant.cell) * (Tiles.TILE_SIZE * 0.5 - 2.4)
-	if safe:
-		b.moved = true
-		if not b.get("saved", false):
-			b["saved"] = true
-			js.brood_saved += 1
-		var at_flag := js.haul_flag != JobsSystem.NO_CELL and Vector2(ant.cell - js.haul_flag).length() <= JobsSystem.BROOD_AT_FLAG
-		js.floater.emit("brood moved" if at_flag else "brood safe", b.pos, Color("9be07e"), null)
-	_set_speed(1.0)
-	state = S.THINK
-	timer = 0.1
-
 func _do_pickup() -> void:
 	if item.is_empty() or not Game.pickups.items.has(item):
 		_release()
@@ -744,7 +638,6 @@ func _do_pickup() -> void:
 	Game.pickups.take(it)
 	ant.carrying = it.res
 	ant.carry_amount = it.amount
-	ant.queue_redraw()
 	if ant.job == JobsDef.BUILD and JobsDef.BUILD_MATERIALS.has(it.res):
 		state = S.THINK   # builders use loose spoil directly
 		timer = 0.0
@@ -774,7 +667,6 @@ func _do_deliver() -> void:
 		js.deposit(ant, ant.carrying, ant.carry_amount)
 	ant.carrying = ""
 	ant.carry_amount = 0
-	ant.queue_redraw()
 	state = S.THINK
 	timer = 0.1
 
@@ -786,7 +678,7 @@ func _think_build() -> void:
 			_walk(js.drop_cell(ant.carrying), S.DELIVER)
 			return
 		_set_status("")
-		_park(js.rest_cell(), 5, false, 0.8, 2.0)
+		_park(js.depot, 5, false, 0.8, 2.0)
 		return
 	if ant.carrying != "" and not JobsDef.BUILD_MATERIALS.has(ant.carrying):
 		_walk(js.drop_cell(ant.carrying), S.DELIVER)
@@ -810,7 +702,7 @@ func _think_build() -> void:
 			# every wall tile left already has dirt on its way in another builder's jaws: stand by
 			# (at the rest spot: hanging about next to the wall could leave it shut in on the wrong side)
 			_set_status("")
-			_park(js.rest_cell(), 4, false, 0.5, 1.0)
+			_park(js.depot, 4, false, 0.5, 1.0)
 			return
 		_set_status("need dirt", true)
 		timer = 0.6
@@ -824,7 +716,7 @@ func _think_build() -> void:
 	if site.is_empty():
 		if js.build_claims.size() >= js.build_marks.size():
 			_set_status("")          # every site has a builder on it: stand by
-			_park(js.rest_cell(), 4, false, 0.5, 1.0)
+			_park(js.depot, 4, false, 0.5, 1.0)
 			return
 		_set_status("can't reach", true)
 		state = S.WAIT
@@ -850,7 +742,6 @@ func _do_fetch() -> void:
 	while ant.carry_amount < BUILD_LOAD and Game.get_res(r) > 0 and js.build_marks.size() > ant.carry_amount:
 		Game.add_res(r, -1)
 		ant.carry_amount += 1
-	ant.queue_redraw()
 	state = S.THINK
 	timer = 0.15
 
@@ -950,11 +841,6 @@ func _fight_tick(dt: float) -> void:
 # ---------------------------------------------------------------- inspect card text
 
 func describe() -> String:
-	var to_flag := js.haul_flag != JobsSystem.NO_CELL and js.water_at(js.haul_flag) < 0.05
-	if brood_held != null:
-		return "Carrying brood to the haul flag" if to_flag else "Carrying brood up to dry ground"
-	if state == S.WALK and arrive_state == S.BROOD_GET:
-		return "Fetching brood for the haul flag" if to_flag else "Running to save wet brood"
 	if state == S.FLEE:
 		return "Fleeing the flood!" if fear == "water" else "Running from the raider!"
 	if submerged > 0.5 and state != S.DIG and state != S.FIGHT:

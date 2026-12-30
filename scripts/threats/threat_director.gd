@@ -7,7 +7,7 @@ extends Node
 ## 1. Create scripts/threats/tNN_<name>.gd with `extends BandThreat` (no class_name needed). Its file name
 ##    must be the one listed for its tier in FILES below (change only YOUR tier's line if you want another
 ##    name). The director loads it when the colony's deepest tunnel comes within LEAD rows of the band, so
-##    there is nothing else to register. (Or, from any code: ThreatDirector.register(tier, script).)
+##    there is nothing else to register.
 ## 2. In _init(): set id, band_tier, title, blurb, answers ([{kind, name, how, where?}]). kind is one of
 ##    "upgrade" / "build" / "caste" / "tactic"; `where` defaults to Menu > Shop / Menu > Build / ...
 ## 3. setup(main) once (call super.setup(main)), then tick(dt) every frame while the colony is near or in
@@ -32,7 +32,6 @@ extends Node
 ## ===========================================================================================================
 
 const FILES := {
-	1: "res://scripts/threats/t01_storms.gd",
 	2: "res://scripts/threats/t02_beetles.gd",
 	3: "res://scripts/threats/t03_resin.gd",
 	4: "res://scripts/threats/t04_spores.gd",
@@ -57,7 +56,6 @@ const KIND_WHERE := {"upgrade": "Menu > Shop", "build": "Menu > Build", "caste":
 static var inst: ThreatDirector
 static var speed := 1.0     ## dev aid (--threat-speed=4): threats tick this much faster, for screenshots
 static var only := 0        ## dev aid (--threat-only=3): run just that band's threat (clean screenshots)
-static var _registry := {}  ## tier -> Script (register())
 static var BUILDS := {}     ## id -> {id, label, icon, cost, can_place, place, draw, desc, tier}
 static var _build_order: Array[String] = []
 
@@ -111,9 +109,6 @@ static func attach(main: Node) -> ThreatDirector:
 	main.add_child(d)   # last child: its _input sees touches before the strike / jobs input
 	d.setup(main)
 	return d
-
-static func register(tier: int, script: Script) -> void:
-	_registry[tier] = script
 
 static func add_build(id: String, label: String, icon: Variant, cost: Dictionary, can_place: Callable,
 		place: Callable, draw: Callable, desc := "", tier := 0) -> void:
@@ -213,14 +208,6 @@ func _exit_tree() -> void:
 	if inst == self:
 		inst = null
 
-func _script_for(tier: int) -> Script:
-	if _registry.has(tier):
-		return _registry[tier]
-	var p: String = FILES.get(tier, "")
-	if p != "" and ResourceLoader.exists(p):
-		return load(p)
-	return null
-
 func _scan() -> void:
 	if m._front.x >= 0:
 		_deepest = maxi(_deepest, m._front.y)
@@ -230,13 +217,10 @@ func _scan() -> void:
 		var r := band_rows(tier)
 		if _deepest < r.x - LEAD:
 			break
-		var s := _script_for(tier) if (only == 0 or only == tier) else null
-		threats[tier] = null   # tried (a missing file is not retried)
-		if s == null or not s.can_instantiate():
-			continue   # (a threat file that does not parse is skipped, not fatal)
-		var t: BandThreat = s.new()
-		if t == null:
+		threats[tier] = null
+		if not FILES.has(tier) or (only != 0 and only != tier):
 			continue
+		var t: BandThreat = load(FILES[tier]).new()
 		if t.band_tier == 0:
 			t.band_tier = tier
 		t.name = "Threat%d" % tier
@@ -561,16 +545,14 @@ func _draw_sheet(c: Control) -> void:
 			continue
 		if rr.position.y < lr.position.y - 2 or rr.end.y > lr.end.y + 2:
 			continue   # (only whole rows are drawn: the list scrolls by a finger drag)
-		var ok := true
 		var afford := Game.can_afford(d.cost)
-		var bc: Color = KIND_COL.build if ok and afford else Color(0.6, 0.55, 0.5)
-		EconDraw.panel(c, rr, Color(bc, (0.14 if ok else 0.06) * k), 18, Color(bc, (0.8 if ok and afford else 0.35) * k), 2)
+		var bc: Color = KIND_COL.build if afford else Color(0.6, 0.55, 0.5)
+		EconDraw.panel(c, rr, Color(bc, 0.14 * k), 18, Color(bc, (0.8 if afford else 0.35) * k), 2)
 		var ic := rr.position + Vector2(50, rr.size.y * 0.5)
 		c.draw_circle(ic, 34, Color(0, 0, 0, 0.35 * k))
-		_draw_icon(c, d.icon, ic, 48, k if ok else 0.4 * k)
-		EconDraw.text(c, rr.position + Vector2(100, 32), str(d.label), 27, Color(1, 0.96, 0.88, k if ok else 0.5 * k), 4)
-		var sub := str(d.desc) if ok else "Unlocks when its threat appears"
-		EconDraw.text(c, rr.position + Vector2(100, 70), sub, 20, Color(0.85, 0.85, 0.78, (0.9 if ok else 0.5) * k), 3)
+		_draw_icon(c, d.icon, ic, 48, k)
+		EconDraw.text(c, rr.position + Vector2(100, 32), str(d.label), 27, Color(1, 0.96, 0.88, k), 4)
+		EconDraw.text(c, rr.position + Vector2(100, 70), str(d.desc), 20, Color(0.85, 0.85, 0.78, 0.9 * k), 3)
 		# cost chips, right-aligned
 		var x := rr.end.x - 14
 		var keys: Array = d.cost.keys()

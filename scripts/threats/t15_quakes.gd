@@ -31,8 +31,6 @@ const PROP_COST := {"amber": 14, "iron": 10}
 var stage := 0                         ## 0 calm, 1 beat racing (warning), 2 quaking
 var clock := 20.0
 var quakes := 0
-var fallen := 0
-var held_all := 0                      ## quakes where every echo was answered and nothing fell on an ant
 var phase := 0
 var resolved := false
 var report: Array[Dictionary] = []     ## [{name, ok}] after the last quake
@@ -282,7 +280,6 @@ func _quake(f: Vector2i) -> void:
 		CThreatKit.fill_rubble(main, c, Tiles.CORESTONE)
 		_dust_at(WorldData.cell_to_pos(c), 6)
 		dropped += 1
-		fallen += 1
 		for a in near:
 			if not braced and Vector2(a.cell - c).length() <= 1.6:
 				_stun(a, STUN_T, "knocked down", Color("ffd080"))
@@ -339,7 +336,6 @@ func _quake(f: Vector2i) -> void:
 		all_ok = all_ok and bool(r.ok)
 	handled = all_ok or braced or not _props.is_empty()
 	if all_ok:
-		held_all += 1
 		if not resolved:
 			resolved = true
 			Game.add_res("amber", 16)

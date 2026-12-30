@@ -54,7 +54,6 @@ var input: JobsInput
 var menu: SliceMenu
 var tree: EvolutionTree
 var sheet: BroodSheet
-var banner: BiomeBanner
 var overlay: Control
 var _mod: CanvasModulate
 
@@ -63,7 +62,6 @@ var storm_clock := FIRST_STORM
 var _storm_warned := false
 var _storms := 0
 var _soak_t := 0.0
-var _soak_told := false
 var raid_clock := -1.0
 var raider: JobsRaider
 var _pending_workers := 0
@@ -74,8 +72,6 @@ var _cam_goal := Vector2(-1, -1)
 var _cam_goal_zoom := 0.0
 var _cam_goal_t := 0.0
 var _goal_done := false
-var _end_t := -1.0
-var _end_card := ["", "", Color.WHITE]   ## title, line, accent of the layer card (_end_t)
 var _layer_i := 0                     ## next SliceWorld.LAYERS entry to reach
 var pockets: SlicePockets             ## sealed pockets in every deep band (map builder)
 var late: SliceLateGame               ## deep-game upgrades, milestones, arrival cards, the ending (late-game fixer)
@@ -86,12 +82,10 @@ var _deep_t := 0.0
 var _coach := 0
 var _coach_t := 0.0
 var _bounced := false      ## the player's jaws have rung off a gated layer
-var _banner_t := 0.0
 var _badge_t := 0.0
 # --- presentation: the colony stays visible where the player works
 var crew: FrontCrew                  ## ants that follow the player's bore (scripts/ants/front_crew.gd)
 var ore_hl: SliceOreHighlight
-var calm: SliceDeepCalm
 var _front := Vector2i(-1, -1)       ## the tile the player last bit: the live dig front
 var _hands_off := 0.0                ## seconds since the player last touched the screen
 var _drift_t := 0.0
@@ -126,10 +120,8 @@ func _ready() -> void:
 	GameSettings.override_speed = 1.0 if (Game.autoplay or OS.get_cmdline_user_args().has("--pacing-bot")) else -1.0
 	GameSettings.apply_speed()
 	WorldLabels.setup(self)   # the one alert lane: every world text label asks it before drawing
-	JobsBar.use_compact()   # clean screen: slim bottom panel (sizes below read JobsBar.PANEL_H)
 	Strata.BANDS = SliceWorld.BANDS.duplicate(true)
 	EconGoal.shop_hint = "open Menu > Shop"
-	EconLockOverlay.skip_roots = true
 	sw = SliceWorld.new()
 	world = sw.build()
 	Game.nest_cell = SliceWorld.NEST
@@ -171,11 +163,6 @@ func _ready() -> void:
 	add_child(terrain)
 	terrain.setup(world)
 	terrain.evict_rows = 4                 # the deep world: chunks far above/below the view are freed
-	terrain.sky.visible = false            # the weather sky replaces the fair-weather one
-	terrain.designation.visible = false    # the jobs overlay draws marks (with claims/blocked detail)
-	calm = SliceDeepCalm.new()             # deep down: buried ore washed toward the rock (ants read)
-	add_child(calm)
-	calm.setup(world)
 	var decor := BiomeDecor.new()          # Rootweave's living root strands, plants on the surface
 	add_child(decor)
 	decor.setup(world)
@@ -205,12 +192,9 @@ func _ready() -> void:
 	wet.setup(world, sim)
 	econ = Economy.new()                   # hall + stockpile galleries, heaps, veil, HUD, shop
 	add_child(econ)
-	econ.reveal_at_reject = true
 	econ.reveal_fallback = WorldData.cell_to_pos(Vector2i(SliceWorld.SHAFT_X, SliceWorld.BAND))
 	econ.stage.end_on_new_ground = true
 	econ.stage.home_at = _stage_home   # (fixes) the tour hands control back at the dig front, not on far new ground
-	econ.shop_button.visible = false       # the Menu button opens the shop
-	econ.shop_button.process_mode = Node.PROCESS_MODE_DISABLED
 	var jover := JobsOverlay.new()
 	add_child(jover)
 	brood = BroodChamber.new()
@@ -222,7 +206,6 @@ func _ready() -> void:
 	room_water.setup(world, sim)
 	colony = AntColony.new()
 	colony.name = "Colony"
-	colony.ambient = false                 # job brains drive every ant
 	colony.greet_chance = 0.1
 	add_child(colony)
 	js = JobsSystem.new()
@@ -230,16 +213,11 @@ func _ready() -> void:
 	add_child(js)
 	js.setup(world, colony)
 	js.sim = sim
-	js.visual_scale = 1.3
-	js.goal_haul = true        # haulers fetch what the next Mandibles needs first
-	js.compact_spoil = true    # surplus dirt left lying is packed into the floor instead of jamming the haul
-	js.deep_depot = true      # economy: haulers drop at a stash by a deep dig front (credited on landing)
-	js.self_running = true     # jobs: idle ants explore, forage and mine ore by the tunnels on their own; no per-ant tags
 	js.spawn_ants(START_ANTS)
 	for a in js.ants:
 		Castes.apply(a, "worker")
 		a.stats.speed = Game.rng.randf_range(0.95, 1.08)
-	brood.setup(world, SliceWorld.CHAMBER, SliceWorld.BROOD_EXIT, colony)
+	brood.setup(world, SliceWorld.CHAMBER, SliceWorld.BROOD_EXIT)
 	room_water.add_dome(brood.dome_c, brood.dome_r)
 	brood.spawn_hook = _hatch
 	brood.add_existing("worker", 0.55, 0)
@@ -271,12 +249,10 @@ func _ready() -> void:
 	add_child(rain)
 	rain.setup(world, weather)
 	water_tools = FluidTools.new()
-	water_tools.show_ui = false
 	add_child(water_tools)
-	water_tools.setup(world, sim, weather)
+	water_tools.setup(world, sim)
 	water_tools.set_screen_margins(TOP_H, JobsBar.PANEL_H)
-	water_tools.cistern_mode = true          # Drain builds a cistern: it keeps the water (a shaft one catches rain)
-	water_tools.build_cost = {"dirt": 6}
+	water_tools.build_cost = {"dirt": 6}     # Drain builds a cistern: it keeps the water (a shaft one catches rain)
 	# quiet floods: a small flood icon (under the message line) only while water hurts something
 	# bottom-left, above the panel: out of the top stack (message line, arrival card) and off the surface
 	# where raiders come in
@@ -378,19 +354,15 @@ func _ready() -> void:
 	# --- UI
 	_setup_deep_ui()
 	hud = DepthHud.new()
-	hud.chip = true          # the dig depth is one line at the right end of the top bar's goal row
-	hud.panel_rect = Rect2(546, RES_H, 170, TOP_H - RES_H)
-	hud.compact = true
+	hud.panel_rect = Rect2(546, RES_H, 170, TOP_H - RES_H)   # one line at the right end of the top bar's goal row
 	hud.gauge_w = 12.0       # slim strata gauge hugging the right edge
 	hud.gauge_x = 702.0
 	hud.gauge_top = TOP_H + 14.0
 	hud.gauge_bottom = 1280.0 - JobsBar.PANEL_H - 14.0
 	hud.marks_top = TOP_H + 8.0
 	hud.marks_bottom = 1280.0 - JobsBar.PANEL_H - 10.0
-	hud.haul_tally = true    # "Hauled in +n" every few seconds of hauling (the cash-in beat), on the message line
-	hud.tally_to = _say_tally
-	hud.jump_button = true   # DIG FRONT: glides back to the live dig front whenever it is off screen
-	hud.jump_rect = Rect2(482, 1280.0 - JobsBar.PANEL_H - 82.0, 196, 66)
+	hud.tally_to = _say_tally   # "Hauled in +n" every few seconds of hauling (the cash-in beat), on the message line
+	hud.jump_rect = Rect2(482, 1280.0 - JobsBar.PANEL_H - 82.0, 196, 66)   # DIG FRONT: glides back to the live dig front whenever it is off screen
 	hud.view_top = TOP_H + 20.0
 	hud.view_bottom = JobsBar.PANEL_H + 90.0
 	add_child(hud)
@@ -406,7 +378,6 @@ func _ready() -> void:
 		return (nest_btn.visible and nest_btn.rect.grow(4).intersects(r)) or (hud._jump_shown and hud.jump_rect.grow(4).intersects(r))
 	econ.hud.bar_h = RES_H   # one top bar: resources, then the goal line + depth readout inside it
 	econ.hud.under_h = TOP_H - RES_H
-	econ.goal.compact = true
 	econ.goal.row = Rect2(0, RES_H, 540, TOP_H - RES_H)
 	econ.reveal_card.y = TOP_H + 8.0
 	var msg_layer := CanvasLayer.new()   # the one message line (every toast is forwarded to it)
@@ -427,10 +398,7 @@ func _ready() -> void:
 	bar.mode_changed.connect(_on_tool_changed)
 	jhud = JobsHud.new()
 	ui.add_child(jhud)
-	jhud.setup(js, bar, null)
-	jhud.show_top = false
-	jhud.show_toasts = false
-	jhud.show_hint = false      # hints speak on the one message line instead of a pill over the panel
+	jhud.setup(js, bar)
 	jhud.top_reserved = TOP_H + 64.0
 	var labels_layer := CanvasLayer.new()
 	labels_layer.layer = 5
@@ -438,13 +406,9 @@ func _ready() -> void:
 	var labels := JobsLabels.new()
 	labels_layer.add_child(labels)
 	labels.setup(js, jhud)
-	labels.show_bubbles = false   # no per-ant "mark earth to dig" tags: the message line says it once
 	input = JobsInput.new()
 	add_child(input)
 	input.setup(js, bar, cam)
-	input.hud = jhud
-	input.rally_once = true       # the Rally tool puts itself away after a flag, or 8 s unused (flow)
-	input.rally_timeout = 8.0
 	jover.setup(js)
 	jover.input = input
 	js.toast.connect(func(text: String, kind: int) -> void:
@@ -462,7 +426,6 @@ func _ready() -> void:
 	seal_status = FluidSealStatus.new()   # is the nest mouth sealed? on the mouth, and in the top bar in storms
 	seal_status.mouth = Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE - 1)
 	seal_status.strip_rect = Rect2(0, TOP_H, 720.0 - SliceMinimap.SIZE.x - 22.0, 34)   # a slim line under the top bar: the goal row stays readable
-	seal_status.slim = true
 	seal_status.view_top = TOP_H + 110.0   # the mouth tag never sits on the storm strip / message line
 	seal_status.view_bottom = 1280.0 - JobsBar.PANEL_H
 	seal_status.sealed = _neck_sealed
@@ -478,7 +441,7 @@ func _ready() -> void:
 			var lk := _sky_leak()
 			if _neck_sealed() and lk.x >= 0:
 				_glide_to(WorldData.cell_to_pos(lk + Vector2i(0, 1)), PLAY_ZOOM, 1.2)
-	seal_status.suppress = func() -> bool: return Economy.is_staging() or _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0) or econ.shop.is_open() or tree.is_shown() or sheet.visible
+	seal_status.suppress = func() -> bool: return Economy.is_staging() or _caption_t >= 0.0 or econ.shop.is_open() or tree.is_shown() or sheet.visible
 	seal_status.badge_off = func() -> bool:   # the mouth's OPEN / SEALED tag is a world label too
 		if bar.is_water_tool():
 			return true
@@ -503,10 +466,6 @@ func _ready() -> void:
 		return (_storms == 0 and si > 0.0) or (_storms == 1 and weather.state != FluidWeather.State.CLEAR)
 	storm_prompt.on_seal = _one_tap_seal
 	top_ui.add_child(storm_prompt)
-	banner = BiomeBanner.new()
-	banner.banner_rect = Rect2(16, TOP_H + 8.0, 688, 128)   # under the top bar; the message line waits
-	banner.legend_rect = banner.banner_rect
-	top_ui.add_child(banner)
 	menu = SliceMenu.new()
 	menu.bottom = JobsBar.PANEL_H
 	top_ui.add_child(menu)
@@ -534,15 +493,13 @@ func _ready() -> void:
 	for i in 3:
 		js.assign_nearest(JobsDef.HAUL)
 	bar.set_tool(JobsDef.TOOL_DIG)
-	banner.visible = false   # no big card at the start: the world and the first hint get the screen
 	# big moments own the screen: the message line waits while any of these is up
 	if minimap != null:   # the corner minimap owns the top-right: the line centres left of it, the gauge starts under it
 		msg_line.right_reserve = 720.0 - minimap.position.x + 6.0
 		hud.gauge_top = minimap.position.y + minimap.size.y + 16.0
 	MsgLine.add_hold(Economy.is_staging)
 	MsgLine.add_hold(econ.reveal_card.showing)
-	MsgLine.add_hold(banner.is_big)
-	MsgLine.add_hold(func() -> bool: return _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0))
+	MsgLine.add_hold(func() -> bool: return _caption_t >= 0.0)
 	late.setup(self)
 	deep = SliceDeep.attach(self)   # the deep world below the Cinder Mantle: streamed bands down to the core
 	MsgLine.add_hold(late.card_showing)   # one thing at a time: the line waits while a layer card is up
@@ -580,9 +537,9 @@ func _setup_guide() -> void:
 	guide.can_show = func() -> bool:
 		if scripted or menu.is_open() or tree.is_shown() or sheet.visible or econ.shop.is_open() or settings.is_open():
 			return false
-		if Economy.is_staging() or econ.reveal_card.showing() or banner.is_big() or late.card_showing():
+		if Economy.is_staging() or econ.reveal_card.showing() or late.card_showing():
 			return false
-		if _caption_t >= 0.0 or (_end_t >= 0.0 and _end_t < 7.0):
+		if _caption_t >= 0.0:
 			return false
 		if ThreatDirector.inst != null and ThreatDirector.inst.is_busy():
 			return false
@@ -969,11 +926,6 @@ func _process(delta: float) -> void:
 		_caption_t += delta
 		if _caption_t > 2.6:
 			_caption_t = -1.0
-	if _end_t >= 0.0:
-		_end_t += delta
-	_banner_t += delta
-	if _banner_t > 3.2 and banner.visible:
-		banner.visible = false
 	var base := Color(1, 1, 1).lerp(Color(0.78, 0.82, 0.9), weather.cloud)
 	_mod.color = base.lerp(Color(1.15, 1.15, 1.25), weather.flash * 0.6)
 	overlay.queue_redraw()
@@ -1095,7 +1047,6 @@ func _tick_flood_costs(delta: float) -> void:
 		Game.add_res(res, -n)
 		storms.lost_food(n)
 		js.floater.emit("-%d %s (%s)" % [n, res, "dissolving" if res == "sugar" else "rotting"], WorldData.cell_to_pos(c) + Vector2(0, -10), Color("9fd4ff"), null)
-		_soak_told = true   # the flood icon + message line say it (_tick_harm)
 
 ## The deepest water on the floor around a food heap (a store gallery's puddle runs to its low end).
 func _store_wet(c: Vector2i) -> float:
@@ -1461,17 +1412,6 @@ func _draw_overlay() -> void:
 	var show_coach: bool = ct[0] != "" and not hide_coach and _caption_t < 0.0 and bar.armed_job == ""
 	_tick_hint(ct[0] if show_coach else "", hide_coach)
 	if show_coach:
-		if _coach == 0 and ct[0].begins_with("Mark earth"):
-			# ghost of the suggested stroke: from the starter shaft's end down to the slate shelf
-			var a0 := _cell_screen(Vector2i(SliceWorld.SHAFT_X, SliceWorld.SHAFT_END + 1))
-			var a1 := _cell_screen(Vector2i(SliceWorld.SHAFT_X, SliceWorld.BAND))
-			var k := fmod(time * 0.8, 1.0)
-			var y0 := a0.y
-			while y0 < a1.y:
-				c.draw_line(Vector2(a0.x, y0), Vector2(a0.x, minf(y0 + 10.0, a1.y)), Color(1, 0.85, 0.4, 0.7), 4.0)
-				y0 += 20.0
-			c.draw_circle(a0.lerp(a1, k), 16, Color(1, 1, 1, 0.25))
-			c.draw_arc(a0.lerp(a1, k), 16, 0, TAU, 24, Color(1, 1, 1, 0.8), 3.0)
 		var tgt: Vector2 = ct[1]
 		if tgt.x > 0.0 and tgt.y > TOP_H + 56.0:   # never point into (or draw over) the top bar
 			var bob := sin(time * 6.0) * 6.0
@@ -1489,13 +1429,6 @@ func _draw_overlay() -> void:
 		c.draw_rect(Rect2(0, y2 - 70, w, 150), Color(0.05, 0.03, 0.02, 0.45 * a))
 		EconDraw.text_c(c, Vector2(w * 0.5, y2 - 6), _caption[0], int(72 * sc), Color(1, 0.86, 0.38, a), 12, Color(0.18, 0.07, 0.0, a))
 		EconDraw.text_c(c, Vector2(w * 0.5, y2 + 50), _caption[1], 30, Color(1, 0.96, 0.88, a), 6, Color(0, 0, 0, a))
-	if _end_t >= 0.0 and _end_t < 7.0:
-		var a2 := clampf(_end_t * 3.0, 0.0, 1.0) * clampf((7.0 - _end_t) / 0.6, 0.0, 1.0)
-		var r2 := Rect2(40, 400, w - 80, 220)
-		EconDraw.panel(c, r2, Color(0.08, 0.05, 0.04, 0.95 * a2), 24, Color(_end_card[2], a2), 4, 10)
-		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 66), _end_card[0], 36, Color(1, 0.86, 0.5, a2), 6, Color(0, 0, 0, a2))
-		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 116), _end_card[1], 26, Color(1, 0.94, 0.86, a2), 4, Color(0, 0, 0, a2))
-		EconDraw.text_c(c, Vector2(w * 0.5, r2.position.y + 160), "Dug %.1f m in %d:%02d" % [Strata.meters(hud.dig_depth()), int(time) / 60, int(time) % 60], 26, Color(0.75, 1, 0.65, a2), 4, Color(0, 0, 0, a2))
 
 # ------------------------------------------------------------------ the deep world (map builder)
 
@@ -1514,7 +1447,7 @@ func _setup_deep_ui() -> void:
 	minimap.nest = SliceWorld.NEST
 	minimap.position = Vector2(720.0 - SliceMinimap.SIZE.x - 14.0, TOP_H + 12.0)
 
-## A dug tile: through a deep gate (that layer's goal is done) or into a new biome (banner + card).
+## A dug tile: through a deep gate (that layer's goal is done) or into a new biome (arrival card).
 func _deep_dug(c: Vector2i, old: int) -> void:
 	var tier := Tiles.tier(old)
 	if tier >= 3:
@@ -1526,7 +1459,7 @@ func _deep_dug(c: Vector2i, old: int) -> void:
 		_layer_i += 1
 		_goal_done = true
 		var b: Biome = Biomes.all()[int(l[1])]
-		# a slim card under the top bar (never over the dig face); the big biome banner stays down
+		# a slim card under the top bar (never over the dig face)
 		late.arrive(str(l[2]), str(l[3]), b.accent)
 		fx.sfx.play("fanfare", 0.9, 0.0)
 
@@ -1622,7 +1555,6 @@ func _tick_presence(delta: float) -> void:
 		terrain.modulate = Color(1, 1, 1).lerp(Color(0.8, 0.76, 0.76), _depth_k)
 		terrain.glints.modulate.a = lerpf(1.0, 0.45, _depth_k)
 		ore_hl.modulate = Color(1, 1, 1, lerpf(1.0, 0.6, _depth_k))
-		calm.strength = _depth_k
 		econ.treasure.modulate.a = lerpf(1.0, 0.22, _depth_k)   # its iron flecks are the white speckle
 		terrain.material_terrain.set_shader_parameter("calm", _depth_k)
 	# the deep world's dark bands: water turns a bright opaque blue so it never reads as rock or tunnel
@@ -1712,7 +1644,7 @@ func _tick_drift(delta: float, vr: Rect2) -> void:
 		return
 	_drift_t = 1.0
 	if _cam_goal.x >= 0.0 or cam.is_following() or Economy.is_staging() or input.blocked or _caption_t >= 0.0 \
-			or bar.is_water_tool() or bar.armed_job != "" or (_end_t >= 0.0 and _end_t < 7.0):
+			or bar.is_water_tool() or bar.armed_job != "":
 		return
 	var inner := vr.grow(-Tiles.TILE_SIZE * 2.0)
 	var here := 0

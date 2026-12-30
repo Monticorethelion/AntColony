@@ -32,16 +32,15 @@ var _puffs: Array = [] ## [Vector2 pos, float t0, Color]
 var _time := 0.0
 var _anim_until := 0.0
 
-## Carves the hall + two galleries around `nest` (if carve).
-func setup(wd: WorldData, nest: Vector2i, carve := true) -> void:
+## Carves the hall + two galleries around `nest` 
+func setup(wd: WorldData, nest: Vector2i) -> void:
 	world = wd
 	var ts := Tiles.TILE_SIZE
 	var top := nest.y + 2
 	var rects: Array[Rect2i] = [Rect2i(nest.x - 3 - WIDTH, top, WIDTH, ROWS), Rect2i(nest.x + 4, top, WIDTH, ROWS)]
-	if carve:
-		_carve(Rect2i(nest.x - 3, nest.y, 7, 3))
-		for r in rects:
-			_carve(r)
+	_carve(Rect2i(nest.x - 3, nest.y, 7, 3))
+	for r in rects:
+		_carve(r)
 	galleries.clear()
 	for r in rects:
 		galleries.append(Rect2(Vector2(r.position * ts), Vector2(r.size * ts)))

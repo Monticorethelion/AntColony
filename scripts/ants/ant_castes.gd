@@ -84,6 +84,3 @@ static func carry_slot(id: String) -> int:
 		return 0
 	var i := CARRY_IDS.find(id)
 	return i if i > 0 else CARRY_IDS.find("food")
-
-static func carry_color(id: String) -> Color:
-	return CARRY_COLORS[carry_slot(id)]

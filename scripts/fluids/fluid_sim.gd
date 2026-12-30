@@ -19,10 +19,7 @@ extends Node
 ##  - gutter: a sloped channel; water in it cannot fall through and is pushed
 ##    sideways in the gutter's direction; water cannot come up through it.
 ##
-## Gameplay hooks: water_at(cell), depth_at(cell), in_danger(cell),
-## _emit("flooded", {cell, depth}) / ("flood_cleared", {cell}).
-
-signal structures_changed
+## Gameplay hooks: water_at(cell), depth_at(cell).
 
 const MAX_MASS := 1.0
 const MAX_COMPRESS := 0.04   ## extra mass a cell holds per full cell above it
@@ -32,8 +29,6 @@ const SIDE_RATE := 0.4       ## fraction of a level difference moved sideways pe
 const MOMENTUM := 0.8       ## share of last step's sideways flow carried into this step
 const EPS := 0.0002          ## changes smaller than this let a cell fall asleep
 const SIM_HZ := 60.0
-const FLOOD_ON := 0.85       ## cell counts as flooded above this mass
-const FLOOD_OFF := 0.3
 const SOIL_CAP := 0.35       ## water mass one soil tile soaks up before it is saturated
 const ABSORB_RATE := 0.06    ## mass per sim-second a soil face soaks up
 const DRY_RATE := 0.01       ## wetness lost per sim-second
@@ -57,7 +52,6 @@ const K_DRAIN := 3
 
 var world: WorldData
 var time_scale := 1.0             ## sim-seconds per real second
-var paused := false
 var rain_rate := 0.0              ## mass per column per sim-second (set by FluidWeather)
 ## Open ground soaks up this much mass per sim-second WHILE it rains (0: ponds only soak away after
 ## the rain). A game with a flat surface sets it a little under the rain rate, so rain on open ground
@@ -65,8 +59,6 @@ var rain_rate := 0.0              ## mass per column per sim-second (set by Flui
 var rain_soak := 0.0
 var rain_profile := PackedFloat32Array()  ## per-column multiplier for rain_rate
 var wet := PackedFloat32Array()   ## 0..1 wetness of solid cells (for rendering, soil saturation)
-var flooded := PackedByteArray()
-var flooded_count := 0
 var drains := {}                  ## idx -> rate (mass / sim-second)
 var drain_flow := {}              ## idx -> smoothed recent removal (mass / sim-second), for visuals
 var drain_store := {}             ## idx -> mass in that drain's soak tank (0..DRAIN_CAP)
@@ -79,7 +71,6 @@ var tank_cap := DRAIN_CAP
 var vflow := PackedFloat32Array()   ## mass each cell dropped into the cell below last step (renderers: falling vs resting)
 var total_drained := 0.0
 var total_absorbed := 0.0
-var total_rained := 0.0
 ## Natural sumps: each body of tunnel water slowly soaks into the ground at its LOWEST point only
 ## (where it rests on natural earth; never through a built seal or bedrock), so water that gets in
 ## stays until it has run down to a low point, and even there leaves slowly. Mass per sim-second
@@ -146,7 +137,6 @@ func setup(wd: WorldData) -> void:
 	_h = wd.height
 	var n := _w * _h
 	wet.resize(n)
-	flooded.resize(n)
 	_kind.resize(n)
 	_hflow.resize(n)
 	_mark.resize(n)
@@ -162,10 +152,6 @@ func setup(wd: WorldData) -> void:
 	_refresh_rain_cells()
 	world.tile_changed.connect(_on_tile_changed)
 	world.grown.connect(_on_world_grown)
-	add_to_group("fluid_sim")
-	var g := _game()
-	if g:
-		g.set_meta("fluid_sim", self)
 	# wake every cell that already holds water
 	for i in n:
 		if world.water[i] > 0.0:
@@ -177,7 +163,6 @@ func _on_world_grown(_old_h: int) -> void:
 	_h = world.height
 	var n := _w * _h
 	wet.resize(n)
-	flooded.resize(n)
 	_kind.resize(n)
 	_hflow.resize(n)
 	_mark.resize(n)
@@ -307,7 +292,6 @@ func add_drain(c: Vector2i, rate: float = DEFAULT_DRAIN_RATE) -> bool:
 	_kind[i] = K_DRAIN
 	world.set_flag(c, WorldData.FLAG_STRUCTURE, true)
 	_wake_around(i)
-	structures_changed.emit()
 	return true
 
 func add_gutter(c: Vector2i, dir: int) -> bool:
@@ -318,7 +302,6 @@ func add_gutter(c: Vector2i, dir: int) -> bool:
 	_kind[i] = K_GUTTER_R if dir >= 0 else K_GUTTER_L
 	world.set_flag(c, WorldData.FLAG_STRUCTURE, true)
 	_wake_around(i)
-	structures_changed.emit()
 	return true
 
 ## A sump pit at an open cell: water reaching it soaks away at `rate` mass per sim-second.
@@ -344,7 +327,6 @@ func remove_structure(c: Vector2i) -> bool:
 	gutters.erase(i)
 	world.set_flag(c, WorldData.FLAG_STRUCTURE, false)
 	_wake_around(i)
-	structures_changed.emit()
 	return true
 
 func _on_tile_changed(c: Vector2i) -> void:
@@ -374,7 +356,7 @@ func _on_tile_changed(c: Vector2i) -> void:
 # ---------------------------------------------------------------- stepping
 
 func _physics_process(delta: float) -> void:
-	if world == null or paused:
+	if world == null:
 		return
 	_acc += delta * time_scale
 	var dt := 1.0 / SIM_HZ
@@ -616,7 +598,6 @@ func step(dt: float) -> void:
 				continue
 			var a := rain_rate * rain_profile[x] * dt
 			nw[ri] += a
-			total_rained += a
 			touched.append(ri)
 
 	_housekeeping(nw, dt, touched)
@@ -809,13 +790,6 @@ static func soak_factor(t: int) -> float:
 			return 0.25
 	return 0.5
 
-## Total natural seep right now (mass / sim-second), for HUDs.
-func sump_flow() -> float:
-	var s := 0.0
-	for i in sumps:
-		s += sumps[i]
-	return s
-
 ## Room left in all drains' soak tanks (mass).
 ## With working_only, only drains that are swallowing water right now count.
 func drain_room(working_only := false) -> float:
@@ -841,13 +815,6 @@ func take_from_tank(i: int, amount: float) -> float:
 		drain_store[i] = have - got
 		_wake_around(i)   # a full tank that backed water up can swallow again
 	return got
-
-## Total drain intake right now (smoothed, mass / sim-second), for HUDs.
-func drain_flow_total() -> float:
-	var s := 0.0
-	for i in drain_flow:
-		s += drain_flow[i]
-	return s
 
 ## Pressure levelling: in a real pool the free surface is flat because pressure
 ## evens it out far faster than cell-to-cell flow can carry water across.
@@ -1023,8 +990,7 @@ static func _stable(total: float) -> float:
 		return (MAX_MASS * MAX_MASS + total * MAX_COMPRESS) / (MAX_MASS + MAX_COMPRESS)
 	return (total + MAX_COMPRESS) * 0.5
 
-## Rolling slow scan over a few rows per step: soil absorption, drying, damp walls,
-## flood events. Covers the whole grid every SCAN_STEPS steps.
+## Rolling slow scan over a few rows per step: soil absorption, drying, damp walls. Covers the whole grid every SCAN_STEPS steps.
 func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array) -> void:
 	var w := _w
 	var hh := _h if scan_rows <= 0 else clampi(scan_rows, 1, _h)
@@ -1041,7 +1007,7 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 		var r0 := y * w + 1
 		if frz and y >= keep_top and (y < band.x or y > band.y):
 			continue
-		if nw.slice(r0, r0 + span).count(0.0) == span and wet.slice(r0, r0 + span).count(0.0) == span and flooded.slice(r0, r0 + span).count(0) == span:
+		if nw.slice(r0, r0 + span).count(0.0) == span and wet.slice(r0, r0 + span).count(0.0) == span:
 			continue   # nothing wet or watery in this row: nothing to dry, seep or wake
 		for x in range(1, w - 1):
 			var i := y * w + x
@@ -1057,8 +1023,6 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 				continue
 			var v: float = nw[i]
 			if v < 0.004:
-				if flooded[i] == 1:
-					_unflood(i)
 				continue
 			var on_floor := y < _h - 1 and t[i + w] != Tiles.AIR
 			# safety net: a sleeping cell next to room it could flow into is woken, so
@@ -1113,44 +1077,6 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 					wet[j] = maxf(wet[j], minf(1.0, v * 2.0))
 				else:
 					wet[j] = maxf(wet[j], minf(0.8, v * 1.5))
-			# flood bookkeeping (underground only, not puddles/lakes under open sky)
-			if is_underground(x, y):
-				if flooded[i] == 0 and v >= FLOOD_ON:
-					flooded[i] = 1
-					flooded_count += 1
-					_emit("flooded", {"cell": Vector2i(x, y), "depth": depth_at_mass(nw, x, y)})
-				elif flooded[i] == 1 and v < FLOOD_OFF:
-					_unflood(i)
-			elif flooded[i] == 1:
-				_unflood(i)   # a roof was dug away: this is open-air water now
-
-## The Game autoload, looked up dynamically so the sim also runs in bare test harnesses.
-static func _game() -> Node:
-	var tree := Engine.get_main_loop() as SceneTree
-	return tree.root.get_node_or_null("Game") if tree else null
-
-func _emit(kind: String, data: Dictionary) -> void:
-	var g := _game()
-	if g:
-		g.call("emit_event", kind, data)
-
-func _unflood(i: int) -> void:
-	flooded[i] = 0
-	flooded_count -= 1
-	_emit("flood_cleared", {"cell": Vector2i(i % _w, i / _w)})
-
-func depth_at_mass(nw: PackedFloat32Array, x: int, y: int) -> float:
-	var d := 0.0
-	var yy := y
-	while yy >= 0:
-		var i := yy * _w + x
-		if world.tiles[i] != Tiles.AIR or nw[i] < 0.02:
-			break
-		d += minf(nw[i], 1.0)
-		if nw[i] < 0.9:
-			break
-		yy -= 1
-	return d
 
 ## Rain lands in the open cell just above the ground in each column (or at the
 ## surface line if the column opens into a tunnel — the sim then pours it down).

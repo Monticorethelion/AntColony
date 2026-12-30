@@ -116,18 +116,3 @@ static func fog_color(depth: float) -> Color:
 
 ## Extra material names (tile -> name) a game adds for its own layers (the deep world's gates).
 static var EXTRA_NAMES := {}
-
-## Display name for the material that forms a hard layer.
-static func material_name(t: int) -> String:
-	if EXTRA_NAMES.has(t):
-		return str(EXTRA_NAMES[t])
-	match t:
-		Tiles.ROCK: return "Slate shelf"
-		Tiles.GRANITE: return "Gneiss wall"
-		Tiles.ROOT: return "Root snarl"
-		Tiles.ORE_IRON: return "Iron seam"
-		Tiles.ORE_AMBER: return "Amber seam"
-		Tiles.BEDROCK: return "Mantle crust"
-		Tiles.BASALT: return "Basalt sill"
-		Tiles.OBSIDIAN: return "Obsidian crust"
-	return "Hard earth"

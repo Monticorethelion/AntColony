@@ -27,7 +27,6 @@ var _mile := 1                    ## next milestone (x MILESTONE_M)
 var _t := 0.0
 var _ui: Control
 var _clock := 0.0
-var _grows := 0
 var _grow_ms := 0.0
 var _tgen := 0.0
 var _tsys := {}   ## (--deep-log) ms per system in the last growth
@@ -283,7 +282,6 @@ func _grow_chunk() -> void:
 	for p in gen.new_pockets:
 		var b2: DigCaveBreach = m.pockets.add(p)
 		_fix_seal(b2)
-	_grows += 1
 	_grow_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	if OS.get_cmdline_user_args().has("--deep-log"):
 		print("DEEP   gen %.1f ms, %s" % [_tgen, _tsys])

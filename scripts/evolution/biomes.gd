@@ -6,21 +6,14 @@ class_name Biomes
 ##
 ## Read-only hooks for other renderers (e.g. the dig piece's TerrainView):
 ##   Biomes.at_cell(c)     -> Biome owning a cell (null above ground / no world generated)
-##   Biomes.weights_at(c)  -> Vector3 smooth blend of the three biomes at a cell (sums to 1)
-##   Biomes.tint_for(c)    -> Color multiplier that pushes a neutral terrain colour toward the biome look
 
 const SEAM := 3.5          ## how far (rows) borders wander up/down
-const BLEND_ROWS := 3      ## half-width of the soft colour blend across a border
 
 static var _list: Array[Biome] = []
 static var map := PackedByteArray()     ## biome index per cell (255 = sky / none)
-static var blend := PackedVector3Array()## smoothed biome weights per cell
 static var map_w := 0
 static var map_h := 0
 static var surface_y := 12
-## The smoothed blend (weights_at / tint_for, used by BiomeView) costs ~20 lookups per cell; a big world
-## whose renderer does not use it (the main game: TerrainView + Strata tints) turns it off.
-static var build_blend := true
 ## Cap on how rough deep borders get (a tall world with many biomes keeps its borders near its gates).
 static var max_amp := 99.0
 
@@ -50,11 +43,6 @@ static func index_at(c: Vector2i) -> int:
 static func at_cell(c: Vector2i) -> Biome:
 	var i := index_at(c)
 	return all()[i] if i < all().size() else null
-
-static func weights_at(c: Vector2i) -> Vector3:
-	if c.x < 0 or c.y < 0 or c.x >= map_w or c.y >= map_h or blend.is_empty():
-		return Vector3(1, 0, 0)
-	return blend[c.y * map_w + c.x]
 
 ## Build the whole world: frame, sky, biome map, then every biome's apply() top to bottom.
 static func generate(seed_val := 1337, w := 60, h := 220, surface := 12) -> WorldData:
@@ -105,20 +93,3 @@ static func _build_map(wd: WorldData, seed_val: int) -> void:
 					if y + jit.get_noise_2d(x, y) * 2.6 * amp >= edge:
 						i = k
 			map[y * map_w + x] = i
-	# smooth weights: box blur of one-hot biome ids, wider vertically
-	if not build_blend:
-		blend.clear()
-		return
-	blend.resize(map_w * map_h)
-	for y in map_h:
-		for x in map_w:
-			var acc := Vector3.ZERO
-			var n := 0.0
-			for dy in range(-BLEND_ROWS, BLEND_ROWS + 1):
-				for dx in [-1, 0, 1]:
-					var i := index_at(Vector2i(clampi(x + dx, 0, map_w - 1), clampi(y + dy, 0, map_h - 1)))
-					if i == 255:
-						i = 0
-					acc[mini(i, 2)] += 1.0   # three blend channels: extra biomes share the deepest one
-					n += 1.0
-			blend[y * map_w + x] = acc / n

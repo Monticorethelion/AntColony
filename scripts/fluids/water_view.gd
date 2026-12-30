@@ -218,12 +218,9 @@ func _wave(x_px: float) -> float:
 	var r := _ripple[vx] * 0.5 + (_ripple[vx - 1] + _ripple[vx + 1]) * 0.25
 	return 0.9 * sin(_t * 2.1 + x_px * 0.045) + 0.6 * sin(_t * 3.4 - x_px * 0.11) + r
 
-var draw_usec := 0  ## CPU time of the last _draw (profiling)
-
 func _draw() -> void:
 	if world == null:
 		return
-	var t_start := Time.get_ticks_usec()
 	_drain_fx.clear()
 	for di in sim.drains:
 		var st := clampf(sim.drain_flow.get(di, 0.0) / 3.0, 0.0, 1.0)
@@ -335,7 +332,6 @@ func _draw() -> void:
 	if not _idx.is_empty():
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _idx, _pts, _cols)
 	_draw_pits(x0, x1, y0, y1)
-	draw_usec = Time.get_ticks_usec() - t_start
 
 ## Sump pits: a dark soak hole in the floor; while it drinks, the water over it turns in a slow
 ## whirl and a dimple pulls the surface toward it.
@@ -912,7 +908,6 @@ func _draw_stream(x: int, ytop: int, ybot: int, m: float, sheet := Vector2(-1.0,
 		_fan(bc, Vector2(ts * 0.5, maxf(bm * ts * 0.45, 1.5)), Color(SURF, 0.85), Color(SURF, 0.0), 10)
 		return
 	var phx := 0.0 if is_sheet else float(x)   # a sheet keeps its ripple phase when its landing column changes
-	var skip_body := false
 	var segs := maxi(2, int(height / 6.0))
 	var edge_c := Color(STREAM, 0.45)
 	var core_c := Color(0.78, 0.92, 1.0, 0.9)
@@ -922,7 +917,7 @@ func _draw_stream(x: int, ytop: int, ybot: int, m: float, sheet := Vector2(-1.0,
 	var prev_cl := Vector2.ZERO
 	var prev_cr := Vector2.ZERO
 	var prev_band := dark
-	for k in (0 if skip_body else segs + 1):
+	for k in segs + 1:
 		var f := float(k) / segs
 		var yy := top + height * f
 		var d := yy - top
@@ -956,7 +951,7 @@ func _draw_stream(x: int, ytop: int, ybot: int, m: float, sheet := Vector2(-1.0,
 		prev_cr = cr
 		prev_band = band
 	# bright streaks racing down the core
-	for s in (0 if skip_body else 3):
+	for s in 3:
 		var ph := fposmod(_t * (300.0 + s * 70.0) + phx * 53.0 + s * 29.0, height + 8.0)
 		if ph < height - 2.0:
 			var lx := cx + (s - 1) * w0 * 0.22

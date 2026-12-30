@@ -236,7 +236,6 @@ func _wave_over() -> void:
 	_clock = _rng.randf_range(GAP.x, GAP.y)
 	var at := WorldData.cell_to_pos(stash())
 	if stolen <= _wave_n:
-		resolved_n += 1
 		var meal := 2 + killed
 		Game.add_res("fungus", meal)
 		floater("+%d fungus (bone meal)" % meal, at + Vector2(0, -24), Color("9db86a"))
@@ -252,7 +251,6 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 	if c != vault or _warn_t < 0.0:
 		return
 	_warn_t = -1.0
-	resolved_n += 1
 	phase = "resolved"
 	_clock = _rng.randf_range(GAP.x, GAP.y)
 	var p := WorldData.cell_to_pos(c)

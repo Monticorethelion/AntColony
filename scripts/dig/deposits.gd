@@ -26,11 +26,9 @@ const RECIPES := [
 	[[Tiles.ORE_IRON, 0.8, 6, 12], [Tiles.ORE_AMBER, 0.5, 4, 8]],
 ]
 
-static var rich_yield := true   ## deeper strata pay extra per ore tile (see install())
-
 ## Extra pieces an ore tile dug at `row` yields (0 in the first stratum, +1 per stratum below it).
 static func bonus(wd: WorldData, tile: int, row: int) -> int:
-	if not rich_yield or not ORES.has(tile):
+	if not ORES.has(tile):
 		return 0
 	return clampi(Strata.band_at(float(row - wd.surface_y)), 0, 3)
 

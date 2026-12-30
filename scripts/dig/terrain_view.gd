@@ -3,8 +3,7 @@ extends Node2D
 ## Rich, chunk-cached terrain renderer: call setup(wd).
 ## Each 16x16-tile chunk is composited once on the CPU into an Image (native blits only) and shown as
 ## one textured sprite. A dig only recomposes the 3x3 cells around it and re-uploads that chunk.
-## A shader adds strata colour shifts + depth darkness. Child layers: sky, cracks, glints, fog,
-## designation overlay.
+## A shader adds strata colour shifts + depth darkness. Child layers: cracks, glints, fog.
 
 const CHUNK := 16
 const TEX := TerrainTex.TEX
@@ -17,11 +16,9 @@ static var _shared_tex: TerrainTex
 var world: WorldData
 var tex: TerrainTex
 var material_terrain: ShaderMaterial
-var sky: SkyView
 var cracks: CrackLayer
 var glints: GlintLayer
 var fog: FogLayer
-var designation: DesignationLayer
 var _chunk_root: Node2D
 var _chunks := {}          ## Vector2i chunk -> {img, itex, sprite}
 var _dirty := {}           ## Vector2i cell -> true, awaiting recomposition
@@ -214,9 +211,6 @@ func setup(wd: WorldData) -> void:
 	material_terrain.set_shader_parameter("world_h", float(wd.height * Tiles.TILE_SIZE))
 	material_terrain.set_shader_parameter("looks", ImageTexture.create_from_image(Strata.look_image(wd)))
 
-	sky = SkyView.new()
-	add_child(sky)
-	sky.setup(wd)
 	_chunk_root = Node2D.new()
 	_chunk_root.name = "Chunks"
 	add_child(_chunk_root)
@@ -229,9 +223,6 @@ func setup(wd: WorldData) -> void:
 	fog = FogLayer.new()
 	add_child(fog)
 	fog.setup(wd)
-	designation = DesignationLayer.new()
-	add_child(designation)
-	designation.setup(wd)
 	wd.tile_changed.connect(_on_tile_changed)
 
 func _on_tile_changed(c: Vector2i) -> void:

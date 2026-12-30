@@ -36,10 +36,6 @@ var _out := {}                    ## Ant -> time it wakes
 var _burn: Array[Dictionary] = [] ## {c, t}: fire sweeping the gassed tunnels
 var _bubbles: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
-var breaches := 0
-var blasts := 0
-var skirted := 0
-var burnoffs := 0
 var total := 0.0
 var _had_gas := false
 var _pocket_near := -1
@@ -156,7 +152,6 @@ func tick(delta: float) -> void:
 		_had_gas = false
 		gas.clear()
 		phase = "resolved"
-		resolved_n += 1
 		Game.add_res("amber", 5)
 		var f := WorldData.cell_to_pos(front())
 		floater("+5 amber", f + Vector2(0, -20), Color("ffc24a"))
@@ -180,8 +175,6 @@ func _tick_telegraph(delta: float) -> void:
 		# the bore got past the pocket without breaking its rim: skirted
 		if pk.told and f.y > c.y + POCKET_R + 1:
 			pk.done = true
-			skirted += 1
-			resolved_n += 1
 			phase = "resolved"
 			Game.add_res("amber", 5)
 			floater("+5 amber", WorldData.cell_to_pos(f) + Vector2(0, -20), Color("ffc24a"))
@@ -212,7 +205,6 @@ func _on_dug(c: Vector2i, _old: int) -> void:
 			continue
 		if Vector2(c - Vector2i(pk.c)).length() <= POCKET_R + 0.5:
 			pk.done = true
-			breaches += 1
 			_release.append({"c": c, "left": POCKET_GAS})
 			announce()
 			say("Gas! The pocket breaks into the tunnels. Don't bite in the haze", MsgLine.ALARM, 3.4, accent(), "lock")
@@ -402,11 +394,9 @@ func _ignite(at: Vector2i, why: String) -> void:
 	shake(clampf(0.4 + dense / 40.0, 0.4, 1.0))
 	sfx("boom", 0.7, 0.0)
 	if hurt == 0 and lost == 0:
-		burnoffs += 1
 		say("Clean burn-off: the gas is gone and nobody was in it", MsgLine.HIGH, 3.0, Color("9be07e"), "check")
 		_had_gas = true   # the resolve beat (reward) fires next tick
 	else:
-		blasts += 1
 		_no_reward = true
 		var parts: Array[String] = []
 		if lost > 0:

@@ -47,13 +47,11 @@ static func visible_cells(ci: CanvasItem, wd: WorldData, margin := 0, snap := 1)
 	b = b.clamp(Vector2i.ZERO, Vector2i(wd.width, wd.height))
 	return Rect2i(a, b - a)
 
-## Games whose roots wander through every layer (Rootweave) can leave them unmarked: thin scattered
-## strands are not a "band", and hatching them all buries the real hard layers in noise.
-static var skip_roots := false
-
+## Roots wander through every layer and stay unmarked: thin scattered strands are not a "band", and
+## hatching them all would bury the real hard layers in noise.
 static func is_locked(wd: WorldData, c: Vector2i, tier: int) -> bool:
 	var t := wd.get_tile(c)
-	if skip_roots and t == Tiles.ROOT:
+	if t == Tiles.ROOT:
 		return false
 	var tt := Tiles.tier(t)
 	return wd.in_bounds(c) and t != Tiles.AIR and tt > tier and Tiles.hp(t) < INF

@@ -242,7 +242,6 @@ func _span_at(y: int, x: int) -> Dictionary:
 
 func _saved(msg: String) -> void:
 	saves += 1
-	resolved_n += 1
 	_last_save = t
 	_cool = COOLDOWN
 	var mid := WorldData.cell_to_pos(Vector2i((int(creak.a) + int(creak.b)) / 2, int(creak.y)))

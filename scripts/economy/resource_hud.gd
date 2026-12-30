@@ -49,9 +49,6 @@ func _slot_w(n: int) -> float:
 func _target_x(res: String, list: Array[String]) -> float:
 	return 14.0 + list.find(res) * _slot_w(list.size())
 
-func _compact() -> bool:
-	return _slot_w(visible_res().size()) < 128.0
-
 ## Shown count: exactly the bank (Game.resources), the same number the goal chips and the shop show.
 ## The icon flying up from the heap only makes the counter bounce when it arrives.
 func shown(res: String) -> int:
@@ -136,5 +133,3 @@ func _draw() -> void:
 		EconDraw.text(self, Vector2(x + tx, bar_h * 0.5 - pop * 3.0), fmt(have), ts, col, 4)
 		if list.find(res) > 0:
 			draw_line(Vector2(x - 6, 16), Vector2(x - 6, bar_h - 16), Color(1, 0.9, 0.7, 0.08), 2.0)
-	if sw <= 0.0:
-		return

@@ -6,7 +6,7 @@ signal resources_changed(id: String, amount: int)
 signal upgrade_bought(id: String)
 signal event(kind: String, data: Dictionary) ## free-form gameplay events for juice/UI (e.g. "dig_hit", "deposit")
 
-var world: WorldData            ## set by whoever builds the world (WorldGen / main scene)
+var world: WorldData            ## set by whoever builds the world (the main scene)
 var resources := {}             ## id -> int
 var upgrades := {}              ## id -> level (int)
 var dig_tier := 0               ## highest Tiles.TIER the colony can dig
@@ -18,10 +18,9 @@ var rng := RandomNumberGenerator.new()
 var nav: ColonyNav              ## pathfinding; create with Game.setup_world()
 var pickups := Pickups.new()    ## loose dug resources awaiting haul
 
-## Standard world bootstrap used by main and demo scenes: generates the world, builds nav,
-## and turns every dug tile into a pickup (Tiles.DROP).
-func setup_world(wd: WorldData = null) -> WorldData:
-	world = wd if wd != null else WorldGen.generate()
+## World bootstrap: builds nav for `wd` and turns every dug tile into a pickup (Tiles.DROP).
+func setup_world(wd: WorldData) -> WorldData:
+	world = wd
 	nav = ColonyNav.new(world)
 	pickups = Pickups.new()
 	world.tile_dug.connect(func(c: Vector2i, old: int):

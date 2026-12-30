@@ -32,8 +32,6 @@ var drops: Array[Dictionary] = []   ## {x, y (px), cell_x, stop_y (px), what: "f
 var slag := {}                      ## floor cell -> seconds left
 var sparks: Array[Dictionary] = []  ## {p, v, t, col}
 var _stunned := {}
-var burns := 0
-var lost := 0
 var caught := 0
 var phase := 0
 var resolved := false
@@ -324,11 +322,9 @@ func _burn(a: Ant, p: Vector2) -> void:
 	if lv >= 2:
 		CThreatKit.floater(main, "rolls off", p + Vector2(0, -10), Color("d0d4dc"))
 		return
-	burns += 1
 	_calm_t = 0.0
 	CThreatKit.sfx(main, "puff", 0.7, 0.0)
 	if lv == 0 and randf() < 0.3:
-		lost += 1
 		_stunned.erase(a)
 		CThreatKit.floater(main, "burned!", p + Vector2(0, -12), Color("ff6a2a"))
 		CThreatKit.lose(main, a, "iron")

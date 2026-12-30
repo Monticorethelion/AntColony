@@ -24,7 +24,6 @@ var _drinking := {}               ## Ant -> source pos (for the sip line)
 var _scan_t := 0.0
 var _told := false
 var _good_t := 0.0
-var faints := 0
 var _rng := RandomNumberGenerator.new()
 var _sips: Array[Dictionary] = []
 var _crew_n := 0
@@ -147,7 +146,6 @@ func _tick_thirst(dt: float) -> void:
 			continue
 		if th >= 1.0 and not never_faint:
 			fainted[a] = t + FAINT_T
-			faints += 1
 			set_mul(a, "thirst", 0.0)
 			floater("fainted!", a.position + Vector2(0, -12), Color("ff9a7a"))
 			if not _told:
@@ -177,7 +175,6 @@ func _tick_thirst(dt: float) -> void:
 		_good_t += dt
 		if _good_t >= 15.0 and phase != "resolved":
 			phase = "resolved"
-			resolved_n += 1
 			Game.add_res("sugar", 6)
 			var f := WorldData.cell_to_pos(front())
 			floater("+6 sugar", f + Vector2(0, -20), Color("f4efd8"))

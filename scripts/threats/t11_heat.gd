@@ -30,8 +30,6 @@ var heat := {}                 ## Ant -> 0..1
 var faint := {}                ## Ant -> seconds left fainted
 var in_tide := {}              ## Ant -> seconds fainted inside the tide
 var _vents: Array[Vector2i] = []   ## placed Cooling Vents (refreshed from ThreatDirector.placed each tick)
-var faints := 0
-var lost := 0
 var phase := 0                 ## 0 far, 1 telegraph shown, 2 event (in the band)
 var resolved := false
 var _calm_t := 0.0
@@ -223,7 +221,6 @@ func _tick_heat(delta: float) -> void:
 				h = 0.55
 		elif h >= 1.0:
 			faint[a] = FAINT_T
-			faints += 1
 			_calm_t = 0.0
 			CThreatKit.floater(main, "fainted!", a.position + Vector2(0, -12), Color("ff7a4a"))
 			if not _told_faint:
@@ -291,7 +288,6 @@ func _tick_tide(delta: float, f: Vector2i) -> void:
 				in_tide.erase(a)
 				heat.erase(a)
 				faint.erase(a)
-				lost += 1
 				CThreatKit.floater(main, "burned!", a.position + Vector2(0, -12), Color("ff5a2a"))
 				CThreatKit.lose(main, a, "heat")
 

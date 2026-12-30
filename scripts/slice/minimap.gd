@@ -14,7 +14,6 @@ var cam: CameraRig
 var pockets: SlicePockets          ## sealed pockets read as solid ground until breached
 var nest := Vector2i(-1, -1)
 var beacons: Array[Vector2i] = []  ## cells marked with a pulsing dot (lit vaults, the Heart)
-var beacon_col := Color(1, 0.85, 0.4)
 var _img: Image
 var _tex: ImageTexture
 var _dirty := false
@@ -171,7 +170,7 @@ func _draw() -> void:
 		var bp := Vector2((b.x + 0.5) * k, (b.y + 0.5 - _top) * k)
 		if r.grow(-2).has_point(bp):
 			draw_circle(bp, 4.5, Color(0, 0, 0, 0.6))
-			draw_circle(bp, 3.2, Color(beacon_col, pa))
+			draw_circle(bp, 3.2, Color(1, 0.85, 0.4, pa))
 	# deeper / shallower ground off the map: small arrows
 	if _top > 0.5:
 		draw_colored_polygon(PackedVector2Array([Vector2(size.x * 0.5, 3), Vector2(size.x * 0.5 - 6, 10), Vector2(size.x * 0.5 + 6, 10)]), Color(1, 1, 1, 0.5))

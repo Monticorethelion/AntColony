@@ -5,22 +5,13 @@ extends Biome
 ## the signature formation; thin amber seams thread the granite between them. Amber is the evolution
 ## currency, so this is where a colony goes to breed its rarest castes.
 
-var geodes: Array[Vector2i] = []
-
 func _init() -> void:
 	id = "amberdeep"
 	name = "Amberdeep Hollows"
-	tagline = "Dark granite veined with ancient amber. Resin geodes hold fossil ancestors."
 	top_depth = 140
 	bottom_depth = 260
 	accent = Color("f0a830")
 	weights = {"amber": 3, "stone": 2}
-	palette = {Tiles.GRANITE: Color("3e3a48"), Tiles.ROCK: Color("55505e"), Tiles.CLAY: Color("5a3a34"),
-		Tiles.SOIL: Color("4a3a34"), Tiles.ORE_AMBER: Color("e08a1a"), Tiles.ORE_IRON: Color("3e2c2a"),
-		Tiles.ORE_SUGAR: Color("d8d0c0"), Tiles.ROOT: Color("6a5440"), Tiles.FUNGUS: Color("50583a")}
-	wall = Color("15121c")
-	exposure = 0.62
-	swatch = [Tiles.GRANITE, Tiles.ORE_AMBER, Tiles.ROCK, Tiles.ORE_AMBER]
 
 func apply(wd: WorldData) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -57,8 +48,6 @@ func apply(wd: WorldData) -> void:
 	# 3. resin geodes: hollow chambers with an amber rind and fossils frozen in it. Scattered by
 	# rejection sampling (no grid), each with its own size, tilt and lumpy outline; some are sealed
 	# nodules of solid amber, some have a small twin budding off them.
-	geodes.clear()
-	geodes_v.clear()
 	var placed: Array[Vector3] = []   # x, y, radius
 	var tries := 0
 	while placed.size() < 8 and tries < 200:
@@ -80,10 +69,6 @@ func apply(wd: WorldData) -> void:
 			var a := rng.randf() * TAU
 			var r2 := rng.randf_range(1.8, 2.6)
 			_geode(wd, rng, Vector2(x, y) + Vector2.from_angle(a) * (rx + r2 + 0.6), r2, r2 * 0.75, rng.randf_range(-0.6, 0.6), false)
-	# biggest first: the demo camera visits geodes[0]
-	geodes_v.sort_custom(func(a, b): return a.z > b.z)
-	for g in geodes_v:
-		geodes.append(Vector2i(roundi(g.x), roundi(g.y)))
 
 ## Lumpy, tilted resin geode. Outline radius is modulated by a few random harmonics.
 func _geode(wd: WorldData, rng: RandomNumberGenerator, ctr: Vector2, rx: float, ry: float, rot: float, sealed: bool) -> void:
@@ -109,7 +94,4 @@ func _geode(wd: WorldData, rng: RandomNumberGenerator, ctr: Vector2, rx: float, 
 				if d > 1.08 and rng.randf() < (0.16 if not sealed else 0.08):
 					add_decor("fossil", c, {"flip": rng.randf() < 0.5, "rot": rng.randf_range(-0.6, 0.6)})
 	if not sealed:
-		geodes_v.append(Vector3(ctr.x, ctr.y, rx))
 		add_decor("geode", Vector2i(ctr.round()), {"rx": rx * 1.25, "ry": maxf(ry, rx * 0.8) * 1.25})
-
-var geodes_v: Array[Vector3] = []
