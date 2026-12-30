@@ -17,9 +17,6 @@ const DEFAULT_BANDS := [
 ## call reset_bands() to restore the dig piece's defaults).
 static var BANDS: Array = DEFAULT_BANDS.duplicate(true)
 
-static func reset_bands() -> void:
-	BANDS = DEFAULT_BANDS.duplicate(true)
-
 ## Index of the band at a depth (tiles below surface).
 static func band_at(depth: float) -> int:
 	var b := 0

@@ -1,6 +1,6 @@
 class_name TerrainView
 extends Node2D
-## Rich, chunk-cached terrain renderer (drop-in replacement for WorldView: call setup(wd)).
+## Rich, chunk-cached terrain renderer: call setup(wd).
 ## Each 16x16-tile chunk is composited once on the CPU into an Image (native blits only) and shown as
 ## one textured sprite. A dig only recomposes the 3x3 cells around it and re-uploads that chunk.
 ## A shader adds strata colour shifts + depth darkness. Child layers: sky, cracks, glints, fog,

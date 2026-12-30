@@ -58,10 +58,6 @@ static func is_locked(wd: WorldData, c: Vector2i, tier: int) -> bool:
 	var tt := Tiles.tier(t)
 	return wd.in_bounds(c) and t != Tiles.AIR and tt > tier and Tiles.hp(t) < INF
 
-static func is_exposed(wd: WorldData, c: Vector2i) -> bool:
-	return wd.is_open(c + Vector2i.UP) or wd.is_open(c + Vector2i.DOWN) \
-		or wd.is_open(c + Vector2i.LEFT) or wd.is_open(c + Vector2i.RIGHT)
-
 ## A padlock badge sits on top-edge tiles at regular columns.
 static func is_badge(wd: WorldData, c: Vector2i, tier: int) -> bool:
 	return c.x % BADGE_STEP == 1 and is_locked(wd, c, tier) and not is_locked(wd, c + Vector2i.UP, tier) \
@@ -174,10 +170,3 @@ static func draw_badge(ci: CanvasItem, c: Vector2i, tier: int, a: float, open_t 
 	ci.draw_set_transform(cp + Vector2(2.0, 0.4), 0.0, Vector2(0.25, 0.25))
 	EconDraw.text(ci, Vector2.ZERO, EconDraw.roman(tier), 30, Color(col.lightened(0.3), a), 6, Color(0, 0, 0, 0.8 * a))
 	ci.draw_set_transform(Vector2.ZERO)
-
-## Exposed locked tile padlock (used for hit feedback).
-static func draw_lock_tile(ci: CanvasItem, p: Vector2, col: Color, open_t := 0.0, a := 1.0) -> void:
-	var ts := float(Tiles.TILE_SIZE)
-	var lc := col
-	lc.a = 0.92 * a
-	EconDraw.lock(ci, p + Vector2(ts * 0.5, ts * 0.5 + 0.5), 7.5, lc, open_t)

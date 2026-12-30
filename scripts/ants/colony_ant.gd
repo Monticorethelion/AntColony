@@ -58,7 +58,6 @@ var height := 0.0                  ## 0 = on the ground, 1 = on top of another a
 var climb_t := 0.0
 var far := 0.0                     ## 0..1: stepped to the far side of the open ground (surface only)
 var far_t := 0.0                   ## time left on the far side (passing an oncoming ant there)
-var climb_over: ColonyAnt = null   ## unused (ants never climb over each other any more)
 var zone_back := false             ## standing in a reserved zone (queen / brood): walk behind it
 var background := false            ## background nest-life ant (NestLife): always behind the glass
 var side_sign := 1.0               ## which perpendicular of the heading points into the surface
@@ -505,10 +504,6 @@ func shader_custom() -> Color:
 		_carry_cache = carrying
 		_carry_slot = AntCastes.carry_slot(carrying)
 	return Color(gait, caste_index + stride_amt * 0.98, _carry_slot + al, floorf(groom * 15.0) + ar)
-
-## Kept for API compatibility: uniform scale (top-down ants never mirror).
-func x_scale() -> float:
-	return size
 
 func _process(delta: float) -> void:
 	if managed:

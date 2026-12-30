@@ -29,22 +29,8 @@ func setup(_main: Node) -> void:
 ## may list an upgrade before its own band's threat exists).
 func _register_icons() -> void:
 	var ic: Dictionary = EconUpgradeIcons.custom
-	for k: String in ["shoring", "repellent", "cuticle", "gaspump"]:
-		var cb: Variant = ic.get(k)
-		if cb == null or not (cb as Callable).is_valid():
-			ic[k] = Callable(self, "_icon_" + k)
-
-func _icon_shoring(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.shoring_icon(ci, c, sz, lvl, a)
-
-func _icon_repellent(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.repellent_icon(ci, c, sz, lvl, a)
-
-func _icon_cuticle(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.cuticle_icon(ci, c, sz, lvl, a)
-
-func _icon_gaspump(ci: CanvasItem, c: Vector2, sz: float, lvl: int, a: float) -> void:
-	BThreatArt.gaspump_icon(ci, c, sz, lvl, a)
+	ic.merge({"shoring": BThreatArt.shoring_icon, "repellent": BThreatArt.repellent_icon,
+		"cuticle": BThreatArt.cuticle_icon, "gaspump": BThreatArt.gaspump_icon})
 
 func rows() -> Vector2i:
 	return Vector2i(top_row, bot_row + 1)
@@ -78,13 +64,6 @@ func crew_ants() -> Array:
 
 func is_crew(a: Ant) -> bool:
 	return a.job == FrontCrew.JOB
-
-func ants_near(p: Vector2, r: float) -> Array:
-	var out := []
-	for a: Ant in ants():
-		if is_instance_valid(a) and a.position.distance_to(p) <= r:
-			out.append(a)
-	return out
 
 ## Roster ants of a caste (the crew's look-alike carriers don't count: they are not the player's).
 func caste_count(caste: String) -> int:
@@ -164,18 +143,6 @@ func set_mul(a: Ant, key: String, k: float, dig_k := -1.0) -> void:
 		mine[key] = [k, dk]
 	_muls[a] = mine
 	ThreatDirector.slow(a, key, k, dk)
-
-func get_mul(a: Ant, key: String) -> float:
-	var mine: Dictionary = _muls.get(a, {})
-	return float(mine[key][0]) if mine.has(key) else 1.0
-
-## Drop every multiplier this threat set under `key`.
-func clear_muls(key: String) -> void:
-	for a: Ant in _muls.keys():
-		if not is_instance_valid(a):
-			_muls.erase(a)
-			continue
-		set_mul(a, key, 1.0)
 
 func say(text: String, pri := MsgLine.HIGH, secs := 3.0, col := Color("f2c544"), icon := "info") -> void:
 	MsgLine.say(text, pri, secs, col, icon)

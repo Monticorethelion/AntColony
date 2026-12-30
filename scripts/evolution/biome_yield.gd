@@ -29,13 +29,6 @@ static func bonus(c: Vector2i, tile: int) -> int:
 		return 0
 	return int(Tiles.DROP[tile][1])
 
-## The biome that pays a bonus for a resource ("" if none): for UI hints ("iron x2 in Rustvein").
-static func best_biome_for(res: String) -> Biome:
-	for b in Biomes.all():
-		if b.index > 0 and int(b.weights.get(res, 0)) >= 3:
-			return b
-	return null
-
 static func _on_dug(c: Vector2i, old: int) -> void:
 	var extra := bonus(c, old)
 	if extra <= 0 or Game.pickups == null:

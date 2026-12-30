@@ -85,11 +85,6 @@ func target_cell() -> Vector2i:
 		return _src.cell   # the nearest seam of what the dig front's layer does not yield
 	return Vector2i(-1, -1)
 
-## "Stone: grey slate in Rootweave Deeps, 2.4 m up" while a needed resource has to come from another
-## layer than the one being dug, else "".
-func source_line() -> String:
-	return str(_src.get("text", ""))
-
 ## Every few seconds while the goal is "haul X for Mandibles N": for each missing resource, does the
 ## layer at the dig front hold enough of it (diggable, not under the veil)? If not, find the nearest
 ## seam of it elsewhere and say where it is.
@@ -190,18 +185,6 @@ static func next_cost() -> Dictionary:
 ## Resources the player should care about now (the top bar always shows these).
 func relevant() -> Dictionary:
 	return next_cost()
-
-## "18 / 20 for Mandibles I" for a resource that counts toward the next tier, else "".
-func progress_line(res: String) -> String:
-	var c := next_cost()
-	if not c.has(res):
-		return ""
-	var nm := EconUpgrades.tier_name(Game.level("mandibles") + 1)
-	return "%d / %d for %s" % [mini(Game.get_res(res), c[res]), c[res], nm]
-
-func res_done(res: String) -> bool:
-	var c := next_cost()
-	return c.has(res) and Game.get_res(res) >= c[res]
 
 static func _names(cost: Dictionary) -> String:
 	var parts: Array[String] = []

@@ -85,10 +85,6 @@ func _place() -> void:
 func _btn_rect() -> Rect2:
 	return Rect2(18, H - BTN_H - 16, W - 36, BTN_H)
 
-## Global centre of the button (for scripted taps).
-func button_center_global() -> Vector2:
-	return get_global_transform() * _btn_rect().get_center()
-
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		var inside := _btn_rect().grow(6).has_point(e.position)

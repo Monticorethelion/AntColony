@@ -28,13 +28,6 @@ var root_edges: Array = []         ## [Vector2i, Vector2i] strand segments, pare
 func top_row(wd: WorldData) -> int:
 	return wd.surface_y + top_depth
 
-func bottom_row(wd: WorldData) -> int:
-	return mini(wd.surface_y + bottom_depth, wd.height - 1)
-
-## Nominal band test (used for the banner); per-cell ownership is Biomes.index_at().
-func contains_row(wd: WorldData, row: int) -> bool:
-	return row >= top_row(wd) and row < bottom_row(wd)
-
 ## Resource ids sorted from most to least plentiful.
 func specialties() -> Array[String]:
 	var out: Array[String] = []

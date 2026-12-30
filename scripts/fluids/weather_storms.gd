@@ -88,12 +88,6 @@ func lost_food(n: int) -> void:
 	if weather.state != FluidWeather.State.CLEAR:
 		food_lost += n
 
-## Galleries with a roof thin enough to drip right now (for the warning line).
-func thin_roofs() -> int:
-	_scan()
-	drip_on.clear()
-	return seeping.size()
-
 ## Food heaps under a thin roof with no cistern to catch the drip ([] = the stores are safe).
 func exposed_heaps() -> Array:
 	if not raining():
@@ -201,6 +195,8 @@ func _seep(dt: float) -> void:
 			continue
 		m[i] += amt
 		touched.append(i)
+	if touched.is_empty():
+		return
 	world.water = m
 	for i in touched:
 		sim._wake_around(i)

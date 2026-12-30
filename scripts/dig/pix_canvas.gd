@@ -33,12 +33,6 @@ func _i(x: int, y: int) -> int:
 		return -1
 	return (y * w + x) * 4
 
-func get_px(x: int, y: int) -> Color:
-	var i := _i(x, y)
-	if i < 0:
-		return Color(0, 0, 0, 0)
-	return Color8(data[i], data[i + 1], data[i + 2], data[i + 3])
-
 func set_px(x: int, y: int, c: Color) -> void:
 	var i := _i(x, y)
 	if i < 0:
@@ -62,14 +56,6 @@ func blend_px(x: int, y: int, c: Color, a: float) -> void:
 	data[i + 1] = int(clampf((c.g * a + data[i + 1] / 255.0 * da * (1.0 - a)) / oa, 0.0, 1.0) * 255.0)
 	data[i + 2] = int(clampf((c.b * a + data[i + 2] / 255.0 * da * (1.0 - a)) / oa, 0.0, 1.0) * 255.0)
 	data[i + 3] = int(oa * 255.0)
-
-## Multiply brightness of a pixel (keeps alpha).
-func shade_px(x: int, y: int, f: float) -> void:
-	var i := _i(x, y)
-	if i < 0:
-		return
-	for k in 3:
-		data[i + k] = int(clampf(data[i + k] * f, 0.0, 255.0))
 
 func disc(cx: float, cy: float, r: float, c: Color, a := 1.0) -> void:
 	for y in range(floori(cy - r - 1), ceili(cy + r + 1)):

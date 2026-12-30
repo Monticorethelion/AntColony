@@ -106,13 +106,6 @@ func pile_top(res: String) -> Vector2:
 	_activate(res)
 	return Vector2(_x[res], _floor[res] + _top[res] - 4.0)
 
-## World y of the ceiling of the gallery holding `res`.
-func gallery_top(res: String) -> float:
-	return galleries[GALLERY.get(res, 0)].position.y
-
-func has_slot(res: String) -> bool:
-	return GALLERY.has(res)
-
 ## An already-credited deposit is still flying: keep the heap at its old size until it lands.
 func add_pending(res: String, amount: int) -> void:
 	_pending[res] = _pending.get(res, 0) + amount

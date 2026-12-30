@@ -17,11 +17,6 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-## Announce a biome. quiet = true skips the big banner (e.g. re-entering a biome just seen).
-func show_biome(b: Biome, quiet := false) -> void:
-	biome = b
-	_t = IN_TIME + HOLD + MORPH if quiet else 0.0
-
 ## The full banner (not the folded legend) is up: a big moment that other messages wait for.
 func is_big() -> bool:
 	return biome != null and is_visible_in_tree() and _t < IN_TIME + HOLD + MORPH * 0.5

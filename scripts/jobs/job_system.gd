@@ -23,7 +23,6 @@ const NO_CELL := Vector2i(-1, -1)
 const N4: Array[Vector2i] = [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]
 const N8: Array[Vector2i] = [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1),
 	Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1)]
-const GUARD_RADIUS := 3
 const DIGGERS_PER_TILE := 2   ## two ants can bite one tile from different sides
 const DANGER_WATER := 0.45    ## water mass at which ants drop work and flee
 const SUBMERGED := 0.85       ## water mass that counts as fully under water
@@ -235,10 +234,6 @@ func spoil_keep(res: String) -> int:
 		if not EconUpgrades.is_maxed(id):
 			k = maxi(k, int(EconUpgrades.next_cost(id).get(res, 0)))
 	return k + KEEP_MARGIN
-
-## Plain spoil the colony has plenty of: the store (plus what is in jaws) already covers every next price.
-func is_surplus(res: String) -> bool:
-	return compact_spoil and SPOIL.has(res) and Game.get_res(res) >= spoil_keep(res)
 
 ## Loose plain spoil beyond what the store still wants is SURPLUS (flag on the pickup): haulers leave
 ## it, it does not count as a backlog, and after COMPACT_AGE it is packed into the tunnel floor where it

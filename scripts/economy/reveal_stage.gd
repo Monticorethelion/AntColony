@@ -62,9 +62,6 @@ var _veiled := false
 var _carded := false
 var _back_t0 := -1.0
 
-func is_playing() -> bool:
-	return _t >= 0.0
-
 ## Lock input from the moment a breakthrough is bought until play() starts (the shop slides away first).
 func hold(on: bool) -> void:
 	_held = on

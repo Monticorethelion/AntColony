@@ -18,14 +18,6 @@ var glow_layer: CanvasItem         ## where the court glow is drawn (set by AntC
 var _frame := 0
 var _t := 0.0
 
-func add_food_source(c: Vector2i, kind: String, amount: int) -> void:
-	if food_sources.has(c):
-		food_sources[c].amount += amount
-		food_sources[c].max = maxi(food_sources[c].max, food_sources[c].amount)
-	else:
-		food_sources[c] = {"kind": kind, "amount": amount, "max": amount}
-	queue_redraw()
-
 var feeds: Array[Dictionary] = []   ## trophallaxis droplets {pos, t, life}
 
 ## A droplet passed mouth to mouth at `p` for `dur` seconds.

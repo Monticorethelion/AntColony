@@ -56,7 +56,6 @@ var tree: EvolutionTree
 var sheet: BroodSheet
 var banner: BiomeBanner
 var overlay: Control
-var finger_layer: CanvasLayer
 var _mod: CanvasModulate
 
 var time := 0.0
@@ -87,7 +86,6 @@ var _deep_t := 0.0
 var _coach := 0
 var _coach_t := 0.0
 var _bounced := false      ## the player's jaws have rung off a gated layer
-var _seal_nagged := false
 var _banner_t := 0.0
 var _badge_t := 0.0
 # --- presentation: the colony stays visible where the player works
@@ -1531,11 +1529,6 @@ func _deep_dug(c: Vector2i, old: int) -> void:
 		# a slim card under the top bar (never over the dig face); the big biome banner stays down
 		late.arrive(str(l[2]), str(l[3]), b.accent)
 		fx.sfx.play("fanfare", 0.9, 0.0)
-
-func _show_card(title: String, line: String, accent: Color) -> void:
-	_end_card = [title, line, accent]
-	_end_t = 0.0
-	fx.sfx.play("fanfare", 0.9, 0.0)
 
 ## A sealed pocket broken open: the same beat as the crystal cave, smaller; the Heart ends the dig.
 func _on_pocket(label: String, at: Vector2, heart: bool) -> void:

@@ -15,7 +15,13 @@ var height: int
 var surface_y: int            ## first underground row
 var tiles: PackedByteArray
 var damage: PackedFloat32Array ## accumulated damage per cell
-var water: PackedFloat32Array  ## water mass per cell (0..~1+); owned by the fluid system
+## Water mass per cell (0..~1+); owned by the fluid system. Assign it after editing it in place
+## (`world.water = m`): water_rev tells the sim that its spare buffer is out of date.
+var water: PackedFloat32Array:
+	set(v):
+		water = v
+		water_rev += 1
+var water_rev := 0
 var flags: PackedByteArray     ## bit flags per cell (see FLAG_*)
 
 const FLAG_DESIGNATED := 1    ## player marked for digging

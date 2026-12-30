@@ -138,18 +138,6 @@ func spawn(caste: String, c: Vector2i, role := "") -> ColonyAnt:
 	ant_spawned.emit(a)
 	return a
 
-## Register a named group of cells (only walkable ones are kept).
-func add_site(site: String, cells: Array) -> void:
-	var w: Array[Vector2i] = []
-	var f: Array[Vector2i] = []
-	for c: Vector2i in cells:
-		if Game.nav.is_walkable(c):
-			w.append(c)
-			if Game.world.is_solid(c + Vector2i(0, 1)):
-				f.append(c)
-	sites[site] = w
-	floor_sites[site] = f
-
 ## Add freshly opened cells around c to a site, keeping only the newest `keep` cells.
 func extend_site(site: String, c: Vector2i, keep: int) -> void:
 	var w: Array = sites.get(site, [])
@@ -167,93 +155,10 @@ func extend_site(site: String, c: Vector2i, keep: int) -> void:
 	sites[site] = w
 	floor_sites[site] = f
 
-## Send up to `count` nearby idle diggers/workers to dig out solid tile `target`. Returns how many went.
-func request_dig(target: Vector2i, count := 3) -> int:
-	var cands: Array = []
-	for a in ants:
-		if a.job != "idle" or a.errand == "dig_at" or a.caste == "queen" or a.caste == "nurse":
-			continue
-		var pri := 0.0 if a.role == "digger" else 30.0
-		cands.append([Vector2(a.cell - target).length() + pri, a])
-	cands.sort_custom(func(x, y): return x[0] < y[0])
-	var sent := 0
-	for e in cands:
-		if sent >= count:
-			break
-		var a: ColonyAnt = e[1]
-		var stand := Game.nav.stand_cell_for(target, a.cell)
-		if stand.x < 0:
-			return 0
-		a.carrying = "" if a.role == "digger" else a.carrying
-		a.dwell = 0.0
-		a.errand = "dig_at"
-		a.errand_cell = target
-		a.look = Vector2.ZERO
-		if a.go_to(stand, Game.nav):
-			sent += 1
-		else:
-			a.errand = ""
-	return sent
-
-## A random cell of a site. Cells another ambient ant has claimed as its destination (or is resting
-## on) are skipped when possible, so ants spread over a chamber instead of heaping on one spot.
-## Fresh food found: the nearest idle, empty-handed foragers / commuters drop what they are doing and
-## rush to it (spread over its feeding spots). Returns how many were recruited.
-func recruit_food(src: Vector2i, count := 8) -> int:
-	var cands: Array = []
-	for a in ants:
-		if a.job != "idle" or a.carrying != "" or a.caste == "queen" or a.court_spot >= 0 \
-				or not (a.role == "forager" or a.role == "commuter" or a.role == "scout" or a.role == "guard"):
-			continue
-		var d := Vector2(a.cell - src).length()
-		if d < 45.0:
-			cands.append([d, a])
-	cands.sort_custom(func(x, y): return x[0] < y[0])
-	var sent := 0
-	for e in cands:
-		if sent >= count:
-			break
-		var a: ColonyAnt = e[1]
-		var t := Vector2i(-1, -1)
-		for o in [0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5]:
-			var c := src + Vector2i(o, 0)
-			if Game.nav.is_walkable(c) and not is_claimed(c, a):
-				t = c
-				break
-		if t.x < 0:
-			break   # every feeding spot is spoken for
-		if a.go_to(t, Game.nav):
-			a.role = "forager"
-			a.errand = "food"
-			a.errand_cell = src
-			a.dwell = 0.0
-			a.look = Vector2.ZERO
-			a.pause_t = 0.0
-			a.dwell = 0.0
-			a.rush_t = 9.0   # dash there and back: the first loads come home within seconds
-			claim(a, t)
-			sent += 1
-	return sent
-
 ## The queen's court: resting spots AROUND her (never on her). One attendant antennates her face, one
 ## grooms her gaster tip, a few stand along her flank on the far side of her body (drawn behind
 ## her). Each spot: {"pos": Vector2, "face": Vector2 (toward her), "ant": ColonyAnt or null}.
 var court_spots: Array[Dictionary] = []
-
-func setup_court(q: ColonyAnt) -> void:
-	court_spots.clear()
-	var fwd := Vector2.from_angle(q.body_rot)
-	fwd = Vector2(signf(fwd.x) if fwd.x != 0.0 else 1.0, 0.0)
-	var s := q.size
-	var at := func(off: float, back := false) -> void:
-		var p := q.line_pos + fwd * off
-		var face := Vector2(signf((q.line_pos - fwd * 1.5 * s - p).x), 0.0)
-		court_spots.append({"pos": p, "face": face if face.x != 0.0 else fwd, "ant": null, "back": back})
-	at.call(6.6 * s + 6.0)          # face to face at her head
-	at.call(-10.2 * s - 15.0)       # behind her gaster tip, beyond the fresh eggs
-	# a second rank on each side, a body length out, waiting their turn (never under or on her)
-	at.call(6.6 * s + 26.0)
-	at.call(-10.2 * s - 35.0)
 
 func take_court_spot(a: ColonyAnt) -> int:
 	release_court_spot(a)
@@ -275,30 +180,8 @@ func release_court_spot(a: ColonyAnt) -> void:
 		court_spots[a.court_spot].ant = null
 	a.court_spot = -1
 
-## Lay an established scent trail along the nav route between two cells (as if `passes` foragers had
-## already walked it), so a colony starts with its highways instead of a blank floor.
-func lay_route(from: Vector2i, to: Vector2i, food: bool, passes := 3.0) -> void:
-	if Game.nav == null or not pheromones.is_ready():
-		return
-	# walk a stand-in ant along the route so the scent follows the same lanes and surfaces real
-	# foragers take (it is never added to the tree)
-	var g := ColonyAnt.new()
-	g.caste = "worker"
-	g.place(from)
-	if g.go_to(to, Game.nav) and g._pts.size() > 1:
-		var prev := Vector2.INF
-		for i in g._pts.size() - 1:
-			for k in 4:
-				var t := k / 4.0
-				var gr: Vector2 = g._grips[i].slerp(g._grips[i + 1], t) if g._grips[i].dot(g._grips[i + 1]) > -0.9 else g._grips[i]
-				var p := g._spline(i, t) + gr * ColonyAnt.FOOT_DEPTH * g.size * 0.85
-				if prev != Vector2.INF:
-					var n := maxi(int(prev.distance_to(p) / 2.0), 1)
-					for m in n:
-						pheromones.queue_stamp(prev.lerp(p, float(m) / n), food, passes)
-				prev = p
-	g.free()
-
+## A random cell of a site. Cells another ambient ant has claimed as its destination (or is resting
+## on) are skipped when possible, so ants spread over a chamber instead of heaping on one spot.
 func pick(site: String, floor_only := false) -> Vector2i:
 	var arr: Array = floor_sites.get(site, []) if floor_only else sites.get(site, [])
 	if arr.is_empty():
@@ -628,11 +511,6 @@ func _give_way(a: ColonyAnt, b: ColonyAnt) -> void:
 		o.far_t = maxf(o.far_t, pause + 1.2)
 	else:
 		y.far_t = pause + 1.2
-
-## Standing on the open surface (ground below, sky above): ants can pass side by side in depth.
-func _open_ground(a: ColonyAnt) -> bool:
-	var c := WorldData.pos_to_cell(a.line_pos)
-	return c.y < Game.world.surface_y and Game.world.is_open(c + Vector2i(0, -1)) and a.up.y < -0.5
 
 func _right_of_way(a: ColonyAnt) -> int:
 	if a.caste == "queen":

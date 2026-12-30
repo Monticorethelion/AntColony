@@ -31,26 +31,3 @@ static func grip(c: Vector2i) -> Vector2:
 	if n.length_squared() < 0.04:
 		return Vector2.ZERO
 	return n.normalized()
-
-## Bias the nav so paths run along floors (then walls, then ceilings) and avoid corner-only cells
-## that would make an ant cut through open air. Keeps itself updated as tiles change.
-static func bias_nav(nav: ColonyNav, wd: WorldData) -> void:
-	for y in wd.height:
-		for x in wd.width:
-			_weight(nav, wd, Vector2i(x, y))
-	wd.tile_changed.connect(func(c: Vector2i):
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				_weight(nav, wd, c + Vector2i(dx, dy)))
-
-static func _weight(nav: ColonyNav, wd: WorldData, c: Vector2i) -> void:
-	if not wd.in_bounds(c) or not wd.is_open(c):
-		return
-	var wgt := 3.0
-	if wd.is_solid(c + Vector2i(0, 1)):
-		wgt = 1.0
-	elif wd.is_solid(c + Vector2i(1, 0)) or wd.is_solid(c + Vector2i(-1, 0)):
-		wgt = 1.15
-	elif wd.is_solid(c + Vector2i(0, -1)):
-		wgt = 1.6
-	nav.astar.set_point_weight_scale(c, wgt)

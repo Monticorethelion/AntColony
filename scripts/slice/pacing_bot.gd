@@ -19,7 +19,6 @@ var _status_t := 0.0
 var _marks: Dictionary = {}      ## milestone -> time
 var _phase := 0
 var _sealed := false
-var _guarding := 0
 ## `--pacing-lazy`: a casual player like the hand critic - keeps the opening job split, only buys
 ## Mandibles, only taps veins already beside a tunnel (never digs over to one).
 var lazy := OS.get_cmdline_user_args().has("--pacing-lazy")

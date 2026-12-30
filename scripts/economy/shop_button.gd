@@ -19,9 +19,6 @@ func _ready() -> void:
 	offset_bottom = -150
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
-func center_global() -> Vector2:
-	return get_global_rect().get_center()
-
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		if e.pressed:

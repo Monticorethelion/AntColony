@@ -581,13 +581,6 @@ func _physics_process(dt: float) -> void:
 	_catch_raiders()
 	_tick_held(dt)
 
-## Send a raid party now (n beetles, the first after `delay` s, then one every `gap` s).
-func start_raid(n: int, delay: float, gap: float) -> void:
-	_raid_left = n
-	party_size = n
-	_raid_t = delay
-	_party_gap = gap
-
 var _party_gap := 1.7
 
 func _spawn_raider() -> void:

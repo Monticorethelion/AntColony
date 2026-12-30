@@ -34,7 +34,6 @@ const EPS := 0.0002          ## changes smaller than this let a cell fall asleep
 const SIM_HZ := 60.0
 const FLOOD_ON := 0.85       ## cell counts as flooded above this mass
 const FLOOD_OFF := 0.3
-const DANGER_DEPTH := 0.55   ## an ant standing in this much water is in danger
 const SOIL_CAP := 0.35       ## water mass one soil tile soaks up before it is saturated
 const ABSORB_RATE := 0.06    ## mass per sim-second a soil face soaks up
 const DRY_RATE := 0.01       ## wetness lost per sim-second
@@ -48,6 +47,7 @@ const SEEP_RATE := 2.5      ## mass per sim-second an open-air pond loses into t
 const LEVEL_RATE := 0.6      ## share of the gap to its run's mean a surface cell closes per step
 const FRONT_FRAC := 0.3      ## run-end cells under this share of the mean are a spreading front
 const UNSUPPORTED := 0.2     ## share of an unsupported neighbour's mass that resists sideways inflow
+const PATCH_COST := 40      ## one cell patched by script costs about as much as this many copied natively
 const SUMP_EVERY := 20       ## steps between re-finding each body of tunnel water's lowest point
 
 const K_NONE := 0
@@ -124,8 +124,17 @@ var _next := PackedInt32Array()
 var _rain_cell := PackedInt32Array()
 var _ground := PackedInt32Array()   ## per column: first solid row from the top
 var _under := PackedInt32Array()    ## per column: first row that counts as underground
-var _rain_acc := 0.0
 var _acc := 0.0
+# The step writes into spare buffers and swaps them in, so a tall world costs no per-step allocation.
+var _spare := PackedFloat32Array()   ## last step's old water: equals world.water except in the _stale cells
+var _stale := PackedInt32Array()
+var _spare_rev := -1                 ## world.water_rev the two were last in step at
+var _hspare := PackedFloat32Array()  ## the _hflow / vflow of the step before last, zero except round _spare_flow_at
+var _vspare := PackedFloat32Array()
+var _flow_at := PackedInt32Array()   ## cells that may have written a flow into _hflow / vflow
+var _spare_flow_at := PackedInt32Array()
+var _wet_rows := PackedByteArray()   ## 1: the row may hold water (a dry row is always 0 or found dry on the next look)
+var _wet_rows_rev := -1
 var _scan_row := 0
 var _lmark := PackedInt32Array()
 var _w := 0
@@ -144,6 +153,7 @@ func setup(wd: WorldData) -> void:
 	_tmark.resize(n)
 	_lmark.resize(n)
 	vflow.resize(n)
+	_wet_rows.resize(_h)
 	rain_profile.resize(_w)
 	rain_profile.fill(1.0)
 	_rain_cell.resize(_w)
@@ -174,11 +184,10 @@ func _on_world_grown(_old_h: int) -> void:
 	_tmark.resize(n)
 	_lmark.resize(n)
 	vflow.resize(n)
+	_wet_rows.resize(_h)
+	_wet_rows_rev = -1   # look at every row again
 	# water the new rows start with (sealed flooded caves, set at rest) stays asleep until a dig
 	# beside it wakes it (_on_tile_changed): far-off aquifers cost nothing
-
-func _frozen_row(y: int) -> bool:
-	return band.x >= 0 and y >= keep_top and (y < band.x or y > band.y)
 
 ## Move the live band (see `band`); water in rows it newly covers wakes up.
 func set_band(b: Vector2i) -> void:
@@ -200,15 +209,6 @@ func set_band(b: Vector2i) -> void:
 			if m[i] > 0.0:
 				_wake(i)
 
-## The sim registered by the running scene (or null).
-static func get_instance() -> FluidSim:
-	var g := _game()
-	if g and g.has_meta("fluid_sim"):
-		var s = g.get_meta("fluid_sim")
-		if is_instance_valid(s):
-			return s
-	return null
-
 # ---------------------------------------------------------------- queries
 
 ## Water mass in a cell (0 = dry, 1 = full, slightly above 1 when under pressure).
@@ -216,16 +216,6 @@ func water_at(c: Vector2i) -> float:
 	if world == null or not world.in_bounds(c):
 		return 0.0
 	return world.water[world.idx(c)]
-
-## Static convenience for systems that only know Game.world.
-static func water_at_world(c: Vector2i) -> float:
-	var g := _game()
-	if g == null:
-		return 0.0
-	var wd: WorldData = g.get("world")
-	if wd == null or not wd.in_bounds(c):
-		return 0.0
-	return wd.water[wd.idx(c)]
 
 ## Height of the water column (in cells) from this cell up to the surface.
 func depth_at(c: Vector2i) -> float:
@@ -240,10 +230,6 @@ func depth_at(c: Vector2i) -> float:
 			break
 		p.y -= 1
 	return d
-
-## True when an ant standing in this cell is in deep water (should flee / may drown).
-func in_danger(c: Vector2i) -> bool:
-	return water_at(c) >= DANGER_DEPTH
 
 ## Movement multiplier an ant brain can apply in water (1 = dry, ~0.35 when submerged).
 func wade_factor(c: Vector2i) -> float:
@@ -289,12 +275,8 @@ func mass_underground() -> float:
 	var s := 0.0
 	var m := world.water
 	var y_end := _h if scan_rows <= 0 else mini(scan_rows, _h)
-	var span := _w - 2
-	# row-major with dry rows skipped natively (a tall world's bore is thousands of dry rows)
-	for y in range(world.surface_y, y_end):
+	for y in _rows_with_water(m, world.surface_y, y_end):
 		var row := y * _w
-		if m.slice(row + 1, row + _w - 1).count(0.0) == span:
-			continue
 		for x in range(1, _w - 1):
 			if y >= _under[x]:
 				s += m[row + x]
@@ -347,9 +329,6 @@ func add_pit(c: Vector2i, rate: float) -> void:
 	pits[i] = rate
 	pit_flow[i] = 0.0
 	_wake_around(i)
-
-func is_pit(c: Vector2i) -> bool:
-	return world.in_bounds(c) and pits.has(world.idx(c))
 
 func remove_structure(c: Vector2i) -> bool:
 	if not world.in_bounds(c):
@@ -417,17 +396,18 @@ func step(dt: float) -> void:
 	var t := world.tiles
 	var kind := _kind
 	var m := world.water
-	var nw := m.duplicate()
+	var rev := world.water_rev
+	var nw := _next_water(m)
 	var active := _next
 	_next = PackedInt32Array()
 	_stamp += 1
 	var touched := PackedInt32Array()
+	var faint := PackedInt32Array()   # cells changed by less than EPS: they wake nobody
 	var air := Tiles.AIR
 	var hf := _hflow
-	var hfn := PackedFloat32Array()
-	hfn.resize(w * h)
-	var vfn := PackedFloat32Array()
-	vfn.resize(w * h)
+	_clear_spare_flow(w * h)
+	var hfn := _hspare
+	var vfn := _vspare
 
 	var frz := band.x >= 0
 	for i in active:
@@ -445,7 +425,8 @@ func step(dt: float) -> void:
 			var b := i + w
 			if t[b] == air:
 				var mb: float = m[b]
-				var f := _stable(rem + mb) - mb
+				var both := rem + mb
+				var f := (MAX_MASS if both <= MAX_MASS else _stable(both)) - mb
 				if f > MIN_FLOW and mb > 0.6:
 					# gentler when settling into water: cells feeding one cell from above
 					# and below at once would otherwise overshoot into a checkerboard
@@ -459,6 +440,9 @@ func step(dt: float) -> void:
 					if f > EPS:
 						touched.append(b)
 						moved = true
+					else:
+						faint.append(b)
+						faint.append(i)
 		# 2. spread sideways
 		if rem > 0.0:
 			if k == K_GUTTER_R or k == K_GUTTER_L:
@@ -478,6 +462,9 @@ func step(dt: float) -> void:
 						if f > EPS:
 							touched.append(j)
 							moved = true
+						else:
+							faint.append(j)
+							faint.append(i)
 				# channel end runs into a wall: the overflow spills down off its end. Where it
 				# feeds a tunnel, a full tunnel backs water up over the trough instead (the
 				# trough is a floor across the shaft), so a slope never leaks past itself
@@ -492,6 +479,9 @@ func step(dt: float) -> void:
 							if f > EPS:
 								touched.append(b)
 								moved = true
+							else:
+								faint.append(b)
+								faint.append(i)
 			else:
 				# level difference plus carried momentum (flux across each edge from last step):
 				# moving water keeps moving, so sheets run off slopes and waves slosh.
@@ -530,6 +520,9 @@ func step(dt: float) -> void:
 					if fl > EPS:
 						touched.append(i - 1)
 						moved = true
+					else:
+						faint.append(i - 1)
+						faint.append(i)
 				if fr > 0.0:
 					nw[i] -= fr
 					nw[i + 1] += fr
@@ -538,12 +531,16 @@ func step(dt: float) -> void:
 					if fr > EPS:
 						touched.append(i + 1)
 						moved = true
+					else:
+						faint.append(i + 1)
+						faint.append(i)
 		# 3. pressure pushes up
 		if rem > 0.0 and y > 0:
 			var a := i - w
 			var ka: int = kind[a]
 			if t[a] == air and ka != K_GUTTER_R and ka != K_GUTTER_L:
-				var f := rem - _stable(rem + m[a])
+				var both := rem + m[a]
+				var f := rem - (MAX_MASS if both <= MAX_MASS else _stable(both))
 				if f > MIN_FLOW:
 					f *= 0.3
 				f = clampf(f, 0.0, minf(MAX_SPEED, rem))
@@ -553,6 +550,9 @@ func step(dt: float) -> void:
 					if f > EPS:
 						touched.append(a)
 						moved = true
+					else:
+						faint.append(a)
+						faint.append(i)
 		if moved:
 			touched.append(i)
 
@@ -581,6 +581,8 @@ func step(dt: float) -> void:
 	# natural sumps: the lowest cell of each body of tunnel water seeps into the ground
 	if sump_rate > 0.0:
 		if steps % SUMP_EVERY == 0:
+			_note_wet_rows(touched)   # rows this step has just wetted count too
+			_note_wet_rows(faint)
 			_find_sumps(nw)
 		for i in sumps:
 			var take := minf(nw[i], sumps[i] * dt)
@@ -651,9 +653,70 @@ func step(dt: float) -> void:
 	_tmark = tm
 	_next = nxt
 	_mark = mark
+	_hspare = hf
+	_vspare = vflow
 	_hflow = hfn
 	vflow = vfn
+	_spare_flow_at = _flow_at
+	_flow_at = active
+	touched.append_array(faint)
+	_note_wet_rows(touched)
+	_stale = touched
+	_spare = m
+	var in_step := world.water_rev == rev   # false: a listener edited the old water during the step
 	world.water = nw
+	_spare_rev = world.water_rev if in_step else -1
+	if _wet_rows_rev == rev and in_step:
+		_wet_rows_rev = world.water_rev
+
+## A buffer holding a copy of `m` for the step to write into: the spare one with the cells the last
+## step changed brought up to date, or a fresh copy when someone else edited the water or much moved.
+func _next_water(m: PackedFloat32Array) -> PackedFloat32Array:
+	if _spare_rev != world.water_rev or _spare.size() != m.size() or _stale.size() * PATCH_COST > m.size():
+		return m.duplicate()
+	var nw := _spare
+	for i in _stale:
+		nw[i] = m[i]
+	return nw
+
+## Zero the spare flow buffers: only the cells that wrote to them, or natively when that is most of them.
+func _clear_spare_flow(n: int) -> void:
+	if _hspare.size() != n or _spare_flow_at.size() * PATCH_COST > n:
+		_hspare.resize(n)
+		_vspare.resize(n)
+		_hspare.fill(0.0)
+		_vspare.fill(0.0)
+		return
+	for i in _spare_flow_at:
+		_hspare[i] = 0.0
+		_vspare[i] = 0.0
+		if i > 0:
+			_hspare[i - 1] = 0.0
+
+func _note_wet_rows(cells: PackedInt32Array) -> void:
+	var last := -1
+	for i in cells:
+		var y := i / _w
+		if y != last:
+			_wet_rows[y] = 1
+			last = y
+
+## Rows from y0 up to (not including) y1 that hold any water between the side walls. Dry rows (most of
+## a tall world) are skipped natively.
+func _rows_with_water(water: PackedFloat32Array, y0: int, y1: int) -> PackedInt32Array:
+	if _wet_rows_rev != world.water_rev:   # edited by someone else: look at every row
+		_wet_rows.fill(1)
+		_wet_rows_rev = world.water_rev
+	var out := PackedInt32Array()
+	var span := _w - 2
+	var y := _wet_rows.find(1, y0)
+	while y >= 0 and y < y1:
+		if water.slice(y * _w + 1, y * _w + 1 + span).count(0.0) == span:
+			_wet_rows[y] = 0
+		else:
+			out.append(y)
+		y = _wet_rows.find(1, y + 1)
+	return out
 
 ## Finds the low point of every connected body of tunnel water (4-neighbour flood fill over
 ## wet underground cells) and sets its seep: the deepest wet cell resting on natural ground,
@@ -668,10 +731,7 @@ func _find_sumps(nw: PackedFloat32Array) -> void:
 	var st := _stamp
 	var stack := PackedInt32Array()
 	var y_end := _h - 1 if scan_rows <= 0 else mini(scan_rows, _h - 1)
-	var span := w - 2
-	for y in range(world.surface_y, y_end):
-		if nw.slice(y * w + 1, y * w + w - 1).count(0.0) == span:
-			continue   # a dry row (most of a tall world): skipped natively
+	for y in _rows_with_water(nw, world.surface_y, y_end):
 		for x in range(1, w - 1):
 			if y < _under[x]:
 				continue
@@ -955,11 +1015,6 @@ func _is_surface(nw: PackedFloat32Array, i: int) -> bool:
 	# water above that rests on this cell is the real surface; falling water is not
 	return nw[i] < 0.95
 
-## Edge flux blurred with its neighbouring edges: keeps the momentum of real currents
-## but cancels the cell-to-cell zigzag mode that pure momentum would sustain.
-static func _smooth_flux(hf: PackedFloat32Array, e: int) -> float:
-	return hf[e] * 0.5 + (hf[e - 1] + hf[e + 1]) * 0.25
-
 ## Mass the lower of two stacked cells holds when they share `total` (slight compression).
 static func _stable(total: float) -> float:
 	if total <= MAX_MASS:
@@ -979,11 +1034,12 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 	if _scan_row >= hh:
 		_scan_row = 0
 	var span := w - 2
+	var frz := band.x >= 0
 	for _r in rows:
 		var y := _scan_row
 		_scan_row = (_scan_row + 1) % hh
 		var r0 := y * w + 1
-		if _frozen_row(y):
+		if frz and y >= keep_top and (y < band.x or y > band.y):
 			continue
 		if nw.slice(r0, r0 + span).count(0.0) == span and wet.slice(r0, r0 + span).count(0.0) == span and flooded.slice(r0, r0 + span).count(0) == span:
 			continue   # nothing wet or watery in this row: nothing to dry, seep or wake

@@ -213,6 +213,3 @@ static func apply(ant: Ant, id: String) -> void:
 		var ct := CasteTraits.new()
 		ct.name = "CasteTraits"
 		ant.add_child(ct)
-
-static func stat_frac(id: String, key: String) -> float:
-	return clampf(float(stats_of(id)[key]) / STAT_MAX[key], 0.0, 1.0)

@@ -35,7 +35,6 @@ var nests: Array[Dictionary] = []
 var raiders: Array = []       ## [{r: JobsRaider, nest: Dictionary}]
 var _held := {}               ## JobsRaider -> {gate: Dictionary, t: float}
 var _t := 0.0
-var _done_said := false
 var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:

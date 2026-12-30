@@ -152,12 +152,6 @@ static func slow(a: Ant, key: String, speed_k := 1.0, dig_k := 1.0) -> void:
 		inst._base[a] = [float(a.stats.speed), float(a.stats.dig)]
 	inst._slow[a][key] = [speed_k, dig_k]
 
-## The ant's own speed (before any threat slowed it).
-static func base_speed(a: Ant) -> float:
-	if inst != null and inst._base.has(a):
-		return float(inst._base[a][0])
-	return float(a.stats.speed)
-
 ## A live threat says biting now is unsafe (thick gas at the face, a quake about to hit): the
 ## "TAP TO BITE" prompt stands down.
 static func drill_unsafe() -> bool:
@@ -183,12 +177,6 @@ static func to_screen(p: Vector2) -> Vector2:
 	if inst == null:
 		return p
 	return inst.get_viewport().get_canvas_transform() * p
-
-## Is the world point on screen (inside the play view)?
-static func on_screen(p: Vector2, margin := 0.0) -> bool:
-	var s := to_screen(p)
-	var vs := inst.get_viewport().get_visible_rect().size
-	return s.x > -margin and s.x < vs.x + margin and s.y > -margin and s.y < vs.y + margin
 
 # ------------------------------------------------------------------ setup / tick
 

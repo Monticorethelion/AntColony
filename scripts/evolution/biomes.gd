@@ -42,15 +42,6 @@ static func by_id(id: String) -> Biome:
 			return b
 	return null
 
-## Biome whose nominal band contains a row (for banners / depth readouts).
-static func at_row(wd: WorldData, row: int) -> Biome:
-	if row < wd.surface_y:
-		return all()[0] if row >= wd.surface_y - 4 else null
-	for b in all():
-		if b.contains_row(wd, row):
-			return b
-	return all()[all().size() - 1]
-
 static func index_at(c: Vector2i) -> int:
 	if c.x < 0 or c.y < 0 or c.x >= map_w or c.y >= map_h:
 		return 255
@@ -64,13 +55,6 @@ static func weights_at(c: Vector2i) -> Vector3:
 	if c.x < 0 or c.y < 0 or c.x >= map_w or c.y >= map_h or blend.is_empty():
 		return Vector3(1, 0, 0)
 	return blend[c.y * map_w + c.x]
-
-## Multiplier for a neutral terrain colour: Rootweave warm brown, Rustvein brick red, Amberdeep cold slate.
-static func tint_for(c: Vector2i) -> Color:
-	var w := weights_at(c)
-	var tints := [Color(1.0, 0.96, 0.86), Color(1.18, 0.82, 0.70), Color(0.78, 0.80, 0.92)]
-	var r: Color = tints[0] * w.x + tints[1] * w.y + tints[2] * w.z
-	return Color(r.r, r.g, r.b, 1.0)
 
 ## Build the whole world: frame, sky, biome map, then every biome's apply() top to bottom.
 static func generate(seed_val := 1337, w := 60, h := 220, surface := 12) -> WorldData:

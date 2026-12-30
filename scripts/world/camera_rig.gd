@@ -30,12 +30,6 @@ func _ready() -> void:
 	make_current()
 	process_priority = 1000   # after every other mover, so a pin restore lands this frame
 
-## The player's own pan: moves even a pinned camera (and moves the pin with it).
-func pan_by(world_delta: Vector2) -> void:
-	position += world_delta
-	clamp_to_bounds()
-	_pin_pos = position
-
 ## Ease the camera centre toward a world point (e.g. the dig front). Stops by itself when there, or as
 ## soon as anything else moves the camera (the player panning), so it never fights a finger.
 func follow_to(p: Vector2, rate := 4.0) -> void:

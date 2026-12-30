@@ -65,9 +65,6 @@ static func add_hold(c: Callable) -> void:
 	if active():
 		_inst._holds.append(c)
 
-static func is_held() -> bool:
-	return active() and _inst._held()
-
 ## Drop queued / visible messages that start with `prefix` ("" drops all of them).
 static func clear(prefix := "") -> void:
 	if not active():

@@ -97,10 +97,6 @@ func begin(max_count: int) -> void:
 		deposit(e[0], e[1], e[2])
 	_pending = _pending.slice(extra)
 
-## Queue a stamp for the next frame (e.g. to lay an established trail along a route at startup).
-func queue_stamp(pos: Vector2, food: bool, amount := 1.0) -> void:
-	_pending.append([pos, food, amount])
-
 func deposit(pos: Vector2, food: bool, amount: float = 1.0) -> void:
 	var o := _n * 12
 	_buf[o] = 1.0

@@ -22,10 +22,7 @@ const SHAFT_X0 := 12
 const SHAFT_X1 := 13
 const SHAFT_TOP := 10         ## first open row of the shaft (crater lip)
 const CHAMBER := Rect2i(6, 17, 14, 5)     ## x 6..19, rows 17..21; floor is row 22
-const FLOOR_Y := 21                       ## row ants stand on in the chamber
 const BROOD_CELLS: Array[Vector2i] = [Vector2i(9, 21), Vector2i(10, 21), Vector2i(11, 21)]
-const DEPOT := Vector2i(16, 21)
-const REST := Vector2i(9, 21)             ## where idle ants rest (west end of the hall, by the brood)
 const CRACK_X := 7                        ## the old root crack: a 1-wide channel down from the slope
 const CRACK_BOTTOM := 11                  ## ...then it jogs east and drops into the hall roof
 const CRACK_BEND: Array[Vector2i] = [Vector2i(8, 11), Vector2i(8, 12), Vector2i(8, 13), Vector2i(8, 14),
@@ -128,28 +125,6 @@ static func _box(wd: WorldData, x0: int, y0: int, x1: int, y1: int, t: int) -> v
 	for y in range(y0, y1 + 1):
 		for x in range(x0, x1 + 1):
 			wd.tiles[wd.idx(Vector2i(x, y))] = t
-
-## Wall cells that seal the shaft at the crater lip.
-static func seal_cells() -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
-	for x in range(SHAFT_X0, SHAFT_X1 + 1):
-		out.append(Vector2i(x, SHAFT_TOP))
-	return out
-
-## The shaft's bottom row, where it opens into the hall roof (the short climb for builders).
-static func shaft_foot_cells() -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
-	for x in range(SHAFT_X0, SHAFT_X1 + 1):
-		out.append(Vector2i(x, CHAMBER.position.y - 1))
-	return out
-
-## Cells to mark for the spillway (row by row, chamber side first).
-static func spill_cells() -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
-	for y in range(SPILL_Y0, SPILL_Y1 + 1):
-		for x in range(SPILL_X1, SPILL_X0 - 1, -1):
-			out.append(Vector2i(x, y))
-	return out
 
 static func crack_cells() -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
