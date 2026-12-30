@@ -19,12 +19,8 @@ func _init() -> void:
 func apply(wd: WorldData) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val + 404
-	var body := FastNoiseLite.new()
-	body.seed = seed_val + 41
-	body.frequency = 0.07
-	var knots := FastNoiseLite.new()
-	knots.seed = seed_val + 43
-	knots.frequency = 0.12
+	var body := noise(seed_val + 41, 0.07)
+	var knots := noise(seed_val + 43, 0.12)
 	var top := wd.surface_y + top_depth
 	var bot := mini(wd.surface_y + bottom_depth, wd.height - 1)
 	# 1. damp loam with mossy clay and stone knots

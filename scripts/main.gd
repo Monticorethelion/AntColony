@@ -415,14 +415,8 @@ func _ready() -> void:
 		var cols := [Color("e8e2c8"), Color("ff8a6b"), Color("9be07e")]
 		econ.toast.show_toast(text, "info" if kind == 0 else ("lock" if kind == 1 else "check"), cols[clampi(kind, 0, 2)], 2.2))
 
-	var top_ui := CanvasLayer.new()
-	top_ui.layer = 15
-	add_child(top_ui)
-	overlay = Control.new()
-	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	overlay.draw.connect(_draw_overlay)
-	top_ui.add_child(overlay)
+	overlay = OnScreen.canvas(self, _draw_overlay, 15)
+	var top_ui := overlay.get_parent()
 	seal_status = FluidSealStatus.new()   # is the nest mouth sealed? on the mouth, and in the top bar in storms
 	seal_status.mouth = Vector2i(SliceWorld.NEST.x, SliceWorld.SURFACE - 1)
 	seal_status.strip_rect = Rect2(0, TOP_H, 720.0 - SliceMinimap.SIZE.x - 22.0, 34)   # a slim line under the top bar: the goal row stays readable
@@ -614,29 +608,26 @@ func _on_event(kind: String, data: Dictionary) -> void:
 			fx.sfx.play("clink", 1.2, -6.0)
 			if str(data.get("tool", "")) == "seal" and _neck_sealed():
 				econ.toast.show_toast("Nest mouth sealed!" + (" Back to the dig" if _seal_back.x >= 0.0 else ""), "check", Color("9be07e"), 2.0, true)
-				if _seal_back.x >= 0.0:   # the seal glide took the player up here: take them back down
-					var back := _seal_back
-					_seal_back = Vector2(-1, -1)
-					get_tree().create_timer(1.0).timeout.connect(func() -> void:
-						if _cam_goal.x < 0.0 and input._touches.is_empty():
-							bar.set_water_mode(false)
-							bar.set_tool(JobsDef.TOOL_DIG)
-							quiet_taps(0.6)   # a second tap on the seal / cistern must not become a bite
-							_glide_to(back, cam.zoom.x, 1.6))
+				_back_down(1.0)
 			elif str(data.get("tool", "")) == "drain":
 				econ.toast.show_toast("Cistern built: water it catches feeds a garden (sugar)", "check", Color("8fd0ff"), 2.4)
-				if _seal_back.x >= 0.0:   # the cistern glide took the player up here: take them back down
-					var back2 := _seal_back
-					_seal_back = Vector2(-1, -1)
-					get_tree().create_timer(1.2).timeout.connect(func() -> void:
-						if _cam_goal.x < 0.0 and input._touches.is_empty():
-							bar.set_water_mode(false)
-							bar.set_tool(JobsDef.TOOL_DIG)
-							quiet_taps(0.6)   # a second tap on the seal / cistern must not become a bite
-							_glide_to(back2, cam.zoom.x, 1.6))
+				_back_down(1.2)
 		"fluid_removed":
 			fx.sfx.play("crunch", 1.3, -8.0)
 			econ.toast.show_toast("%s removed" % str(data.get("tool", "")).capitalize(), "info", Color("e8e2c8"), 1.6)
+
+## A glide to the seal / cistern took the player up here: take them back down to the dig soon.
+func _back_down(secs: float) -> void:
+	if _seal_back.x < 0.0:
+		return
+	var back := _seal_back
+	_seal_back = Vector2(-1, -1)
+	get_tree().create_timer(secs).timeout.connect(func() -> void:
+		if _cam_goal.x < 0.0 and input._touches.is_empty():
+			bar.set_water_mode(false)
+			bar.set_tool(JobsDef.TOOL_DIG)
+			quiet_taps(0.6)   # a second tap on the seal / cistern must not become a bite
+			_glide_to(back, cam.zoom.x, 1.6))
 
 ## The storm is over: what it cost, or (a prepared colony) the dry-colony moment with what it earned.
 func _storm_report(caught: float) -> void:
@@ -755,6 +746,7 @@ func _neck_sealed() -> bool:
 		for y in range(SliceWorld.SURFACE, SliceWorld.NEST.y + 1):
 			if world.get_tile(Vector2i(x, y)) == Tiles.BUILT_WALL:
 				any = true
+				break
 		if not any:
 			return false
 	return true
@@ -1993,6 +1985,11 @@ func _tick_need_spot() -> void:
 	var need := EconUpgrades.missing(EconUpgrades.next_cost("mandibles"))
 	if need.is_empty():
 		return
+	var wanted := PackedByteArray()   # by tile type: does it drop something still needed?
+	wanted.resize(256)
+	for t: int in Tiles.DROP:
+		wanted[t] = int(need.has(Tiles.DROP[t][0]))
+	var tiles := world.tiles
 	var vr := _view_rect().grow(-Tiles.TILE_SIZE * 1.5)
 	var top_cut := 110.0 / cam.zoom.y   # (not under the message line)
 	vr = Rect2(vr.position.x, vr.position.y + top_cut, vr.size.x, maxf(vr.size.y - top_cut, 0.0))
@@ -2002,15 +1999,15 @@ func _tick_need_spot() -> void:
 	var bd := INF
 	for y in range(maxi(c0.y, world.surface_y + 3), mini(c1.y, world.height - 1) + 1):
 		for x in range(maxi(c0.x, 1), mini(c1.x, world.width - 2) + 1):
-			var c := Vector2i(x, y)
-			var drop: Array = Tiles.DROP.get(world.get_tile(c), [])
-			if drop.is_empty() or not need.has(str(drop[0])):
+			var t := tiles[y * world.width + x]
+			if wanted[t] == 0:
 				continue
+			var c := Vector2i(x, y)
 			var dd := WorldData.cell_to_pos(c).distance_squared_to(mid)
 			if dd < bd and strike.can_strike(c):
 				bd = dd
 				_need_spot = c
-				_need_res = str(drop[0])
+				_need_res = Tiles.DROP[t][0]
 	if _need_spot.x >= 0:
 		_need_far = Vector2i(-1, -1)
 		return
@@ -2020,15 +2017,15 @@ func _tick_need_spot() -> void:
 	_need_far = Vector2i(-1, -1)
 	for y in range(maxi(b.y - 40, world.surface_y + 3), mini(b.y + 1, world.height - 1)):
 		for x in range(maxi(b.x - 32, 1), mini(b.x + 32, world.width - 2) + 1):
-			var c := Vector2i(x, y)
-			var drop: Array = Tiles.DROP.get(world.get_tile(c), [])
-			if drop.is_empty() or not need.has(str(drop[0])) or Tiles.tier(world.get_tile(c)) > Game.dig_tier:
+			var t := tiles[y * world.width + x]
+			if wanted[t] == 0 or Tiles.tier(t) > Game.dig_tier:
 				continue
+			var c := Vector2i(x, y)
 			var dd := Vector2(c - b).length_squared()
 			if dd < fbd:
 				fbd = dd
 				_need_far = c
-				_need_res = str(drop[0])
+				_need_res = Tiles.DROP[t][0]
 
 func _draw_need_spot(c: Control) -> void:
 	if _need_spot.x < 0 and _need_far.x >= 0:

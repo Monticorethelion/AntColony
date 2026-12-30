@@ -64,12 +64,8 @@ func setup(_main: Node) -> void:
 	world.tile_dug.connect(_on_dug)
 	if main.strike != null:
 		main.strike.struck.connect(_on_strike)
-	ThreatDirector.add_build("vent", "Gas Vent", _icon_vent, VENT_COST, vent_why, _place_vent, _draw_vent,
+	ThreatDirector.add_build("vent", "Gas Vent", BThreatArt.vent_icon, VENT_COST, vent_why, _place_vent, _draw_vent,
 		"A vent shaft: pulls the gas out around it", band_tier)
-
-func _icon_vent(ci: CanvasItem, c: Vector2, sz: float) -> void:
-	BThreatArt.vent_icon(ci, c, sz)
-
 
 func accent() -> Color:
 	return Color("a8e060")
@@ -85,13 +81,7 @@ func urgency() -> float:
 func focus_cell() -> Vector2i:
 	if _pocket_near >= 0:
 		return pockets[_pocket_near].c
-	var best := Vector2i(-1, -1)
-	var bv := 0.0
-	for c: Vector2i in gas:
-		if float(gas[c]) > bv:
-			bv = gas[c]
-			best = c
-	return best
+	return densest(gas)
 
 func status() -> String:
 	if total > 2.0:
@@ -432,7 +422,7 @@ func _draw_vent(ci: CanvasItem, c: Vector2i, d: Dictionary) -> void:
 	var ghost: bool = d.get("ghost", false)
 	var a := 0.55 if ghost else 1.0
 	if ghost:
-		ci.draw_arc(p, VENT_R * TS, 0, TAU, 40, Color(0.6, 1, 0.5, 0.4) if d.get("ok", false) else Color(1, 0.4, 0.3, 0.4), 1.5)
+		ci.draw_arc(p, VENT_R * TS, 0, TAU, 40, tint(d, 0.4), 1.5)
 	# a clay pipe up the wall with a cap, and swirls rising through it
 	ci.draw_rect(Rect2(p + Vector2(-3.5, -14), Vector2(7, 20)), Color(0.42, 0.36, 0.25, a))
 	ci.draw_rect(Rect2(p + Vector2(-5.5, -17), Vector2(11, 4)), Color(0.3, 0.26, 0.18, a))
@@ -502,9 +492,7 @@ func _draw() -> void:
 		draw_circle(p, TS * 0.35 * (1.0 - k), Color(1.0, 0.95, 0.6, 0.9 * (1.0 - k)))
 	for a: Ant in _out:
 		if is_instance_valid(a):
-			for i in 3:
-				var ang := t * 4.0 + i * TAU / 3.0
-				draw_circle(a.position + Vector2(cos(ang) * 6.0, -12 + sin(ang) * 2.0), 1.5, Color("d8ff90"))
+			draw_stars(self, a.position, t * 4.0, Color("d8ff90"), 1.5, -12.0)
 	# choking ants cough: green puffs burst from the head every half second, and the ant shudders
 	# (they move at half speed in the cloud - set_mul)
 	for k0 in _slowed.keys():

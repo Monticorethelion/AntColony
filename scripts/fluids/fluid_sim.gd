@@ -992,7 +992,8 @@ static func _stable(total: float) -> float:
 		return (MAX_MASS * MAX_MASS + total * MAX_COMPRESS) / (MAX_MASS + MAX_COMPRESS)
 	return (total + MAX_COMPRESS) * 0.5
 
-## Rolling slow scan over a few rows per step: soil absorption, drying, damp walls. Covers the whole grid every SCAN_STEPS steps.
+## Rolling slow scan over a few rows per step: soil absorption, drying, damp walls. Covers the whole grid
+## every SCAN_STEPS steps.
 func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array) -> void:
 	var w := _w
 	var hh := _h if scan_rows <= 0 else clampi(scan_rows, 1, _h)
@@ -1088,7 +1089,8 @@ func _refresh_rain_cells() -> void:
 	_find_under(0, _w)
 	_ground_known = true
 
-## Tile c changed: only the ground of its own column can have moved.
+## Tile c changed: only the ground of its own column can have moved. (Code that writes world.tiles near
+## the surface without a tile_changed signal must clear _ground_known.)
 func _update_ground(c: Vector2i) -> void:
 	if not _ground_known:
 		_refresh_rain_cells()

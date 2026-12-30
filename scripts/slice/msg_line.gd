@@ -152,7 +152,16 @@ func _process(delta: float) -> void:
 
 # ------------------------------------------------------------------ drawing
 
+var _fit_key := []
+var _fitted := []
+
 func _fit(text: String, max_w: float) -> Array:   ## [lines, font size]
+	if _fit_key != [text, max_w]:
+		_fit_key = [text, max_w]
+		_fitted = _make_fit(text, max_w)
+	return _fitted
+
+func _make_fit(text: String, max_w: float) -> Array:
 	var fs := FS
 	while fs > MIN_FS and EconDraw.text_width(text, fs) > max_w:
 		fs -= 1

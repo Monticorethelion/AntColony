@@ -17,7 +17,6 @@ var frame := 0
 var _finger := Vector2(-100, -100)
 var _down := false
 var _fade := 0.0
-var _layer: CanvasLayer
 var _ctl: Control
 
 func start(main: Node) -> void:
@@ -27,14 +26,7 @@ func start(main: Node) -> void:
 	Game.dig_power = 3.0
 	for a in m.js.ants:
 		a.speed = 80.0
-	_layer = CanvasLayer.new()
-	_layer.layer = 30
-	add_child(_layer)
-	_ctl = Control.new()
-	_ctl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ctl.draw.connect(_draw_finger)
-	_layer.add_child(_ctl)
+	_ctl = OnScreen.canvas(self, _draw_finger, 30)
 	_run()
 
 func _physics_process(_d: float) -> void:

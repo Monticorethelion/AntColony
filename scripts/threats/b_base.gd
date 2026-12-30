@@ -5,7 +5,6 @@ extends BandThreat
 ## front, ants near a spot, per-ant speed multipliers that never fight the job brains, world-space
 ## text / icons / rings, a phase for the chip, and a tiny world-space tap target ("world buttons").
 
-const TS := float(Tiles.TILE_SIZE)
 const FONT_PX := 11            ## world-space text size (x ~2.2 zoom = ~24 screen px)
 
 var t := 0.0                   ## seconds since setup
@@ -196,6 +195,14 @@ func fx(kind: String, p: Vector2, col: Color, dur := 1.0, txt := "", r := 18.0) 
 
 func tick_fx() -> void:
 	_fx = _fx.filter(func(e: Dictionary) -> bool: return t - float(e.t0) < float(e.dur))
+
+## Moves falling bits {p, v, t} on and drops the old ones (a bit's own "life" wins over `life`).
+func fall(bits: Array[Dictionary], g: float, life: float, delta: float) -> Array[Dictionary]:
+	for d in bits:
+		d.t = float(d.t) + delta
+		d.v = Vector2(d.v) + Vector2(0, g) * delta
+		d.p = Vector2(d.p) + Vector2(d.v) * delta
+	return bits.filter(func(d: Dictionary) -> bool: return float(d.t) < float(d.get("life", life)))
 
 func draw_fx() -> void:
 	for e: Dictionary in _fx:

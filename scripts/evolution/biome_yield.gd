@@ -2,8 +2,7 @@ class_name BiomeYield
 ## "Biomes are each good for specific resources", as a rule the economy feels: ore of a deep biome's own
 ## specialty (weight 3 in Biome.weights) dug INSIDE that biome yields double. Rustvein iron and clay,
 ## Amberdeep amber. Rootweave is the home biome, its riches (roots, nectar, gardens) are simply only
-## found there, so it pays no bonus. Biomes.generate() installs this on every world it builds, so the
-## real game (SliceWorld) and the demo get it for free.
+## found there, so it pays no bonus. Biomes.generate() installs this on every world it builds.
 ##
 ## Implementation: a deferred tile_dug handler tops up the pickup Game.setup_world's own handler has
 ## just created for that tile (same cell + resource), then emits Game event "biome_bonus"

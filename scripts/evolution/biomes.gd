@@ -61,7 +61,7 @@ static func generate(seed_val := 1337, w := 60, h := 220, surface := 12) -> Worl
 		b.root_w.clear()
 		b.root_edges.clear()
 		b.apply(wd)
-	# starter nest mouth just under the surface, centre (same as WorldGen so other pieces can rely on it)
+	# starter nest mouth just under the surface, centre
 	var cx := w / 2
 	for y in range(surface, surface + 3):
 		for x in range(cx - 3, cx + 4):
@@ -75,12 +75,8 @@ static func _build_map(wd: WorldData, seed_val: int) -> void:
 	map_w = wd.width
 	map_h = wd.height
 	map.resize(map_w * map_h)
-	var wave := FastNoiseLite.new()
-	wave.seed = seed_val + 501
-	wave.frequency = 0.06
-	var jit := FastNoiseLite.new()
-	jit.seed = seed_val + 502
-	jit.frequency = 0.22
+	var wave := Biome.noise(seed_val + 501, 0.06)
+	var jit := Biome.noise(seed_val + 502, 0.22)
 	var bl := all()
 	for y in map_h:
 		for x in map_w:

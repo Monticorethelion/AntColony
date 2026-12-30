@@ -1,4 +1,4 @@
-extends BandThreat
+extends CThreat
 ## Band 12, Starstone Deeps: ROCK BURSTS.
 ## Starstone is pressure rock. Every tile dug in the band loads PRESSURE into the rock round the dig front
 ## (a ring round the front fills cyan -> red); it bleeds off slowly by itself. Dig too fast (a held drill,
@@ -12,7 +12,6 @@ extends BandThreat
 ##   caste    Diggers read the rock: their digging adds no pressure and each one at the front bleeds it
 ## Resolved: an answer in use and no burst while the colony digs on -> "The Starstone is calm".
 
-const KEY := "t12_burst"
 const DIG_ADD := 0.012       ## pressure per tile dug in the band by the ants (they widen slowly)
 const HELD_ADD := 0.05       ## per held / off-beat strike of the player's drill (whatever it breaks)
 const PERFECT_EASE := 0.07   ## a perfect strike takes this much off
@@ -26,16 +25,9 @@ var pressure := 0.0
 var braces: Array[Vector2i] = []   ## placed Rock Braces (ThreatDirector.placed, refreshed each tick)
 var bursts := 0
 var perfects := 0
-var phase := 0
-var resolved := false
-var _gate := 3900
-var _last := 4539
-var _t := 0.0
-var _calm_t := 0.0
 var _crackle := -1.0          ## > 0: seconds into the pre-burst crackle
 var _burst_at := Vector2i(-1, -1)
 var _shards: Array[Dictionary] = []   ## {p, v, t, col}
-var _stunned := {}            ## Ant -> seconds left
 var _flash := {}              ## brace cell -> time it absorbed a burst
 var _told_fast := false
 var _ease_pop := 0.0
@@ -44,6 +36,7 @@ var _boom := {}               ## {p, t}: the last burst's flash
 var _fallen := {}             ## cell -> time loose starstone fell there (outlined for a few seconds)
 
 func _init() -> void:
+	_key = "t12_burst"
 	id = "rockburst"
 	band_tier = 12
 	title = "Rock bursts"
@@ -57,11 +50,7 @@ func _init() -> void:
 
 func setup(m: Node) -> void:
 	super.setup(m)
-	var r := CThreatKit.band_rows(band_tier)
-	_gate = r.x
-	_last = r.y
 	_register_build()
-	CThreatIcons.register()
 	_over = CThreatKit.overlay(self, _draw_over)
 	world.tile_dug.connect(_on_dug)
 	if main.strike != null:
@@ -74,9 +63,6 @@ func urgency() -> float:
 	if _crackle >= 0.0:
 		return 1.0
 	return clampf(pressure, 0.1, 0.9) if phase >= 2 and not resolved else 0.1
-
-func focus_cell() -> Vector2i:
-	return CThreatKit.front(main)
 
 ## A cracked boulder throwing shards.
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
@@ -105,18 +91,12 @@ func status() -> String:
 func relief() -> int:
 	return Game.level("relief")
 
-func _in_band(c: Vector2i) -> bool:
-	return c.y >= _gate + 2 and c.y <= _last
-
 const BUILD_ID := "rock_brace"
 const BRACE_COST := {"stone": 16, "amber": 6}
 
 func _register_build() -> void:
-	ThreatDirector.add_build(BUILD_ID, "Rock Brace", _brace_icon, BRACE_COST, _can_brace, _place_brace,
+	ThreatDirector.add_build(BUILD_ID, "Rock Brace", _brace_icon, BRACE_COST, _can_build, _place_brace,
 		_draw_brace, "Absorbs rock bursts within 6 cells", band_tier)
-
-func _can_brace(c: Vector2i) -> String:
-	return CThreatKit.build_spot(world, c, Vector2i(_gate - 10, SliceDeepBands.CORE_BOTTOM))
 
 func _place_brace(c: Vector2i) -> Variant:
 	CThreatKit.floater(main, "braced", WorldData.cell_to_pos(c) + Vector2(0, -16), Color("ffd27a"))
@@ -183,12 +163,7 @@ func tick(delta: float) -> void:
 	_t += delta
 	var f := CThreatKit.front(main)
 	braces = CThreatKit.placed_cells(BUILD_ID)
-	if phase == 0 and f.y >= _gate - 60 and f.y < _last:
-		phase = 1
-		ThreatDirector.announce(self)
-		MsgLine.say("Starstone ahead is under pressure: dig it too fast and it bursts", MsgLine.HIGH, 3.6, Color("8fb8ff"), "info")
-	if phase <= 1 and _in_band(f):
-		phase = 2
+	if _approach(f, "Starstone ahead is under pressure: dig it too fast and it bursts", Color("8fb8ff")):
 		active = true
 	if phase >= 2:
 		var bleed := BLEED * (2.0 if relief() >= 1 else 1.0)
@@ -208,14 +183,7 @@ func tick(delta: float) -> void:
 			if _crackle >= CRACKLE_T:
 				_crackle = -1.0
 				_burst(_burst_at)
-	for a in _stunned.keys():
-		if not is_instance_valid(a):
-			_stunned.erase(a)
-			continue
-		_stunned[a] = float(_stunned[a]) - delta
-		if float(_stunned[a]) <= 0.0:
-			_stunned.erase(a)
-			CThreatKit.slow(a, KEY)
+	_tick_stunned(delta)
 	for s in _shards:
 		s.t += delta
 		s.p += (s.v as Vector2) * delta
@@ -282,7 +250,7 @@ func _burst(at: Vector2i) -> void:
 			CThreatKit.lose(main, a, "rock")
 			continue
 		_stunned[a] = STUN_T
-		CThreatKit.slow(a, KEY, 0.05, 0.05)
+		CThreatKit.slow(a, _key, 0.05, 0.05)
 		CThreatKit.floater(main, "stunned", a.position + Vector2(0, -12), Color("c8d4ff"))
 	# loose starstone falls back into the tunnel round the burst
 	var filled := 0
@@ -310,24 +278,19 @@ func _tick_resolve(delta: float, f: Vector2i) -> void:
 		return
 	_calm_t += delta
 	if _calm_t >= CALM_FOR:
-		resolved = true
-		Game.add_res("amber", 10)
-		Game.add_res("sugar", 10)
-		MsgLine.say("The Starstone is calm! Loose diamonds: +10 amber, +10 sugar", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
-		CThreatKit.sfx(main, "chime", 1.0, 0.0)
+		_resolve({"amber": 10, "sugar": 10}, "The Starstone is calm! Loose diamonds: +10 amber, +10 sugar")
 
 # ------------------------------------------------------------------ draw
 
 func _draw() -> void:
 	var v := CThreatKit.view(main)
-	var T := float(CThreatKit.T)
 	var f := CThreatKit.front(main)
 	# telegraph: pressure glints twinkle in the starstone ahead
 	if phase >= 1:
-		var y0 := maxi(int(v.position.y / T), _gate)
-		var y1 := mini(int(v.end.y / T), _last)
-		var x0 := int(v.position.x / T)
-		var x1 := int(v.end.x / T)
+		var y0 := maxi(int(v.position.y / TS), _gate)
+		var y1 := mini(int(v.end.y / TS), _last)
+		var x0 := int(v.position.x / TS)
+		var x1 := int(v.end.x / TS)
 		for y in range(y0, y1 + 1, 3):
 			for x in range(x0, x1 + 1, 3):
 				var hsh := (x * 73856093) ^ (y * 19349663)
@@ -337,7 +300,7 @@ func _draw() -> void:
 				if not world.in_bounds(c) or world.get_tile(c) != Tiles.STARSTONE:
 					continue
 				var tw := 0.5 + 0.5 * sin(_t * (1.5 + (hsh % 5) * 0.4) + hsh)
-				var p := Vector2(c) * T + Vector2(6, 6)
+				var p := Vector2(c) * TS + Vector2(6, 6)
 				var a := 0.15 + 0.5 * tw * (0.4 + pressure)
 				draw_line(p - Vector2(2.5, 0), p + Vector2(2.5, 0), Color(0.75, 0.85, 1.0, a), 1.0)
 				draw_line(p - Vector2(0, 2.5), p + Vector2(0, 2.5), Color(0.75, 0.85, 1.0, a), 1.0)
@@ -369,9 +332,7 @@ func _draw_over() -> void:
 				o.draw_arc(a.position + Vector2(0, -12), 3.5, PI, TAU, 8, Color(0.55, 0.9, 1.0, 0.8), 1.5)
 	for a in _stunned:
 		if is_instance_valid(a) and v.has_point(a.position):
-			for i in 3:
-				var ang := _t * 5.0 + i * TAU / 3.0
-				o.draw_circle(a.position + Vector2(cos(ang) * 6.0, -10 + sin(ang) * 2.0), 1.5, Color(1, 1, 0.7, 0.9))
+			draw_stars(o, a.position, _t * 5.0, Color(1, 1, 0.7, 0.9), 1.5)
 	if not _boom.is_empty() and _t - float(_boom.t) < 1.2:
 		var k := (_t - float(_boom.t)) / 1.2
 		var bp: Vector2 = _boom.p
@@ -389,9 +350,6 @@ func _draw_over() -> void:
 		var sp: Vector2 = s.p
 		var sv: Vector2 = s.v
 		o.draw_line(sp, sp - sv.normalized() * 4.0, Color(s.col as Color, 1.0 - k), 2.0)
-
-func _exit_tree() -> void:
-	CThreatKit.clear_key(main, KEY)
 
 ## Pacing bot: Relief Bores, a Rock Brace by the front every ~30 rows; it eases off the drill while the
 ## pressure ring is nearly full (hold_drill).

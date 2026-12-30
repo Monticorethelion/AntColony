@@ -14,8 +14,7 @@ extends Node2D
 ## them) and go back on with JobsSystem.adopt(). Raiders are jobs JobsRaider beetles; a held one is
 ## paused (its own physics off, animated from here) and taken out of js.raiders so workers do not flee
 ## it and guards do not mob it; it is put back when it is routed or gives up.
-## Created on demand by CasteTraits (ensure()), or explicitly by a demo.
-
+## Created on demand by CasteTraits (ensure()).
 
 const MAX_GAP := 4               ## widest passage a soldier can plug (cells across)
 const BASH_EVERY := 0.95         ## s between rams of the front beetle (each answered by a shield bash)
@@ -102,7 +101,7 @@ func _on_event(kind: String, data: Dictionary) -> void:
 
 # ------------------------------------------------------------------ queries
 
-## Shield Head soldiers that can be tapped (on the roster, demo extras, posted ones).
+## Shield Head soldiers that can be tapped (on the roster, posted ones).
 func soldiers() -> Array[Ant]:
 	var out: Array[Ant] = []
 	if not Castes.is_unlocked("shield_head"):

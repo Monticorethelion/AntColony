@@ -30,6 +30,12 @@ func apply(_wd: WorldData) -> void:
 func owns(c: Vector2i) -> bool:
 	return Biomes.index_at(c) == index
 
+static func noise(sd: int, freq: float) -> FastNoiseLite:
+	var n := FastNoiseLite.new()
+	n.seed = sd
+	n.frequency = freq
+	return n
+
 ## Set a tile directly (no signals: generation time). Never touches the bedrock frame or the sky.
 func put(wd: WorldData, c: Vector2i, t: int) -> void:
 	if c.x <= 0 or c.y < wd.surface_y or c.x >= wd.width - 1 or c.y >= wd.height - 1:

@@ -16,15 +16,9 @@ func _init() -> void:
 func apply(wd: WorldData) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val + 505
-	var body := FastNoiseLite.new()
-	body.seed = seed_val + 51
-	body.frequency = 0.06
-	var lode := FastNoiseLite.new()
-	lode.seed = seed_val + 53
-	lode.frequency = 0.09
-	var cav := FastNoiseLite.new()
-	cav.seed = seed_val + 55
-	cav.frequency = 0.05
+	var body := noise(seed_val + 51, 0.06)
+	var lode := noise(seed_val + 53, 0.09)
+	var cav := noise(seed_val + 55, 0.05)
 	var top := wd.surface_y + top_depth
 	var bot := wd.height - 1
 	# 1. basalt body with granite pods; iron lodes where the lode noise peaks; open lava-lit vaults

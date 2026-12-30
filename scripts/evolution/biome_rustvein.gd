@@ -17,30 +17,16 @@ func _init() -> void:
 func apply(wd: WorldData) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val + 202
-	var knots := FastNoiseLite.new()
-	knots.seed = seed_val + 21
-	knots.frequency = 0.11
-	var cav := FastNoiseLite.new()
-	cav.seed = seed_val + 23
-	cav.frequency = 0.05
+	var knots := noise(seed_val + 21, 0.11)
+	var cav := noise(seed_val + 23, 0.05)
 	cav.fractal_octaves = 3
-	var vein := FastNoiseLite.new()
-	vein.seed = seed_val + 29
-	vein.frequency = 0.06
-	var warp := FastNoiseLite.new()   # bends the clay laminae and cavern shapes so nothing repeats
-	warp.seed = seed_val + 27
-	warp.frequency = 0.035
-	var rifts := FastNoiseLite.new()  # tall, narrow rift caverns (vertical stretch) mixed with wide halls
-	rifts.seed = seed_val + 25
-	rifts.frequency = 0.07
+	var vein := noise(seed_val + 29, 0.06)
+	var warp := noise(seed_val + 27, 0.035)   # bends the clay laminae and cavern shapes so nothing repeats
+	var rifts := noise(seed_val + 25, 0.07)  # tall, narrow rift caverns (vertical stretch) mixed with wide halls
 	var top := wd.surface_y + top_depth
 	var bot := wd.surface_y + bottom_depth
-	var lens := FastNoiseLite.new()   # clay lenses: flattened blobs
-	lens.seed = seed_val + 31
-	lens.frequency = 0.085
-	var vein2 := FastNoiseLite.new()  # a second vein family, crossing the first
-	vein2.seed = seed_val + 33
-	vein2.frequency = 0.045
+	var lens := noise(seed_val + 31, 0.085)   # clay lenses: flattened blobs
+	var vein2 := noise(seed_val + 33, 0.045)  # a second vein family, crossing the first
 	# 1. rust-earth body with stony knots, pale clay lenses, banded iron veins; caverns where the
 	#    cavern noise is high (stretched wide)
 	for y in range(top - 8, mini(bot + 8, wd.height - 1)):

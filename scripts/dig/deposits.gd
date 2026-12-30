@@ -1,6 +1,6 @@
 class_name DigDeposits
 extends RefCounted
-## Per-stratum deposit rules, shared by the dig showcase and the slice world (SliceWorld._deep):
+## Per-stratum deposit rules, used by the slice world (SliceWorld._deep):
 ##  - every stratum gets its own visible deposits (pockets of ore in the bulk earth), and the deeper
 ##    the stratum, the bigger and more valuable the pockets (sugar crumbs up top; iron seams and amber
 ##    nodules lower down; big amber/iron lodes in the deepest bands);

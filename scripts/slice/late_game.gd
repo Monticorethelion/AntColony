@@ -51,15 +51,8 @@ func setup(main: Node) -> void:
 	EconUpgrades.dig_bonus = 1.0
 	EconGoal.late_goal = goal
 	z_index = 1
-	var layer := CanvasLayer.new()
-	layer.layer = 16
-	add_child(layer)
-	_ui = Control.new()
-	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ui.draw.connect(_draw_ui)
+	_ui = OnScreen.canvas(self, _draw_ui, 16)
 	_ui.gui_input.connect(_ui_input)
-	layer.add_child(_ui)
 	Game.upgrade_bought.connect(_on_bought)
 	_dev.call_deferred()
 	# one thing at a time: the message line waits while a full-screen sheet is up (its own header and

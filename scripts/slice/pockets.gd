@@ -7,6 +7,8 @@ extends Node2D
 ## Add this node right after the main cave (the seals must sit over the terrain but under the ants) and
 ## `lights` above the ants, like the main cave's light.
 
+const _NONE := []
+
 signal opened(label: String, at: Vector2, heart: bool)
 
 var world: WorldData
@@ -68,7 +70,6 @@ func is_sealed(c: Vector2i) -> bool:
 		if not b.is_open:
 			return true
 	return false
-const _NONE := []
 
 func _process(delta: float) -> void:
 	_t -= delta

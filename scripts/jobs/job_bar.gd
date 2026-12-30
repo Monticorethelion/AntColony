@@ -22,6 +22,7 @@ var font: Font
 var _hits: Array = []           ## {rect, kind, id}
 var _flash := {}                ## hit key -> time pressed
 var _t := 0.0
+var _acts := {}                 ## what each job's ants are doing (_activity), as of this draw
 ## Game-added buttons at the end of the tool row: {id, name, color, badge (String), pulse (bool)}.
 var extras: Array = []
 ## Water sub-row: the tool row swaps to Back / Seal / Drain / Slope (FluidTools engineering). The
@@ -153,6 +154,7 @@ func _draw() -> void:
 		else:
 			_draw_tool(r, id)
 	y += C_TOOL_H + mg
+	_acts = _activity()
 	for i in n:
 		var job: String = JobsDef.ORDER[i]
 		_draw_card(Rect2(mg + i * (bw + mg), y, bw, C_CARD_H), job)
@@ -262,14 +264,14 @@ func _pm_button(r: Rect2, s: String, fill: Color, tc: Color) -> void:
 	JobsDef.draw_round_rect(self, r, 11, fill)
 	_text_c(s, Vector2(r.get_center().x, r.get_center().y + 12), 36, tc)
 
-## What the ants on a job are doing right now: {state name -> count} (see _activity).
-func _activity(job: String) -> Dictionary:
+## What the ants are doing right now: {job -> {state name -> count}} (see _activity_of).
+func _activity() -> Dictionary:
 	var out := {}
+	for job in JobsDef.ORDER:
+		out[job] = {}
 	for a in js.ants:
-		if a.job != job:
-			continue
 		var k: String = _activity_of(a)
-		out[k] = int(out.get(k, 0)) + 1
+		out[a.job][k] = int(out[a.job].get(k, 0)) + 1
 	return out
 
 func _activity_of(a: Ant) -> String:
@@ -301,7 +303,7 @@ const LIVE := Color(1, 1, 1, 1)   ## card-text colour marker: "the ants are doin
 func _card_info(job: String, cnt: int) -> Array:
 	var warn := Color("ffb347")
 	var calm := Color(1, 1, 1, 0.55)
-	var act := _activity(job)
+	var act: Dictionary = _acts[job]
 	var n := func(k: String) -> int: return int(act.get(k, 0))
 	# an ant lost on this job lately: say so (and that an idle ant filled in), so counts never drop silently
 	var lost := js.loss_note(job)

@@ -1,4 +1,4 @@
-extends BandThreat
+extends AThreat
 ## Band 2, Rustvein Caverns: BEETLE NESTS.
 ## Raider beetles breed in hives in the Rustvein walls, off the bore line.
 ##   TELEGRAPH  once the colony is near a nest, the beetles tunnel toward the closest colony tunnel: a
@@ -30,12 +30,9 @@ const SHELL := Color("6a2c1c")
 const SHELL_HI := Color("d0703a")
 const ACC := Color("ff7a4a")
 
-var js: JobsSystem
 var nests: Array[Dictionary] = []
 var raiders: Array = []       ## [{r: JobsRaider, nest: Dictionary}]
 var _held := {}               ## JobsRaider -> {gate: Dictionary, t: float}
-var _t := 0.0
-var _rng := RandomNumberGenerator.new()
 
 func _init() -> void:
 	id = "beetles"
@@ -52,9 +49,8 @@ func _init() -> void:
 func accent() -> Color:
 	return ACC
 
-func setup(main: Node) -> void:
-	super.setup(main)
-	js = main.js
+func setup(m: Node) -> void:
+	super.setup(m)
 	_rng.seed = 2207
 	ThreatDirector.add_build("beetle_gate", "Beetle gate", _gate_icon, {"iron": 10, "stone": 8}, _gate_ok, _gate_place, _gate_draw,
 		"Ants pass, beetles don't", 2)
@@ -378,19 +374,15 @@ func status() -> String:
 	var digging := 0
 	var raiding := 0
 	var done := 0
-	var out := 0
 	for n in nests:
 		match str(n.state):
 			"dig": digging += 1
 			"open": raiding += 1
 			"dead", "sealed": done += 1
-	for e: Dictionary in raiders:
-		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
-			out += 1
-	if out > 0:
+	if _raider_out() != null:
 		return "Beetle raid! %s" % ("held at a gate" if not _held.is_empty() else "guards to it")
 	if digging > 0:
-		var n := _dig_nest()
+		var n := _nest_in("dig")
 		return "Beetles tunnelling: %d cells to go" % maxi(0, (n.path as Array).size() - int(n.dug))
 	if raiding > 0:
 		return "%d beetle nest%s raiding" % [raiding, "" if raiding == 1 else "s"]
@@ -398,26 +390,28 @@ func status() -> String:
 		return "Nests handled: %d of %d" % [done, nests.size()]
 	return ""
 
-## The world callout (the chip says the rest): one word for what is happening at the marker.
-func callout() -> String:
+## The first beetle on the move, or null.
+func _raider_out() -> JobsRaider:
 	for e: Dictionary in raiders:
 		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
-			return "BEETLE RAID"
-	for n in nests:
-		if n.state == "dig":
-			return "BREAK-IN HERE"
-	return "BEETLE NEST"
+			return e.r
+	return null
 
-func _dig_nest() -> Dictionary:
+func _nest_in(state: String) -> Dictionary:
 	for n in nests:
-		if n.state == "dig":
+		if n.state == state:
 			return n
 	return {}
 
+## The world callout (the chip says the rest): one word for what is happening at the marker.
+func callout() -> String:
+	if _raider_out() != null:
+		return "BEETLE RAID"
+	return "BEETLE NEST" if _nest_in("dig").is_empty() else "BREAK-IN HERE"
+
 func urgency() -> float:
-	for e: Dictionary in raiders:
-		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
-			return 1.0
+	if _raider_out() != null:
+		return 1.0
 	for n in nests:
 		if n.state == "dig":
 			return 0.6
@@ -426,16 +420,13 @@ func urgency() -> float:
 	return 0.1
 
 func focus_cell() -> Vector2i:
-	for e: Dictionary in raiders:
-		if is_instance_valid(e.r) and (e.r as JobsRaider).is_threat():
-			return (e.r as JobsRaider).cell
-	for n in nests:
-		if n.state == "dig":
-			return n.breach
-	for n in nests:
-		if n.state == "open":
-			return n.mouth
-	return Vector2i(-1, -1)
+	var r := _raider_out()
+	if r != null:
+		return r.cell
+	var n := _nest_in("dig")
+	if not n.is_empty():
+		return n.breach
+	return _nest_in("open").get("mouth", Vector2i(-1, -1))
 
 func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	# a beetle seen from above: domed shell, seam, head, jaws
@@ -451,7 +442,6 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 # ------------------------------------------------------------------ world drawing
 
 func _draw() -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	for n in nests:
 		var st := str(n.state)
 		if st == "sleep" and ThreatDirector.deepest() < int(n.mouth.y) - WAKE - 10:
@@ -510,21 +500,6 @@ func _draw() -> void:
 
 # ------------------------------------------------------------------ the Beetle gate (build)
 
-## The tunnel's narrow cross-section through c: the shorter of its horizontal and vertical open runs.
-func _span(c: Vector2i) -> Array[Vector2i]:
-	var hz: Array[Vector2i] = [c]
-	var vt: Array[Vector2i] = [c]
-	for dir in [-1, 1]:
-		var k := 1
-		while k <= 4 and world.is_open(c + Vector2i(dir * k, 0)):
-			hz.append(c + Vector2i(dir * k, 0))
-			k += 1
-		k = 1
-		while k <= 4 and world.is_open(c + Vector2i(0, dir * k)):
-			vt.append(c + Vector2i(0, dir * k))
-			k += 1
-	return hz if hz.size() <= vt.size() else vt
-
 func _gate_ok(c: Vector2i) -> String:
 	if not world.is_open(c):
 		return "Gates go in an open tunnel"
@@ -576,13 +551,12 @@ func _gate_place(c: Vector2i) -> Variant:
 	return {"cells": s, "hp": GATE_HP + 8.0 * Game.level("armour"), "max": GATE_HP + 8.0 * Game.level("armour"), "hit": -9.0, "vertical": s.size() > 1 and s[1].x == c.x}
 
 func _gate_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	var cells: Array = data.get("cells", [c])
 	if data.get("ghost", false):
 		cells = _span(c) if world.is_open(c) else [c]
 	var ghost: bool = data.get("ghost", false)
 	var a := 0.55 if ghost else 1.0
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color(1, 1, 1)
+	var tint := _ghost_tint(data)
 	var bar := Color(Color("4a3a34") * tint, a)
 	var rim := Color(Color("c7684c") * tint, a)
 	var shake := Vector2.ZERO
@@ -591,24 +565,24 @@ func _gate_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var vert := cells.size() > 1 and (cells[1] as Vector2i).x == (cells[0] as Vector2i).x
 	for k: Vector2i in cells:
 		var p := WorldData.cell_to_pos(k) + shake
-		var r := Rect2(p - Vector2(ts, ts) * 0.5, Vector2(ts, ts))
+		var r := Rect2(p - Vector2(TS, TS) * 0.5, Vector2(TS, TS))
 		if ghost:
 			ci.draw_rect(r, Color(tint, 0.3))
 			ci.draw_rect(r, Color(tint, 0.9), false, 1.2)
 		if vert:   # the gate spans a vertical run (a sideways tunnel): bars stand across it
-			ci.draw_rect(Rect2(r.position.x + ts * 0.35, r.position.y, ts * 0.3, ts), bar)
+			ci.draw_rect(Rect2(r.position.x + TS * 0.35, r.position.y, TS * 0.3, TS), bar)
 		else:
 			for i in 3:
 				var x := r.position.x + 2.0 + i * 4.0
 				ci.draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), bar, 2.2)
-			ci.draw_line(Vector2(r.position.x, r.position.y + ts * 0.3), Vector2(r.end.x, r.position.y + ts * 0.3), rim, 1.6)
-			ci.draw_line(Vector2(r.position.x, r.end.y - ts * 0.3), Vector2(r.end.x, r.end.y - ts * 0.3), rim, 1.6)
+			ci.draw_line(Vector2(r.position.x, r.position.y + TS * 0.3), Vector2(r.end.x, r.position.y + TS * 0.3), rim, 1.6)
+			ci.draw_line(Vector2(r.position.x, r.end.y - TS * 0.3), Vector2(r.end.x, r.end.y - TS * 0.3), rim, 1.6)
 		ci.draw_circle(p, 1.4, rim)
 	if not ghost and float(data.get("hp", 1.0)) < float(data.get("max", 1.0)):
-		var p0 := WorldData.cell_to_pos(cells[0]) + Vector2(-ts * 0.5, -ts * 0.5 - 5)
+		var p0 := WorldData.cell_to_pos(cells[0]) + Vector2(-TS * 0.5, -TS * 0.5 - 5)
 		var f := clampf(float(data.hp) / float(data.max), 0.0, 1.0)
-		ci.draw_rect(Rect2(p0, Vector2(ts, 3)), Color(0, 0, 0, 0.7))
-		ci.draw_rect(Rect2(p0, Vector2(ts * f, 3)), Color(1.0 - f, 0.4 + 0.5 * f, 0.2))
+		ci.draw_rect(Rect2(p0, Vector2(TS, 3)), Color(0, 0, 0, 0.7))
+		ci.draw_rect(Rect2(p0, Vector2(TS * f, 3)), Color(1.0 - f, 0.4 + 0.5 * f, 0.2))
 
 func _gate_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 48.0

@@ -48,7 +48,7 @@ const GARDENS := [Vector2i(12 + OX, 28), Vector2i(47 + OX, 55), Vector2i(13 + OX
 ## Gate bands, top to bottom: [first row, tile, Mandibles tier]. Each is two rows, full width.
 const GATES := [[BAND, Tiles.ROCK, 1], [DEEP_BAND, Tiles.ORE_AMBER, 2], [164, Tiles.GRANITE, 3],
 	[254, Tiles.BASALT, 4], [344, Tiles.OBSIDIAN, 5]]
-## Arrival rows: the first dug tile at or below a row "reaches" that layer (banner + card):
+## Arrival rows: the first dug tile at or below a row "reaches" that layer (a card):
 ## [row, Biomes index, card title, card line]. The last one is the end of the dig.
 const LAYERS := [
 	[GOAL_ROW, 1, "FIRST DEEP LAYER REACHED", "Rustvein Caverns: iron crusts every wall"],
@@ -188,9 +188,7 @@ func _shelf(wd: WorldData) -> void:
 ## A sealed hollow right under the shelf: AIR in the world from the start, hidden by DigCaveBreach
 ## until the shelf above it is bitten through, lined with deposits worth hauling.
 func _carve_cave(wd: WorldData) -> void:
-	var n := FastNoiseLite.new()
-	n.seed = 5
-	n.frequency = 0.25
+	var n := Biome.noise(5, 0.25)
 	# plain earth around it so its deposits are the only treasure in sight
 	for y in range(BAND + 2, CAVE_FLOOR + 3):
 		for x in range(17 + OX, 45 + OX):
@@ -316,9 +314,7 @@ func _keep_out(c: Vector2i) -> bool:
 
 func _deep_band(wd: WorldData) -> void:
 	# ...right under the amber seam, a first Rustvein hall with iron-crusted walls to break into
-	var n := FastNoiseLite.new()
-	n.seed = 9
-	n.frequency = 0.2
+	var n := Biome.noise(9, 0.2)
 	for y in range(DEEP_BAND + 3, DEEP_BAND + 9):
 		for x in range(20 + OX, 42 + OX):
 			var d := Vector2((x - 31.0 - OX) / 10.0, (y - (DEEP_BAND + 6.0)) / 3.0).length()
@@ -335,9 +331,7 @@ func _deep_band(wd: WorldData) -> void:
 ## the band's real gate (a granite body would read as one locked mass behind it). The first stretch
 ## under each gate is kept free of open caverns, so every gate seals cleanly.
 func _lower_bands(wd: WorldData) -> void:
-	var knots := FastNoiseLite.new()
-	knots.seed = 77
-	knots.frequency = 0.13
+	var knots := Biome.noise(77, 0.13)
 	for y in range(int(GATES[2][0]) + 2, int(GATES[3][0])):
 		for x in range(1, W - 1):
 			var c := Vector2i(x, y)
@@ -427,9 +421,7 @@ func _heart(wd: WorldData) -> void:
 func _pocket(wd: WorldData, ctr: Vector2, rx: float, ry: float, lining: Array, bulk: int, label: String, seed_val: int, heart := false) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
-	var n := FastNoiseLite.new()
-	n.seed = seed_val
-	n.frequency = 0.25
+	var n := Biome.noise(seed_val, 0.25)
 	var area := Rect2i(int(ctr.x - rx) - 3, int(ctr.y - ry) - 3, int(rx * 2) + 7, int(ry * 2) + 7)
 	_protect.append(area)
 	var cells := {}

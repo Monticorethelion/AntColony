@@ -1,4 +1,4 @@
-extends BandThreat
+extends CThreat
 ## Band 14, Lodestone Shell: MAGNETIC DRIFT.
 ## The core's iron shell hums. Every so often a MAGNETIC STORM builds (telegraph: field lines swirl round
 ## the dig front, compass needles spin, a line on the message bar), then for a while ants in the band
@@ -11,7 +11,6 @@ extends BandThreat
 ##   tactic   straight shafts: a trip straight up or down one shaft never drifts (side galleries do)
 ## Resolved: a storm passes with an answer in place and (almost) nobody lost -> "Your ants hold their bearing".
 
-const KEY := "t14_drift"
 const CALM := Vector2(38.0, 60.0)
 const WARN_T := 10.0
 const STORM_T := 18.0
@@ -24,11 +23,6 @@ var stage := 0                  ## 0 calm, 1 storm building, 2 storm
 var clock := 28.0
 var confused := {}              ## Ant -> seconds left
 var detours := 0                ## detours in this storm
-var phase := 0
-var resolved := false
-var _gate := 5200
-var _last := 5799
-var _t := 0.0
 var _guard := false
 var _last_detour := -10.0
 var _beacons: Array[Vector2i] = []
@@ -36,6 +30,7 @@ var _wander: Array[Dictionary] = []   ## {from, to, t}: detour arrows drawn for 
 var _kept_pop := {}                   ## beacon cell -> time it last kept an ant on course
 
 func _init() -> void:
+	_key = "t14_drift"
 	id = "drift"
 	band_tier = 14
 	title = "Magnetic drift"
@@ -49,10 +44,6 @@ func _init() -> void:
 
 func setup(m: Node) -> void:
 	super.setup(m)
-	var r := CThreatKit.band_rows(band_tier)
-	_gate = r.x
-	_last = r.y
-	CThreatIcons.register()
 	ThreatDirector.add_build(BEACON, "Pheromone Beacon", _beacon_icon, BEACON_COST, _can_build, _place_beacon,
 		_draw_beacon, "Ants near it keep their way in magnetic storms", band_tier)
 	if Game.nav != null:
@@ -61,7 +52,7 @@ func setup(m: Node) -> void:
 func _exit_tree() -> void:
 	if Game.nav != null and Game.nav.path_hook == Callable(self, "_hook"):
 		Game.nav.path_hook = Callable()
-	CThreatKit.clear_key(main, KEY)
+	super._exit_tree()
 
 func accent() -> Color:
 	return Color("a8b4d8")
@@ -70,9 +61,6 @@ func urgency() -> float:
 	if resolved:
 		return 0.1
 	return [0.2, 0.7, 1.0][stage] if phase >= 2 else 0.1
-
-func focus_cell() -> Vector2i:
-	return CThreatKit.front(main)
 
 func compass() -> int:
 	return Game.level("compass")
@@ -98,13 +86,7 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_colored_polygon(PackedVector2Array([c + d * s * 0.34, c + n * s * 0.08, c - n * s * 0.08]), Color(0.95, 0.3, 0.25))
 	ci.draw_colored_polygon(PackedVector2Array([c - d * s * 0.34, c + n * s * 0.08, c - n * s * 0.08]), Color(0.9, 0.9, 0.95))
 
-func _in_band(c: Vector2i) -> bool:
-	return c.y >= _gate + 2 and c.y <= _last
-
 # ------------------------------------------------------------------ builds
-
-func _can_build(c: Vector2i) -> String:
-	return CThreatKit.build_spot(world, c, Vector2i(_gate - 10, SliceDeepBands.CORE_BOTTOM))
 
 func _place_beacon(c: Vector2i) -> Variant:
 	CThreatKit.sfx(main, "chime", 0.9, -3.0)
@@ -120,13 +102,12 @@ func _beacon_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 func _draw_beacon(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var a := 0.6 if bool(data.get("ghost", false)) else 1.0
 	var p := WorldData.cell_to_pos(c)
-	var T := float(CThreatKit.T)
 	var kp := clampf(1.0 - (_t - float(_kept_pop.get(c, -10.0))) / 0.8, 0.0, 1.0)
-	ci.draw_circle(p, BEACON_R * T, Color(0.6, 1.0, 0.4, (0.04 + 0.08 * kp) * a))
+	ci.draw_circle(p, BEACON_R * TS, Color(0.6, 1.0, 0.4, (0.04 + 0.08 * kp) * a))
 	for k in 2:
 		var ph := fmod(_t * 0.5 + k * 0.5, 1.0)
-		ci.draw_arc(p, BEACON_R * T * ph, 0, TAU, 40, Color(0.7, 1.0, 0.45, 0.35 * (1.0 - ph) * a), 1.5)
-	ci.draw_arc(p, BEACON_R * T, 0, TAU, 48, Color(0.7, 1.0, 0.45, (0.25 + 0.5 * kp) * a), 1.2)
+		ci.draw_arc(p, BEACON_R * TS * ph, 0, TAU, 40, Color(0.7, 1.0, 0.45, 0.35 * (1.0 - ph) * a), 1.5)
+	ci.draw_arc(p, BEACON_R * TS, 0, TAU, 48, Color(0.7, 1.0, 0.45, (0.25 + 0.5 * kp) * a), 1.2)
 	ci.draw_line(p + Vector2(0, 6), p + Vector2(0, -4), Color(Color("8a6a3a"), a), 2.0)
 	ci.draw_circle(p + Vector2(0, -5), 3.0 + 0.6 * sin(_t * 4.0), Color(0.75, 1.0, 0.5, a))
 
@@ -236,12 +217,7 @@ func tick(delta: float) -> void:
 	_beacons = CThreatKit.placed_cells(BEACON)
 	if Game.nav != null and not Game.nav.path_hook.is_valid():
 		Game.nav.path_hook = _hook
-	if phase == 0 and f.y >= _gate - 60 and f.y < _last:
-		phase = 1
-		ThreatDirector.announce(self)
-		MsgLine.say("The Lodestone hums: in its magnetic storms ants lose their way", MsgLine.HIGH, 3.6, Color("b8c4e8"), "info")
-	if phase <= 1 and _in_band(f):
-		phase = 2
+	_approach(f, "The Lodestone hums: in its magnetic storms ants lose their way", Color("b8c4e8"))
 	if phase >= 2:
 		clock -= delta
 		match stage:
@@ -267,7 +243,7 @@ func tick(delta: float) -> void:
 			confused.erase(a)
 			continue
 		confused[a] = float(confused[a]) - delta
-		CThreatKit.slow(a, KEY, 0.8 if float(confused[a]) > 0.0 else 1.0)
+		CThreatKit.slow(a, _key, 0.8 if float(confused[a]) > 0.0 else 1.0)
 		if float(confused[a]) <= 0.0:
 			confused.erase(a)
 	for wv in _wander:
@@ -283,11 +259,7 @@ func _storm_over() -> void:
 	if detours > 2:
 		MsgLine.say("The storm passed: %d ants lost their way. Beacons, a Compass or Carriers keep them on course" % detours, MsgLine.HIGH, 4.0, Color("b8c4e8"), "info")
 	elif not resolved:
-		resolved = true
-		Game.add_res("iron", 12)
-		Game.add_res("amber", 8)
-		MsgLine.say("Your ants hold their bearing through the storm! +12 iron, +8 amber", MsgLine.HIGH, 3.6, Color("9be07e"), "check")
-		CThreatKit.sfx(main, "chime", 1.0, 0.0)
+		_resolve({"iron": 12, "amber": 8}, "Your ants hold their bearing through the storm! +12 iron, +8 amber")
 
 # ------------------------------------------------------------------ draw
 

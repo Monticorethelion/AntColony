@@ -27,7 +27,7 @@ const BAND_PX := 40.0     ## surface band: SURF -> MIDC
 const DEPTH_PX := 320.0   ## by this depth the water is DEEP
 const SUBMERGED := 0.35   ## mean mass of a cell and its vertical neighbours that counts as inside a body
 
-## Body-water palette (defaults: the clear blue of the demos). use_deep_palette() switches to
+## Body-water palette (default: a clear blue). use_deep_palette() switches to
 ## murkier ground water: see-through at the surface, darkening fast with depth.
 var c_surf := SURF
 var c_mid := MIDC

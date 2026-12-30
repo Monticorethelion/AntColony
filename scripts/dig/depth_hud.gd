@@ -64,19 +64,9 @@ func setup(wd: WorldData, cam: Camera2D) -> void:
 	camera = cam
 	layer = 5
 	_font = ThemeDB.fallback_font
-	_ctl = Control.new()
-	_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ctl.draw.connect(_draw_hud)
-	add_child(_ctl)
-	var cl := CanvasLayer.new()   # the readout sits in the top bar: its own layer above the bar's panel
-	cl.layer = 11
-	add_child(cl)
-	_chip_ctl = Control.new()
-	_chip_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_chip_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_chip_ctl.draw.connect(func() -> void: _draw_chip(_chip_ctl, panel_rect, exp(-(_t - _pop_t) * 4.0)))
-	cl.add_child(_chip_ctl)
+	_ctl = OnScreen.canvas(self, _draw_hud)
+	# the readout sits in the top bar: its own layer above the bar's panel
+	_chip_ctl = OnScreen.canvas(self, func() -> void: _draw_chip(_chip_ctl, panel_rect, exp(-(_t - _pop_t) * 4.0)), 11)
 	_deepest = wd.surface_y
 	_shown_depth = 0.0
 	wd.tile_dug.connect(func(c: Vector2i, _o: int) -> void:

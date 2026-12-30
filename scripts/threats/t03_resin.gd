@@ -1,4 +1,4 @@
-extends BandThreat
+extends AThreat
 ## Band 3, Amberdeep Hollows: RESIN SEEPS.
 ## Hot resin oozes out of the pale walls near the dig front, runs downhill, gums up the ants wading in
 ## it and, left alone, hardens into amber plugs that close the tunnel (often the bore itself).
@@ -29,17 +29,11 @@ const SLOW := 0.35
 const TRAY_PAY := 1.0         ## resin a tray turns into one amber
 const ACC := Color("ffb02e")
 
-var js: JobsSystem
 var resin := {}               ## Vector2i -> amount (0..1)
 var age := {}                 ## Vector2i -> seconds thick
 var seeps: Array[Dictionary] = []   ## {wall, out, t, state: warn/ooze/dry, made, caught}
-var _t := 0.0
-var _clock := FIRST_GAP
-var _step_t := 0.0
-var _made := 0
 var _plugs := 0
 var plug_cells: Array[Vector2i] = []   ## amber plugs the resin set into (still standing)
-var _rng := RandomNumberGenerator.new()
 var _slowed := {}
 
 func _init() -> void:
@@ -57,9 +51,9 @@ func _init() -> void:
 func accent() -> Color:
 	return ACC
 
-func setup(main: Node) -> void:
-	super.setup(main)
-	js = main.js
+func setup(m: Node) -> void:
+	super.setup(m)
+	_clock = FIRST_GAP
 	_rng.seed = 3301
 	ThreatDirector.add_build("drip_tray", "Drip tray", _tray_icon, {"clay": 8, "stone": 6}, _tray_ok, _tray_place, _tray_draw,
 		"Catches resin, pays it as amber", 3)
@@ -68,21 +62,12 @@ func setup(main: Node) -> void:
 func _warm() -> bool:
 	return Game.level("lanterns") >= 2
 
-func _in_band(r: int) -> bool:
-	var b := ThreatDirector.band_rows(band_tier)
-	return r >= b.x and r <= b.y
-
 # ------------------------------------------------------------------ tick
 
 func tick(dt: float) -> void:
 	_t += dt
-	var deep := ThreatDirector.deepest()
-	var b := ThreatDirector.band_rows(band_tier)
-	if deep >= b.x + 4 and deep <= b.y + 20 and _made < MAX_SEEPS:
-		_clock -= dt
-		if _clock <= 0.0:
-			_clock = _rng.randf_range(GAP.x, GAP.y)
-			_new_seep()
+	if _due(dt, MAX_SEEPS, GAP):
+		_new_seep()
 	for s in seeps:
 		s.t = float(s.t) + dt
 		match str(s.state):
@@ -112,30 +97,11 @@ func tick(dt: float) -> void:
 
 ## A new seep on a wall by the tunnels near the dig front (resin runs down toward the work).
 func _new_seep() -> void:
-	var deep := ThreatDirector.deepest()
-	var front: Vector2i = main._front if main._front.x >= 0 else Vector2i(SliceWorld.SHAFT_X, deep)
-	var best := {}
-	var bs := -INF
-	var reach := js.reach()
-	for i in 220:
-		var c := Vector2i(front.x + _rng.randi_range(-12, 12), deep - _rng.randi_range(3, 20))
-		if not reach.has(c) or not _in_band(c.y):
-			continue
-		for d: Vector2i in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1)]:
-			var w := c + d
-			var t := world.get_tile(w)
-			if not world.is_solid(w) or t == Tiles.BEDROCK or t == Tiles.BUILT_WALL or Tiles.tier(t) > 3:
-				continue
-			if _seep_at(w):
-				continue
-			var sc := -absf(c.x - front.x) * 0.3 + (2.0 if d.y == 0 else 0.0) + _rng.randf() * 3.0
-			if sc > bs:
-				bs = sc
-				best = {"wall": w, "out": c}
+	var x := _front().x
+	var best := _find_wall(220, 12, Vector2i(3, 20), ALL_SIDES, _seep_at, func(c: Vector2i, d: Vector2i) -> float:
+		return -absf(c.x - x) * 0.3 + (2.0 if d.y == 0 else 0.0))
 	if best.is_empty():
-		_clock = 6.0
 		return
-	_made += 1
 	seeps.append({"wall": best.wall, "out": best.out, "t": 0.0, "state": "warn", "caught": 0.0})
 	ThreatDirector.announce(self)
 	ThreatDirector.say("Resin beads on a wall near the dig: a seep is about to burst", MsgLine.HIGH, ACC, "amber", 3.0)
@@ -224,12 +190,6 @@ func _flow(dt: float) -> void:
 			if _plugs == 1 or _plugs % 4 == 0:
 				ThreatDirector.say("Resin set into an amber plug: Mark it, diggers break it for amber", MsgLine.HIGH, ACC, "amber", 3.2)
 
-func _ant_in(c: Vector2i) -> bool:
-	for a in js.ants:
-		if a.cell == c:
-			return true
-	return false
-
 func _tick_ants() -> void:
 	var now := {}
 	for a in js.ants:
@@ -290,21 +250,20 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 # ------------------------------------------------------------------ world drawing
 
 func _draw() -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	var warm := _warm()
 	for c: Vector2i in resin:
 		var a: float = resin[c]
 		var p := WorldData.cell_to_pos(c)
-		var h := ts * clampf(a, 0.25, 1.0)
+		var h := TS * clampf(a, 0.25, 1.0)
 		var setk := clampf(float(age.get(c, 0.0)) / SET_AGE, 0.0, 1.0)
 		var col := Color("ffb02e").lerp(Color("b86a10"), setk * 0.7)
 		col.a = 0.8 + 0.2 * a
 		var falling := world.is_open(c + Vector2i(0, 1)) and float(resin.get(c + Vector2i(0, 1), 0.0)) < 0.9
-		var r := Rect2(p.x - ts * 0.5, p.y + ts * 0.5 - h, ts, h)
+		var r := Rect2(p.x - TS * 0.5, p.y + TS * 0.5 - h, TS, h)
 		if falling:   # a thick strand dripping down the middle of the cell
-			var w := ts * clampf(0.25 + a * 0.6, 0.25, 0.8)
-			r = Rect2(p.x - w * 0.5, p.y - ts * 0.5, w, ts)
-		draw_circle(p, ts * 0.8, Color(1, 0.65, 0.15, 0.12))
+			var w := TS * clampf(0.25 + a * 0.6, 0.25, 0.8)
+			r = Rect2(p.x - w * 0.5, p.y - TS * 0.5, w, TS)
+		draw_circle(p, TS * 0.8, Color(1, 0.65, 0.15, 0.12))
 		draw_rect(r, col)
 		draw_rect(r, Color(0.35, 0.18, 0.02, 0.8), false, 1.0)
 		if warm and int(_t * 3.0 + c.x) % 3 == 0:
@@ -314,9 +273,9 @@ func _draw() -> void:
 			draw_rect(r, Color(0.45, 0.25, 0.05, (setk - 0.5) * 0.8), false, 1.0)
 	for c: Vector2i in plug_cells:   # a set plug: a glossy amber lens with a crust ring, so it reads as resin
 		var p2 := WorldData.cell_to_pos(c)
-		draw_rect(Rect2(p2 - Vector2(ts, ts) * 0.5, Vector2(ts, ts)), Color(0.85, 0.5, 0.08, 0.55))
+		draw_rect(Rect2(p2 - Vector2(TS, TS) * 0.5, Vector2(TS, TS)), Color(0.85, 0.5, 0.08, 0.55))
 		draw_circle(p2 + Vector2(-2, -2), 1.8, Color(1, 0.95, 0.7, 0.7))
-		draw_rect(Rect2(p2 - Vector2(ts, ts) * 0.5, Vector2(ts, ts)), Color(0.5, 0.25, 0.03, 0.9), false, 1.2)
+		draw_rect(Rect2(p2 - Vector2(TS, TS) * 0.5, Vector2(TS, TS)), Color(0.5, 0.25, 0.03, 0.9), false, 1.2)
 	for s in seeps:
 		var wp := WorldData.cell_to_pos(s.wall)
 		var op := WorldData.cell_to_pos(s.out)
@@ -362,22 +321,21 @@ func _tray_place(c: Vector2i) -> Variant:
 	return {"fill": 0.0, "paid": 0}
 
 func _tray_draw(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
-	var ts := float(Tiles.TILE_SIZE)
 	var p := WorldData.cell_to_pos(c)
 	var ghost: bool = data.get("ghost", false)
-	var tint := (Color(0.6, 1, 0.5) if data.get("ok", true) else Color(1, 0.45, 0.35)) if ghost else Color.WHITE
+	var tint := _ghost_tint(data)
 	var a := 0.6 if ghost else 1.0
-	var y0 := p.y + ts * 0.5
-	var pts := PackedVector2Array([Vector2(p.x - ts * 0.75, y0 - ts * 0.55), Vector2(p.x + ts * 0.75, y0 - ts * 0.55),
-		Vector2(p.x + ts * 0.5, y0), Vector2(p.x - ts * 0.5, y0)])
+	var y0 := p.y + TS * 0.5
+	var pts := PackedVector2Array([Vector2(p.x - TS * 0.75, y0 - TS * 0.55), Vector2(p.x + TS * 0.75, y0 - TS * 0.55),
+		Vector2(p.x + TS * 0.5, y0), Vector2(p.x - TS * 0.5, y0)])
 	ci.draw_colored_polygon(pts, Color(Color("6b4a2e") * tint, a))
 	var f := clampf(float(data.get("fill", 0.0)) / TRAY_PAY, 0.0, 1.0)
 	if f > 0.02:
-		var fy := y0 - ts * 0.5 * f
-		ci.draw_rect(Rect2(p.x - ts * 0.5 - 0.15 * ts * f, fy, ts + 0.3 * ts * f, y0 - fy - 1), Color(1, 0.7, 0.18, 0.95))
+		var fy := y0 - TS * 0.5 * f
+		ci.draw_rect(Rect2(p.x - TS * 0.5 - 0.15 * TS * f, fy, TS + 0.3 * TS * f, y0 - fy - 1), Color(1, 0.7, 0.18, 0.95))
 	ci.draw_polyline(pts + PackedVector2Array([pts[0]]), Color(Color("d0a060") * tint, a), 1.2)
 	if not ghost and int(data.get("paid", 0)) > 0:
-		ci.draw_circle(p + Vector2(0, -ts * 0.4), 1.6, Color(1, 0.8, 0.3, 0.6 + 0.4 * sin(_t * 4.0)))
+		ci.draw_circle(p + Vector2(0, -TS * 0.4), 1.6, Color(1, 0.8, 0.3, 0.6 + 0.4 * sin(_t * 4.0)))
 
 func _tray_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	var k := s / 48.0

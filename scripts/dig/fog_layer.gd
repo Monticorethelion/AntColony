@@ -17,15 +17,6 @@ var world: WorldData
 var _alpha: PackedFloat32Array
 var _strips: Array[Dictionary] = []   ## {img: Image, tex: ImageTexture, spr: Sprite2D, dirty: bool}
 var _rng := RandomNumberGenerator.new()
-## Compatibility with callers that poke the old single-image fog (the economy demo): every reveal
-## already marks its strip, so setting this just asks for all strips to be re-uploaded.
-var _dirty: bool:
-	set(v):
-		if v:
-			for st in _strips:
-				st.dirty = true
-	get:
-		return false
 
 func setup(wd: WorldData) -> void:
 	world = wd

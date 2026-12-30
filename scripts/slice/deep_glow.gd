@@ -20,6 +20,7 @@ static var ZONES: Array = []
 var world: WorldData
 var late: SliceLateGame
 var _chunks: Array[GlowChunk] = []
+var _lit: Array[GlowChunk] = []   ## the chunks on screen
 var _soft: Texture2D
 var _motes: Node2D
 var _lamps: Node2D
@@ -37,7 +38,7 @@ func setup(wd: WorldData, late_game: SliceLateGame) -> void:
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	material = m
-	_soft = _radial(64)
+	_soft = OnScreen.glow(64, 0.45)
 	_add_chunks()
 	_lamps = Node2D.new()
 	_lamps.use_parent_material = true
@@ -72,20 +73,6 @@ func _add_chunks() -> void:
 func on_world_grown(_old_h: int) -> void:
 	_add_chunks()
 
-static func _radial(n: int) -> Texture2D:
-	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(1, 1, 1, 0))
-	g.add_point(0.35, Color(1, 1, 1, 0.45))
-	var gt := GradientTexture2D.new()
-	gt.gradient = g
-	gt.fill = GradientTexture2D.FILL_RADIAL
-	gt.fill_from = Vector2(0.5, 0.5)
-	gt.fill_to = Vector2(1.0, 0.5)
-	gt.width = n
-	gt.height = n
-	return gt
-
 ## The deep look at a row ("amber" / "spore" / "lava" / "").
 static func look_of(row: int) -> String:
 	for z: Array in ZONES:
@@ -119,17 +106,19 @@ func _process(delta: float) -> void:
 	if _vis_t <= 0.0:
 		_vis_t = 0.2
 		var ts := float(Tiles.TILE_SIZE)
+		_lit.clear()
 		for ch in _chunks:
 			var on := ch.y1 * ts >= v.position.y - 80.0 and ch.y0 * ts <= v.end.y + 80.0
 			if on and not ch.visible:
 				ch.queue_redraw()
 			ch.visible = on
+			if on:
+				_lit.append(ch)
 	# a slow breathing of the light, per look
-	for ch in _chunks:
-		if ch.visible:
-			var lk := look_of(ch.y0 + ROWS / 2)
-			var sp := 1.6 if lk == "lava" or lk == "iron" else (0.7 if lk == "amber" or lk == "fossil" or lk == "core" else 1.1)
-			ch.modulate = Color(1, 1, 1, 0.86 + 0.14 * sin(_t * sp + ch.y0 * 0.37))
+	for ch in _lit:
+		var lk := look_of(ch.y0 + ROWS / 2)
+		var sp := 1.6 if lk == "lava" or lk == "iron" else (0.7 if lk == "amber" or lk == "fossil" or lk == "core" else 1.1)
+		ch.modulate = Color(1, 1, 1, 0.86 + 0.14 * sin(_t * sp + ch.y0 * 0.37))
 	_lamps.queue_redraw()
 	_motes.queue_redraw()
 

@@ -15,6 +15,20 @@ const REJECT_GAP := 0.4
 
 enum { DUST, CRUMB, SPARK, GEM, RING, SHARD, FLASH, CHUNK }
 
+class Part:
+	var k: int            ## DUST, CRUMB...
+	var p: Vector2
+	var v: Vector2
+	var c: Color
+	var s: float          ## size
+	var t := 0.0
+	var life: float
+	var rest := false
+	var r := 0.0          ## turn + spin (shards, chunks)
+	var w := 0.0
+	var tile := 0         ## chunks: whose texture, and which part of it
+	var src: Rect2
+
 static var instance: DigFx
 static var _reject_last := {}
 
@@ -27,7 +41,7 @@ var hitstop := 0.0          ## > 0: the scene should freeze its ants (a felt "th
 var _kick := Vector2.ZERO   ## directional camera punch (world px), decays fast
 var _stage := {}            ## cell -> last crack stage seen (stage changes knock chips loose)
 var _last_breakthrough := -10.0
-var _parts: Array[Dictionary] = []
+var _parts: Array[Part] = []
 var _labels: Array[Dictionary] = []
 var _locks: Array[Dictionary] = []
 var _add: Node2D
@@ -247,7 +261,7 @@ func spawn_chunk(t: int, c: Vector2i, pos: Vector2, vel: Vector2, size: float, q
 		src = Rect2(src.position + (quarter + Vector2(0.5, 0.5)) * half, half)
 	var k := _tint(c)
 	_spawn(CHUNK, pos, vel, Color(k.r, k.g, k.b), size, _rng.randf_range(1.5, 2.2))
-	var p: Dictionary = _parts[_parts.size() - 1]
+	var p := _parts[_parts.size() - 1]
 	p.r = _rng.randf_range(-0.3, 0.3)
 	p.w = _rng.randf_range(-11.0, 11.0)
 	p.tile = t
@@ -293,12 +307,19 @@ func _dust_col(t: int) -> Color:
 func _spawn(kind: int, pos: Vector2, vel: Vector2, col: Color, size: float, life: float) -> void:
 	if _parts.size() > 700:
 		return
-	_parts.append({"k": kind, "p": pos, "v": vel, "c": col, "s": size, "t": 0.0, "life": life, "rest": false, "r": 0.0, "w": 0.0})
+	var q := Part.new()
+	q.k = kind
+	q.p = pos
+	q.v = vel
+	q.c = col
+	q.s = size
+	q.life = life
+	_parts.append(q)
 
 ## A chunky rotating tile fragment (rattles down the tunnel like the crumbs, but reads at a glance).
 func _spawn_shard(pos: Vector2, vel: Vector2, col: Color, size: float) -> void:
 	_spawn(SHARD, pos, vel, col, size, _rng.randf_range(1.2, 2.0))
-	var q: Dictionary = _parts[_parts.size() - 1]
+	var q := _parts[_parts.size() - 1]
 	q.r = _rng.randf() * TAU
 	q.w = _rng.randf_range(-14.0, 14.0)
 
@@ -322,7 +343,7 @@ func _process(delta: float) -> void:
 		return
 	var ts := float(Tiles.TILE_SIZE)
 	for i in range(_parts.size() - 1, -1, -1):
-		var q: Dictionary = _parts[i]
+		var q := _parts[i]
 		q.t += delta
 		if q.t >= q.life:
 			_parts.remove_at(i)

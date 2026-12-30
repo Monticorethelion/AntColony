@@ -1,5 +1,5 @@
 class_name FrontCrew
-extends RefCounted
+extends SideCrew
 ## The dig-front crew: a handful of ants that follow the player's bore down into the deep, so the
 ## place the player is working is never empty. They are not on the jobs roster (the real diggers and
 ## haulers still do the colony's work); they are the supply train you see behind your jaws: they trot
@@ -18,8 +18,6 @@ const UP_MAX := 20           ## ...at most this many
 const LAG_ROWS := 26         ## further than this (Chebyshev, cells) from the front: catch up off screen
 const BFS_MAX := 900
 
-var colony: AntColony
-var ants: Array[ColonyAnt] = []
 var front := Vector2i(-1, -1)     ## the tile the player last bit (the live dig front)
 var view := Rect2()               ## world-space rect on screen now (owner keeps it current)
 var size_scale := 1.0
@@ -29,9 +27,6 @@ var _face: Array[Vector2i] = []
 var _up: Array[Vector2i] = []
 var _lag_t := 0.0
 var _scan_t := 0.0
-
-func _init(c: AntColony) -> void:
-	colony = c
 
 ## Spawn the crew. They come in off screen a stretch above the front (or at `fallback`).
 func populate(count: int, scale: float, fallback: Vector2i) -> void:
@@ -48,17 +43,6 @@ func populate(count: int, scale: float, fallback: Vector2i) -> void:
 		a.size *= scale
 		a.dwell = randf_range(0.0, 1.5)
 		ants.append(a)
-
-func update(a: ColonyAnt, dt: float) -> void:
-	if a.moving:
-		return
-	if a.dwell > 0.0:
-		a.dwell -= dt
-		return
-	if a.errand != "":
-		_arrive(a)
-		return
-	_next(a)
 
 ## Once per physics frame (AntColony): refresh the tunnel map near the front, catch up stragglers.
 func step(dt: float) -> void:
@@ -96,16 +80,9 @@ func _next(a: ColonyAnt) -> void:
 		a.dwell = randf_range(0.8, 1.6)
 		return
 	if a.carrying != "" and not _up.is_empty():
-		_send(a, "up", _pick(_up, a))
+		_send(a, "up", _pick(_up, a), 1.0)
 	else:
-		_send(a, "face", _pick(_face, a))
-
-func _send(a: ColonyAnt, errand: String, c: Vector2i) -> void:
-	if c.x < 0 or not a.go_to(c, Game.nav):
-		a.dwell = randf_range(0.4, 1.0)
-		return
-	a.errand = errand
-	colony.claim(a, c)
+		_send(a, "face", _pick(_face, a), 1.0)
 
 func _pick(pool: Array[Vector2i], a: ColonyAnt) -> Vector2i:
 	for k in 8:
@@ -122,10 +99,6 @@ func _spoil() -> String:
 		if Tiles.DROP.has(t):
 			return str(Tiles.DROP[t][0])
 	return "dirt"
-
-func _wet(c: Vector2i) -> bool:
-	var w := Game.world
-	return w.in_bounds(c) and w.water.size() > 0 and w.water[w.idx(c)] > 0.25
 
 ## Tunnel steps from the front (BFS over open cells) -> face spots and carry-up spots.
 func _rescan() -> void:

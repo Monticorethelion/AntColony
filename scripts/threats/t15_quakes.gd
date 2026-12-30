@@ -1,4 +1,4 @@
-extends BandThreat
+extends CThreat
 ## Band 15, Heart of the Earth: HEART QUAKES - the finale that tests everything.
 ## The Heart beats (a golden pulse ring round the dig front, a soft thump). Every ~half minute the beat
 ## quickens (telegraph: faster, brighter rings, a countdown on the chip), then a QUAKE shakes the band:
@@ -17,7 +17,6 @@ extends BandThreat
 ##   build    every earlier answer still works down here (their echoes)
 ## Resolved: the Heart is reached (the ending) - or, earlier, a quake where every answer held.
 
-const KEY := "t15_quake"
 const BEAT := 1.5
 const EVERY := Vector2(26.0, 34.0)
 const WARN_T := 10.0
@@ -31,16 +30,10 @@ const PROP_COST := {"amber": 14, "iron": 10}
 var stage := 0                         ## 0 calm, 1 beat racing (warning), 2 quaking
 var clock := 20.0
 var quakes := 0
-var phase := 0
-var resolved := false
 var report: Array[Dictionary] = []     ## [{name, ok}] after the last quake
 var report_t := -10.0
-var _gate := 5800
-var _last := 5998
-var _t := 0.0
 var _beat_t := 0.0
 var _beats: Array[float] = []          ## times of recent thumps (rings)
-var _stunned := {}
 var _strikes: Array[Dictionary] = []   ## recent player strikes {t, perfect}
 var _caved := false
 var _dust: Array[Dictionary] = []
@@ -48,6 +41,7 @@ var _props: Array[Vector2i] = []
 var _knocked := 0
 
 func _init() -> void:
+	_key = "t15_quake"
 	id = "quakes"
 	band_tier = 15
 	title = "Heart quakes"
@@ -61,17 +55,10 @@ func _init() -> void:
 
 func setup(m: Node) -> void:
 	super.setup(m)
-	var r := CThreatKit.band_rows(band_tier)
-	_gate = r.x
-	_last = r.y
-	CThreatIcons.register()
 	ThreatDirector.add_build(PROP, "Quake Prop", _prop_icon, PROP_COST, _can_build, _place_prop,
 		_draw_prop, "No rock falls within 6 cells in a quake", band_tier)
 	if main.strike != null:
 		main.strike.struck.connect(_on_struck)
-
-func _exit_tree() -> void:
-	CThreatKit.clear_key(main, KEY)
 
 func accent() -> Color:
 	return Color("ffc040")
@@ -80,9 +67,6 @@ func urgency() -> float:
 	if resolved:
 		return 0.1
 	return [0.3, 0.9, 1.0][stage] if phase >= 2 else 0.2
-
-func focus_cell() -> Vector2i:
-	return CThreatKit.front(main)
 
 func sense() -> int:
 	return Game.level("quakesense")
@@ -108,13 +92,7 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 		c + Vector2(0.06, 0.24) * s, c + Vector2(0.14, -0.04) * s, c + Vector2(0.34, -0.04) * s])
 	ci.draw_polyline(pts, Color(0.45, 0.15, 0.05), maxf(2.0, s * 0.07))
 
-func _in_band(c: Vector2i) -> bool:
-	return c.y >= _gate + 2 and c.y <= _last
-
 # ------------------------------------------------------------------ builds
-
-func _can_build(c: Vector2i) -> String:
-	return CThreatKit.build_spot(world, c, Vector2i(_gate - 10, SliceDeepBands.CORE_BOTTOM))
 
 func _place_prop(c: Vector2i) -> Variant:
 	CThreatKit.sfx(main, "thunk", 0.8, -2.0)
@@ -128,14 +106,13 @@ func _prop_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 func _draw_prop(ci: CanvasItem, c: Vector2i, data: Dictionary) -> void:
 	var a := 0.6 if bool(data.get("ghost", false)) else 1.0
 	var p := WorldData.cell_to_pos(c)
-	var T := float(CThreatKit.T)
 	# a post from floor to ceiling (up to 4 cells), capped top and bottom
 	var top := c.y
 	while top > c.y - 4 and world.is_open(Vector2i(c.x, top - 1)):
 		top -= 1
-	var y0 := top * T + 1.0
-	var y1 := p.y + T * 0.5
-	ci.draw_arc(p, PROP_R * T, 0, TAU, 48, Color(1.0, 0.8, 0.4, (0.2 + (0.35 if stage >= 1 else 0.0)) * a), 1.5)
+	var y0 := top * TS + 1.0
+	var y1 := p.y + TS * 0.5
+	ci.draw_arc(p, PROP_R * TS, 0, TAU, 48, Color(1.0, 0.8, 0.4, (0.2 + (0.35 if stage >= 1 else 0.0)) * a), 1.5)
 	ci.draw_rect(Rect2(p.x - 2.0, y0, 4.0, y1 - y0), Color(Color("8a6a3a"), a))
 	ci.draw_rect(Rect2(p.x - 6.0, y0, 12.0, 3.0), Color(Color("c8a060"), a))
 	ci.draw_rect(Rect2(p.x - 6.0, y1 - 3.0, 12.0, 3.0), Color(Color("c8a060"), a))
@@ -165,12 +142,7 @@ func tick(delta: float) -> void:
 	_t += delta
 	var f := CThreatKit.front(main)
 	_props = CThreatKit.placed_cells(PROP)
-	if phase == 0 and f.y >= _gate - 60:
-		phase = 1
-		ThreatDirector.announce(self)
-		MsgLine.say("You can feel the Heart beating: quakes ahead", MsgLine.HIGH, 3.6, Color("ffc040"), "info")
-	if phase <= 1 and _in_band(f):
-		phase = 2
+	_approach(f, "You can feel the Heart beating: quakes ahead", Color("ffc040"), world.height)
 	if m_heart_open() and not resolved:
 		resolved = true
 		handled = true
@@ -206,14 +178,7 @@ func tick(delta: float) -> void:
 				if clock <= 0.0:
 					stage = 0
 					clock = randf_range(EVERY.x, EVERY.y)
-	for a in _stunned.keys():
-		if not is_instance_valid(a):
-			_stunned.erase(a)
-			continue
-		_stunned[a] = float(_stunned[a]) - delta
-		if float(_stunned[a]) <= 0.0:
-			_stunned.erase(a)
-			CThreatKit.slow(a, KEY)
+	_tick_stunned(delta)
 	_strikes = _strikes.filter(func(s: Dictionary) -> bool: return _t - float(s.t) < 5.0)
 	for d in _dust:
 		d.t = float(d.t) + delta
@@ -233,7 +198,7 @@ func _near_ants(f: Vector2i) -> Array[Ant]:
 
 func _stun(a: Ant, secs: float, label: String, col: Color) -> void:
 	_stunned[a] = maxf(float(_stunned.get(a, 0.0)), secs)
-	CThreatKit.slow(a, KEY, 0.1, 0.1)
+	CThreatKit.slow(a, _key, 0.1, 0.1)
 	CThreatKit.floater(main, label, a.position + Vector2(0, -12), col)
 	_knocked += 1
 
@@ -326,7 +291,7 @@ func _quake(f: Vector2i) -> void:
 			if hit < 3 and a.caste != "carrier" and randf() < 0.5:
 				hit += 1
 				_stunned[a] = maxf(float(_stunned.get(a, 0.0)), 2.5)
-				CThreatKit.slow(a, KEY, 0.3, 0.5)
+				CThreatKit.slow(a, _key, 0.3, 0.5)
 				CThreatKit.floater(main, "dizzy?", a.position + Vector2(0, -12), Color("c0c8ff"))
 	report.append({"name": "Drift", "ok": lode_ok})
 	report.append({"name": "Rock", "ok": dropped == 0 or braced})
@@ -372,9 +337,7 @@ func _draw() -> void:
 		draw_circle(d.p, 1.5 + 2.0 * k, Color(0.85, 0.7, 0.45, 0.6 * (1.0 - k)))
 	for a in _stunned:
 		if is_instance_valid(a) and v.has_point(a.position):
-			for i in 3:
-				var ang := _t * 5.0 + i * TAU / 3.0
-				draw_circle(a.position + Vector2(cos(ang) * 6.0, -10 + sin(ang) * 2.0), 1.4, Color(1, 0.9, 0.5, 0.9))
+			draw_stars(self, a.position, _t * 5.0, Color(1, 0.9, 0.5, 0.9), 1.4)
 	# the quake report: which answers held (over the front, a few seconds)
 	var age := _t - report_t
 	if age < 4.5 and not report.is_empty():

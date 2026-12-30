@@ -50,7 +50,7 @@ func _start_nest_life() -> void:
 	nest_life = NestLife.new(self)
 	nest_life.populate(NEST_LIFE, _roster_scale())
 
-## How much larger than their caste's size the roster ants are drawn (JobsSystem.visual_scale).
+## How much larger than their caste's size the roster ants are drawn (JobsSystem.VISUAL_SCALE).
 func _roster_scale() -> float:
 	var k := 0.0
 	var m := 0

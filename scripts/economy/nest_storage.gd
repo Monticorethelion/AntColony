@@ -32,7 +32,7 @@ var _puffs: Array = [] ## [Vector2 pos, float t0, Color]
 var _time := 0.0
 var _anim_until := 0.0
 
-## Carves the hall + two galleries around `nest` 
+## Carves the hall + two galleries around `nest`.
 func setup(wd: WorldData, nest: Vector2i) -> void:
 	world = wd
 	var ts := Tiles.TILE_SIZE

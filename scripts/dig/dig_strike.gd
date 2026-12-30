@@ -56,7 +56,6 @@ const HINT_BOTTOM := 980.0
 var hold_rect := Rect2()
 var _hold_edge := false        ## the held drill reached the edge of the view this hold (told once)
 
-var _ui: CanvasLayer
 var _ctl: Control
 var _font: Font
 var _time := 0.0
@@ -89,14 +88,7 @@ func setup(wd: WorldData, dig_fx: DigFx) -> void:
 	z_index = 3
 	_rng.seed = 77
 	_font = ThemeDB.fallback_font
-	_ui = CanvasLayer.new()
-	_ui.layer = 8
-	add_child(_ui)
-	_ctl = Control.new()
-	_ctl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ctl.draw.connect(_draw_ui)
-	_ui.add_child(_ctl)
+	_ctl = OnScreen.canvas(self, _draw_ui, 8)
 	wd.tile_damaged.connect(func(c: Vector2i, _f: float) -> void: _recent[c] = _time)
 	wd.tile_changed.connect(func(c: Vector2i) -> void:
 		_cracks.erase(c)

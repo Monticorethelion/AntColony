@@ -57,7 +57,6 @@ var _storm_d0 := -1.0
 var _eat := -1                       ## touch index whose drags / release we swallow (a held breach tap)
 var _hold_off := false               ## we switched the strike's hold-to-drill off next to a lake
 var _full_said := false
-var _ui: CanvasLayer
 var _card: Control
 
 func setup(wd: WorldData, s: FluidSim, ft: FluidTools, lakes: Array[Vector2i]) -> void:
@@ -65,14 +64,7 @@ func setup(wd: WorldData, s: FluidSim, ft: FluidTools, lakes: Array[Vector2i]) -
 	sim = s
 	tools = ft
 	lake_src = lakes
-	_ui = CanvasLayer.new()
-	_ui.layer = 11
-	add_child(_ui)
-	_card = Control.new()
-	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_card.draw.connect(_draw_card)
-	_ui.add_child(_card)
+	_card = OnScreen.canvas(self, _draw_card, 11)
 	_sync_lakes()
 
 # ------------------------------------------------------------------ queries

@@ -291,8 +291,8 @@ func reveal_origin() -> Vector2:
 func busy() -> bool:
 	return _pending or _playing
 
-## What `new_tier` would open, without changing anything (shop cards: "Opens ..."; the demo colony
-## lines up at the next gate). Same shape as prepare()'s summary. Cached until the terrain changes.
+## What `new_tier` would open, without changing anything (shop cards: "Opens ...").
+## Same shape as prepare()'s summary. Cached until the terrain changes.
 func preview(new_tier: int, hint := Vector2(-1, -1)) -> Dictionary:
 	if world == null or new_tier <= _tier:
 		return {"cells": 0, "rect": Rect2i(), "res": {}, "locked": {}, "depth": 0.0, "gate": Vector2i(-1, -1), "earth": 0}

@@ -275,18 +275,7 @@ func assign(a: Ant, job: String) -> void:
 ## "+": the idle ant closest to where the job's work is; an idle ant of the caste bred for the job
 ## (digger for Dig, soldier for Guard, carrier for Haul) always wins. Returns null if nobody is idle.
 func assign_nearest(job: String) -> Ant:
-	var focus := job_focus(job)
-	var best: Ant = null
-	var bd := INF
-	for a in ants:
-		if a.job != JobsDef.IDLE:
-			continue
-		var d := Vector2(a.cell - focus).length()
-		if CASTE_JOB.get(a.caste, "") == job:
-			d -= 10000.0
-		if d < bd:
-			bd = d
-			best = a
+	var best := _spare_idle(job_focus(job), job, true, true)
 	if best == null:
 		toast.emit("No idle ants. Tap − on another job to free one.", 1)
 		return null
@@ -359,15 +348,15 @@ func loss_note(job: String) -> String:
 	return "%d %s" % [l.n, what]   # (the message line says an idle ant took the place; the count shows it)
 
 ## An idle ant free to be put to work (not freed by the player lately, not fleeing),
-## the one nearest `focus`, bred-for-the-job castes first. `any` ignores the player's rest hold.
-func _spare_idle(focus: Vector2i, job: String, any := false) -> Ant:
+## the one nearest `focus`, bred-for-the-job castes first. `any` ignores the player's rest hold,
+## `scared` takes a fleeing one too.
+func _spare_idle(focus: Vector2i, job: String, any := false, scared := false) -> Ant:
 	var best: Ant = null
 	var bd := INF
 	for a in ants:
 		if a.job != JobsDef.IDLE or (not any and time < float(rest_until.get(a, 0.0))):
 			continue
-		var b: JobsBrain = brains[a]
-		if b.fear != "":
+		if not scared and (brains[a] as JobsBrain).fear != "":
 			continue
 		var d := Vector2(a.cell - focus).length()
 		if CASTE_JOB.get(a.caste, "") == job:

@@ -16,6 +16,8 @@ extends Node2D
 ##
 ## Subclasses set the fields below in _init() and override the hooks they need.
 
+const TS := float(Tiles.TILE_SIZE)
+
 var id := ""                 ## e.g. "resin"
 var band_tier := 0           ## which band (1 Rootweave .. 15 Heart) - matches the Mandibles tier that opens it
 var title := ""              ## short name shown to the player, e.g. "Resin seeps"
@@ -70,6 +72,8 @@ func draw_icon(ci: CanvasItem, c: Vector2, s: float) -> void:
 	ci.draw_line(c + Vector2(0, -s * 0.15), c + Vector2(0, s * 0.12), Color(0.1, 0.05, 0.02), maxf(2.0, s * 0.09))
 	ci.draw_circle(c + Vector2(0, s * 0.26), maxf(1.5, s * 0.05), Color(0.1, 0.05, 0.02))
 
+static var _secs := RegEx.create_from_string("(\\d+)s\\b")
+
 ## The ONE short world callout on the marker over focus_cell() (the chip carries the detail, so this
 ## never repeats status()): the threat's name, plus its countdown when status() has one ("GAS 8s").
 ## Override for a sharper word ("BEETLE RAID"). Keep it under ~16 characters.
@@ -77,7 +81,7 @@ func callout() -> String:
 	var head := title.to_upper()
 	if head.length() > 16:
 		head = head.get_slice(" ", 0)
-	var m := RegEx.create_from_string("(\\d+)s\\b").search(status())
+	var m := _secs.search(status())
 	return head + ((" %ss" % m.get_string(1)) if m != null else "")
 
 ## Where a build of `build_id` helps: the valid-spot highlights and taps keep within
@@ -95,3 +99,23 @@ func build_focus(_build_id: String) -> Array:
 ## 0 calm .. 1 urgent: the chip pulses and sorts by this (the most urgent threat owns the chip).
 func urgency() -> float:
 	return 0.0
+
+## The green / red of a build's ghost: may it stand there (d.ok)?
+static func tint(d: Dictionary, a: float, bad := Color(1, 0.4, 0.3)) -> Color:
+	return Color(0.6, 1, 0.5, a) if d.get("ok", false) else Color(bad, a)
+
+## Three stars circling a knocked-out ant.
+static func draw_stars(ci: CanvasItem, p: Vector2, turn: float, col: Color, r: float, y := -10.0, rx := 6.0, ry := 2.0) -> void:
+	for i in 3:
+		var ang := turn + i * TAU / 3.0
+		ci.draw_circle(p + Vector2(cos(ang) * rx, y + sin(ang) * ry), r, col)
+
+## The cell where a cloud {cell: amount} is thickest, or (-1, -1).
+static func densest(cloud: Dictionary) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var most := 0.0
+	for c: Vector2i in cloud:
+		if float(cloud[c]) > most:
+			most = cloud[c]
+			best = c
+	return best

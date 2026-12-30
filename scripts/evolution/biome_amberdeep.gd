@@ -16,12 +16,8 @@ func _init() -> void:
 func apply(wd: WorldData) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val + 303
-	var body := FastNoiseLite.new()
-	body.seed = seed_val + 31
-	body.frequency = 0.07
-	var seam := FastNoiseLite.new()
-	seam.seed = seed_val + 37
-	seam.frequency = 0.045
+	var body := noise(seed_val + 31, 0.07)
+	var seam := noise(seed_val + 37, 0.045)
 	var top := wd.surface_y + top_depth
 	# 1. granite body with paler rock patches and thin resin seams
 	for y in range(top - 8, wd.height - 1):

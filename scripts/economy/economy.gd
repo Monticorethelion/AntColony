@@ -37,7 +37,7 @@ var treasure: EconTreasureGlow
 var stage: EconRevealStage
 var reveal_card: EconRevealCard
 var lock_tip: EconLockTip
-var stash_view: EconStash   ## the dig-front stash (JobsSystem.deep_depot), drawn under the ants
+var stash_view: EconStash   ## the dig-front stash (JobsSystem._place_stash), drawn under the ants
 var _tap_down := Vector2.ZERO
 var _tap_t := -10.0
 var _tap_ok := false
@@ -182,7 +182,8 @@ func _world_tap(p: Vector2) -> void:
 		return
 	if lock_tip.get_global_rect().has_point(p) and (lock_tip.is_shown() or lock_tip.just_closed()):
 		return
-	if p.y < 190.0 or Rect2(get_viewport_rect().size - Vector2(160, 288), Vector2(138, 138)).has_point(p):   # the top bar, the button corner
+	# not the top bar, nor the bottom right corner (a dead zone kept from the old shop button)
+	if p.y < 190.0 or Rect2(get_viewport_rect().size - Vector2(160, 288), Vector2(138, 138)).has_point(p):
 		return
 	var wp := get_canvas_transform().affine_inverse() * p
 	var c := WorldData.pos_to_cell(wp)

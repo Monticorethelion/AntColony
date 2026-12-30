@@ -21,12 +21,8 @@ func _init() -> void:
 func apply(wd: WorldData) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val + 101
-	var lens := FastNoiseLite.new()
-	lens.seed = seed_val + 11
-	lens.frequency = 0.085
-	var peb := FastNoiseLite.new()
-	peb.seed = seed_val + 13
-	peb.frequency = 0.16
+	var lens := noise(seed_val + 11, 0.085)
+	var peb := noise(seed_val + 13, 0.16)
 	pools.clear()
 	plants.clear()
 	# 1. loam body: clay lenses grow more common with depth; pebble beds in the heavy lower loam
