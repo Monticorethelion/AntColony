@@ -7,7 +7,7 @@ extends Node
 ##   --quit=N              quit after N frames (default: last requested frame + 1)
 ##   --autoplay            sets Game.autoplay so scenes run a scripted scenario
 ## Example:
-##   xvfb-run -a godot --path . --rendering-driver opengl3 res://scenes/demos/dig.tscn -- --autoplay --shots=/tmp/s --frames=60,300
+##   xvfb-run -a godot --path . --rendering-driver opengl3 -- --autoplay --shots=/tmp/s --frames=60,300
 
 var _dir := ""
 var _frames: Array[int] = []
