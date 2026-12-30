@@ -114,6 +114,7 @@ var _stamp := 1
 var _next := PackedInt32Array()
 var _rain_cell := PackedInt32Array()
 var _ground := PackedInt32Array()   ## per column: first solid row from the top
+var _ground_known := false          ## false: the world grew, look at every column again
 var _under := PackedInt32Array()    ## per column: first row that counts as underground
 var _acc := 0.0
 # The step writes into spare buffers and swaps them in, so a tall world costs no per-step allocation.
@@ -171,6 +172,7 @@ func _on_world_grown(_old_h: int) -> void:
 	vflow.resize(n)
 	_wet_rows.resize(_h)
 	_wet_rows_rev = -1   # look at every row again
+	_ground_known = false
 	# water the new rows start with (sealed flooded caves, set at rest) stays asleep until a dig
 	# beside it wakes it (_on_tile_changed): far-off aquifers cost nothing
 
@@ -350,7 +352,7 @@ func _on_tile_changed(c: Vector2i) -> void:
 				m[j] += v / targets.size()
 			world.water = m
 		wet[i] = maxf(wet[i], 0.0)
-	_refresh_rain_cells()
+	_update_ground(c)
 	_wake_around(i)
 
 # ---------------------------------------------------------------- stepping
@@ -838,20 +840,19 @@ func _level_rows(nw: PackedFloat32Array, active: PackedInt32Array, touched: Pack
 		if i < 0 or lm[i] == stamp:
 			continue
 		cells.clear()
-		cells.append(i)
 		lm[i] = stamp
 		# grow left, then right
 		for dir in [-1, 1]:
+			if dir > 0:
+				cells.reverse()   # found from i leftward: the leftmost goes first
+				cells.append(i)
 			var cur := i
 			while true:
 				var nx := _neighbour_surface(nw, cur, dir)
 				if nx < 0 or lm[nx] == stamp:
 					break
 				lm[nx] = stamp
-				if dir < 0:
-					cells.insert(0, nx)
-				else:
-					cells.append(nx)
+				cells.append(nx)
 				cur = nx
 		var n := cells.size()
 		if n < 2:
@@ -930,11 +931,12 @@ func _level_rows(nw: PackedFloat32Array, active: PackedInt32Array, touched: Pack
 ## The resting surface cell of the column holding cell i (i itself, or the cell just
 ## above/below it), or -1 when that water is falling, buried or absent.
 func _surface_of(nw: PackedFloat32Array, i: int) -> int:
-	if _is_surface(nw, i):
+	# (dry cells, the usual case, are turned away before the call)
+	if nw[i] >= 0.002 and _is_surface(nw, i):
 		return i
-	if i >= _w and _is_surface(nw, i - _w):
+	if i >= _w and nw[i - _w] >= 0.002 and _is_surface(nw, i - _w):
 		return i - _w
-	if i < _w * (_h - 1) and _is_surface(nw, i + _w):
+	if i < _w * (_h - 1) and nw[i + _w] >= 0.002 and _is_surface(nw, i + _w):
 		return i + _w
 	return -1
 
@@ -947,7 +949,7 @@ func _neighbour_surface(nw: PackedFloat32Array, c: int, dir: int) -> int:
 		return -1
 	var m: float = nw[c]
 	# same row
-	if _is_surface(nw, j):
+	if nw[j] >= 0.002 and _is_surface(nw, j):
 		# a thin sheet creeping out over dry floor is the front: leave it to the flow
 		if t[j + _w] != Tiles.AIR and nw[j] < m * FRONT_FRAC and m < 0.98:
 			return -1
@@ -956,7 +958,7 @@ func _neighbour_surface(nw: PackedFloat32Array, c: int, dir: int) -> int:
 	if t[j] == Tiles.AIR and nw[j] >= 0.95 and _is_surface(nw, j - _w):
 		return j - _w
 	# one row down: joined through the row below us, which must be water (not floor)
-	if t[c + _w] == Tiles.AIR and t[j] == Tiles.AIR and _is_surface(nw, j + _w):
+	if t[c + _w] == Tiles.AIR and t[j] == Tiles.AIR and nw[j + _w] >= 0.002 and _is_surface(nw, j + _w):
 		return j + _w
 	return -1
 
@@ -1082,17 +1084,28 @@ func _housekeeping(nw: PackedFloat32Array, dt: float, touched: PackedInt32Array)
 ## surface line if the column opens into a tunnel — the sim then pours it down).
 func _refresh_rain_cells() -> void:
 	for x in _w:
-		_rain_cell[x] = -1
-		var y := 0
-		while y < _h and world.tiles[y * _w + x] == Tiles.AIR:
-			y += 1
-		_ground[x] = y
-		if x == 0 or x == _w - 1:
-			continue
-		y = mini(y - 1, world.surface_y - 1)
-		if y >= 0:
-			_rain_cell[x] = y * _w + x
-	for x in _w:
+		_find_ground(x, 0)
+	_find_under(0, _w)
+	_ground_known = true
+
+## Tile c changed: only the ground of its own column can have moved.
+func _update_ground(c: Vector2i) -> void:
+	if not _ground_known:
+		_refresh_rain_cells()
+	elif c.y <= _ground[c.x]:
+		_find_ground(c.x, c.y)
+		_find_under(maxi(c.x - 4, 0), mini(c.x + 5, _w))
+
+## The first solid row of column x, looking down from row y (everything above it is open).
+func _find_ground(x: int, y: int) -> void:
+	while y < _h and world.tiles[y * _w + x] == Tiles.AIR:
+		y += 1
+	_ground[x] = y
+	y = mini(y - 1, world.surface_y - 1)
+	_rain_cell[x] = y * _w + x if x > 0 and x < _w - 1 and y >= 0 else -1
+
+func _find_under(x0: int, x1: int) -> void:
+	for x in range(x0, x1):
 		var lo_l := _h
 		var lo_r := _h
 		for d in range(1, 5):

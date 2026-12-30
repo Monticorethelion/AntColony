@@ -165,6 +165,8 @@ func _make_mound(res: String, n: int) -> PackedVector2Array:
 	pts.append(Vector2(half + COLW * 1.1, 0))
 	return pts
 
+var _stale := false   ## the heaps have changed since they were last drawn
+
 func _process(delta: float) -> void:
 	if world == null:
 		return
@@ -203,9 +205,20 @@ func _process(delta: float) -> void:
 			_mound[res] = _make_mound(res, target)
 			changed = true
 	if changed or _time < _anim_until:
-		queue_redraw()
+		_stale = true
+	if _stale:
+		_redraw.call_deferred()
 	if not _puffs.is_empty():
 		_puffs = _puffs.filter(func(p: Array) -> bool: return _time - p[1] < 0.45)
+
+## (at the end of the frame, once the camera has moved)
+func _redraw() -> void:
+	var view := OnScreen.view(self)
+	for g in galleries:
+		if view.intersects(g.grow(40.0)):
+			_stale = false
+			queue_redraw()
+			return
 
 func _draw() -> void:
 	if world == null:

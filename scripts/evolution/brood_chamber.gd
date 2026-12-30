@@ -221,7 +221,7 @@ func _process(dt: float) -> void:
 		_rings[i]["t"] += dt
 		if _rings[i]["t"] > 0.6:
 			_rings.remove_at(i)
-	queue_redraw()
+	OnScreen.redraw(self, Rect2(dome_c, Vector2.ZERO).grow(maxf(dome_r.x, dome_r.y) + 200.0))
 
 func _ring(p: Vector2, col: Color, r: float) -> void:
 	_rings.append({"p": p, "c": col, "r": r, "t": 0.0})

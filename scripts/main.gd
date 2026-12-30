@@ -1484,9 +1484,7 @@ func _tick_deep(delta: float) -> void:
 	if _deep_t > 0.0:
 		return
 	_deep_t = 0.5
-	var deepest := SliceWorld.CAVE_FLOOR
-	for c: Vector2i in js.reach():
-		deepest = maxi(deepest, c.y)
+	var deepest := maxi(SliceWorld.CAVE_FLOOR, js.deepest().y)
 	sim.scan_rows = mini(deepest + 3, world.height)
 	sim.seep_ok = js.reach()   # only water the colony can reach gets the deep seep (sealed aquifers stay full)
 	_tick_flow_depth()

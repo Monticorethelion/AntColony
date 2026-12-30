@@ -77,7 +77,7 @@ func step() -> void:
 static func _circles(a: ColonyAnt) -> Array:
 	var f := Vector2.from_angle(a.body_rot) * a.size
 	var sh: Vector4 = AntCastes.SHAPE[a.caste_index]
-	# side-view body (see AntColony._circles, without the personal-space margin)
+	# side-view body (see AntColony._shape, without the personal-space margin)
 	return [
 		[a.position - f * (1.7 + 2.6 * sh.z), (2.1 * sh.z + 0.2) * a.size],
 		[a.position + f * 0.3, 1.6 * a.size],

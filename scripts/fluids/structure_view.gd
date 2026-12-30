@@ -41,7 +41,6 @@ static func slope_edges(s: FluidSim, c: Vector2i) -> Vector2:
 func _draw() -> void:
 	if sim == null:
 		return
-	var ts := float(Tiles.TILE_SIZE)
 	for i in sim.gutters:
 		var c := Vector2i(i % world.width, i / world.width)
 		# draw each run once, from its leftmost cell
@@ -51,8 +50,11 @@ func _draw() -> void:
 		while sim.gutter_dir(b + Vector2i(1, 0)) == sim.gutters[i]:
 			b.x += 1
 		_draw_slope(c, b, sim.gutters[i])
+	var view := OnScreen.view(self)
 	for i in sim.sumps:
-		_draw_sump(Vector2i(i % world.width, i / world.width), sim.sumps[i])
+		var c := Vector2i(i % world.width, i / world.width)
+		if view.has_point(WorldData.cell_to_pos(c)):
+			_draw_sump(c, sim.sumps[i])
 
 ## A natural sump: the low point where a body of tunnel water soaks into the ground. A dark,
 ## sodden patch in the floor, water beads sinking away into the earth below it, and a faint

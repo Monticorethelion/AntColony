@@ -118,7 +118,8 @@ func _process(delta: float) -> void:
 	# substeps and the velocities are bounded, or one stall could blow the field up to
 	# INF/NaN and every surface drawn from it would vanish for good.
 	var n := _ripple.size()
-	var left := minf(delta, 0.1)
+	var calm := _ripple.count(0.0) == n and _ripple_v.count(0.0) == n
+	var left := 0.0 if calm else minf(delta, 0.1)
 	while left > 0.0:
 		var h := minf(left, 1.0 / 60.0)
 		left -= h
@@ -368,6 +369,7 @@ func _draw_pits(x0: int, x1: int, y0: int, y1: int) -> void:
 
 
 var _raw := PackedByteArray()   ## this frame's raw (unfiltered) class per cell
+var _blank := false             ## the class arrays are all "dry" already
 
 ## Three passes over the visible rows:
 ##  1. raw class from this frame's physics, bottom-up, so a cell is pooled only if it rests
@@ -386,6 +388,11 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 	var vf := sim.vflow
 	var has_drains := not sim.drains.is_empty()
 	var span := x1 - x0 + 1
+	var view := water.slice(ya * w, (yb + 1) * w)
+	var dry := view.count(0.0) == view.size()
+	if dry and _blank:
+		return
+	_blank = dry
 	if _raw.size() != w * h:
 		_raw.resize(w * h)
 	var raw := _raw
@@ -393,12 +400,14 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 	var prev := _cprev
 	var dry_row := PackedByteArray()
 	dry_row.resize(h)
+	var any_moving := false   # any class 5 at all
 	# 1. raw
 	for y in range(yb, ya - 1, -1):
 		var row := y * w
 		if water.slice(row + x0, row + x1 + 1).count(0.0) == span:
 			dry_row[y] = 1
 			continue
+		var falling := false
 		for x in range(x0, x1 + 1):
 			var i := row + x
 			if tiles[i] != Tiles.AIR:
@@ -409,6 +418,7 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 				# step with water above and below it. Inside a body it stays body water.
 				if y < h - 1 and y > 0 and raw[i + w] & 1 == 1 and raw[i + w] != 3 and water[i - w] > 0.2 and _column_mass(i) >= SUBMERGED:
 					raw[i] = 5
+					any_moving = true
 				continue
 			var k := kind[i]
 			if k == FluidSim.K_GUTTER_L or k == FluidSim.K_GUTTER_R:
@@ -443,6 +453,12 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 				if c == 2 and has_drains and water[b] >= 0.2 and rb == 1 and _over_drain(i):
 					c = 1   # a pool being sucked down into a grate: still pool water
 			raw[i] = c
+			if c == 2:
+				falling = true
+			elif c == 5:
+				any_moving = true
+		if not falling:
+			continue
 		# side by side cells of one shaft share their fate: a thinner column beside body
 		# water, itself over body water, is that body too (both sweeps, so it spreads)
 		for pass_dir in [1, -1]:
@@ -455,12 +471,13 @@ func _classify(x0: int, x1: int, ya: int, yb: int, colwet: PackedByteArray) -> v
 				var nb: int = i - pass_dir
 				if nb >= row and nb < row + w and (raw[nb] == 1 or raw[nb] == 5) and _column_mass(i) >= SUBMERGED * 0.5:
 					raw[i] = 5
+					any_moving = true
 	# a moving column counts as body water only if it hangs from body water (or a roof):
 	# a slug of water falling down a shaft with open air above it is a falling stream,
 	# not a column standing taller than the pool it is joining
 	# (two rounds: a run beside one that was just confirmed, e.g. the other half of a
 	# two-wide shaft, is confirmed by it)
-	for round in 2:
+	for round in (2 if any_moving else 0):
 		for x in range(x0, x1 + 1):
 			var y := ya
 			while y <= yb:

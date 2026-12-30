@@ -765,6 +765,20 @@ func is_stranded(c: Vector2i) -> bool:
 var _reach_seeds: Array[Vector2i] = []   ## cells opened since the last reach update
 var _reach_full := true                  ## something closed (or first run): walk the whole reach again
 var _reach_depot := Vector2i(-1, -1)
+var _deepest := NO_CELL                  ## cached deepest()
+
+## The deepest cell of the reach (the first one found on that row).
+func deepest() -> Vector2i:
+	reach()
+	if _deepest == NO_CELL:
+		_deepest = depot
+		_note_deepest(_reach)
+	return _deepest
+
+func _note_deepest(cells) -> void:
+	for c: Vector2i in cells:
+		if c.y > _deepest.y:
+			_deepest = c
 
 func _recompute_reach() -> void:
 	_reach_dirty = false
@@ -782,6 +796,8 @@ func _recompute_reach() -> void:
 					var n := sc + Vector2i(dx, dy)
 					if seen.has(n) and not nav.is_walkable(n) and n != depot:
 						seen.erase(n)
+						if n == _deepest:
+							_deepest = NO_CELL
 			for dy in range(-1, 2):
 				for dx in range(-1, 2):
 					var n := sc + Vector2i(dx, dy)
@@ -792,6 +808,8 @@ func _recompute_reach() -> void:
 							seen[n] = true
 							q.append(n)
 							break
+	else:
+		_deepest = NO_CELL
 	_reach_seeds.clear()
 	_reach_full = false
 	_reach_depot = depot
@@ -804,6 +822,8 @@ func _recompute_reach() -> void:
 			if not seen.has(n) and nav.is_walkable(n):
 				seen[n] = true
 				q.append(n)
+	if _deepest != NO_CELL:
+		_note_deepest(q)
 	_reach = seen
 	_stranded.clear()
 	var ok := {}
@@ -1135,10 +1155,7 @@ func haul_post() -> Vector2i:
 ## front goes on. EconStash draws it (and Economy credits what lands on it).
 func _place_stash() -> void:
 	var r := reach()
-	var deep := depot
-	for c: Vector2i in r:
-		if c.y > deep.y:
-			deep = c
+	var deep := deepest()
 	var old := stash
 	if deep.y - depot.y < STASH_MIN:
 		stash = NO_CELL

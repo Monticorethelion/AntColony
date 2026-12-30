@@ -50,11 +50,18 @@ static func visible_cells(ci: CanvasItem, wd: WorldData, margin := 0, snap := 1)
 ## Roots wander through every layer and stay unmarked: thin scattered strands are not a "band", and
 ## hatching them all would bury the real hard layers in noise.
 static func is_locked(wd: WorldData, c: Vector2i, tier: int) -> bool:
-	var t := wd.get_tile(c)
-	if t == Tiles.ROOT:
-		return false
-	var tt := Tiles.tier(t)
-	return wd.in_bounds(c) and t != Tiles.AIR and tt > tier and Tiles.hp(t) < INF
+	return wd.in_bounds(c) and locked_types(tier)[wd.tiles[c.y * wd.width + c.x]] == 1
+
+static var _types := {}   ## tier -> by tile type: 1 = marked as locked at that tier
+
+static func locked_types(tier: int) -> PackedByteArray:
+	if not _types.has(tier):
+		var out := PackedByteArray()
+		out.resize(256)
+		for t: int in Tiles.HP:
+			out[t] = int(t != Tiles.AIR and t != Tiles.ROOT and Tiles.tier(t) > tier and Tiles.hp(t) < INF)
+		_types[tier] = out
+	return _types[tier]
 
 ## A padlock badge sits on top-edge tiles at regular columns.
 static func is_badge(wd: WorldData, c: Vector2i, tier: int) -> bool:
@@ -85,12 +92,13 @@ func _draw() -> void:
 	var badges: Array[Vector2i] = []
 	var cells: Array[Vector2i] = []
 	var ts := float(Tiles.TILE_SIZE)
+	var types := locked_types(tier)
 	# washes first, then every stripe/rim: keeping like commands together lets them batch
 	for y in range(_range.position.y, _range.end.y):
 		for x in range(_range.position.x, _range.end.x):
-			var c := Vector2i(x, y)
-			if not is_locked(world, c, tier):
+			if types[world.tiles[y * world.width + x]] == 0:
 				continue
+			var c := Vector2i(x, y)
 			cells.append(c)
 			var col := tier_color(Tiles.tier(world.get_tile(c)))
 			draw_rect(Rect2(Vector2(c) * ts, Vector2(ts, ts)), Color(col.r * 0.4, col.g * 0.3, col.b * 0.25, 0.22))

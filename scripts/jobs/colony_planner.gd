@@ -61,6 +61,7 @@ const WANT_TILES := {Tiles.ROCK: "stone", Tiles.GRANITE: "stone", Tiles.BASALT: 
 const WANT_CAP := 10
 var _want := {}
 var _want_n := 0
+var _ore_like := PackedByteArray()  ## by tile type: 1 = this plan may mine it like ore
 var _need := {}             ## what the next Mandibles still lacks (orders that yield it are worked first)
 const NEED_PULL := 30.0     ## cells of walking a goal-material order is worth
 var _bottom: Array[Vector2i] = []   ## deepest tunnel cells of the plan in progress
@@ -137,6 +138,10 @@ func _start_scan() -> void:
 	for t in Tiles.DROP:   # the deep world's own rocks pay out stone / clay / iron too
 		if not ORE.has(t) and need.has(str(Tiles.DROP[t][0])):
 			_want[t] = true
+	_ore_like.resize(256)
+	_ore_like.fill(0)
+	for t: int in ORE.keys() + _want.keys():
+		_ore_like[t] = 1
 	if _scan.is_empty():
 		_finish_scan()
 
@@ -144,6 +149,8 @@ func _scan_step(n: int) -> void:
 	var reach := js.reach()
 	var top := world.surface_y + 3
 	var nest_y := Game.nest_cell.y + 3
+	var tiles := world.tiles
+	var w := world.width
 	var end := mini(_scan_i + n, _scan.size())
 	for i in range(_scan_i, end):
 		var c: Vector2i = _scan[i]
@@ -154,14 +161,19 @@ func _scan_step(n: int) -> void:
 			_bottom.append(c)
 		if c.y >= front_y - FRONT_BAND and c.y > nest_y and world.is_open(c + Vector2i.UP):
 			_band.append(c)
-		if c.y > world.surface_y and world.is_solid(c + Vector2i.DOWN) and js.water_at(c) < 0.05:
+		var wet := js.water_at(c)
+		if c.y > world.surface_y and world.is_solid(c + Vector2i.DOWN) and wet < 0.05:
 			_new_keys.append(c)
 			if c.y >= front_y - FRONT_BAND * 2 and c.y > nest_y:
 				_new_front_keys.append(c)
-		if c.y < top - 1 or js.water_at(c) > 0.1:
+		if c.y < top - 1 or wet > 0.1:
 			continue
+		var at := c.y * w + c.x
+		var inside := c.x > 0 and c.x < w - 1 and c.y > 0 and c.y < world.height - 1
 		# ore pockets and veins touching the tunnel (corners count: ants bite corners)
 		for d in N8:
+			if inside and _ore_like[tiles[at + d.y * w + d.x]] == 0:
+				continue
 			var m := c + d
 			if _fresh.has(m):
 				continue

@@ -162,7 +162,7 @@ func _light_up() -> void:
 		var rows := band_rows(_lit)
 		var col := EconUpgradeIcons.lantern_col(_lit)
 		# lamps cascade on down the tunnels already dug there
-		_place_lamps(rows, col, true)
+		_place_lamps(rows, col, true, _unlit_cells())
 		m.terrain.fog.thin_rows(rows.x - 2, rows.y, 0.45)
 		var lk := SliceDeepGlow.look_of(rows.x + 4)
 		if lk != "":
@@ -172,10 +172,17 @@ func _light_up() -> void:
 		MsgLine.say("%s lit! Its hidden vaults glow on the map" % nm, MsgLine.HIGH, 3.4, col, "check")
 	_update_beacons()
 
-func _place_lamps(rows: Vector2i, col: Color, cascade: bool) -> void:
-	var reach: Dictionary = m.js.reach()
+## The colony's tunnel cells in lamp squares that have no lamp yet.
+func _unlit_cells() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for c: Vector2i in m.js.reach():
+		if not _lamp_keys.has(Vector2i(c.x / LAMP_GRID, c.y / LAMP_GRID)):
+			out.append(c)
+	return out
+
+func _place_lamps(rows: Vector2i, col: Color, cascade: bool, cells: Array[Vector2i]) -> void:
 	var fresh: Array[Vector2i] = []
-	for c: Vector2i in reach:
+	for c in cells:
 		if c.y < rows.x - 2 or c.y > rows.y:
 			continue
 		if not world.is_open(c) or _mount(c) == 9:
@@ -271,8 +278,9 @@ func _tick_slow() -> void:
 	if _lamp_t <= 0.0 and _lit > 0:
 		_lamp_t = 2.0
 		_prune_lamps()
+		var cells := _unlit_cells()
 		for k in range(1, _lit + 1):
-			_place_lamps(band_rows(k), EconUpgradeIcons.lantern_col(k), false)
+			_place_lamps(band_rows(k), EconUpgradeIcons.lantern_col(k), false, cells)
 	if Game.level("mandibles") >= 5 or _lit > 0:
 		_update_beacons()
 

@@ -422,30 +422,16 @@ func _sync_visual(dt: float) -> void:
 ## Guarantee feet on the ground: wherever the smoothed path line drifts off a surface (stair-stepped
 ## diagonal tunnels, corner cuts), pull the body back so its centre sits ~3 px from the nearest solid.
 func _surface_pull(p: Vector2) -> Vector2:
-	var w := Game.world
-	if w == null:
+	if Game.world == null:
 		return Vector2.ZERO
-	var c := WorldData.pos_to_cell(p)
-	var best := INF
-	var bq := p
-	var ts := float(Tiles.TILE_SIZE)
-	for dy in range(-2, 3):
-		for dx in range(-2, 3):
-			var n := c + Vector2i(dx, dy)
-			if w.is_solid(n):
-				var r0 := Vector2(n) * ts
-				var q := p.clamp(r0, r0 + Vector2(ts, ts))
-				var d := q.distance_squared_to(p)
-				if d < best:
-					best = d
-					bq = q
-	if best == INF:
+	var q := AntSurface.nearest(Game.world, p)
+	if q == Vector2.INF:
 		return Vector2.ZERO
-	var gap := sqrt(best)
+	var gap := sqrt(q.distance_squared_to(p))
 	var want := FOOT_DEPTH * size
 	if gap <= want + 0.5 or gap < 0.01:
 		return Vector2.ZERO
-	return (bq - p) / gap * (gap - want)
+	return (q - p) / gap * (gap - want)
 
 ## A resting body lies along its surface: tilt toward `look` (e.g. into a wall it bites) by at most
 ## MAX_PITCH, never nose-first into the floor (side-on that would be an ant standing on its head).

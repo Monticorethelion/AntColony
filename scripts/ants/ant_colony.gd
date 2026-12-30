@@ -26,7 +26,6 @@ var renderer: AntRenderer
 var renderer_back: AntRenderer
 var pheromones: PheromoneField
 var _t := 0.0
-var _buckets := {}
 var _met := {}                     ## "id:id" -> time a pair last resolved a head-on meeting
 var _claims := {}                  ## cell -> ColonyAnt that is heading to / resting on it
 var _metric: CrowdMetric           ## dev aid: `-- --crowd-metric` prints overlap / float stats
@@ -225,15 +224,41 @@ func _lay_trail(a: ColonyAnt) -> void:
 
 const CROWD_CELL := 20.0
 
-func _hash() -> void:
-	_buckets.clear()
-	for i in ants.size():
-		var a := ants[i]
-		var k := Vector2i((a.position / CROWD_CELL).floor())
-		if _buckets.has(k):
-			_buckets[k].append(i)
-		else:
-			_buckets[k] = [i]
+# Crowd grid over the whole world (plus a margin): the first ant of each cell, then a chain to the next
+# ant of the same cell, always in ascending index order. Scratch data of the ants, by index.
+var _head := PackedInt32Array()
+var _cols := 0
+var _in_cell := PackedInt32Array()
+var _next := PackedInt32Array()
+var _pos := PackedVector2Array()
+var _pos0 := PackedVector2Array()  ## positions at the start of a push pass
+var _reach := PackedFloat32Array() ## how far from its centre an ant can touch another one
+var _shaped := PackedByteArray()   ## body circles of the ant are worked out for this tick
+var _circ := PackedVector2Array()  ## gaster, thorax, head: offsets from the centre...
+var _rad := PackedFloat32Array()   ## ...and radii
+
+func _grid_cell(p: Vector2) -> int:
+	var g := (p / CROWD_CELL).floor()
+	return clampi(int(g.x) + 2, 1, _cols - 2) + clampi(int(g.y) + 2, 1, _head.size() / _cols - 2) * _cols
+
+## Sort the ants into the grid by their `_pos`.
+func _fill_grid() -> void:
+	for c in _in_cell:
+		_head[c] = -1
+	var w := Game.world
+	_cols = ceili(w.width * Tiles.TILE_SIZE / CROWD_CELL) + 4
+	var need := _cols * (ceili(w.height * Tiles.TILE_SIZE / CROWD_CELL) + 4)
+	if _head.size() != need:
+		_head.resize(need)
+		_head.fill(-1)
+	var n := _pos.size()
+	_in_cell.resize(n)
+	_next.resize(n)
+	for i in range(n - 1, -1, -1):
+		var c := _grid_cell(_pos[i])
+		_in_cell[i] = c
+		_next[i] = _head[c]
+		_head[c] = i
 
 ## Encounter pass (before moving). Lanes (ColonyAnt._lane_shift) put opposing streams on opposite
 ## walls, so most ants never meet. When they do:
@@ -243,8 +268,15 @@ func _hash() -> void:
 ##    far side
 ## Parked ants spread out along their floor.
 func _crowd() -> void:
-	_hash()
-	for a in ants:
+	var n := ants.size()
+	if n == 0:
+		return
+	_pos.resize(n)
+	_reach.resize(n)
+	for i in n:
+		var a := ants[i]
+		_pos[i] = a.position
+		_reach[i] = 12.2 * a.size   # nobody reacts to an ant further than 24 px x their mean size
 		a.sep_target = Vector2.ZERO if a.moving else a.up.orthogonal() * a.home_slide()
 		a.block = 1.0
 		a.crowded = false
@@ -256,28 +288,25 @@ func _crowd() -> void:
 		if a.far_t > 0.0 and mw != null and is_instance_valid(mw) and a.greet_t <= 0.0 \
 				and (mw.position - a.position).dot(Vector2.from_angle(a.body_rot)) < -16.0 * a.size:
 			a.far_t = minf(a.far_t, 0.1)
-	var n := ants.size()
+	_fill_grid()
 	for i in n:
-		var a := ants[i]
-		var k := Vector2i((a.position / CROWD_CELL).floor())
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				var b_list = _buckets.get(k + Vector2i(dx, dy))
-				if b_list == null:
-					continue
-				for j: int in b_list:
-					if j == i:
-						continue
-					var b := ants[j]
-					if a.position.distance_squared_to(b.position) < 400.0:
-						a.crowded = true
-					if a.moving and b.moving:
-						if j > i:
-							_meet(a, b)
-					elif a.moving:
-						_meet_parked(a, b)
-	for a in ants:
-		a.sep_target = a.sep_target.limit_length(16.0)
+		var top := _in_cell[i] - _cols - 1
+		for row in range(top, top + 3 * _cols, _cols):
+			for k in range(row, row + 3):
+				var j := _head[k]
+				while j >= 0:
+					if j != i:
+						var d2 := _pos[i].distance_squared_to(_pos[j])
+						var a := ants[i]
+						if d2 < 400.0:
+							a.crowded = true
+						var r := _reach[i] + _reach[j]
+						if a.moving and d2 < r * r:
+							if not ants[j].moving:
+								_meet_parked(a, ants[j])
+							elif j > i:
+								_meet(a, ants[j])
+					j = _next[j]
 
 func _meet(a: ColonyAnt, b: ColonyAnt) -> void:
 	if (a.far > 0.05 or a.far_t > 0.0) != (b.far > 0.05 or b.far_t > 0.0):
@@ -393,56 +422,80 @@ func _right_of_way(a: ColonyAnt) -> int:
 ## within a few px of it: feet always on a floor, wall or ceiling, never hanging in mid-air.
 func _project() -> void:
 	var n := ants.size()
+	_pos.resize(n)
+	_reach.resize(n)
+	for i in n:
+		var a := ants[i]
+		_pos[i] = a.position
+		var sh: Vector4 = AntCastes.SHAPE[a.caste_index]
+		_reach[i] = maxf(1.9 + 4.7 * sh.z, 2.7 + 2.45 * sh.x) * a.size + 1.6   # (0.1 px to spare)
 	if n >= 2:
-		var cen := PackedVector2Array()
-		var rad := PackedFloat32Array()
-		cen.resize(n * 3)
-		rad.resize(n * 3)
+		_circ.resize(n * 3)
+		_rad.resize(n * 3)
+		_shaped.resize(n)
+		_shaped.fill(0)
 		for it in 3:
-			_hash()
-			for i in n:
-				_circles(ants[i], cen, rad, i * 3)
-			for i in n:
-				var a := ants[i]
-				var k := Vector2i((a.position / CROWD_CELL).floor())
-				for dy in range(-1, 2):
-					for dx in range(-1, 2):
-						var b_list = _buckets.get(k + Vector2i(dx, dy))
-						if b_list == null:
-							continue
-						for j: int in b_list:
-							if j > i:
-								_separate(i, j, cen, rad)
-	for a in ants:
+			if not _push_apart(n):
+				break   # nobody touched: another pass would find the same
+	for i in n:
+		var a := ants[i]
 		a.push = a.push.limit_length(14.0)
-		_keep_out(a)
-		_stick(a)
+		var p := _on_rock(_pos[i], a.size)
+		if p != a.position:
+			a.position = p
 
-func _circles(a: ColonyAnt, cen: PackedVector2Array, rad: PackedFloat32Array, o: int) -> void:
+## One pass over every close pair. True if any two bodies overlapped.
+func _push_apart(n: int) -> bool:
+	_fill_grid()
+	_pos0 = _pos.duplicate()
+	var hit := false
+	for i in n:
+		var top := _grid_cell(_pos[i]) - _cols - 1
+		for row in range(top, top + 3 * _cols, _cols):
+			for k in range(row, row + 3):
+				var j := _head[k]
+				while j >= 0:
+					if j > i:
+						var r := _reach[i] + _reach[j]
+						if _pos0[i].distance_squared_to(_pos0[j]) < r * r and _separate(i, j):
+							hit = true
+					j = _next[j]
+	return hit
+
+func _shape(i: int) -> void:
+	_shaped[i] = 1
+	var a := ants[i]
 	var f := Vector2.from_angle(a.body_rot) * a.size
 	var sh: Vector4 = AntCastes.SHAPE[a.caste_index]
+	var o := i * 3
 	# radii include ~1 px of personal space so crowds stay readable as separate ants, not a pile
 	# side view: gaster behind, mesosoma over the legs, head in front (see ant_body.gdshader)
-	cen[o] = a.position - f * (1.7 + 2.6 * sh.z)
-	rad[o] = (2.1 * sh.z + 0.2) * a.size + 1.5
-	cen[o + 1] = a.position + f * 0.3
-	rad[o + 1] = 1.6 * a.size + 1.5
-	cen[o + 2] = a.position + f * (2.4 + 1.25 * sh.x)
-	rad[o + 2] = (1.2 * sh.x + 0.3) * a.size + 1.5
+	_circ[o] = -f * (1.7 + 2.6 * sh.z)
+	_rad[o] = (2.1 * sh.z + 0.2) * a.size + 1.5
+	_circ[o + 1] = f * 0.3
+	_rad[o + 1] = 1.6 * a.size + 1.5
+	_circ[o + 2] = f * (2.4 + 1.25 * sh.x)
+	_rad[o + 2] = (1.2 * sh.x + 0.3) * a.size + 1.5
 
-func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array) -> void:
+func _separate(i: int, j: int) -> bool:
 	var a := ants[i]
 	var b := ants[j]
 	if (a.far > 0.05) != (b.far > 0.05):
-		return   # one is on the far side of the open ground: they pass in depth
-	if a.position.distance_squared_to(b.position) > 900.0:
-		return
+		return false   # one is on the far side of the open ground: they pass in depth
+	if _pos[i].distance_squared_to(_pos[j]) > 900.0:
+		return false
+	if _shaped[i] == 0:
+		_shape(i)
+	if _shaped[j] == 0:
+		_shape(j)
 	var best := 0.0
 	var nrm := Vector2.ZERO
-	for p in 3:
-		for q in 3:
-			var d := cen[j * 3 + q] - cen[i * 3 + p]
-			var r := rad[i * 3 + p] + rad[j * 3 + q]
+	for p in range(i * 3, i * 3 + 3):
+		var cp := _pos0[i] + _circ[p]
+		var rp := _rad[p]
+		for q in range(j * 3, j * 3 + 3):
+			var d := _pos0[j] + _circ[q] - cp
+			var r := rp + _rad[q]
 			var l2 := d.length_squared()
 			if l2 < r * r:
 				var l := sqrt(l2)
@@ -451,7 +504,7 @@ func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array)
 					best = pen
 					nrm = d / l if l > 0.01 else a.up.orthogonal()
 	if best <= 0.0:
-		return
+		return false
 	# walking head-on into each other: stop, antennate, one sidesteps instead of shoving
 	if a.moving and b.moving and a.meet_with != b and b.meet_with != a and a.up.dot(b.up) > 0.7 \
 			and Vector2.from_angle(a.body_rot).dot(Vector2.from_angle(b.body_rot)) < -0.3:
@@ -463,9 +516,10 @@ func _separate(i: int, j: int, cen: PackedVector2Array, rad: PackedFloat32Array)
 	var ca := _along(a, -corr * wa)
 	var cb := _along(b, corr * (1.0 - wa))
 	a.push += ca
-	a.position += ca
+	_pos[i] += ca
 	b.push += cb
-	b.position += cb
+	_pos[j] += cb
+	return true
 
 ## Keep only the part of a correction that slides the ant along its own surface, so crowding never
 ## lifts an ant off into the open tunnel nor presses it into the rock.
@@ -478,48 +532,30 @@ func _mobility(a: ColonyAnt) -> float:
 		m *= 0.5   # an ant busy biting dirt holds its ground
 	return m
 
-## Keep an ant's body out of solid tiles (pushes never shove an ant into the wall).
-func _keep_out(a: ColonyAnt) -> void:
-	var w := Game.world
-	var r := 2.0 * a.size
-	var ts := float(Tiles.TILE_SIZE)
-	var c := WorldData.pos_to_cell(a.position)
-	for dy in range(-1, 2):
-		for dx in range(-1, 2):
-			var nc := c + Vector2i(dx, dy)
-			if not w.is_solid(nc):
-				continue
-			var r0 := Vector2(nc) * ts
-			var q := a.position.clamp(r0, r0 + Vector2(ts, ts))
-			var d := a.position - q
-			var l := d.length()
-			if l < r and l > 0.01:
-				a.position += d / l * (r - l)
-
-## Feet on the ground: an ant's centre may never be more than ~3 px (x size) from solid rock.
-## Not stored in `push`, so it is re-applied fresh every frame and never accumulates.
-func _stick(a: ColonyAnt) -> void:
-	var w := Game.world
-	var p := a.position
-	var c := WorldData.pos_to_cell(p)
-	var ts := float(Tiles.TILE_SIZE)
-	var best := INF
-	var bq := p
-	for dy in range(-2, 3):
-		for dx in range(-2, 3):
-			var nc := c + Vector2i(dx, dy)
-			if w.is_solid(nc):
-				var r0 := Vector2(nc) * ts
-				var q := p.clamp(r0, r0 + Vector2(ts, ts))
-				var d := q.distance_squared_to(p)
-				if d < best:
-					best = d
-					bq = q
-	if best == INF:
-		return
-	var gap := sqrt(best)
-	var lim := STICK_GAP * a.size
-	if gap > lim:
-		a.position += (bq - p) / gap * (gap - lim)
-
 const STICK_GAP := 3.3
+
+## Where an ant pushed to `p` really ends up: its body stays out of solid tiles, and its feet on the ground
+## (the centre may never be more than ~3 px x size from solid rock). Not stored in `push`, so it is
+## re-applied fresh every frame and never accumulates.
+static func _on_rock(p: Vector2, size: float) -> Vector2:
+	var w := Game.world
+	var tiles := w.tiles
+	var wide := w.width
+	var high := w.height
+	var r := 2.0 * size
+	var ts := float(Tiles.TILE_SIZE)
+	var c := WorldData.pos_to_cell(p)
+	for y in range(c.y - 1, c.y + 2):
+		for x in range(c.x - 1, c.x + 2):
+			if x < 0 or y < 0 or x >= wide or y >= high or tiles[y * wide + x] != Tiles.AIR:
+				var r0 := Vector2(x, y) * ts
+				var d := p - p.clamp(r0, r0 + Vector2(ts, ts))
+				var l := d.length()
+				if l < r and l > 0.01:
+					p += d / l * (r - l)
+	var q := AntSurface.nearest(w, p)
+	if q == Vector2.INF:
+		return p
+	var gap := sqrt(q.distance_squared_to(p))
+	var lim := STICK_GAP * size
+	return p + (q - p) / gap * (gap - lim) if gap > lim else p
